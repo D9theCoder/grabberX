@@ -87,6 +87,11 @@ export async function visit(page: Page, path: string): Promise<void> {
 /** The three desktop looks (docs/DESIGN.md §2.1). */
 export const LOOKS = ["classic", "glass", "shadcn"] as const;
 export type Look = (typeof LOOKS)[number];
+/**
+ * A flow whose steps are the same in every look runs whole in Classic. In these only what the look draws itself is
+ * checked: that the dialog opens and its main button works.
+ */
+export const OTHER_LOOKS = ["glass", "shadcn"] as const;
 
 /** For every page opened from now on. The last call wins, so one test can go through the looks. */
 export const chooseLook = (page: Page, look: Look) => page.addInitScript((value) => localStorage.setItem("gather-look", value), look);

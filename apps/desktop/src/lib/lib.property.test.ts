@@ -9,6 +9,7 @@ import { LIBRARY_COLUMNS, stepLibraryColumns } from "@/lib/library-columns";
 import { maskSecrets } from "@/lib/mask";
 import { formEncode, mediaUrl } from "@/lib/media-url";
 import { parsePostQuery } from "@/lib/post-search";
+import { jumpMatches } from "@/lib/quick-jump";
 import { freeAt, limitedBy, MAX_BUDGET, MIN_BUDGET, newBucket, rolled, spent, WINDOW_MS } from "@/lib/request-budget";
 import type { Bucket } from "@/lib/request-budget";
 import { compareRunIds } from "@/lib/run-order";
@@ -194,6 +195,13 @@ describe("the post search", () => {
   holds("any text gives an answer", [fc.string({ unit: "binary" })], (text) => {
     parsePostQuery(text);
   });
+});
+
+holds("Ctrl+K finds every name with what was typed in it and no other, and first those that begin with it", [fc.uniqueArray(fc.stringMatching(/^[abAB_.]{1,8}$/), { maxLength: 40 }), fc.stringMatching(/^[abAB_ ]{0,3}$/)], (names, query) => {
+  const wanted = query.trim().toLowerCase();
+  const found = jumpMatches(names.map((name) => ({ name, detail: "X", href: name })), query).map(({ name }) => name);
+  const first = found.map((name) => name.toLowerCase().startsWith(wanted));
+  return [...found].sort().join() === names.filter((name) => name.toLowerCase().includes(wanted)).sort().join() && first.lastIndexOf(true) < (first.includes(false) ? first.indexOf(false) : first.length);
 });
 
 describe("the Library's columns", () => {

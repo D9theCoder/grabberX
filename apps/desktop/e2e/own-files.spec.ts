@@ -1,6 +1,6 @@
 import { access, readdir, readFile, rm } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
-import { LOOKS, chooseLook, expect, expectNoCrash, makeAccount, mediaPath, removeAccount, solidPng, stored, test, visit, withAccount } from "./helpers";
+import { OTHER_LOOKS, chooseLook, expect, expectNoCrash, makeAccount, mediaPath, removeAccount, solidPng, stored, test, visit, withAccount } from "./helpers";
 
 /** A folder the user makes for files of their own, and files added to a folder that is here (ADR-45). */
 const exists = (...parts: string[]) => access(mediaPath(...parts)).then(() => true, () => false);
@@ -17,37 +17,55 @@ async function openForm(page: Page): Promise<Locator> {
   return dialog;
 }
 
-for (const look of LOOKS) {
-  test(`makes a folder of the user's own photos, which has nothing to update, in ${look}`, async ({ page }) => {
+test("makes a folder of the user's own photos, which has nothing to update", async ({ page }) => {
+  const id = "e2e_own_whole";
+  try {
+    const dialog = await openForm(page);
+    const save = dialog.getByRole("button", { name: "Save" });
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel("Folder name").fill(id);
+    // The account is asked for only once the folder is linked.
+    await expect(dialog.getByRole("combobox", { name: "Account" })).toHaveCount(0);
+    await choose(dialog, [png("20231104_153000.png"), png("b.png", [1, 2, 3]), png("same.png", [1, 2, 3])]);
+    await expect(dialog.getByText(/^3 files/)).toBeVisible();
+    await save.click();
+
+    await expect(page).toHaveURL(new RegExp(`/library/${id}$`), { timeout: 30_000 });
+    await expect(page.getByText("Your own files")).toBeVisible();
+    await expect(page.locator("[data-index]")).toHaveCount(2);
+    expect((await readdir(mediaPath(id, "Image"))).sort()).toEqual(["IMG_20231104_153000.png", "b.png"]);
+    expect(await readdir(mediaPath(id))).not.toContain(".gather-parts");
+    await expect(page.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
+    expect((await stored("gallery.json")).accounts[id].own).toBe(true);
+
+    // More files later, one of which is here already.
+    await page.getByRole("button", { name: "Add files" }).click();
+    const more = page.getByRole("dialog", { name: `Add files to ${id}` });
+    await choose(more, [png("c.png", [9, 9, 9]), png("again.png", [1, 2, 3])]);
+    await more.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText(`Added 1 file to ${id}. 1 file was there already.`)).toBeVisible();
+    await expect(page.locator("[data-index]")).toHaveCount(3);
+    await expectNoCrash(page);
+  } finally {
+    await removeAccount(id);
+  }
+});
+
+for (const look of OTHER_LOOKS) {
+  test(`New folder and Add files open and save, in ${look}`, async ({ page }) => {
     const id = `e2e_own_${look}`;
     await chooseLook(page, look);
     try {
       const dialog = await openForm(page);
-      const save = dialog.getByRole("button", { name: "Save" });
-      await expect(save).toBeDisabled();
       await dialog.getByLabel("Folder name").fill(id);
-      // The account is asked for only once the folder is linked.
-      await expect(dialog.getByRole("combobox", { name: "Account" })).toHaveCount(0);
-      await choose(dialog, [png("20231104_153000.png"), png("b.png", [1, 2, 3]), png("same.png", [1, 2, 3])]);
-      await expect(dialog.getByText(/^3 files/)).toBeVisible();
-      await save.click();
-
+      await choose(dialog, [png("a.png")]);
+      await dialog.getByRole("button", { name: "Save" }).click();
       await expect(page).toHaveURL(new RegExp(`/library/${id}$`), { timeout: 30_000 });
-      await expect(page.getByText("Your own files")).toBeVisible();
-      await expect(page.locator("[data-index]")).toHaveCount(2);
-      expect((await readdir(mediaPath(id, "Image"))).sort()).toEqual(["IMG_20231104_153000.png", "b.png"]);
-      expect(await readdir(mediaPath(id))).not.toContain(".gather-parts");
-      await expect(page.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
-      expect((await stored("gallery.json")).accounts[id].own).toBe(true);
-
-      // More files later, one of which is here already.
       await page.getByRole("button", { name: "Add files" }).click();
       const more = page.getByRole("dialog", { name: `Add files to ${id}` });
-      await choose(more, [png("c.png", [9, 9, 9]), png("again.png", [1, 2, 3])]);
+      await choose(more, [png("b.png", [1, 2, 3])]);
       await more.getByRole("button", { name: "Save" }).click();
-      await expect(page.getByText(`Added 1 file to ${id}. 1 file was there already.`)).toBeVisible();
-      await expect(page.locator("[data-index]")).toHaveCount(3);
-      await expectNoCrash(page);
+      await expect(page.locator("[data-index]")).toHaveCount(2);
     } finally {
       await removeAccount(id);
     }

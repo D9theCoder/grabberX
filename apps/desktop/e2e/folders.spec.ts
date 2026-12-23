@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { LOOKS, chooseLook, expect, makeAccount, mediaPath, removeAccount, solidPng, test, visit } from "./helpers";
+import { OTHER_LOOKS, chooseLook, expect, makeAccount, mediaPath, removeAccount, solidPng, test, visit } from "./helpers";
 
 /** Deleting an account's whole folder, and with its last file. Every test has accounts of its own. */
 const exists = (...parts: string[]) => access(mediaPath(...parts)).then(() => true, () => false);
@@ -17,37 +17,58 @@ async function withAccounts(names: string[], files: Record<string, Buffer>, run:
 
 const album = (page: Page, name: string) => page.locator(`[data-album-id="${name}"]`);
 
-for (const look of LOOKS) {
-  const id = `e2e_del_${look}`;
-  test(`deletes a folder from the Library only when confirmed, and brings it back, in ${look}`, async ({ page }) => {
-    await withAccounts([id, `${id}_next`], two, async () => {
+async function ask(page: Page, name: string) {
+  await album(page, name).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete folder…" }).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText(`Delete ${name}?`);
+  await expect(question).toContainText("All 2 files");
+  return question;
+}
+
+test("deletes a folder from the Library only when confirmed, and brings it back", async ({ page }) => {
+  const id = "e2e_del_whole";
+  await withAccounts([id, `${id}_next`], two, async () => {
+    await visit(page, "/library");
+    const question = await ask(page, id);
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toHaveCount(0);
+    expect(await exists(id, "Image")).toBe(true);
+    // Escape is no, too.
+    await ask(page, id);
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    expect(await exists(id, "Image")).toBe(true);
+
+    await ask(page, id);
+    await question.getByRole("button", { name: "Delete folder" }).click();
+    await expect(album(page, id)).toHaveCount(0);
+    expect(await exists(id)).toBe(false);
+    expect(await exists(`${id}_next`, "Image", "1800000000000000201_1.png")).toBe(true);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(album(page, id)).toBeVisible();
+    for (const name of ["archive.sqlite3", ...Object.keys(two)]) expect(await exists(id, name), name).toBe(true);
+  });
+});
+
+for (const look of OTHER_LOOKS) {
+  test(`Escape, Delete folder and Undo work, in ${look}`, async ({ page }) => {
+    const id = `e2e_del_${look}`;
+    await withAccounts([id], two, async () => {
       await chooseLook(page, look);
       await visit(page, "/library");
-      const ask = async () => {
-        await album(page, id).click({ button: "right" });
-        await page.getByRole("menuitem", { name: "Delete folder…" }).click();
-        await expect(page.getByRole("alertdialog")).toContainText(`Delete ${id}?`);
-        await expect(page.getByRole("alertdialog")).toContainText("All 2 files");
-      };
-      await ask();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
-      await expect(page.getByRole("alertdialog")).toHaveCount(0);
-      expect(await exists(id, "Image")).toBe(true);
-      // Escape is no, too.
-      await ask();
+      const question = await ask(page, id);
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expect(question).toHaveCount(0);
       expect(await exists(id, "Image")).toBe(true);
-
-      await ask();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Delete folder" }).click();
+      await ask(page, id);
+      await question.getByRole("button", { name: "Delete folder" }).click();
       await expect(album(page, id)).toHaveCount(0);
       expect(await exists(id)).toBe(false);
-      expect(await exists(`${id}_next`, "Image", "1800000000000000201_1.png")).toBe(true);
-
+      // Each look draws the offer itself.
       await page.getByRole("button", { name: "Undo" }).click();
       await expect(album(page, id)).toBeVisible();
-      for (const name of ["archive.sqlite3", ...Object.keys(two)]) expect(await exists(id, name), name).toBe(true);
     });
   });
 }

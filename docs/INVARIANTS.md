@@ -127,6 +127,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Every Glass setting reaches every piece: solid at 0, clear at 100 | Tried | `look.property` |
 | Each full row of tiles fills the width, and the tile under a finger is the tile drawn there | Tried | `grid.property` |
 | Every page draws without a crash and never scrolls sideways, in every look | In a real browser | `pages.spec` |
+| Ctrl+K finds every name with what was typed in it and no other, and first those that begin with it | Tried | `lib.property` |
 | New folder, and the copy it makes, stays while accounts come and go, the first and the last too | Tried | `page.property` |
 | A page moves nothing unless the user moved it | In a real browser | `shift.spec`, `drive.spec`, `storage.spec` |
 

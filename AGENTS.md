@@ -107,6 +107,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   (stop `npm run dev` first: Next allows one per app folder); all specs at once fail there with timeouts. First run on a
   new machine needs `npx playwright install chromium` (browsers live outside the repo, in
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
+- A flow runs whole in Classic only. In `OTHER_LOOKS` a spec opens the dialog and presses its main button, and whatever that look draws with a
+  component of its own (the Undo bar, the bar of selected accounts). What a step does on the disk belongs in a Vitest rule. `pages.spec.ts` stays in
+  every look.
 - A spec makes every account and setting it needs (`withAccount`): the library starts empty, and CI runs the specs in another order. After
   adding, merging or deleting specs, run each spec file by itself.
 - Playwright exists because a page can render correct HTML on the server and still crash in the

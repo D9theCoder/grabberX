@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
@@ -59,7 +60,8 @@ holds("a file's date is the one inside it, else when it was changed, and never o
   expect(ownFileTime(inside, modified, now)).toBe(real(inside) ? inside : real(modified) ? modified : now);
 });
 
-const content = fc.uint8Array({ minLength: 1, maxLength: 600 });
+// Drawn at random no two would ever be the same file.
+const content = fc.oneof(fc.uint8Array({ minLength: 1, maxLength: 600 }), fc.constantFrom(new Uint8Array([1, 2]), new Uint8Array(300).fill(7)));
 holds("added files arrive whole however they were cut, once each, and never touch the archive", [fc.array(fc.record({ name: fc.constantFrom("a", "b", "20240101_120000"), extension: fc.constantFrom(".jpg", ".mp4"), data: content, cuts: fc.array(fc.nat(600), { maxLength: 3 }) }), { minLength: 1, maxLength: 5 }), fc.boolean()], async (files, ownFolder) => {
   const folder = newName();
   if (ownFolder) expect(await createOwnFolder({ folder })).toEqual({ ok: true, data: { folder } });
@@ -78,6 +80,7 @@ holds("added files arrive whole however they were cut, once each, and never touc
     expect(mtimeMs).toBe(Date.UTC(2024, 4, 6));
   }
   expect(await archive()).toBe(before);
+  expect(await readdir(join(box.media, folder))).not.toContain(WORKER_PARTS_DIR);
 }, { runs: 25 });
 
 const WAYS: ((name: string) => AccountSource)[] = [

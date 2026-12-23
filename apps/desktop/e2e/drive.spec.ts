@@ -51,7 +51,7 @@ test.afterEach(async ({ page }) => {
   await turnOff(page, toggle).catch(() => {});
 });
 
-test("in every look: a key is made, a wrong one is refused, and accounts to sync are only marked until Save", async ({ page }, testInfo) => {
+test("a key is made, a wrong one is refused, and accounts to sync are only marked until Save, in a list that never scrolls sideways in any look", async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   const accounts = ["example_drive_a", "example_drive_b", "example_drive_c", "example_drive_d"];
   const colours: [number, number, number][] = [[200, 90, 90], [90, 160, 90], [90, 110, 200], [190, 160, 70]];
@@ -68,15 +68,17 @@ test("in every look: a key is made, a wrong one is refused, and accounts to sync
       for (const name of [/Accounts to sync/i, /Local cache/i, /Encryption/i]) await expect(heading(page, name)).toBeVisible();
       await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
       await expect(page.getByRole("switch", { name: "Encrypt uploads" })).toHaveAttribute("aria-checked", "true");
-      // The key is made once; the next look finds it and only shows it.
-      const create = page.getByRole("button", { name: "Create key" });
-      if (await create.isVisible()) await create.click();
-      else await page.getByRole("button", { name: "Show", exact: true }).click();
-      await expect(page.locator("[data-recovery-key]")).toHaveText(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/);
-      await page.getByRole("button", { name: "Enter a key" }).click();
-      await page.getByRole("textbox", { name: "Key to add" }).fill("not a key");
-      await page.getByRole("button", { name: "Add key" }).click();
-      await expect(page.getByText("That recovery key isn't right. Check it and try again.")).toBeVisible();
+      if (look === "classic") {
+        // A retry finds the key that was made before.
+        const create = page.getByRole("button", { name: "Create key" });
+        if (await create.isVisible()) await create.click();
+        else await page.getByRole("button", { name: "Show", exact: true }).click();
+        await expect(page.locator("[data-recovery-key]")).toHaveText(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/);
+        await page.getByRole("button", { name: "Enter a key" }).click();
+        await page.getByRole("textbox", { name: "Key to add" }).fill("not a key");
+        await page.getByRole("button", { name: "Add key" }).click();
+        await expect(page.getByText("That recovery key isn't right. Check it and try again.")).toBeVisible();
+      }
 
       const open = page.getByRole("button", { name: "Choose…" });
       const dialog = page.getByRole("dialog");
@@ -106,18 +108,20 @@ test("in every look: a key is made, a wrong one is refused, and accounts to sync
       expect(horizontal.overflowX, `overflow-x in ${look}`).toBe("hidden");
       expect(horizontal.scrollWidth, `no horizontal overflow in ${look}`).toBeLessThanOrEqual(horizontal.clientWidth);
       expect(horizontal.scrollLeft, `cannot scroll sideways in ${look}`).toBe(0);
-      await dialog.getByRole("button", { name: "Clear" }).click();
-      await box(accounts[0]!).click();
-      await expect(box(accounts[0]!)).toBeChecked();
-      await expect(dialog.getByText(/^1 of \d+ chosen$/)).toBeVisible();
       if (process.env.PW_SHOTS) await page.screenshot({ path: `${process.env.PW_SHOTS}/picker-${look}.png` });
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-      await expect(dialog).toBeHidden();
-      await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
+      if (look === "classic") {
+        await dialog.getByRole("button", { name: "Clear" }).click();
+        await box(accounts[0]!).click();
+        await expect(box(accounts[0]!)).toBeChecked();
+        await expect(dialog.getByText(/^1 of \d+ chosen$/)).toBeVisible();
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
 
-      // The ticks that were cancelled are gone; the ones that are saved come back.
-      await openPicker();
-      await expect(box(accounts[0]!)).not.toBeChecked();
+        // The ticks that were cancelled are gone; the ones that are saved come back.
+        await openPicker();
+        await expect(box(accounts[0]!)).not.toBeChecked();
+      }
       await box(accounts[1]!).click();
       await expect(box(accounts[1]!)).toBeChecked();
       await box(accounts[3]!).click();
