@@ -112,10 +112,10 @@ class Reader {
         // `fun Type.name(` adds a function to a type.
         while (this.take(".")) name = this.name();
         if (!found.has(name)) found.set(name, { kind, start: kind === "fun" ? this.at : start, name });
-        // Up to the next line that starts at the same depth with something that declares.
       } else this.at = start + 1;
+      // On to the next line, or the next `;`, that starts at the same depth with something that declares.
       while (this.next.kind !== "end" && !(end && this.is(end))) {
-        if (this.next.fresh && this.at > start && (DECLARES.has(this.next.text) || MODIFIERS.has(this.next.text) || this.is("@") || this.is("init"))) break;
+        if ((this.next.fresh || this.tokens[this.at - 1].text === ";") && this.at > start && (DECLARES.has(this.next.text) || MODIFIERS.has(this.next.text) || this.is("@") || this.is("init"))) break;
         if (CLOSES[this.next.text] && this.next.kind === "symbol") this.skipGroup();
         else this.at++;
       }

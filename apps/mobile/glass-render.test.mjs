@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { fc, holds } from "@grabberx/shared/testing/property";
+import { changedSince, lensOf, meltTogether, pieceOf, settingsWith, SHADER, uniformsOf } from "./scripts/glass/app-glass.mjs";
+import { kotlin } from "./scripts/glass/kotlin.mjs";
+
+// `npm run glass` draws with the app's own numbers only as long as it can read the Kotlin they are in.
+
+const number = fc.double({ min: -1000, max: 1000, noNaN: true });
+
+describe("Kotlin read in Node", () => {
+  const ask = kotlin({
+    "Try.kt": `
+      package some.where
+      import kotlin.math.max
+
+      private const val HALF = 0.5f
+      /** Not read: nothing here asks for it. */
+      class Other(context: Context) : View(context) { init { launch { delay(1) } } }
+      internal data class Box(val left: Float, val right: Float = left + 1f) {
+        val width: Float
+          get() = right - left
+        fun holds(x: Float) = x >= left && x < right
+      }
+      private object Speeds { const val FAST = 2f; const val SLOW = 0.25f }
+      fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+      fun pick(kind: String, x: Float): Float {
+        val fast = kind == "fast" ||
+          kind == "faster"
+        val y: Float
+        if (x < 0f) {
+          y = -x
+        } else {
+          y = x
+        }
+        return when (kind) {
+          "slow", "slower" -> y * Speeds.SLOW
+          "none" -> 0f
+          else -> if (fast) y * Speeds.FAST else y
+        }
+      }
+      fun fill(values: List<Float>?): List<Float> {
+        val out = ArrayList<Float>(4)
+        values?.take(3)?.forEachIndexed { i, value -> out.add(value + i) }
+        while (out.size < 4) out.add(0f)
+        return out
+      }
+      fun box(at: Float) = Box(right = at + HALF, left = at)
+      fun whole(a: Int) = a / 2
+      fun unknown(a: Float) = a.pow(2)
+    `,
+  });
+
+  holds("sums, brackets and signs come out as they do here", [number, number, number], (a, b, t) => {
+    expect(ask("lerp")(a, b, t)).toBe(a + (b - a) * t);
+  });
+  holds("a choice is made as Kotlin makes it", [fc.constantFrom("slow", "slower", "fast", "faster", "none", "other"), number], (kind, x) => {
+    const y = Math.abs(x);
+    expect(ask("pick")(kind, x)).toBe({ slow: y / 4, slower: y / 4, fast: y * 2, faster: y * 2, none: 0, other: y }[kind]);
+  });
+  holds("lists, and nothing in place of one", [fc.option(fc.array(number, { maxLength: 6 }))], (values) => {
+    expect(ask("fill")(values)).toEqual([0, 1, 2, 3].map((i) => (i < 3 && values && i < values.length ? values[i] + i : 0)));
+  });
+  holds("classes take named values, presets, and work the rest out", [fc.integer({ min: -100, max: 100 })], (at) => {
+    const box = ask("box")(at);
+    expect([box.left, box.right, box.width, box.holds(at), box.holds(at + 0.5)]).toEqual([at, at + 0.5, 0.5, true, false]);
+    expect(ask("Box")(at).width).toBe(1);
+  });
+  it("says where it stops understanding, and never guesses", () => {
+    expect(() => ask("unknown")(2)).toThrow(/Try\.kt:\d+: doesn't know "pow"/);
+    expect(() => ask("whole")(3)).toThrow(/division by a whole number/);
+    expect(() => ask("Nothing")).toThrow(/no "Nothing"/);
+  });
+});
+
+describe("the glass that is drawn without a phone", () => {
+  const uniforms = new Map([...SHADER.matchAll(/^uniform (float\d?) (\w+);/gm)].map(([, type, name]) => [name, Number(type.slice(5) || 1)]));
+  const size = fc.integer({ min: 20, max: 380 });
+  const settings = fc.record({
+    transparency: fc.integer({ min: 0, max: 100 }),
+    blur: fc.integer({ min: 0, max: 20 }),
+    bend: fc.integer({ min: 0, max: 200 }),
+    bendStyle: fc.constantFrom("rim", "bezel", "radial"),
+    fringe: fc.integer({ min: 0, max: 100 }),
+    magnify: fc.integer({ min: 0, max: 100 }),
+    saturation: fc.integer({ min: 0, max: 200 }),
+    shine: fc.integer({ min: 0, max: 200 }),
+    shadow: fc.integer({ min: 0, max: 200 }),
+    tint: fc.constantFrom(null, "#ff375f"),
+  });
+  const more = fc.constantFrom(
+    {},
+    { held: { x: 5, y: -9 } },
+    { drop: { out: 0.6, size: 40, room: 50 } },
+    { lens: true, press: 0 },
+    { lens: true, press: 1, rest: { width: 30, height: 18 }, ground: "#f5f5f7" },
+    { lens: true, press: 0.5, track: { x: 10, width: 60, height: 40 } },
+  );
+  const context = (changes, dark) => ({ settings: settingsWith(changes), dark, density: 2.625, screen: { width: 411, height: 914 } });
+
+  holds(
+    "every value the shader takes is there and is a number, for any glass",
+    [size, size, fc.constantFrom("control", "media", "surface", "panel"), fc.boolean(), settings, more],
+    (width, height, kind, dark, changes, extra) => {
+      const lens = lensOf(pieceOf({ width, height, kind, ...extra }, context(changes, dark)));
+      const told = uniformsOf(lens, 100, 100, 400, 400);
+      expect([...told.keys()].sort()).toEqual([...uniforms.keys()].sort());
+      for (const [name, values] of told) {
+        expect(values.length, name).toBe(uniforms.get(name));
+        expect(values.every(Number.isFinite), `${name}: ${values}`).toBe(true);
+      }
+      expect([lens.padX, lens.padTop, lens.padBottom].every((pad) => pad >= 2)).toBe(true);
+    },
+  );
+
+  holds("glass melts into its neighbour exactly when the two are close, and each sees the other", [fc.integer({ min: 0, max: 30 })], (gap) => {
+    const pieces = [{ x: 0 }, { x: 60 + gap }].map(({ x }) => ({ ...pieceOf({ width: 60, height: 44 }, context({}, false)), at: { x: x * 2.625, y: 0 } }));
+    meltTogether(pieces);
+    const [a, b] = pieces.map((piece) => lensOf(piece).nearCount);
+    expect(a).toBe(b);
+    // MELT_DP, less the px that rounding can take.
+    if (gap <= 5) expect(a).toBe(1);
+    if (gap >= 7) expect(a).toBe(0);
+  });
+
+  it("still says what the Kotlin says where it was copied by hand", () => {
+    // Look whether the JavaScript in scripts/glass/app-glass.mjs still does the same, then put the new fingerprint there.
+    expect(changedSince()).toEqual([]);
+  });
+
+  it("draws, with a shader Skia understands, the same whichever cores share the work", async () => {
+    const { sideBySide, Sheet } = await import("./scripts/glass/paint.mjs");
+    const draw = (from, to) => {
+      const sheet = new Sheet(80, 90, { ...context({}, false), density: 1, from, to });
+      sheet.gradient(0, 0, 80, 90, "#ff5e62", "#185a9d");
+      sheet.glass([{ x: 40, y: 45, width: 60, height: 40 }]);
+      return sheet;
+    };
+    const whole = draw(0, 90).toPng();
+    const plain = (() => {
+      const sheet = new Sheet(80, 90, { ...context({}, false), density: 1 });
+      sheet.gradient(0, 0, 80, 90, "#ff5e62", "#185a9d");
+      return sheet.toPng();
+    })();
+    expect(whole.equals(plain)).toBe(false);
+    expect(sideBySide([[draw(0, 45).toPng(), draw(45, 90).toPng()]]).equals(sideBySide([[whole]]))).toBe(true);
+  });
+});

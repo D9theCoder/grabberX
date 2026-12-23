@@ -43,6 +43,16 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - After an `await`, read again what was decided before it. A saved time later than it could be says that the clock was wrong.
 - Whatever is kept by an account's name goes into "all that is kept of an account follows its folder" (`state.property.test.ts`).
 
+## Look at what you changed
+
+You can see the phone app without a phone, on a PC and in a cloud session alike. Read `docs/OFFSCREEN-SHADER-RENDERING.md` before you change
+a phone screen or its Liquid Glass, then make the pictures and **open them** (Claude Code: Read the file):
+
+- `npm run glass -w apps/mobile` draws the glass from the app's own shader and `GlassLens.kt` in seconds, with no emulator.
+- `npm run screens -w apps/mobile -- glass dark album` photographs the real screens on the emulator of this PC.
+- `npm run screens:github -w apps/mobile -- glass dark album` does the same on GitHub, for a session without an emulator. It needs only git, never
+  touches `main` and makes no release.
+
 ## Skills
 
 Step-by-step guides for recurring jobs, for any AI agent, are in `.agents/skills/<name>/SKILL.md`. Read the one that fits
@@ -139,7 +149,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - A change to a shared control has to work in all three looks. `InLook` and `useShadcn` (`look-provider.tsx`) choose.
 - The phone has three looks: Classic, Liquid Glass and Material 3 (`docs/DESIGN.md` §8.2-8.3). A change to a shared
   phone control (`apps/mobile/src/ui`) has to work in all three, and Material's own controls are in
-  `apps/mobile/src/ui/material.tsx`.
+  `apps/mobile/src/ui/material.tsx`. `npm run screens` shows all three.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
   shadow…). `GlassTuning` (`apps/desktop/src/components/glass-tuning.tsx`, `tuneGlass` in
   `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from, so

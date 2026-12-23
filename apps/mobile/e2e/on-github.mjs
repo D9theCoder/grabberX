@@ -1,7 +1,7 @@
 /**
  * The pictures of screens.mjs, taken by an emulator on GitHub: `npm run screens:github -w apps/mobile -- glass dark album`.
  * It needs only git: a push asks for them (.github/workflows/phone-screens.yml), and they come back on a branch.
- * `screens:get` waits again for the ones last asked for. See docs/SEEING-THE-PHONE-APP.md.
+ * `screens:get` waits again for the ones last asked for. See docs/OFFSCREEN-SHADER-RENDERING.md.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

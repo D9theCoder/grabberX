@@ -116,6 +116,9 @@ npm run typecheck
 npm test                              # saving thumbnails and files, flying pictures, zoom and grid pinch geometry, preloading
 npm run bench                         # times the per-frame code in Node; no phone needed
 npm run test:e2e                      # the installed app on an emulator; about 10 minutes
+npm run screens                       # pictures of every screen, look and theme on that emulator, to look at
+npm run screens:github                # the same on an emulator of GitHub's
+npm run glass                         # the Liquid Glass alone, drawn from its shader in seconds; no phone needed
 npx expo-doctor
 npx expo export --platform android
 ```
@@ -135,6 +138,11 @@ Measures on a real phone what glass costs a scroll, and fails above 3 ms a frame
 the smallest tiles in Liquid Glass, start it, and scroll until it says it is done. It reads only grabberX's frame times.
 `ADB` names another adb than the Android SDK's. With `-- --open` it measures opening and closing pages instead: go in and out
 of albums and Settings until it is done.
+
+### `npm run glass`, `npm run screens` and `npm run screens:github`
+
+Pictures to judge by eye, for people and for AI agents, which can open them. `docs/OFFSCREEN-SHADER-RENDERING.md` says which to
+use when, what each can't show, and every word and setting they take.
 
 ### `npm run test:e2e`
 
@@ -161,6 +169,8 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 | `E2E_SERIAL` | Which adb device to use. |
 | `E2E_APK` | Which APK to install instead of `dist\grabberX-x86_64.apk`. |
 | `E2E_WINDOW` | Set it to see the emulator's window. |
+| `E2E_GPU` | How the emulator draws: `host` (the PC's graphics card) unless set. `swiftshader_indirect` needs none, and is slow. |
+| `E2E_RETRIES` | How often a failed test is tried again: 0 unless set. The report names what passed only then. |
 | `E2E_ONLY` | Comma-separated pieces of test names (`sideways,glass`): only those tests run, after pairing and before the log check. |
 
 ## Layout

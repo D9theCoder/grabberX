@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 const ck = await require("canvaskit-wasm")();
 /** DOWNSAMPLE in LensLayers.kt: a soft frost is worked out at a quarter of the size. */
 const DOWNSAMPLE = 4;
+/** px beyond a band that are worked out with it. */
+const SPARE = 120;
 
 const effect = ck.RuntimeEffect.Make(SHADER, (problem) => {
   throw new Error(`The shader in DesktopGlassShader.kt does not compile:\n${problem}`);
@@ -36,8 +38,10 @@ const colorOfInt = (value) => ck.Color((value >> 16) & 255, (value >> 8) & 255, 
 
 /** A picture being painted, in dp. What is painted before a piece of glass is what the glass looks through. */
 export class Sheet {
-  constructor(width, height, { density, dark, settings, screen }) {
+  /** Only the glass between `from` and `to` (dp from the top) is worked out: several sheets can share the work. */
+  constructor(width, height, { density, dark, settings, screen, from = 0, to = height }) {
     Object.assign(this, { width, height, density, dark, settings, screen });
+    this.band = [Math.round(from * density), Math.round(to * density)];
     this.surface = ck.MakeSurface(Math.round(width * density), Math.round(height * density));
     this.canvas = this.surface.getCanvas();
     this.paint = new ck.Paint();
@@ -100,6 +104,8 @@ export class Sheet {
     const { width, height, at, scale: swell, piece } = one;
     const lens = lensOf(one);
     const { padX, padTop, padBottom } = lens;
+    const reach = (part) => (height / 2 + part) * swell;
+    if (at.y + reach(padBottom) < this.band[0] || at.y - reach(padTop) > this.band[1]) return;
     const layerWidth = width + 2 * padX;
     const layerHeight = height + padTop + padBottom;
     // A button on a page has one colour behind it and nothing else, and so has a lens that covers all it lies on.
@@ -156,6 +162,8 @@ export class Sheet {
     const paint = new ck.Paint();
     paint.setShader(shader);
     this.canvas.save();
+    // Glass over glass looks a little past the band, where it finds what the bend may bring in.
+    this.canvas.clipRect(ck.LTRBRect(0, this.band[0] - SPARE, this.width * this.density, this.band[1] + SPARE), ck.ClipOp.Intersect, false);
     this.canvas.translate(at.x, at.y);
     this.canvas.scale(swell, swell);
     this.canvas.translate(-width / 2 - padX, -height / 2 - padTop);
@@ -164,21 +172,26 @@ export class Sheet {
     for (const each of [paint, shader, child, content]) each.delete();
   }
 
+  /** Its band, as the bytes of a PNG. */
   toPng() {
-    return Buffer.from(this.surface.makeImageSnapshot().encodeToBytes());
+    return Buffer.from(this.surface.makeImageSnapshot([0, this.band[0], this.surface.width(), this.band[1]]).encodeToBytes());
   }
 }
 
-/** Pictures side by side, as the bytes of one PNG. */
-export function sideBySide(pictures, gap = 24) {
-  const images = pictures.map((bytes) => ck.MakeImageFromEncoded(bytes));
-  const width = images.reduce((sum, image) => sum + image.width(), 0) + gap * (images.length - 1);
-  const surface = ck.MakeSurface(width, Math.max(...images.map((image) => image.height())));
+/** Sheets side by side, each given as its bands from the top, as the bytes of one PNG. */
+export function sideBySide(sheets, gap = 24) {
+  const images = sheets.map((bands) => bands.map((bytes) => ck.MakeImageFromEncoded(bytes)));
+  const width = images.reduce((sum, [first]) => sum + first.width(), 0) + gap * (images.length - 1);
+  const surface = ck.MakeSurface(width, images[0].reduce((sum, band) => sum + band.height(), 0));
   surface.getCanvas().clear(color("#808080"));
   let x = 0;
-  for (const image of images) {
-    surface.getCanvas().drawImage(image, x, 0, null);
-    x += image.width() + gap;
+  for (const bands of images) {
+    let y = 0;
+    for (const band of bands) {
+      surface.getCanvas().drawImage(band, x, y, null);
+      y += band.height();
+    }
+    x += bands[0].width() + gap;
   }
   return Buffer.from(surface.makeImageSnapshot().encodeToBytes());
 }

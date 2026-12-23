@@ -1,7 +1,7 @@
 /**
  * Pictures of the phone app's real screens, for people and AI agents to look at: `npm run screens -w apps/mobile -- glass
  * dark album`, on an emulator on this PC. `screens:github` (on-github.mjs) takes them on GitHub instead. See
- * docs/SEEING-THE-PHONE-APP.md.
+ * docs/OFFSCREEN-SHADER-RENDERING.md.
  */
 import { spawnSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";

@@ -1,7 +1,7 @@
 name: phone-screens
 
 # Runs the phone app on an emulator here and puts pictures of its screens on a branch, for people and AI agents without a
-# phone (docs/SEEING-THE-PHONE-APP.md). Only when asked: by a commit with [screens] or [screens: glass dark album] in its
+# phone (docs/OFFSCREEN-SHADER-RENDERING.md). Only when asked: by a commit with [screens] or [screens: glass dark album] in its
 # message, pushed to any branch but main, or by hand. It never makes a release, and nothing waits for it.
 on:
   push:
@@ -159,22 +159,22 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # The image is over a gigabyte, so it comes while the rest is installed. google_apis, because holding a finger down needs
-      # root, which the images with the Play Store don't give, and those made for tests draw nothing on the screen.
-      - name: Start fetching the emulator
+      # Side by side, as each mostly waits for the network. The emulator's image is over a gigabyte. google_apis, because holding a
+      # finger down needs root, which the images with the Play Store don't give, and those made for tests draw nothing on the
+      # screen. ffmpeg makes the library's videos, and the browser presses the throwaway PC's buttons.
+      - name: Install the emulator, the PC app and its browser
         run: |
-          nohup bash -c 'yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > "$RUNNER_TEMP/sdk.txt" 2>&1; echo $? > "$RUNNER_TEMP/sdk.done"' > /dev/null 2>&1 &
-
-      - run: npm ci --no-audit --no-fund
-
-      - name: Install the throwaway PC's browser
-        run: npx playwright install chromium
-
-      # Makes the library's videos.
-      - name: Install ffmpeg
-        run: |
-          install() { sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
-          install || { sudo apt-get update -qq && install; }
+          emulator() { yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > "$RUNNER_TEMP/sdk.txt" 2>&1; }
+          ffmpeg() { sudo apt-get install -y -qq --no-install-recommends ffmpeg || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }; }
+          pc() { npm ci --no-audit --no-fund && npx playwright install chromium > "$RUNNER_TEMP/browser.txt"; }
+          emulator & emulator=$!
+          ffmpeg & ffmpeg=$!
+          pc & pc=$!
+          failed=0
+          wait $emulator || { echo "The emulator couldn't be fetched, see sdk.txt."; failed=1; }
+          wait $ffmpeg || { echo "ffmpeg couldn't be installed."; failed=1; }
+          wait $pc || { echo "The PC app or its browser couldn't be installed."; failed=1; }
+          exit $failed
 
       - uses: actions/download-artifact@v4
         with:
@@ -190,8 +190,6 @@ jobs:
       - name: Make the emulator
         run: |
           set -euo pipefail
-          until [ -f "$RUNNER_TEMP/sdk.done" ]; do sleep 1; done
-          if [ "$(cat "$RUNNER_TEMP/sdk.done")" != 0 ]; then tr '\r' '\n' < "$RUNNER_TEMP/sdk.txt" | tail -n 20; exit 1; fi
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name gx --package "$IMAGE" --device pixel_7
           printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/gx.avd/config.ini"
@@ -203,7 +201,15 @@ jobs:
           E2E_GPU: swiftshader_indirect
           E2E_RETRIES: "1"
         working-directory: apps/mobile
-        run: node e2e/screens.mjs "$PART"
+        run: |
+          set -o pipefail
+          node e2e/screens.mjs "$PART" 2>&1 | tee "$RUNNER_TEMP/run.txt"
+
+      - name: Lay the logs beside the pictures
+        if: always()
+        run: |
+          mkdir -p apps/mobile/e2e/.artifacts
+          for name in run sdk; do if [ -f "$RUNNER_TEMP/$name.txt" ]; then tr '\r' '\n' < "$RUNNER_TEMP/$name.txt" | tail -n 2000 > "apps/mobile/e2e/.artifacts/$name.txt"; fi; done
 
       - name: Keep the pictures and logs
         if: always()
