@@ -127,7 +127,7 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium
 
-      - name: Page tests against the dev server
+      - name: Page tests against a finished build
         run: npm run test:e2e
 
       - name: Upload Playwright failure results

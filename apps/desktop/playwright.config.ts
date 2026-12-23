@@ -10,10 +10,16 @@ import { defineConfig, devices } from "@playwright/test";
  * The specs create accounts, delete files and save favorites, so the server they start gets its own port and empty
  * temporary folders, never the app on 3210 or the repo's `.gather`.
  */
-// Point E2E_BASE_URL at an already-running server (for example the packaged app) to skip the dev server.
+// Point E2E_BASE_URL at an already-running server (for example the packaged app) to start none here.
 const externalBaseURL = process.env.E2E_BASE_URL;
 const port = Number(process.env.E2E_PORT ?? 3290);
 const baseURL = externalBaseURL ?? `http://127.0.0.1:${port}`;
+/**
+ * The specs test a finished build. The dev server compiles each page when it is first opened, which with several
+ * specs at once takes longer than they wait. E2E_DEV=1 uses it all the same: to work on one spec without a build.
+ */
+const dev = process.env.E2E_DEV === "1";
+const serve = `-H 127.0.0.1 -p ${port}`;
 
 if (!externalBaseURL) {
   // `??=`: workers load this file again and must see the folders the first load made.
@@ -30,7 +36,6 @@ if (!externalBaseURL) {
 
 export default defineConfig({
   testDir: "./e2e",
-  // A cold Turbopack dev server compiles each route on first request; give that room before failing.
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
@@ -55,10 +60,10 @@ export default defineConfig({
   webServer: externalBaseURL
     ? undefined
     : {
-        command: `npx --no-install next dev -H 127.0.0.1 -p ${port}`,
+        command: dev ? `npx --no-install next dev ${serve}` : `npx --no-install next build && npx --no-install next start ${serve}`,
         url: baseURL,
         env: { GATHER_PORT: String(port) },
         reuseExistingServer: false,
-        timeout: 120_000,
+        timeout: dev ? 120_000 : 600_000,
       },
 });

@@ -109,7 +109,8 @@ test("a favorite and a resume point are shown on both pages, and can be exported
     await page.getByRole("button", { name: "Export…" }).click();
     const file = await (await download).path();
     await page.getByLabel("File to import").setInputFiles(file);
-    await expect(page.getByText("Everything in it was here already.")).toBeVisible();
+    // Another spec may have deleted its album since the export, which then comes back.
+    await expect(page.getByText(/^(Everything in it was here already|Added \d+ albums?, \d+ album posts?)\.$/)).toBeVisible();
     await page.getByLabel("File to import").setInputFiles({ name: "other.json", mimeType: "application/json", buffer: Buffer.from("{}") });
     await expect(page.getByText("That isn't a grabberX favorites and albums file.")).toBeVisible();
   });
@@ -174,7 +175,8 @@ test("an open account page shows added and removed files from a list of changes,
     await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
     const reloads: string[] = [];
     page.on("request", (request) => {
-      if (request.url().includes(`/library/${account}`) && !request.url().includes("/api/")) reloads.push(request.url());
+      // The Updates menu asks for its list with a POST to the page's address. A page is loaded with a GET.
+      if (request.method() === "GET" && request.url().includes(`/library/${account}`) && !request.url().includes("/api/")) reloads.push(request.url());
     });
 
     const changes = page.waitForResponse((response) => response.url().includes("/api/library/changes"));

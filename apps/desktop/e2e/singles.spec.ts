@@ -11,7 +11,7 @@ const LINKS = [
 /** An account made by a finished download of one link. */
 async function linkFolder(folder: string, account: string, file: string) {
   await makeAccount(folder, { [file]: await clip() });
-  const db = new DatabaseSync(mediaPath(folder, "archive.sqlite3"));
+  const db = new DatabaseSync(mediaPath(folder, "archive.sqlite3"), { timeout: 10_000 });
   db.exec("CREATE TABLE IF NOT EXISTS archive (entry TEXT PRIMARY KEY) WITHOUT ROWID");
   db.prepare("INSERT OR IGNORE INTO archive (entry) VALUES (?)").run(`page${folder}`);
   db.close();
