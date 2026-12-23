@@ -139,12 +139,21 @@ async function makeLibrary(media, ffmpeg) {
 }
 
 /** Sharing on, and two finished runs for History. */
-async function seedState(home, media, noGalleryDl) {
+async function seedState(home, media, noGalleryDl, favorites) {
   const runs = join(home, "runs");
   await mkdir(runs, { recursive: true });
   const write = (file, value) => writeFile(file, JSON.stringify(value, null, 2));
   await write(join(home, "settings.json"), { mediaRoot: media, galleryDlPath: noGalleryDl });
   await write(join(home, "mobile.json"), { enabled: true, autoOffAt: null });
+  if (favorites) {
+    const accounts = {};
+    for (const { name } of ACCOUNTS) {
+      const photos = (await readdir(join(media, name, "Image"))).filter((_, i) => i % 5 === 0);
+      const videos = await readdir(join(media, name, "Video")).catch(() => []);
+      accounts[name] = { favorites: [...photos, ...videos].map((file) => file.split("_")[0]), resume: {} };
+    }
+    await write(join(home, "gallery.json"), { baseline: Date.now(), accounts, albums: [] });
+  }
 
   // Resolved by load-app.mjs, which the suite imports first.
   const { createDefaultSpec } = await import("@grabberx/shared/lib/spec");
@@ -186,9 +195,11 @@ export class ThrowawayPc {
   /** Every request the phone has made, oldest first. */
   requests = [];
 
-  constructor(artifacts, log) {
+  /** `favorites`: every fifth photo and every video is one already. */
+  constructor(artifacts, log, { favorites = false } = {}) {
     this.artifacts = artifacts;
     this.log = log;
+    this.favorites = favorites;
   }
 
   async start() {
@@ -202,7 +213,7 @@ export class ThrowawayPc {
     this.log(`Making a throwaway library in ${this.root}`);
     const files = await makeLibrary(media, hasFfmpeg ? ffmpeg : null);
     const noGalleryDl = join(this.root, "no-gallery-dl.exe");
-    await seedState(this.home, media, noGalleryDl);
+    await seedState(this.home, media, noGalleryDl, this.favorites);
 
     const [port, gatewayPort, proxyPort] = await freePorts(3);
     Object.assign(this, { port, gatewayPort, proxyPort });

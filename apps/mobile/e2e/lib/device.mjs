@@ -18,7 +18,10 @@ const EMULATOR = join(SDK, "emulator", `emulator${EXE}`);
 
 const adbRaw = async (args, options = {}) => (await run(ADB, args, { maxBuffer: 64 * 1024 * 1024, timeout: 180_000, ...options })).stdout;
 
-/** The attached emulator, or one started from the AVD in E2E_AVD (default "gx"). E2E_SERIAL picks another device. */
+/**
+ * The attached emulator, or one started from the AVD in E2E_AVD (default "gx"). E2E_SERIAL picks another device, and
+ * E2E_GPU how the emulator draws: "host" uses the PC's graphics card, "swiftshader_indirect" none.
+ */
 export async function findOrStartDevice(log) {
   const attached = (await adbRaw(["devices"]))
     .split("\n")
@@ -37,7 +40,7 @@ export async function findOrStartDevice(log) {
   const avd = process.env.E2E_AVD ?? "gx";
   log(`Starting the ${avd} emulator`);
   const window = process.env.E2E_WINDOW ? [] : ["-no-window"];
-  const child = spawn(EMULATOR, ["-avd", avd, "-port", "5554", "-gpu", "host", "-no-snapshot-save", "-no-boot-anim", "-no-audio", ...window], {
+  const child = spawn(EMULATOR, ["-avd", avd, "-port", "5554", "-gpu", process.env.E2E_GPU ?? "host", "-no-snapshot-save", "-no-boot-anim", "-no-audio", ...window], {
     detached: true,
     stdio: "ignore",
   });

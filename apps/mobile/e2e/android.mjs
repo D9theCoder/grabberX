@@ -5,21 +5,17 @@
  * phone's requests, the PC server's output and report.json land in e2e/.artifacts.
  */
 import "./load-app.mjs";
-import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { findOrStartDevice, matching, PACKAGE, sleep } from "./lib/device.mjs";
-import { ACCOUNTS, ThrowawayPc } from "./lib/pc.mjs";
+import { matching, PACKAGE, sleep } from "./lib/device.mjs";
+import { ACCOUNTS } from "./lib/pc.mjs";
+import { ARTIFACTS as artifacts, card, cleanUp, cleanups, openSession, pair, startUnpaired, TILE } from "./lib/session.mjs";
 import { PictureSite } from "./lib/site.mjs";
 
 const sharp = createRequire(new URL("../../desktop/package.json", import.meta.url))("sharp");
-const artifacts = fileURLToPath(new URL(".artifacts/", import.meta.url));
-const apk = process.env.E2E_APK ?? fileURLToPath(new URL("../dist/grabberX-x86_64.apk", import.meta.url));
 
 const MONTH = /^(January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d$/;
-const TILE = /^(Photo|Video) \d+_\d+\./;
 const TABS = ["Library", "Favorites", "Download", "History"];
 
 const log = (message) => console.log(`  ${message}`);
@@ -40,19 +36,29 @@ const only = (process.env.E2E_ONLY ?? "")
   .filter(Boolean);
 const wanted = (name) => only.length === 0 || /^(Pairs with|No crashes)/.test(name) || only.some((part) => name.toLowerCase().includes(part));
 
+/** How often a test that failed is tried again: 0 here, 1 on GitHub, whose emulator is slower. The report names what passed only then. */
+const RETRIES = Number(process.env.E2E_RETRIES ?? 0);
+
 async function test(name, body) {
   if (!wanted(name)) return;
-  console.log(`\n▶ ${name}`);
   const started = Date.now();
-  try {
-    const detail = (await body()) ?? "";
-    results.push({ test: name, result: "PASS", seconds: Math.round((Date.now() - started) / 1000), detail });
-    console.log(`  ✓ ${detail}`);
-  } catch (error) {
-    results.push({ test: name, result: "FAIL", seconds: Math.round((Date.now() - started) / 1000), detail: error.message });
-    console.log(`  ✗ ${error.message}`);
-    await device.screenshot(join(artifacts, `failed-${results.length}.png`)).catch(() => {});
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  const problems = [];
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    console.log(`\n▶ ${name}${attempt > 0 ? " (again)" : ""}`);
+    try {
+      const detail = (await body()) ?? "";
+      const again = problems.length > 0 ? `On another try, after: ${problems.join("; ")}. ` : "";
+      results.push({ test: name, result: "PASS", seconds: seconds(), detail: `${again}${detail}` });
+      console.log(`  ✓ ${again}${detail}`);
+      return;
+    } catch (error) {
+      problems.push(error.message);
+      console.log(`  ✗ ${error.message}`);
+      await device.screenshot(join(artifacts, `failed-${results.length + 1}${attempt > 0 ? `-${attempt + 1}` : ""}.png`)).catch(() => {});
+    }
   }
+  results.push({ test: name, result: "FAIL", seconds: seconds(), detail: problems.at(-1) });
 }
 
 const shot = async (name) => {
@@ -76,7 +82,6 @@ const tilesOf = (nodes) => matching(nodes, TILE);
 /** Tiles wholly between the toolbar and the tab bar. */
 const clearTiles = (nodes) => tilesOf(nodes).filter((tile) => tile.top > device.height * 0.13 && tile.bottom < device.height * 0.86);
 const tabsShown = (nodes) => TABS.filter((label) => nodes.some((node) => node.desc === label && node.y > device.height * 0.85));
-const card = (account) => new RegExp(`^${account}, \\d+ files?$`);
 const coversOf = (nodes) => ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]).filter(Boolean);
 const photoTiles = async () => clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
 const assertAlive = async (pid, message = "The app crashed or restarted.") => assert((await device.pid()) === pid, message);
@@ -131,20 +136,8 @@ async function assertOwnPictures(png, tiles) {
 }
 
 async function pairs() {
-  await device.shell(`pm clear ${PACKAGE}`);
-  await device.launch();
-  await device.waitFor("Pairing link", 60_000);
-  const link = await pc.pairingLink();
-  // A busy emulator can take the tap before the field is ready for the keys.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    await device.tapOn("Pairing link");
-    await sleep(1500);
-    await device.type(link);
-    if (await device.waitFor(link, 8_000).catch(() => null)) break;
-  }
-  await device.shell("input keyevent 66");
-  await device.waitFor(card("aurora"), 60_000);
-  await sleep(2500);
+  await startUnpaired(device);
+  await pair(device, pc);
   const png = await shot("01-library");
   const covers = coversOf(await device.nodes());
   assert(covers.length === ACCOUNTS.length, "Not every account is in the library.");
@@ -1142,48 +1135,9 @@ async function noCrashes() {
   return "No crash, ANR or JavaScript error in logcat for the whole run";
 }
 
-const cleanups = [];
-async function cleanUp() {
-  for (const step of cleanups.splice(0).reverse()) await step().catch((error) => console.error(`Cleaning up: ${error.message}`));
-}
-process.once("SIGINT", () => void cleanUp().then(() => process.exit(130)));
-
-let setupFailed = false;
+let setupError = null;
 try {
-  await rm(artifacts, { recursive: true, force: true });
-  await mkdir(artifacts, { recursive: true });
-
-  device = await findOrStartDevice(log);
-  if (device.started) {
-    cleanups.push(async () => {
-      log("Shutting the emulator down");
-      await device.shutdown();
-    });
-  }
-  await device.ready();
-  log(`Device ${device.serial}, ${device.width}×${device.height}`);
-  if (existsSync(apk)) {
-    log(`Installing ${apk}`);
-    await device.adb("install", "-r", "-d", apk);
-  } else {
-    assert(
-      (await device.shell(`pm path ${PACKAGE} || true`)).includes("package:"),
-      `grabberX isn't installed and there is no APK at ${apk}. Build one: $env:GRABBERX_APK_ABI="x86_64"; npm run apk`,
-    );
-  }
-
-  pc = new ThrowawayPc(artifacts, log);
-  cleanups.push(async () => {
-    log("Stopping the throwaway PC");
-    await pc.stop();
-  });
-  await pc.start();
-  await device.adb("reverse", `tcp:${pc.proxyPort}`, `tcp:${pc.proxyPort}`);
-  cleanups.push(async () => {
-    await device.shell(`am force-stop ${PACKAGE}`);
-    await device.adb("reverse", "--remove", `tcp:${pc.proxyPort}`);
-  });
-  await device.clearLog();
+  ({ device, pc } = await openSession());
 
   await test("Pairs with the PC", pairs);
   assert(results[0].result === "PASS", "Nothing else can run without pairing.");
@@ -1207,7 +1161,7 @@ try {
   });
   await test("No crashes or ANRs", noCrashes);
 } catch (error) {
-  setupFailed = true;
+  setupError = error;
   console.error(`\n${error.stack}`);
 } finally {
   await cleanUp();
@@ -1220,8 +1174,8 @@ if (frameResults.length > 0) {
 if (latency) console.table([latency]);
 console.log("\nEnd to end");
 console.table(results);
-await writeFile(join(artifacts, "report.json"), JSON.stringify({ results, frames: frameResults, latency }, null, 2));
+await writeFile(join(artifacts, "report.json"), JSON.stringify({ results, frames: frameResults, latency, ...(setupError ? { error: setupError.message } : {}) }, null, 2));
 const failed = results.filter((r) => r.result === "FAIL").length;
-console.log(failed || setupFailed ? `${failed} of ${results.length} tests failed.` : `All ${results.length} tests passed.`);
+console.log(failed || setupError ? `${failed} of ${results.length} tests failed.` : `All ${results.length} tests passed.`);
 console.log(`Screenshots and logs: ${artifacts}`);
-process.exit(failed || setupFailed ? 1 : 0);
+process.exit(failed || setupError ? 1 : 0);
