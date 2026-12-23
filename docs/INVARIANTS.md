@@ -91,6 +91,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Many changes at once lose none | Tried | `state.property` |
 | Clearing History takes out every run but those the queue really has, and says how many it couldn't | Tried, on a disk that refuses | `history.property` |
 | A phone's run that was cleared stays out until it is there in full | Tried | `history.property` |
+| Runs another process works on stay in History as it saved them, and are read once | Tried | `history-lock.property` |
 | A delete from a phone says of each file once whether it is gone, and Undo brings back exactly those | Tried | `files.property` |
 | Clearing copies removes only what grabberX made | Tried | `files.property` |
 | The library, its archives, the keys and the records can't be cleared in Storage | Tried | `look.property` |

@@ -15,8 +15,8 @@ export async function listRunsLive(): Promise<Run[]> {
   const live = new Map(runQueue.list().map((run) => [run.id, run]));
   // A record that says "running" with nothing behind it would say so for good.
   if (runs.some((run) => isActiveStatus(run.status) && !live.has(run.id))) {
-    await runQueue.endLost();
-    runs = await listRuns();
+    // Another process's runs stay as they were read.
+    if (await runQueue.endLost()) runs = await listRuns();
   }
   return runs.map((run) => live.get(run.id) ?? run);
 }

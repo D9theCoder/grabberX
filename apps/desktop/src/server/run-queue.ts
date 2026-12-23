@@ -202,9 +202,10 @@ export class RunQueue {
       staggerMs: deps.staggerMs ?? WORKER_STAGGER_MS,
       tickMs: deps.tickMs ?? PROGRESS_TICK_MS,
     };
-    this.ready = this.markInterrupted().catch((error: unknown) => {
-      console.error("grabberX: could not clean up interrupted runs.", error);
-    });
+    this.ready = this.markInterrupted().then(
+      () => undefined,
+      (error: unknown) => console.error("grabberX: could not clean up interrupted runs.", error),
+    );
   }
 
   whenReady(): Promise<void> {
@@ -1055,17 +1056,18 @@ export class RunQueue {
 
   /**
    * Ends the records that say they are active while nothing here works on them: runs the app was closed on, or whose last
-   * record couldn't be saved. They would stay in the history for good. Another process may own them; then they are left.
+   * record couldn't be saved. They would stay in the history for good. Another process may own them; then they are left, and the
+   * answer is false.
    */
-  async endLost(): Promise<void> {
+  async endLost(): Promise<boolean> {
     await this.ready;
-    await this.markInterrupted();
+    return this.markInterrupted();
   }
 
-  private async markInterrupted(): Promise<void> {
-    if (!(await claimQueueLock())) return;
+  private async markInterrupted(): Promise<boolean> {
+    if (!(await claimQueueLock())) return false;
     const stale = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => isActiveStatus(run.status) && !this.isHere(run.id));
-    if (stale.length === 0) return;
+    if (stale.length === 0) return true;
     const settings = await this.deps.getSettings().catch(() => undefined);
     for (const { id } of stale) {
       // It may have ended, and its record been saved, since the list was read.
@@ -1077,6 +1079,7 @@ export class RunQueue {
       // Another download in the folder is still writing its own unfinished files.
       if (settings && !this.findActive(folderNameFor(run.spec))) await this.sweep(run, settings);
     }
+    return true;
   }
 }
 
