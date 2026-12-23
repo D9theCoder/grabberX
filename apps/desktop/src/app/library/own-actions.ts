@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { createOwnFolder, discardOwnFolder } from "@/server/own-files";
+import type { OwnFolderAnswer } from "@/server/own-files";
 
 /** Makes an empty folder in the library. Its files follow through `/api/library/files`. */
-export async function makeFolder(input: unknown): Promise<ActionResult<{ folder: string }>> {
+export async function makeFolder(input: unknown): Promise<OwnFolderAnswer> {
   return createOwnFolder(input);
 }
 

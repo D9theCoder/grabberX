@@ -3,6 +3,7 @@ import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { OWN_PART_BYTES } from "@grabberx/shared/lib/own-files";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import { writeArchiveFile } from "@/server/archive";
 import { createDriveKey } from "@/server/drive/keys";
@@ -12,7 +13,7 @@ import { listDevices, revokeAllDevices, setDevicePermission } from "@/server/mob
 import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
-import { jobSpec, listen, put, fileSandbox } from "@/test/kit";
+import { jobSpec, listen, put, putArchive, fileSandbox } from "@/test/kit";
 import { pcItem, pcStorageSchema } from "@grabberx/shared/lib/storage";
 import type { PcStorage } from "@grabberx/shared/lib/storage";
 
@@ -509,7 +510,7 @@ describe("phone actions on runs and history", () => {
     expect((await get("/m/api/access")).status).toBe(401);
     const cookie = await pairPhone();
     const access = async () => (await getJson("/m/api/access", cookie)).access;
-    const none = { canDownload: false, canFavorite: false, canManageRuns: false, canManageFiles: false, canChangeSettings: false, canUseDrive: false };
+    const none = { canDownload: false, canFavorite: false, canManageRuns: false, canManageFiles: false, canAddFiles: false, canChangeSettings: false, canUseDrive: false };
     expect(await access()).toEqual(none);
     // Beside the switches, so a phone from before it was there finds them as they always were.
     expect((await getJson("/m/api/access", cookie)).limits).toEqual({ transfers: 128, parallel: 128 });
@@ -888,6 +889,52 @@ describe("favorites from a phone", () => {
     expect(await favorites()).toEqual(["1800000001"]);
     expect((await favorite(cookie, { ...good, on: false })).status).toBe(200);
     expect(await favorites()).toEqual([]);
+    expect(upstreamHits).toBe(0);
+  });
+});
+
+describe("a phone that adds its own files", () => {
+  const data = "a picture of my own";
+  const part = (cookie: string, account: string, headers: Record<string, string> = {}, body: string | Uint8Array<ArrayBuffer> = data) =>
+    fetch(url(`/m/api/own/file?${new URLSearchParams({ account, name: "me.jpg", size: String(body.length), modified: "1700000000000", upload: "a1".repeat(16), offset: "0" })}`), {
+      method: "POST",
+      headers: { ...TLS, cookie, "content-type": "application/octet-stream", ...headers },
+      body,
+    });
+
+  it("makes a folder and fills it with that switch alone, and can't take back one it didn't make", async () => {
+    const cookie = await pairPhone();
+    expect((await part("", "own_phone")).status).toBe(401);
+    expect((await act(cookie, { action: "own.create", folder: "own_phone" })).status).toBe(403);
+    expect((await part(cookie, "own_phone")).status).toBe(403);
+    await grant("canAddFiles");
+    const made = await act(cookie, { action: "own.create", folder: "own_phone", linked: { site: "x", account: "@Own_Phone" } });
+    expect([made.status, await made.json()]).toEqual([200, { ok: true, folder: "own_phone" }]);
+    // Refused for the account, so the phone says it under that field; and for the folder.
+    const twice = await act(cookie, { action: "own.create", folder: "own_other", linked: { site: "url", account: "https://x.com/own_phone" } });
+    expect([twice.status, await twice.json()]).toEqual([409, { ok: false, field: "account", error: expect.stringContaining('"own_phone"') }]);
+    expect(await (await act(cookie, { action: "own.create", folder: "own_phone" })).json()).toEqual({ ok: false, error: expect.stringContaining("already exists") });
+
+    expect((await part(cookie, "own_phone", { origin: "http://evil.example" })).status).toBe(403);
+    expect((await part(cookie, "own_phone", { "content-type": "text/plain" })).status).toBe(400);
+    expect((await part(cookie, "own_phone", {}, new Uint8Array(OWN_PART_BYTES + 1)).catch(() => ({ status: 413 }))).status).toBe(413);
+    const saved = await part(cookie, "own_phone");
+    expect([saved.status, await saved.json()]).toEqual([200, { ok: true, done: true, added: true }]);
+    expect(await readdir(join(box.media, "own_phone", "Image"))).toEqual(["me.jpg"]);
+    expect((await part(cookie, "nowhere")).status).toBe(404);
+
+    // One with a file in it stays, and so does an account's that a phone never made.
+    expect((await act(cookie, { action: "own.discard", account: "own_phone" })).status).toBe(200);
+    expect(await readdir(join(box.media, "own_phone", "Image"))).toEqual(["me.jpg"]);
+    await putArchive(box.media, "empty_acct", []);
+    expect((await act(cookie, { action: "own.discard", account: "empty_acct" })).status).toBe(409);
+    expect(await readdir(join(box.media, "empty_acct"))).toEqual(["archive.sqlite3"]);
+    expect((await act(cookie, { action: "own.create", folder: "own_empty" })).status).toBe(200);
+    expect((await act(cookie, { action: "own.discard", account: "own_empty" })).status).toBe(200);
+    expect(await readdir(box.media)).not.toContain("own_empty");
+    // It deletes, renames and downloads nothing.
+    expect((await act(cookie, { action: "files.delete", account: "own_phone", paths: ["Image/me.jpg"] })).status).toBe(403);
+    expect((await act(cookie, { action: "account.delete", account: "own_phone" })).status).toBe(403);
     expect(upstreamHits).toBe(0);
   });
 });

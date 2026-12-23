@@ -1,22 +1,7 @@
 import { linkUrl } from "@grabberx/shared/lib/links";
+import type { TypedAccount } from "@grabberx/shared/lib/own-files";
 import { findSharedLink, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
-import { followLink, validateAccount } from "@grabberx/shared/lib/sites";
-import type { SiteId } from "@grabberx/shared/lib/spec";
-
-export interface TypedAccount {
-  site: SiteId;
-  account: string;
-}
-
-/** What the account field holds after `raw` was typed or pasted over `before`. A pasted link brings its own site. */
-export function typedAccount(site: SiteId, before: string, raw: string): TypedAccount {
-  // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
-  const followed = raw.length - before.length > 1 ? followLink(site, raw) : null;
-  if (followed) return followed;
-  const parsed = site !== "url" && /[/.]/.test(raw) ? validateAccount(site, raw) : null;
-  return { site, account: parsed?.ok ? parsed.account : raw };
-}
 
 /** Longer than this it is a page of text that happens to hold a link. */
 const TEXT_MAX = 4000;

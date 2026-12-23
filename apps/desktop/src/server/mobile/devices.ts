@@ -8,12 +8,13 @@ import { gatherHome, writeAtomic } from "@/server/store";
 /**
  * What a paired phone may change on the PC, each off until turned on for that phone in Settings:
  * `canManageRuns` stops or cancels any run, clears the queue, and deletes or clears run history; `canManageFiles`
- * moves files to the PC's Recycle Bin and renames account folders; `canChangeSettings` changes the settings a phone
+ * moves files to the PC's Recycle Bin and renames account folders; `canAddFiles` makes folders and copies the phone's
+ * own photos and videos into the library (ADR-45), and deletes nothing; `canChangeSettings` changes the settings a phone
  * may change (`phoneSettingsPatchSchema`), the schedule and offline sync.
  *
  * `canUseDrive` changes nothing here, but sends the phone the Google sign-in and the Drive encryption keys (ADR-37).
  */
-export const DEVICE_PERMISSIONS = ["canDownload", "canFavorite", "canManageRuns", "canManageFiles", "canChangeSettings", "canUseDrive"] as const;
+export const DEVICE_PERMISSIONS = ["canDownload", "canFavorite", "canManageRuns", "canManageFiles", "canAddFiles", "canChangeSettings", "canUseDrive"] as const;
 export type DevicePermission = (typeof DEVICE_PERMISSIONS)[number];
 export type DeviceAccess = Record<DevicePermission, boolean>;
 

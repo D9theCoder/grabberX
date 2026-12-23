@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
-import { accountOfLink, linkIn, typedAccount } from "@/lib/account-input";
+import { typedAccount } from "@grabberx/shared/lib/own-files";
+import { accountOfLink, linkIn } from "@/lib/account-input";
 import { jumpMatches } from "@/lib/quick-jump";
 
 const handle = fc.stringMatching(/^[a-z][a-z0-9_]{3,14}$/).filter((name) => !["home", "search", "explore", "share", "intent", "settings", "messages", "notifications", "about", "login", "signup", "compose", "jobs", "download"].includes(name));

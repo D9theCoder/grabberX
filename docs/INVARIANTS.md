@@ -78,6 +78,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A pairing code works once, within five minutes, whatever others guess meanwhile, and guesses are few | Tried | `phones.property` |
 | All that is kept of an account, also Drive's lists with Drive off and what a check found, goes along when its folder is renamed and comes back when a delete is undone | Tried | `state.property` |
 | An added file arrives whole, once, under a name the gallery shows, with a date a camera could have saved, and changes no archive | Tried | `own-files.property` |
+| Over a connection that comes and goes an added file arrives once and whole, and Stop, a refusal or a PC that stays away leaves no half of one | Tried | `own-files.property` (the PC, and the phone) |
+| Away from the PC, with its switch off or with an older PC a phone adds nothing and says which it is | Tried | `own-files.property` (the phone) |
 | An account is linked to one folder only, however it is written | Tried | `own-files.property` |
 | A folder of the user's own is never updated, and a linked one reads its whole account first | Tried | `own-files.property` |
 | An album holds each post once under a name of its own and keeps their order | Tried | `state.property` |

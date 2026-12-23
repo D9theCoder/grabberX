@@ -10,12 +10,13 @@ import { Button } from "@/components/ui/button";
 import { DialogActions, LookDialog } from "@/components/ui/look-dialog";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
-import { typedAccount } from "@/lib/account-input";
-import type { TypedAccount } from "@/lib/account-input";
-import { addedMessage, addFiles } from "@/lib/own-upload";
-import type { AddProgress, AddResult } from "@/lib/own-upload";
+import { copyFiles } from "@/lib/copy-files";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { FOLDER_PATTERN, validateAccount } from "@grabberx/shared/lib/sites";
+import { ownFolderProblem, typedAccount } from "@grabberx/shared/lib/own-files";
+import type { TypedAccount } from "@grabberx/shared/lib/own-files";
+import { addedMessage } from "@grabberx/shared/lib/own-upload";
+import type { AddProgress, AddResult } from "@grabberx/shared/lib/own-upload";
+import { validateAccount } from "@grabberx/shared/lib/sites";
 
 interface Said {
   tone: "info" | "danger";
@@ -63,7 +64,7 @@ function useCopying(onBusy: (busy: boolean) => void) {
       onBusy(true);
       setProgress({ done: 0, total: files.length, fraction: 0 });
       try {
-        return await addFiles(folder, files, controller.signal, setProgress);
+        return await copyFiles(folder, files, controller.signal, setProgress);
       } finally {
         setProgress(null);
         onBusy(false);
@@ -79,19 +80,22 @@ function NewFolderForm({ onBusy, onClose, onDone }: { onBusy: (busy: boolean) =>
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The PC won't link this account; said under its field until it changes. */
+  const [refused, setRefused] = useState<string | null>(null);
   const copying = useCopying(onBusy);
 
   const folder = name.trim();
-  const nameError = folder && (!FOLDER_PATTERN.test(folder) || folder.endsWith(".")) ? "Use 1–64 letters, numbers, dots, dashes or _." : undefined;
+  const nameError = ownFolderProblem(folder) ?? undefined;
   const checked = linked && account.account.trim() ? validateAccount(account.site, account.account) : null;
   const ready = folder !== "" && !nameError && files.length > 0 && (!linked || checked?.ok === true);
 
   async function save() {
     setSaving(true);
     setError(null);
+    setRefused(null);
     try {
       const made = await makeFolder({ folder, ...(linked ? { linked: account } : {}) });
-      if (!made.ok) return setError(made.error);
+      if (!made.ok) return "field" in made ? setRefused(made.error) : setError(made.error);
       const result = await copying.copy(made.data.folder, files);
       if (result.added === 0) {
         await discardFolder(made.data.folder);
@@ -130,9 +134,15 @@ function NewFolderForm({ onBusy, onClose, onDone }: { onBusy: (busy: boolean) =>
               site={account.site}
               value={account.account}
               accounts={[]}
-              error={checked && !checked.ok ? checked.message : undefined}
-              onSite={(site) => setAccount((current) => ({ ...current, site }))}
-              onInput={(raw) => setAccount((current) => typedAccount(current.site, current.account, raw))}
+              error={checked && !checked.ok ? checked.message : (refused ?? undefined)}
+              onSite={(site) => {
+                setRefused(null);
+                setAccount((current) => ({ ...current, site }));
+              }}
+              onInput={(raw) => {
+                setRefused(null);
+                setAccount((current) => typedAccount(current.site, current.account, raw));
+              }}
               onPick={() => undefined}
             />
           </fieldset>

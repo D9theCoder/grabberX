@@ -314,7 +314,8 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   is decided only by `mayBeSingle`. It has no account, so it is never updated: ask `holdsNoAccount` (`apps/desktop/src/lib/update-spec.ts`), which also
   knows the user's own folders.
 - **The user's own files** (`server/own-files.ts`, ADR-45; read it first) are never written to the archive, or an update could miss posts. A folder without an
-  account is marked `own` in `gallery.json`; compare accounts only with `accountIdentity`. `/api/library/files` is not for phones.
+  account is marked `own` in `gallery.json`; compare accounts only with `accountIdentity`. `/api/library/files` is not for phones, which have `POST /m/api/own/file` and the
+  `own.*` actions behind "Can add folders and files"; both apps send with `packages/shared/src/lib/own-upload.ts`.
 - The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
   is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
   keeps the recorded layout.
@@ -443,7 +444,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `prepareRunSpec` (`apps/desktop/src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
   never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Download form's account
   hint. The only POSTs the gateway accepts are the ones in `classifyRoute`: pair, logout, download start and stop,
-  favorites, `/m/api/act`, `/m/api/drive/access`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
+  favorites, `/m/api/act`, `/m/api/own/file`, the three under `/m/api/phone/`, `/m/api/drive/access`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
   proxying strips cookies/origin.
 - A phone that downloads by itself (ADR-36, read it first) uses `/m/api/phone/accounts`, `archive`, `lease`, `run` and `file`
   (`server/phone-sync.ts`, `server/phone-hold.ts`); the three writes need `canDownload`. Keep the order in `Sync.kt`: the run as

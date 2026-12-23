@@ -16,7 +16,8 @@ import { SettingsIcon } from "../ui/icons";
 import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { askKeep } from "./keep-sheet";
-import { KeepRows, RenameFolderSheet } from "./menus";
+import { AddFilesRow, KeepRows, RenameFolderSheet } from "./menus";
+import { askAddFiles } from "./own-files-sheet";
 import { SplitRow, useSplitFolder } from "./split-sheet";
 import { useDeleteFolder } from "./use-delete-folder";
 
@@ -136,6 +137,7 @@ export function useAccountMenu(
               hint={whyNot(pc.away, access, "canChangeSettings")}
               onPress={choose(() => void setPaused(acting.folder, !paused))}
             />
+            <AddFilesRow busy={pc.busy !== null} updating={runs.has(acting.folder)} onPress={choose(() => askAddFiles(acting.folder, pc.say))} />
             <SplitRow sites={mixedOf(acting.folder)} busy={pc.busy !== null || runs.has(acting.folder)} onPress={choose(() => splitting.ask(acting.folder))} />
             <SheetRow
               label="Rename…"

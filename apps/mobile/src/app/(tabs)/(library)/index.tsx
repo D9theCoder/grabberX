@@ -13,6 +13,7 @@ import { counted } from "../../../core/look";
 import { accountView, albumCards, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
+import { whyNotAdd } from "../../../core/own-files";
 import { updatedAllMessage, updatedHereMessage } from "../../../core/runs";
 import { phoneDownloadsAvailable } from "../../../../modules/phone-downloads";
 import { updateOnPhone } from "../../../state/phone";
@@ -25,6 +26,7 @@ import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
 import { UpdatesButton } from "../../../gallery/updates-button";
+import { askNewFolder } from "../../../gallery/own-files-sheet";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
 import { thumbOf } from "../../../gallery/thumb";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
@@ -33,7 +35,7 @@ import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
-import { TextButton } from "../../../ui/controls";
+import { SecondaryButton, TextButton } from "../../../ui/controls";
 import { mayOpen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
@@ -43,7 +45,7 @@ import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { tick } from "../../../ui/menu-finger";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
-import { type, useColors, useShape } from "../../../ui/theme";
+import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
 const cardKey = (card: AlbumCard) => card.folder;
@@ -57,7 +59,7 @@ const VIEWS = [
 ];
 
 export default function LibraryScreen() {
-  const { listing, offline, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
+  const { access, listing, offline, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
   const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
@@ -250,7 +252,17 @@ export default function LibraryScreen() {
         <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
       </View>
     ) : listing && !problem ? (
-      <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
+      <View style={styles.first}>
+        <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
+        <SecondaryButton
+          label="New folder"
+          onPress={() => {
+            const why = whyNotAdd(false, access);
+            if (why) pc.say(why, true);
+            else askNewFolder(pc.say);
+          }}
+        />
+      </View>
     ) : null;
 
   return (
@@ -310,7 +322,7 @@ export default function LibraryScreen() {
           </GestureDetector>
         )}
       </View>
-      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} />
+      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onNewFolder={() => askNewFolder(pc.say)} />
       {list ? null : accountMenu.sheets}
     </Screen>
   );
@@ -320,4 +332,5 @@ const styles = StyleSheet.create({
   titleBlock: { paddingHorizontal: 7 },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },
+  first: { alignItems: "flex-start", gap: space.medium },
 });

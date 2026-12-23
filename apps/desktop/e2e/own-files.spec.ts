@@ -93,7 +93,7 @@ test("links a folder to an account, once, with the site a pasted link names", as
     dialog = await openForm(page);
     await fill(ids[1]!, "instagram.com/E2E.Own.Person");
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(dialog.getByRole("alert")).toContainText(`already in your library, in "${ids[0]}"`);
+    await expect(dialog.getByRole("combobox", { name: "Account" })).toHaveAccessibleDescription(new RegExp(`already in your library, in "${ids[0]}"`));
     expect(await exists(ids[1]!)).toBe(false);
     // Nothing typed is lost.
     await expect(dialog.getByLabel("Folder name")).toHaveValue(ids[1]!);

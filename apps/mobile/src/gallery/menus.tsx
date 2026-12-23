@@ -1,10 +1,12 @@
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
+import { whyNotAdd } from "../core/own-files";
 import { whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { useLibrary } from "../state/library-context";
 import {
+  AddFilesIcon,
   AllFilesIcon,
   BinIcon,
   ByNameIcon,
@@ -13,6 +15,7 @@ import {
   CopiesIcon,
   EraseIcon,
   KeepIcon,
+  NewFolderIcon,
   PauseBarsIcon,
   RecentIcon,
   ReloadIcon,
@@ -39,6 +42,13 @@ export function KeepRows({ kept, empty, onKeep, onLetGo }: { kept: boolean; empt
   );
 }
 
+/** Adding photos and videos of the phone's own to an account's folder on the PC. */
+export function AddFilesRow({ busy, updating, onPress }: { busy: boolean; updating: boolean; onPress: () => void }) {
+  const { access, problem } = useLibrary();
+  const why = whyNotAdd(problem?.kind === "unreachable", access) ?? (updating ? "It has to wait for the download in this folder." : null);
+  return <SheetRow label="Add files…" icon={AddFilesIcon} disabled={busy || why !== null} hint={why} onPress={onPress} />;
+}
+
 /** What an album does less often; what is used often is on the album itself. */
 export function AccountMenu({
   open,
@@ -58,6 +68,7 @@ export function AccountMenu({
   onRename,
   onDelete,
   onLimits,
+  onAddFiles,
   updateBlocked,
   updating,
 }: {
@@ -83,6 +94,7 @@ export function AccountMenu({
   onDelete: () => void;
   /** Opens Update with limits. */
   onLimits: () => void;
+  onAddFiles: () => void;
   /** Why this phone can't update the account now, if it can't. */
   updateBlocked: string | null;
   /** The account is updating already. */
@@ -108,6 +120,7 @@ export function AccountMenu({
         hint={whyNot(away, access, "canChangeSettings")}
         onPress={choose(() => onPause(!paused))}
       />
+      <AddFilesRow busy={busy} updating={updating} onPress={choose(onAddFiles)} />
       <SplitRow sites={mixed} busy={busy || updating} onPress={choose(onSplit)} />
       <SheetRow
         label="Rename folder"
@@ -151,11 +164,13 @@ export function LibraryMenu({
   onClose,
   busy,
   onUpdateAll,
+  onNewFolder,
 }: {
   open: boolean;
   onClose: () => void;
   busy: boolean;
   onUpdateAll: () => void;
+  onNewFolder: () => void;
 }) {
   const { prefs, setSort, access, problem, listing } = useLibrary();
   const list = prefs.view === "list";
@@ -164,6 +179,7 @@ export function LibraryMenu({
   const away = problem?.kind === "unreachable";
   const here = away && phoneDownloadsAvailable;
   const blocked = whyNot(away, access, "canDownload");
+  const noFolder = whyNotAdd(away, access);
   const choose = afterClosing(onClose);
 
   return (
@@ -186,6 +202,7 @@ export function LibraryMenu({
         hint={here ? "On this phone, as your PC can't be reached." : blocked}
         onPress={choose(onUpdateAll)}
       />
+      <SheetRow label="New folder…" icon={NewFolderIcon} disabled={busy || noFolder !== null} hint={noFolder} onPress={choose(onNewFolder)} />
       <SheetRow
         label="Duplicates"
         icon={CopiesIcon}

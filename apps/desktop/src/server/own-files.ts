@@ -7,12 +7,13 @@ import { z } from "zod";
 import { WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import type { OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
+import { accountIdentity, accountName, OWN_PART_BYTES, ownFileName, ownFileTime } from "@grabberx/shared/lib/own-files";
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { folderNameFor, followLink, validateAccount } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
-import { accountIdentity, accountName, OWN_PART_BYTES, ownFileName, ownFileTime } from "@/lib/own-files";
 import { folderKey } from "@/lib/update-spec";
 import { removeEmptiedFolder } from "@/server/account-removal";
 import { invalidateArchiveCache, writeArchiveFile } from "@/server/archive";
@@ -43,6 +44,9 @@ const folderSchema = z.strictObject({
   linked: z.strictObject({ site: z.enum(SITE_IDS), account: z.string().trim().max(2048) }).optional(),
 });
 
+/** `field`: the account is why, and not the folder. */
+export type OwnFolderAnswer = ActionResult<{ folder: string }> | { ok: false; error: string; field: "account" };
+
 /** Whose folder it will be, or why it can't be. */
 async function sourceOf(linked: { site: AccountSource["site"]; account: string }): Promise<ActionResult<AccountSource>> {
   const { site, account: raw } = followLink(linked.site, linked.account) ?? linked;
@@ -64,7 +68,7 @@ async function sourceOf(linked: { site: AccountSource["site"]; account: string }
   return { ok: true, data: source };
 }
 
-export async function createOwnFolder(input: unknown): Promise<ActionResult<{ folder: string }>> {
+export async function createOwnFolder(input: unknown): Promise<OwnFolderAnswer> {
   const parsed = folderSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "That folder couldn't be made." };
   const { folder, linked } = parsed.data;
@@ -81,7 +85,7 @@ export async function createOwnFolder(input: unknown): Promise<ActionResult<{ fo
     if ((await lstat(dir).catch(() => null)) || runQueue.findActive(folder)) return exists;
     if ((await listAccounts()).some((entry) => folderKey(entry.folder) === folderKey(folder))) return exists;
     const source = linked ? await sourceOf(linked) : undefined;
-    if (source && !source.ok) return source;
+    if (source && !source.ok) return { ...source, field: "account" };
 
     await mkdir(dir);
     try {
@@ -129,7 +133,6 @@ const partSchema = z.object({
   offset: digits(64 * 1024 ** 3),
 });
 
-export type OwnFileAnswer = { ok: true; done: false; have: number } | { ok: true; done: true; added: boolean } | { ok: false; status: number; error: string };
 const refuse = (status: number, error: string): OwnFileAnswer => ({ ok: false, status, error });
 
 const partOf = (dir: string, upload: string) => join(dir, WORKER_PARTS_DIR, `own-${upload}.part`);
@@ -159,6 +162,16 @@ async function isHere(dir: string, part: string, size: number): Promise<boolean>
   const wanted = await sha256Of(part);
   for (const path of alike) if ((await sha256Of(path).catch(() => null)) === wanted) return true;
   return false;
+}
+
+/** Files that arrived whole, by folder and transfer. The last answer can get lost, and the sender then asks again. */
+const arrived = new Map<string, boolean>();
+const ARRIVED_KEPT = 500;
+
+function remember(transfer: string, added: boolean): OwnFileAnswer {
+  arrived.set(transfer, added);
+  if (arrived.size > ARRIVED_KEPT) arrived.delete(arrived.keys().next().value!);
+  return { ok: true, done: true, added };
 }
 
 type LayoutKind = Awaited<ReturnType<typeof resolveFolderLayout>>["kind"];
@@ -201,13 +214,16 @@ export async function receiveOwnFile(query: URLSearchParams, body: Uint8Array): 
   if (name === null || size === 0) return refuse(400, "That isn't a photo or video grabberX can show.");
   if (body.length > OWN_PART_BYTES || offset + body.length > size) return refuse(413, "That part was too large.");
   if (!isValidFolderName(account) || isReserved(account)) return refuse(404, "That folder isn't in the library.");
+  const transfer = `${folderKey(account)}/${upload}`;
+  const before = arrived.get(transfer);
+  if (before !== undefined) return { ok: true, done: true, added: before };
   await runQueue.whenReady();
   // Stopping a download clears its unfinished files, and these would go with them.
   if (runQueue.findActive(account)) return refuse(409, `${account} is downloading. Add your files when it has finished.`);
   const { mediaRoot, minFreeGB } = await getSettings();
   const dir = resolveAccountDir(mediaRoot, account);
   const release = claimForPhone(account);
-  if (!release) return refuse(409, `${account} is busy. Try again in a moment.`);
+  if (!release) return { ok: false, status: 409, error: `${account} is busy. Try again in a moment.`, busy: true };
   const part = partOf(dir, upload);
   try {
     if (!(await lstat(join(dir, "archive.sqlite3")).catch(() => null))?.isFile()) return refuse(404, "That folder isn't in the library.");
@@ -230,7 +246,7 @@ export async function receiveOwnFile(query: URLSearchParams, body: Uint8Array): 
 
     if (await isHere(dir, part, size)) {
       await unlink(part);
-      return { ok: true, done: true, added: false };
+      return remember(transfer, false);
     }
     // Read under its real extension, which says what kind of file it is.
     const ready = `${part.slice(0, -".part".length)}${extname(name)}`;
@@ -248,7 +264,7 @@ export async function receiveOwnFile(query: URLSearchParams, body: Uint8Array): 
     invalidateMediaPathCache();
     invalidateAccountStats(account);
     folderChanged(dir);
-    return { ok: true, done: true, added: true };
+    return remember(transfer, true);
   } catch (error) {
     if (error instanceof MediaPathError) return refuse(error.status, error.message);
     console.error(`grabberX: could not add a file to ${account}.`, error);

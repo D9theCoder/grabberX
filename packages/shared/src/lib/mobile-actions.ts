@@ -8,15 +8,19 @@ import { PC_CLEARABLE, PC_LIMITED } from "./storage";
 import { updateLimitSchema } from "./update-limits";
 
 /** The switches in Settings → Phones; mirrors `DevicePermission` on the server. `canUseDrive` is no phone write's. */
-export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings" | "canUseDrive";
-/** `limits` is how much the PC takes from this phone at once. A PC that can't be reached, or from before it said, leaves it out. */
-export type PhoneAccess = Record<PhonePermission, boolean> & { limits?: PcLimits };
+export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canAddFiles" | "canChangeSettings" | "canUseDrive";
+/**
+ * `limits` is how much the PC takes from this phone at once. A PC that can't be reached, or from before it said, leaves it out.
+ * `tooOldToAdd`: the PC is from before it took files from a phone, so there is no switch to turn on there.
+ */
+export type PhoneAccess = Record<PhonePermission, boolean> & { limits?: PcLimits; tooOldToAdd?: boolean };
 
 export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
   canDownload: "Can start downloads",
   canFavorite: "Can change favorites",
   canManageRuns: "Can manage runs and history",
   canManageFiles: "Can delete and rename",
+  canAddFiles: "Can add folders and files",
   canChangeSettings: "Can change settings",
   canUseDrive: "Can view Google Drive away from the PC",
 };
@@ -34,6 +38,8 @@ export const PHONE_ACT_BODY_BYTES = 16 * 1024;
 
 const runId = z.string().trim().min(1, "Choose a run.").max(160, "That run doesn't exist.");
 const folder = z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.");
+/** One transfer of a file, as the phone names it. */
+const uploadId = z.string().regex(/^[0-9a-f]{32}$/, "That file isn't being sent.");
 const smoothId = z.string().regex(SMOOTH_ID, "That video isn't listed.");
 
 /**
@@ -74,6 +80,17 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("account.delete"), account: folder }),
   z.strictObject({ action: z.literal("account.restore"), account: folder }),
   z.strictObject({ action: z.literal("account.pause"), account: folder, paused: z.boolean() }),
+  // A folder for photos and videos of the phone's own, with or without an account behind it (ADR-45). The PC checks the
+  // name and the account as it does for its own New folder. Its files follow through `POST /m/api/own/file`.
+  z.strictObject({
+    action: z.literal("own.create"),
+    folder: z.string().max(200),
+    linked: z.strictObject({ site: z.enum(SITE_IDS), account: z.string().max(2048) }).optional(),
+  }),
+  // Takes back a folder a phone just made, when none of its files arrived.
+  z.strictObject({ action: z.literal("own.discard"), account: folder }),
+  // The half of a file whose sending was stopped.
+  z.strictObject({ action: z.literal("own.drop"), account: folder, upload: uploadId }),
   // Looks for new posts without downloading them, as Check for updates does on the PC.
   z.strictObject({ action: z.literal("updates.check") }),
   // Only the accounts the last check couldn't answer for. An older PC refuses it.
@@ -133,6 +150,9 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "account.delete": "canManageFiles",
   "account.restore": "canManageFiles",
   "account.pause": "canChangeSettings",
+  "own.create": "canAddFiles",
+  "own.discard": "canAddFiles",
+  "own.drop": "canAddFiles",
   "updates.check": "canDownload",
   "updates.recheck": "canDownload",
   "updates.stopCheck": "canDownload",
@@ -174,9 +194,14 @@ export type PhoneActionResult =
       /** `files.restore`: the paths that came back from the Recycle Bin. */
       restored?: string[];
       failed?: string[];
-      /** `account.rename`: the folder's new name. `account.delete` and `account.restore`: the folder. */
+      /** `own.create`: the new folder. `account.rename`: the folder's new name. `account.delete` and `account.restore`: the folder. */
       folder?: string;
       /** `account.split`: what went where. */
       split?: SplitResult;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** `own.create`: the account is why, so the reason belongs under its field. */
+      field?: "account";
+    };

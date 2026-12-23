@@ -41,6 +41,7 @@ const PERMISSIONS: ReadonlyArray<{ key: DevicePermission; label: string; hint: s
   { key: "canFavorite", label: "Can change favorites", hint: "Add and remove favorites in your library." },
   { key: "canManageRuns", label: "Can manage runs and history", hint: "Stop or cancel any run, clear the queue, and delete runs from History." },
   { key: "canManageFiles", label: "Can delete and rename", hint: "Move files to the Recycle Bin on this PC and rename account folders." },
+  { key: "canAddFiles", label: "Can add folders and files", hint: "Make folders and copy photos and videos from the phone into your library." },
   {
     key: "canChangeSettings",
     label: "Can change settings",

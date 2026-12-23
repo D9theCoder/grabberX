@@ -48,6 +48,9 @@ const FIELDS: { [Name in PhoneAction["action"]]: Omit<Extract<PhoneAction, { act
   "account.delete": { account: "alice" },
   "account.restore": { account: "alice" },
   "account.pause": { account: "alice", paused: true },
+  "own.create": { folder: "holiday" },
+  "own.discard": { account: "alice" },
+  "own.drop": { account: "alice", upload: "a".repeat(32) },
   "updates.check": {},
   "updates.recheck": {},
   "updates.stopCheck": {},
@@ -86,6 +89,7 @@ const WRITES: Write[] = [
   { path: "/m/api/phone/lease", body: { site: "x", state: "going" }, needs: ["canDownload"] },
   { path: "/m/api/phone/run", body: {}, needs: ["canDownload"] },
   { path: "/m/api/phone/file?account=alice&path=Image%2F2_1.jpg", body: {}, needs: ["canDownload"], type: "application/octet-stream" },
+  { path: `/m/api/own/file?account=alice&name=a.jpg&size=2&modified=0&offset=0&upload=${"a".repeat(32)}`, body: {}, needs: ["canAddFiles"], type: "application/octet-stream" },
 ];
 const READS = [
   "/m/api/access", "/m/api/history", `/m/api/history/${runId}`, "/m/api/settings", "/m/api/storage", "/m/api/account", "/m/api/post?account=alice&path=Image%2F1_1.jpg",

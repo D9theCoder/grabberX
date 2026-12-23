@@ -1,9 +1,10 @@
-import { mediaKindOf } from "@grabberx/shared/lib/media-types";
-import { siteDef, followLink } from "@grabberx/shared/lib/sites";
-import { linkUrl } from "@grabberx/shared/lib/links";
-import type { AccountSource } from "@grabberx/shared/lib/gallery";
+import { mediaKindOf } from "./media-types";
+import { FOLDER_PATTERN, followLink, siteDef, validateAccount } from "./sites";
+import { linkUrl } from "./links";
+import type { AccountSource } from "./gallery";
+import type { SiteId } from "./spec";
 
-/** Files of the user's own, put into the library by hand (ADR-45). */
+/** Files of the user's own, put into the library by hand on the PC or from a phone (ADR-45). */
 
 /** The most one request carries: Next keeps at most 10 MB of a body, and a bigger file comes in parts. */
 export const OWN_PART_BYTES = 8 * 1024 * 1024;
@@ -44,6 +45,26 @@ export function accountIdentity({ site, account = "" }: AccountSource): string {
   const url = linkUrl(account);
   if (!url) return `url:${account.toLowerCase()}`;
   return `url:${url.hostname.toLowerCase().replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "").toLowerCase()}${url.search}`;
+}
+
+/** Why a new folder can't have this name, while it is typed. The PC says the rest: whether it is taken or the app's own. */
+export function ownFolderProblem(name: string): string | null {
+  const folder = name.trim();
+  return folder !== "" && (!FOLDER_PATTERN.test(folder) || folder.endsWith(".")) ? "Use 1–64 letters, numbers, dots, dashes or _." : null;
+}
+
+export interface TypedAccount {
+  site: SiteId;
+  account: string;
+}
+
+/** What an account field holds after `raw` was typed or pasted over `before`. A pasted link brings its own site. */
+export function typedAccount(site: SiteId, before: string, raw: string): TypedAccount {
+  // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
+  const followed = raw.length - before.length > 1 ? followLink(site, raw) : null;
+  if (followed) return followed;
+  const parsed = site !== "url" && /[/.]/.test(raw) ? validateAccount(site, raw) : null;
+  return { site, account: parsed?.ok ? parsed.account : raw };
 }
 
 /** An account as the messages call it: "@alice on X", or its address. */

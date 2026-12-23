@@ -911,6 +911,8 @@ which on many made-up inputs, with the bug each one would have caught.
   allows only `cookies`, `defaultMedia`, `historyRetention`, `concurrency` and `schedule`; the values go through the
   desktop's own settings schema. `galleryDlPath` and `mediaRoot` pick a program and a folder on the PC, so a phone can
   never set them, even with the switch on; `defaultLayout` and `closeToTray` belong to the desktop window.
+- **Files of the phone's own:** `canAddFiles` ("Can add folders and files") covers `own.create`, `own.discard`, `own.drop` and `POST /m/api/own/file` (ADR-45).
+  It is a switch of its own because it fills the PC's drive and deletes nothing.
 - **Folder names:** an account folder named like a phone page opens at `/m?account=<name>` (`albumHref` in
   `src/lib/phone-routes.ts`), so `/m/history` and the other phone pages no longer hide an account.
 
@@ -1699,6 +1701,13 @@ which on many made-up inputs, with the bug each one would have caught.
   the video's `mvhd`, else takes the time the browser gives, and sets it as the file's modified time.
 - **Way in:** `POST /api/library/files` takes one file in parts of 8 MB (Next cuts a longer body at 10 MB), kept as `own-<id>.part` in the workers' part folder
   and renamed when whole. The hash is compared only with files of the same size. A folder with a download can't take files, because Stop deletes
-  unfinished files. The gateway doesn't forward the route: a phone can't add files.
+  unfinished files. The last answer can get lost, so the PC remembers which transfers ended and says so again. The gateway doesn't forward the route.
+- **From a phone:** the gateway has a route of its own, `POST /m/api/own/file`, which takes the same parts behind the switch `canAddFiles` and calls the same
+  `receiveOwnFile`. The folder is made with the action `own.create` and taken back with `own.discard`, which refuses any folder a phone didn't make since the
+  app started. Both apps send with one loop (`packages/shared/src/lib/own-upload.ts`): after a cut it asks what the PC has and goes on from there.
+  The phone sends 2 MB at a time, so a slow line loses little, waits up to ten minutes for a PC that went away, and keeps nothing to send later.
+- **The phone's picker** is `expo-document-picker` (Android's file picker). Android's photo picker, and `expo-image-picker` with it, gives a made-up name and no
+  date, and copies each video into the app first. It needs no permission. Parts are read through the file's `content://` address with
+  `expo-file-system`; a file that another app keeps in the cloud may not allow that, and is then passed over with the reason.
 - **Undone:** a folder that was made for files of which none arrived is taken back with `removeEmptiedFolder`.
-- **Revisit if:** a phone should add its own photos, or an added file should be matched to its post.
+- **Revisit if:** files should wait on the phone for a PC that is away, or an added file should be matched to its post.

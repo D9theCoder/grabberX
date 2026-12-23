@@ -18,6 +18,7 @@ import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile
 import { KIND_TO_MEDIA, remoteDownloadRequestSchema, remoteStopRequestSchema, summarizeMobileRun } from "@grabberx/shared/lib/mobile-downloads";
 import { KEPT_COPY_HEADER, OFFLINE_QUALITIES, offlinePresetId } from "@grabberx/shared/lib/offline";
 import type { KeptCopyState } from "@grabberx/shared/lib/offline";
+import { OWN_PART_BYTES } from "@grabberx/shared/lib/own-files";
 import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { endMessage } from "@grabberx/shared/lib/run-copy";
@@ -74,6 +75,7 @@ import { getCopyMaker } from "@/server/offline/copy-maker";
 import { buildOfflineIndex } from "@/server/offline/index";
 import { getCopiesLimitMB } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
+import { createOwnFolder, discardOwnFolder, dropOwnFile, receiveOwnFile } from "@/server/own-files";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { archiveLines, phoneAccounts, phoneLease, receivePhoneFile, recordPhoneRun } from "@/server/phone-sync";
 import { FolderBusyError } from "@/server/folder-claims";
@@ -157,7 +159,8 @@ function read(handle: (url: URL, token: string) => Promise<{ status?: number; bo
 const ok = <T extends object>(extra?: T) => ({ body: { ok: true as const, ...(extra as T) } });
 const refused = (status: number, error: string) => ({ status, body: { ok: false, error } });
 
-function readBody(req: IncomingMessage, maxBytes: number): Promise<string | null> {
+/** The whole body, or null when it is too large or was cut off. */
+function readBytes(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
   return new Promise((resolve) => {
     const tooLarge = () => {
       resolve(null);
@@ -172,10 +175,12 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string | null
       if (size > maxBytes) tooLarge();
       else chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", () => resolve(null));
   });
 }
+
+const readBody = async (req: IncomingMessage, maxBytes: number) => (await readBytes(req, maxBytes))?.toString("utf8") ?? null;
 
 /** The request's JSON, or undefined once a 413 or 400 has been answered. */
 async function jsonBody(req: IncomingMessage, res: ServerResponse, maxBytes: number): Promise<{ value: unknown } | undefined> {
@@ -295,6 +300,10 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     }
     case "account.pause":
       return displayable(async () => ({ ok: true, count: (await setAccountPaused(action.account, action.paused)).length }));
+    case "own.create":
+    case "own.discard":
+    case "own.drop":
+      return ownFolderAction(action);
     // The phone reads how the check goes from `GET /m/api/account`, beside the accounts it lists.
     case "updates.check":
       return displayable(async () => {
@@ -745,6 +754,42 @@ const onPhoneFile: Handler = async (req, res) => {
   })(req, res);
 };
 
+/** A part of a photo or video the person chose on the phone, by the rules the PC's own New folder and Add files have. */
+const onOwnFile: Handler = async (req, res) => {
+  if (!isSameOriginPost(req.headers)) return fail(res, 403, WRONG_ORIGIN);
+  if (req.headers["content-type"] !== "application/octet-stream") return fail(res, 400, INVALID);
+  await paired(async (_req, _res, token) => {
+    if (!deviceAccess(token).canAddFiles) {
+      fail(res, 403, phoneForbiddenMessage("canAddFiles"));
+      req.resume();
+      return;
+    }
+    const body = await readBytes(req, OWN_PART_BYTES);
+    if (body === null) return fail(res, 413, TOO_LARGE);
+    const answer = await receiveOwnFile(urlOf(req).searchParams, body);
+    sendJson(res, answer.ok ? 200 : answer.status, answer);
+  })(req, res);
+};
+
+/** Folders made for a phone since the app started. Only these can it take back: any other empty folder isn't its to remove. */
+const madeForPhones = new Set<string>();
+
+async function ownFolderAction(action: Extract<PhoneAction, { action: "own.create" | "own.discard" | "own.drop" }>): Promise<{ status?: number; body: PhoneActionResult }> {
+  if (action.action === "own.create") {
+    const made = await createOwnFolder({ folder: action.folder, ...(action.linked ? { linked: action.linked } : {}) });
+    if (!made.ok) return { status: 409, body: made };
+    madeForPhones.add(folderKey(made.data.folder));
+    return ok({ folder: made.data.folder });
+  }
+  if (action.action === "own.drop") await dropOwnFile(new URLSearchParams({ account: action.account, upload: action.upload }));
+  else {
+    if (!madeForPhones.has(folderKey(action.account))) return refused(409, "That folder wasn't made from a phone just now.");
+    await discardOwnFolder(action.account);
+    madeForPhones.delete(folderKey(action.account));
+  }
+  return ok();
+}
+
 const onSmooth = read(async () => ok({ library: await smoothLibrary() }));
 
 /** Where the PC's duplicate finder is, and what it found last. */
@@ -1006,6 +1051,7 @@ export function createMobileHooks(): GatewayHooks {
       }, canDeviceDownload, DOWNLOAD_FORBIDDEN),
     ),
     onPhoneFile: guard("That file couldn't be saved.", onPhoneFile),
+    onOwnFile: guard("The file couldn't be saved. Try again.", onOwnFile),
     onPair: guard("Pairing failed. Try again.", onPair),
     onLogout: guard("This phone couldn't be signed out.", onLogout),
     onDownloadsStatus: guard("Downloads couldn't be read.", onDownloadsStatus),

@@ -5,9 +5,9 @@ import type { DragEvent } from "react";
 import { PhotosIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { OWN_FILE_TYPES } from "@/lib/own-files";
-import { canAdd } from "@/lib/own-upload";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { OWN_FILE_TYPES } from "@grabberx/shared/lib/own-files";
+import { canAdd } from "@grabberx/shared/lib/own-upload";
 
 /** The files in what was dropped, looking into folders too. */
 async function filesOf(items: DataTransferItemList): Promise<File[]> {

@@ -67,6 +67,8 @@ interface SheetProps {
   onStage?: boolean;
   /** Liquid Glass floats the same panel, but painted rather than seen through. */
   solid?: boolean;
+  /** Something in it is under way: a tap beside it, Back and a drag leave it where it is. */
+  held?: boolean;
 }
 
 /**
@@ -84,7 +86,7 @@ export function Sheet({ open, children, ...props }: SheetProps) {
   return props.inline ? panel : <Portal>{panel}</Portal>;
 }
 
-function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage, solid, children }: SheetProps & { onGone: () => void }) {
+function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, onStage, solid, held = false, children }: SheetProps & { onGone: () => void }) {
   const colors = useColors();
   const safe = useSafeAreaInsets();
   const insets = inline ? { ...safe, bottom: 0 } : safe;
@@ -92,6 +94,9 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
   const m = useOverlayScheme(onStage);
   // Material's sheets rise on its emphasized curve instead of a spring.
   const rise = () => (material ? withTiming(0, M3.enter) : withSpring(0, SPRING.sheet));
+  const onClose = () => {
+    if (!held) close();
+  };
   const screen = useWindowDimensions().height;
   const size = useSharedValue(screen);
   const offset = useSharedValue(screen);
@@ -123,7 +128,7 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
       dim.value = Math.min(1, Math.max(0, 1 - dy / size.value));
     },
     onDeactivate: (event) => {
-      if (!event.canceled && (event.translationY > DISMISS_DISTANCE || (event.translationY > 20 && event.velocityY > DISMISS_VELOCITY))) {
+      if (!held && !event.canceled && (event.translationY > DISMISS_DISTANCE || (event.translationY > 20 && event.velocityY > DISMISS_VELOCITY))) {
         scheduleOnRN(onClose);
       } else {
         offset.value = withSpring(0, SPRING.release);

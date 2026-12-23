@@ -21,6 +21,7 @@ import { counted } from "../../../../core/look";
 import { whyNot } from "../../../../core/runs";
 import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
 import { GridTools } from "../../../../gallery/grid-tools";
+import { askAddFiles } from "../../../../gallery/own-files-sheet";
 import { askKeep, keepAction } from "../../../../gallery/keep-sheet";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useSplitFolder } from "../../../../gallery/split-sheet";
@@ -440,6 +441,7 @@ export default function AccountScreen() {
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
+        onAddFiles={() => askAddFiles(name, actions.say)}
         updateBlocked={updateBlocked}
         updating={running !== undefined}
       />

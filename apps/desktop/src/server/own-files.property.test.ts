@@ -5,9 +5,11 @@ import { WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
+import { addFiles } from "@grabberx/shared/lib/own-upload";
+import type { OwnFile } from "@grabberx/shared/lib/own-upload";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import type { LibraryEntry } from "@grabberx/shared/lib/spec";
-import { OWN_PART_BYTES, ownFileName, ownFileTime } from "@/lib/own-files";
+import { OWN_PART_BYTES, ownFileName, ownFileTime } from "@grabberx/shared/lib/own-files";
 import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { settleFolderSources } from "@/server/folder-site";
 import { rememberSources } from "@/server/gallery-state";
@@ -15,7 +17,8 @@ import { updateAccountFolders } from "@/server/library-commands";
 import { parseRelativePath } from "@/server/media";
 import { dateInside } from "@/server/media-date";
 import { forgetTrees, readTree } from "@/server/media-tree";
-import { createOwnFolder, discardOwnFolder, receiveOwnFile } from "@/server/own-files";
+import { claimForPhone } from "@/server/library-commands";
+import { createOwnFolder, discardOwnFolder, dropOwnFile, receiveOwnFile } from "@/server/own-files";
 import { getSettings, listRuns, saveRun, saveSettings } from "@/server/store";
 import { fileSandbox, jobSpec, put, putArchive, runOf } from "@/test/kit";
 
@@ -82,6 +85,52 @@ holds("added files arrive whole however they were cut, once each, and never touc
   expect(await archive()).toBe(before);
   expect(await readdir(join(box.media, folder))).not.toContain(WORKER_PARTS_DIR);
 }, { runs: 25 });
+
+type Chosen = OwnFile & { data: Buffer };
+/** What becomes of one request. `stop` is the person's Stop while it is on its way. */
+const LUCK = ["fine", "fine", "never arrives", "answer lost", "folder busy", "half gone", "stop"] as const;
+holds("over a connection that comes and goes a file is added once and whole, and Stop leaves no half of one", [
+  fc.array(fc.record({ name: fc.constantFrom("a.jpg", "b.mp4"), data: content }), { minLength: 1, maxLength: 4 }),
+  fc.array(fc.constantFrom(...LUCK), { maxLength: 30 }),
+  fc.integer({ min: 40, max: 700 }),
+], async (drawn, drawnLuck, partBytes) => {
+  const folder = newName();
+  await createOwnFolder({ folder });
+  const files = drawn.map(({ name, data }): Chosen => ({ name, size: data.length, modified: Date.UTC(2024, 4, 6), data: Buffer.from(data) }));
+  const luck = [...drawnLuck];
+  let stopped = false;
+  let largest = 0;
+  const drops: Promise<void>[] = [];
+  const result = await addFiles<Chosen>({
+    partBytes,
+    send: async (file, query, from, to) => {
+      const now = luck.shift() ?? "fine";
+      if (now === "never arrives") return null;
+      if (now === "stop") stopped = true;
+      if (now === "half gone") await dropOwnFile(new URLSearchParams(query));
+      const release = now === "folder busy" ? claimForPhone(folder) : null;
+      largest = Math.max(largest, to - from);
+      const answer = await receiveOwnFile(new URLSearchParams(query), file.data.subarray(from, to));
+      release?.();
+      return now === "answer lost" ? null : answer;
+    },
+    drop: (transfer) => void drops.push(dropOwnFile(new URLSearchParams(transfer))),
+    stopped: () => stopped,
+    again: async () => true,
+    newId: upload,
+  }, folder, files, () => undefined);
+  await Promise.all(drops);
+
+  const hex = (data: Buffer) => data.toString("hex");
+  const here = await Promise.all((await filesIn(folder)).map(({ full }) => readFile(full, "hex")));
+  const through = result.added + result.had;
+  // Stop pressed as the last file ends stops nothing.
+  expect(result).toEqual({ added: here.length, had: through - here.length, failed: 0, stopped: through < files.length });
+  if (!stopped) expect(through).toBe(files.length);
+  expect(here.sort()).toEqual([...new Set(files.slice(0, through).map(({ data }) => hex(data)))].sort());
+  expect(largest).toBeLessThanOrEqual(partBytes);
+  expect(await readdir(join(box.media, folder))).not.toContain(WORKER_PARTS_DIR);
+}, { runs: 60, examples: [[[{ name: "a.jpg", data: new Uint8Array(300).fill(7) }], ["fine", "answer lost"], 200]] });
 
 const WAYS: ((name: string) => AccountSource)[] = [
   (name: string) => ({ site: "x", account: name }),

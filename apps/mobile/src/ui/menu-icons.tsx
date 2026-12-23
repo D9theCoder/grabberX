@@ -23,6 +23,9 @@ export const FavoriteIcon = icon(
 const calendar = "M8 2v3M16 2v3M3 9h18";
 export const NewestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.37", "M15 18l3 3v-6M18 21l3-3");
 export const OldestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7", "M15 18l3-3 3 3M18 21v-6");
+/** Lucide's folder-plus and image-plus, for New folder and Add files. */
+export const NewFolderIcon = icon("M12 10v6M9 13h6", "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z");
+export const AddFilesIcon = icon("M16 5h6M19 2v6", "M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5", "M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21", circle(9, 9, 2));
 /** Lucide's copy, for Duplicates. */
 export const CopiesIcon = icon(box(8, 8, 14, 14, 2), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2");
 export const RecentIcon = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2");

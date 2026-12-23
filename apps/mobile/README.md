@@ -34,8 +34,9 @@ Scan the terminal's QR code with Expo Go (phone and PC on the same network). In 
 point it at the code from grabberX → Settings → Phones → **Pair a phone** → **Show code**. Pasting the link works too.
 
 What the phone may change is set per phone on the PC, in Settings → Phones: starting downloads, favorites, managing
-runs and history, deleting and renaming, and settings. Anything switched off stays dimmed and says which switch it
-needs. Delete moves files to the PC's Recycle Bin.
+runs and history, deleting and renaming, adding folders and files, and settings. Anything switched off stays dimmed and says which switch it
+needs. Delete moves files to the PC's Recycle Bin. **New folder** (the Library's ⋯ menu) and **Add files** (an account's menu) copy
+photos and videos from the phone to the PC while it can be reached.
 
 If Expo Go cannot load the project, allow Node.js through Windows Firewall when asked, or use Tailscale on both
 devices and start with `$env:REACT_NATIVE_PACKAGER_HOSTNAME = "<PC's Tailscale address>"; npx expo start`.

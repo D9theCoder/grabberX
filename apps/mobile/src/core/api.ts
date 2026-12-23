@@ -12,6 +12,7 @@ import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared
 import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile, OfflineIndexResponse, OfflineQuality } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
+import type { OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { SplitPlan } from "@grabberx/shared/lib/site-split";
@@ -40,6 +41,8 @@ const LONG_TIMEOUT_MS = 60_000;
 const DELETE_TIMEOUT_MS = 120_000;
 /** The PC refuses a bigger body on `/m/api/act` (16 KB), which long paths reach well before the file limit. */
 const ACT_BODY_BYTES = 15_000;
+/** A part over a slow line, and the PC putting a big file in its place after the last one. */
+const PART_TIMEOUT_MS = 120_000;
 const COOKIE_NAME = "gather_m";
 const UNREACHABLE = "Can't reach your PC.";
 const UNREADABLE = "This version of grabberX on the PC sent something this app couldn't read.";
@@ -64,6 +67,8 @@ export class ApiError extends Error {
     message: string,
     /** The PC's status code, when it answered with one. */
     readonly status?: number,
+    /** The field of a form that is why, when the PC names one. */
+    readonly field?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -79,15 +84,19 @@ export interface MediaSource {
   cacheKey: string;
 }
 
-/** Runs a request and reads its body under one deadline. */
-export async function request<T>(fetchImpl: Fetch, url: string, init: RequestInit, timeoutMs: number, read: (response: Response) => Promise<T>) {
+/** Runs a request and reads its body under one deadline. `stop` ends it early, as one that wasn't answered. */
+export async function request<T>(fetchImpl: Fetch, url: string, init: RequestInit, timeoutMs: number, read: (response: Response) => Promise<T>, stop?: AbortSignal) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let end = () => {};
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    end = () => {
       controller.abort();
       reject(new ApiError("unreachable", UNREACHABLE));
-    }, timeoutMs);
+    };
+    timer = setTimeout(end, timeoutMs);
+    if (stop?.aborted) end();
+    else stop?.addEventListener("abort", end);
   });
   try {
     // The cookie travels as a header we set ourselves, so no cookie jar can add a stale one.
@@ -96,13 +105,14 @@ export async function request<T>(fetchImpl: Fetch, url: string, init: RequestIni
     throw error instanceof ApiError ? error : new ApiError("unreachable", UNREACHABLE);
   } finally {
     clearTimeout(timer);
+    stop?.removeEventListener("abort", end);
   }
 }
 
 export async function errorFrom(response: Response): Promise<ApiError> {
-  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  const body = (await response.json().catch(() => null)) as { error?: string; field?: string } | null;
   if (response.status === 401) return new ApiError("unauthorized", body?.error ?? "This phone is no longer paired.");
-  return new ApiError("refused", body?.error ?? `The PC answered with an error (${response.status}).`, response.status);
+  return new ApiError("refused", body?.error ?? `The PC answered with an error (${response.status}).`, response.status, body?.field);
 }
 
 export const authHeaders = (session: Session): Record<string, string> => ({ cookie: `${COOKIE_NAME}=${session.token}` });
@@ -177,7 +187,7 @@ export async function fetchAccess(session: Session, fetchImpl: Fetch = fetch): P
     // Something else answering at the PC's address (a hotel's sign-in page, say) is no PC: it must not take away what
     // the PC allowed, Google Drive above all, so it counts as the PC being out of reach.
     if (typeof body?.access !== "object" || body.access === null) throw new ApiError("unreachable", UNREACHABLE);
-    return { ...NO_PHONE_ACCESS, ...(body.access as Partial<PhoneAccess>), limits: parsePcLimits(body.limits) };
+    return { ...NO_PHONE_ACCESS, ...(body.access as Partial<PhoneAccess>), limits: parsePcLimits(body.limits), ...("canAddFiles" in body.access ? {} : { tooOldToAdd: true }) };
   });
 }
 
@@ -348,6 +358,32 @@ export async function act(session: Session, action: PhoneAction, fetchImpl: Fetc
   const body = await post<PhoneActionResult>(session, "/m/api/act", action, LONG_TIMEOUT_MS, fetchImpl);
   if (!body.ok) throw new ApiError("refused", body.error);
   return body;
+}
+
+/**
+ * Sends one part of a file of the phone's own (ADR-45). Null when the PC didn't answer, or something else did at its
+ * address: whether the part arrived is what the next answer says.
+ */
+export async function sendOwnPart(session: Session, query: string, body: Uint8Array<ArrayBuffer>, stop: AbortSignal, fetchImpl: Fetch = fetch): Promise<OwnFileAnswer | null> {
+  const init = { method: "POST", headers: { ...authHeaders(session), "content-type": "application/octet-stream" }, body };
+  try {
+    return await request(
+      fetchImpl,
+      `${session.baseUrl}/m/api/own/file?${query}`,
+      init,
+      PART_TIMEOUT_MS,
+      async (response) => {
+        const answer = (await response.json().catch(() => null)) as OwnFileAnswer | null;
+        if (response.ok) return answer?.ok ? answer : null;
+        const error = answer && !answer.ok && answer.error ? answer.error : `The PC answered with an error (${response.status}).`;
+        // 503: it can't read which phones are paired just now.
+        return { ok: false, status: response.status, error, ...(response.status === 503 || (answer && !answer.ok && answer.busy) ? { busy: true } : {}) };
+      },
+      stop,
+    );
+  } catch {
+    return null;
+  }
 }
 
 /**
