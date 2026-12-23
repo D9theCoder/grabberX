@@ -333,16 +333,45 @@ jobs:
       - name: Install the phone app's packages
         run: npm ci -w apps/mobile --no-audit --no-fund
 
+      # React Native's C++, and that of the packages around it, is compiled through ccache: it returns what it made before
+      # of exactly the same source, headers, options and compiler. Without it the build still works, only slower.
+      - name: Install ccache
+        continue-on-error: true
+        run: |
+          install() { sudo apt-get install -y -qq --no-install-recommends ccache; }
+          install || { sudo apt-get update -qq && install; }
+
+      # All of that C++ comes from npm packages, and package.json holds their options. Both apps compile the same.
+      - name: Cache the compiled C++
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ${{ runner.os }}-ccache-${{ hashFiles('package-lock.json', 'apps/mobile/package.json') }}
+          restore-keys: ${{ runner.os }}-ccache-
+
+      # The heap is the one build-apk.ps1 gives Gradle. With the template's 2 GB, R8 alone took 2 to 3.5 minutes. Kotlin's
+      # own daemon would copy it, so that one is told to stay at 2 GB: the runner has 16 GB for everything.
       - name: Build the APK
         working-directory: apps/mobile
         shell: bash
+        env:
+          CCACHE_DIR: /home/runner/.ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 500M
+          # What ccache asks for before it keeps anything made with a precompiled header, which these packages use.
+          CCACHE_SLOPPINESS: pch_defines,time_macros
         run: |
           set -euo pipefail
+          # Read by CMake.
+          if command -v ccache; then export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache; fi
           NODE_ENV=production npx expo prebuild --platform android --clean --no-install
           chmod +x android/gradlew
           NODE_ENV=production ./android/gradlew -p android assembleRelease \
             -PreactNativeArchitectures=arm64-v8a \
+            "-Dorg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+            "-Pkotlin.daemon.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m" \
             --parallel --build-cache --no-daemon --console=plain
+          if command -v ccache; then ccache --show-stats; fi
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/${{ matrix.apk }}"
 
