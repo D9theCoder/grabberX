@@ -128,7 +128,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
   one (`dom-snapshot.ts`, ADR-33). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
-  The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
+  The video player's buttons draw no glass on purpose; its sliders keep the glass thumb. Dialogs are plain on purpose: build them on
+  `PlainDialog` (`components/ui/glass.tsx`), never the kit's `GlassDialogContent`.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
   style, in `apps/desktop/src/components/shadcn`, used through `apps/desktop/src/components/ui/shadcn.tsx`. Its colours
   are in `apps/desktop/src/app/shadcn.css`. Use a component as it is: `className` is for layout only, colours come from

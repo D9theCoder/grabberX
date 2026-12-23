@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { chooseLook, expect, flipTwice, solidPng, test, visit, withAccount } from "./helpers";
 
 const html = (page: Page) => page.locator("html");
@@ -73,6 +73,8 @@ for (const look of ["glass", "shadcn"] as const) {
       await expect(page.getByRole("button", { name: /^(Updates|Checking for updates)/ })).toBeVisible();
       await page.locator(`[data-album-id="${account}"]`).click({ button: "right" });
       await expect(page.getByRole("menuitem", { name: "Open", exact: true })).toBeVisible();
+      const groundOf = (part: Locator) => part.evaluate((element) => getComputedStyle(element).backgroundColor);
+      const menuGround = await groundOf(page.getByRole("menu"));
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu")).toHaveCount(0);
 
@@ -81,6 +83,13 @@ for (const look of ["glass", "shadcn"] as const) {
       await page.locator("[data-index='0']").click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.elementFromPoint(60, 400)?.closest("[role=dialog]") !== null)).toBe(true);
+      // The question has the page's colours: in the dark viewer it would write in light on white.
+      const question = page.getByRole("alertdialog");
+      await page.keyboard.press("Delete");
+      await expect(question).toBeVisible();
+      expect(await question.evaluate((element) => element.closest("[data-viewer]") === null)).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(question).toHaveCount(0);
       await page.getByRole("button", { name: "Close (Esc)" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -88,10 +97,14 @@ for (const look of ["glass", "shadcn"] as const) {
       await page.locator("[data-index='0']").click();
       const selection = page.getByRole("toolbar", { name: "Selection" });
       await selection.getByRole("button", { name: "Delete" }).click();
-      const box = page.getByRole("alertdialog");
-      await expect(box).toContainText("Delete");
-      await box.getByRole("button", { name: "Cancel" }).click();
-      await expect(box).toHaveCount(0);
+      await expect(question).toContainText("Delete");
+      if (look === "glass") {
+        // As plain as the right-click menu: nothing shows through, and no glass is drawn on it.
+        expect([await groundOf(question), await question.locator("canvas").count()]).toEqual([menuGround, 0]);
+        expect(menuGround).toMatch(/^rgb\(/);
+      }
+      await question.getByRole("button", { name: "Cancel" }).click();
+      await expect(question).toHaveCount(0);
       await expect(selection).toBeVisible();
     });
   });

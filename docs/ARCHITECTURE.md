@@ -814,7 +814,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
   frame cap that keeps to 60 fps on any screen and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
-  `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them.
+  `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are panels too:
+  `PlainDialog` takes the place of the kit's `GlassDialogContent`, whose glass let the page show through the words.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie
   (`gather-look`) and the root layout passes it to `LookProvider`.
 - **Around the kit** (it paints a copy of the page behind each piece of glass): the viewer is portaled to `<body>`,

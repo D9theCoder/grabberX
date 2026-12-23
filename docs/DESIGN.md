@@ -71,14 +71,15 @@ script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `
 WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency effects is on.
 
 - **Material.** Glass is on controls: buttons, button groups, segmented controls, switches, the search field, pickers,
-  dialogs and the video sliders. The sidebar, groups, rows, tiles and the filmstrip are plain surfaces. A button on a
+  and the video sliders. The sidebar, groups, rows, tiles, the filmstrip and dialogs are plain surfaces. A button on a
   flat page is tinted; clear glass is for toolbars and for over photos.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
   under it.
 - **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
   scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Update** and the
   other main actions keep their words. Back is a round button.
-- **Menus and questions.** A picker grows into its menu. A confirmation is the kit's alert, with Cancel first.
+- **Menus and questions.** A picker grows into its menu. A confirmation is the kit's alert, with Cancel first. Every dialog keeps the kit's shape,
+  buttons and motion, on the plain surface of the right-click menu: white, or `surface` in the dark. Nothing of the page shows through it.
 - **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
   case.
 - **Viewer and selection.** Dark in both themes. As in the other looks, the toolbar has its own row above the picture
@@ -92,7 +93,7 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
   color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), switches for the light that follows the mouse,
   the stretch on drag and buttons melting together, and **Reset**. A change shows at once on every piece of glass,
   except the kit's switches and sliders, which have their own. Tinted buttons on flat pages are painted, so
-  transparency, blur and bending show on toolbars, menus, dialogs and the viewer. Kept per computer, in a cookie.
+  transparency, blur and bending show on toolbars, menus and the viewer. Dialogs and the right-click menu are plain. Kept per computer, in a cookie.
 
 **shadcn** is [shadcn/ui](https://ui.shadcn.com) as it comes: its neutral colours in light and dark, its sizes, corners
 and focus rings (ADR-34). Nothing is restyled to look like the rest of the app.

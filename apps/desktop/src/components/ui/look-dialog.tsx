@@ -3,11 +3,11 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { GlassDialogClose, GlassDialogFooter, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { DialogFooter } from "@/components/shadcn/dialog";
 import { Button, Spinner } from "@/components/ui/button";
-import { GlassPane } from "@/components/ui/glass";
+import { GlassPane, PlainDialog } from "@/components/ui/glass";
 import { ShadcnDialog } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
@@ -71,17 +71,10 @@ export function LookDialog({
   }
   if (glass) {
     return (
-      <GlassDialog
-        open={open}
-        onOpenChange={(next: boolean) => {
-          if (!next) onClose();
-        }}
-      >
-        <GlassDialogContent className={wide ? "w-[min(32rem,calc(100%-2rem))]!" : undefined}>
-          <GlassDialogTitle className="break-words">{shownTitle}</GlassDialogTitle>
-          <GlassPane>{children}</GlassPane>
-        </GlassDialogContent>
-      </GlassDialog>
+      <PlainDialog open={open} onClose={onClose} width={wide ? "wide" : "form"}>
+        <GlassDialogTitle className="break-words">{shownTitle}</GlassDialogTitle>
+        <GlassPane>{children}</GlassPane>
+      </PlainDialog>
     );
   }
   return (

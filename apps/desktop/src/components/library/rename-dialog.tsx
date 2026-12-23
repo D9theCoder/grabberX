@@ -4,10 +4,10 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useState, useTransition } from "react";
 import { moveAccount } from "@/app/library/actions";
 import { offerUndo } from "@/components/library/folder-undo";
-import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { GlassPane } from "@/components/ui/glass";
+import { GlassPane, PlainDialog } from "@/components/ui/glass";
 import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { moveAccountMessage } from "@/lib/update-messages";
@@ -96,17 +96,10 @@ export function RenameDialog({ folder, onClose }: { folder: string | null; onClo
   }
   if (glass) {
     return (
-      <GlassDialog
-        open={folder !== null}
-        onOpenChange={(open: boolean) => {
-          if (!open) onClose();
-        }}
-      >
-        <GlassDialogContent>
-          <GlassDialogTitle className="break-all">Rename {shown}</GlassDialogTitle>
-          <GlassPane>{form}</GlassPane>
-        </GlassDialogContent>
-      </GlassDialog>
+      <PlainDialog open={folder !== null} onClose={onClose}>
+        <GlassDialogTitle className="break-all">Rename {shown}</GlassDialogTitle>
+        <GlassPane>{form}</GlassPane>
+      </PlainDialog>
     );
   }
   return (

@@ -5,10 +5,10 @@ import { useEffect, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { albumListAction, changeAlbumAction, createAlbumAction, renameAlbumAction } from "@/app/library/gallery-actions";
 import { StackIcon } from "@/components/icons";
-import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { GlassPane } from "@/components/ui/glass";
+import { GlassPane, PlainDialog } from "@/components/ui/glass";
 import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/cn";
@@ -32,12 +32,10 @@ function DialogShell({ open, title, onClose, children }: { open: boolean; title:
   }
   if (glass) {
     return (
-      <GlassDialog open={open} onOpenChange={change}>
-        <GlassDialogContent>
-          <GlassDialogTitle className="break-words">{title}</GlassDialogTitle>
-          <GlassPane>{children}</GlassPane>
-        </GlassDialogContent>
-      </GlassDialog>
+      <PlainDialog open={open} onClose={onClose}>
+        <GlassDialogTitle className="break-words">{title}</GlassDialogTitle>
+        <GlassPane>{children}</GlassPane>
+      </PlainDialog>
     );
   }
   return (

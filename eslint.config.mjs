@@ -70,7 +70,16 @@ export default defineConfig([
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [{ group: ["@/server/**"], allowTypeImports: true, message: "Components get server data as props or through a Server Action." }] },
+        {
+          paths: [
+            {
+              name: "@/components/liquid-glass/glass-dialog",
+              importNames: ["GlassDialogContent"],
+              message: "Dialogs are plain in Liquid Glass. Use PlainDialog from @/components/ui/glass.",
+            },
+          ],
+          patterns: [{ group: ["@/server/**"], allowTypeImports: true, message: "Components get server data as props or through a Server Action." }],
+        },
       ],
     },
   },
