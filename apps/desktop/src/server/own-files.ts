@@ -83,7 +83,9 @@ export async function createOwnFolder(input: unknown): Promise<OwnFolderAnswer> 
     const dir = resolveAccountDir(mediaRoot, folder);
     const exists = { ok: false, error: `"${folder}" already exists. Choose a different folder name, or add your files to that one.` } as const;
     if ((await lstat(dir).catch(() => null)) || runQueue.findActive(folder)) return exists;
-    if ((await listAccounts()).some((entry) => folderKey(entry.folder) === folderKey(folder))) return exists;
+    // In any case: Windows takes "Trip" and "trip" for one folder, and a library can come from a disk that doesn't.
+    const here = [...(await readdir(mediaRoot).catch(() => [])), ...(await listAccounts()).map((entry) => entry.folder)];
+    if (here.some((name) => name.toLowerCase() === folder.toLowerCase())) return exists;
     const source = linked ? await sourceOf(linked) : undefined;
     if (source && !source.ok) return { ...source, field: "account" };
 

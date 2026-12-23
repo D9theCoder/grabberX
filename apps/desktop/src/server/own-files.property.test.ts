@@ -139,6 +139,16 @@ const WAYS: ((name: string) => AccountSource)[] = [
   (name: string) => ({ site: "instagram", account: `https://twitter.com/${name}` }),
   (name: string) => ({ site: "url", account: `https://x.com/${name}` }),
 ];
+holds("a new folder never takes the name of anything in the library, in whatever case", [fc.constantFrom("account", "own", "no account" as const), fc.array(fc.boolean(), { minLength: 1, maxLength: 12 })], async (there, capitals) => {
+  const name = newName();
+  if (there === "account") await putArchive(box.media, name, []);
+  else if (there === "own") await createOwnFolder({ folder: name });
+  else await put(box.media, `${name}/note.txt`);
+  const recased = [...name].map((letter, at) => (capitals[at % capitals.length] ? letter.toUpperCase() : letter)).join("");
+  expect(await createOwnFolder({ folder: recased })).toEqual({ ok: false, error: expect.stringContaining(`"${recased}" already exists`) });
+  expect(await createOwnFolder({ folder: `${recased}_2` })).toMatchObject({ ok: true });
+}, { runs: 30 });
+
 holds("an account is linked to one folder only, however it is written", [fc.constantFrom(...WAYS), fc.constantFrom(...WAYS), fc.boolean()], async (first, second, renamed) => {
   const account = newName();
   const folder = renamed ? newName() : account;
