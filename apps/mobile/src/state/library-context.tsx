@@ -71,7 +71,7 @@ const RETRY_MS = 15_000;
 const TURNED_AWAY = "Your PC no longer knows this phone. Pair it again. What this phone keeps stays, unless you pair it with another PC.";
 const NO_FAVORITES: ReadonlyMap<string, OfflineIndexFile> = new Map();
 /** How often the list is read again while the app sits open, for changes made on the PC. */
-const HEARTBEAT_MS = 2 * 60_000;
+const HEARTBEAT_MS = 30_000;
 /** Writing the list is a stringify of megabytes on the thread that draws the app, so it waits for a quiet moment, up to this long. */
 const SAVE_LISTING_WITHIN_MS = 4000;
 

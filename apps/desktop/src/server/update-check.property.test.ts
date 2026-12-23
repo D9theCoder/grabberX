@@ -4,13 +4,14 @@ import { expect } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import type { LibraryEntry, RunEvent, Settings } from "@grabberx/shared/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
+import { buildUpdateSpec } from "@/lib/update-spec";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
 import { rememberSources } from "@/server/gallery-state";
 import { RequestBudget } from "@/server/request-budget";
 import type { ProcessResult } from "@/server/runner";
 import { UpdateChecker } from "@/server/update-check";
-import { checkStore, dropCheckResult } from "@/server/update-check-store";
-import { makeSandbox, putArchive, settingsOf } from "@/test/kit";
+import { checkStore, dropCheckResult, renameCheckResult } from "@/server/update-check-store";
+import { jobSpec, makeSandbox, putArchive, runOf, settingsOf } from "@/test/kit";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 const anAccount = fc.record({
@@ -122,3 +123,48 @@ holds("a check says of every account what is true of it, or that it could not te
     await box.remove();
   }
 }, { runs: 50, timeout: 60_000 });
+
+holds("the check's answer names only accounts that are in the library now, and has them all again when they are back", [fc.uniqueArray(fc.constantFrom("a", "B", "c", "d", "e"), { minLength: 1 }), fc.uniqueArray(fc.constantFrom("A", "b", "c", "f"))], async (checked, library) => {
+  let listed: string[] = library;
+  checkStore.waiting.clear();
+  checkStore.state = { status: "done", total: checked.length, checked: checked.length, cancelled: false, results: checked.map((folder) => ({ folder, state: "stale", newFiles: 1, more: false })) };
+  for (const folder of checked) checkStore.waiting.set(folder.toLowerCase(), { newFiles: 1, more: false });
+  const checker = new UpdateChecker({
+    startProcess: () => {
+      throw new Error("no check runs here");
+    },
+    listAccounts: async () => listed.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
+    listRuns: async () => [],
+    getSettings: async () => settingsOf({}),
+    isActive: () => false,
+    pauseAccount: async () => {},
+  });
+  const state = await checker.present();
+  const here = new Set(library.map((folder) => folder.toLowerCase()));
+  const kept = checked.filter((folder) => here.has(folder.toLowerCase()));
+  expect(state.status === "done" && state.results.map((result) => result.folder)).toEqual(kept);
+  // A drive that can't be read lists nothing, and comes back.
+  listed = [];
+  await checker.present();
+  listed = checked;
+  const back = await checker.present();
+  expect(back.status === "done" && back.results.map((result) => result.folder)).toEqual(checked);
+  expect(checkStore.waiting.size).toBe(checked.length);
+  checkStore.state = { status: "idle" };
+  checkStore.waiting.clear();
+});
+
+const aName = fc.constantFrom("ann", "site", "in", "holds", "so", "grabberX", "Singles", "john.doe", "a-b_c");
+holds("why an account can't be updated is said of a renamed one as if it had always had that name", [aName, aName, fc.constantFrom("no source", "one post", "The site took too long to answer.")], (from, to, why) => {
+  const reasonFor = (folder: string) => {
+    if (why.startsWith("The ")) return why;
+    const runs = why === "one post" ? [runOf("2026-01-01T00-00-00_one", jobSpec({ site: "url", folder, account: "https://x.com/ann/status/1800000000000000201" }))] : [];
+    const built = buildUpdateSpec(folder, { folder, layout: "byType" } as LibraryEntry, runs, settingsOf({}));
+    if (built.ok) throw new Error("this account can be updated");
+    return built.error;
+  };
+  checkStore.state = { status: "done", total: 1, checked: 1, cancelled: false, results: [{ folder: from, state: "unknown", reason: reasonFor(from) }] };
+  renameCheckResult(from, to);
+  expect(checkStore.state.status === "done" && checkStore.state.results).toEqual([{ folder: to, state: "unknown", reason: reasonFor(to) }]);
+  checkStore.state = { status: "idle" };
+});

@@ -54,6 +54,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The command shown reads back in PowerShell as the same arguments; nothing but digits reaches gallery-dl's Python | Tried | `command.property`, `cutoff.property` |
 | A check for updates downloads nothing and writes only to its copy of the archive | Tried | `command.property`, `update-check.property` |
 | It says of every account what is true or that it could not tell, and leaves a site alone that asked for a rest | Tried | `update-check.property` |
+| Its answer names no account that left the library, deleted in the app or in Explorer, and loses none while the library can't be read | Tried | `update-check.property` |
+| An open page reloads at most twice for one version, and a second time only when the first brought back another | Tried | `refresh.property` |
 | A phone gives files the same names and folders as the PC | Tried | `command.property` |
 | A file a phone sends arrives whole or not at all, never over one that is here, and never back after it was deleted | Tried | `phone-sync.property` |
 | Every line gallery-dl prints is read, an error stays an error, and bytes are counted once | Tried, and on captured output | `run.property`, `parse-line` |
@@ -70,7 +72,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Every route of a phone needs its session, and each one that changes something its switch; the gateway and the route both ask | Tried on all routes | `routes.property` |
 | A paired phone may what was switched on for it, over the connection it paired on, until it is signed out or unused for 90 days | Tried | `phones.property` |
 | A pairing code works once, within five minutes, whatever others guess meanwhile, and guesses are few | Tried | `phones.property` |
-| All that is kept of an account, also Drive's lists with Drive off, goes along when its folder is renamed and comes back when a delete is undone | Tried | `state.property` |
+| All that is kept of an account, also Drive's lists with Drive off and what a check found, goes along when its folder is renamed and comes back when a delete is undone | Tried | `state.property` |
 | An album holds each post once under a name of its own and keeps their order | Tried | `state.property` |
 | What was saved last is what is read, however busy Windows is while a file is replaced | Tried | `replace.property` |
 | The wait a site asked for ends within a day and a window, however often it is looked at, also after a restart | Tried | `state.property` |

@@ -18,6 +18,29 @@ export function noteResult(result: CheckResult): void {
 
 export const waitingOf = (folder: string) => checkStore.waiting.get(folderKey(folder));
 
+/** Where `buildUpdateSpec` puts a folder's name when it says why there is no update. Any other word may equal a name. */
+const NAME_IN_REASON = /(^|which site |are saved in )([\w.-]+)(?= holds single files| came from\.|, so there is nothing)/;
+
+/** The files moved with the folder, so what was found for it is still true under its new name. */
+export function renameCheckResult(from: string, to: string): void {
+  const [source, target] = [folderKey(from), folderKey(to)];
+  // What an earlier folder of the new name left behind says nothing about this one.
+  if (source !== target) dropCheckResult(to);
+  const waiting = checkStore.waiting.get(source);
+  if (waiting) {
+    checkStore.waiting.delete(source);
+    checkStore.waiting.set(target, waiting);
+  }
+  const { state } = checkStore;
+  if (state.status === "idle") return;
+  const moved = (result: CheckResult): CheckResult => {
+    if (folderKey(result.folder) !== source) return result;
+    if (result.state !== "unknown") return { ...result, folder: to };
+    return { ...result, folder: to, reason: result.reason.replace(NAME_IN_REASON, (_, before: string) => before + to) };
+  };
+  checkStore.state = { ...state, results: state.results.map(moved) };
+}
+
 /** A download for the folder makes its last answer old. */
 export function dropCheckResult(folder: string): void {
   const { state } = checkStore;

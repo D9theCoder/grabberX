@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { updatesOverview } from "@grabberx/shared/lib/update-check";
 import { fetchUpdates } from "../core/api";
 import { ACTIVE_POLL_MS } from "../core/runs";
@@ -16,6 +16,14 @@ export function useUpdates() {
   const updates = usePc("updates", fetchUpdates, (data) => (data?.check?.status === "checking" ? ACTIVE_POLL_MS : QUIET_POLL_MS));
   const { runs, reload: reloadRuns } = useAccountRuns();
   const accounts = updates.data?.accounts ?? null;
+  // A finished run takes its account off the PC's list of new posts: asked again at once rather than at the next poll.
+  const runsBefore = useRef(runs);
+  const reloadUpdates = updates.reload;
+  useEffect(() => {
+    const ended = [...runsBefore.current.keys()].some((account) => !runs.has(account));
+    runsBefore.current = runs;
+    if (ended) void reloadUpdates();
+  }, [runs, reloadUpdates]);
   // Kept by what it holds, not by each poll's new array, so the Library's covers don't all draw again every poll.
   const pausedKey = (accounts ?? [])
     .filter((state) => state.paused)

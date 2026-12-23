@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { cancelUpdateCheck, startUpdateCheck, updateCheckState } from "@/app/library/actions";
+import { CHECK_CHANGED_EVENT } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 
 const POLL_MS = 800;
-/** Fired when a check starts or stops, so every screen showing its results follows it. */
-const CHECK_CHANGED_EVENT = "gather-check-changed";
 const announce = () => window.dispatchEvent(new Event(CHECK_CHANGED_EVENT));
 
 /** The check runs in the app, not the page, so leaving the Library and coming back shows the same one. */

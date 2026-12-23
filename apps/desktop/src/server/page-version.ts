@@ -11,7 +11,7 @@ import { listAccounts } from "@/server/library";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { gatherHome, getSettings } from "@/server/store";
-import { waitingOf } from "@/server/update-check-store";
+import { checkStore, waitingOf } from "@/server/update-check-store";
 
 /**
  * A short fingerprint of what a page shows. The page renders with it and the browser asks again every few seconds,
@@ -47,7 +47,8 @@ async function libraryParts(): Promise<unknown> {
   const folders = await mapLimit(accounts, 8, (account) => accountFingerprint(account.folder));
   const queue = runQueue.list().map((run) => [run.id, run.status]);
   const driveTag = driveEnabled ? await getDriveCatalogVersion() : null;
-  return [folders, queue, runs.length, settings.pausedAccounts, settings.groupPosts, driveTag];
+  const waiting = [...checkStore.waiting.keys()].sort();
+  return [folders, queue, runs.length, settings.pausedAccounts, settings.groupPosts, driveTag, waiting];
 }
 
 async function accountParts(folder: string): Promise<unknown> {

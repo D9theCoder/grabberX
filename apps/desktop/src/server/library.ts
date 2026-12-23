@@ -14,6 +14,7 @@ import { isSettled } from "@/server/fs-stamp";
 import { renameAccountState } from "@/server/gallery-state";
 import { invalidateMediaPathCache } from "@/server/media";
 import { renameCaptions } from "@/server/caption-index";
+import { renameCheckResult } from "@/server/update-check-store";
 import { renameInCheckHistory } from "@/server/update-priority";
 import { flushMediaIndex, invalidateMediaIndex, moveMediaIndex } from "@/server/media-index";
 import { forgetTree, moveTree, readTree } from "@/server/media-tree";
@@ -183,6 +184,8 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
     console.warn(`grabberX: could not ${what} after moving a folder.`, error);
     return false;
   };
+  // First, as it needs no wait: a page that asks meanwhile finds the account under the name it has on the disk.
+  renameCheckResult(source, target);
   // Pause state and run history stay with the folder, so automatic updates stay paused and non-X or renamed
   // accounts keep their site, handle, and Up-to-date status.
   const key = source.toLowerCase();

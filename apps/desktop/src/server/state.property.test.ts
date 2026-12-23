@@ -228,7 +228,7 @@ describe("settings", () => {
     expect(await getCacheSettings()).toEqual(smoothCacheSchema.parse(Object.assign({}, before, ...changes)));
   }, { runs: 12 });
 
-  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]) }), name, fc.boolean()], async (has, from, enabled) => {
+  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
     await fresh();
     await rm(box.media, { recursive: true, force: true });
     await mkdir(box.media);
@@ -246,7 +246,18 @@ describe("settings", () => {
     }
     for (const account of has.onDrive) await catalog.recordDriveUploadedFile({ account, path: "Image/1.jpg", fileId: account, size: 1, modifiedTime: "2026-01-01T00:00:00Z" } as never);
     for (const account of has.starred) await state.setFavorites(account, ["111"], true);
+    const { checkStore, waitingOf } = await import("@/server/update-check-store");
+    // Each with a number of its own, and maybe one left by an earlier folder that had the new name.
+    const found = [...has.checked, ...(has.ghost ? ["dave"] : [])].map((folder) => ({ folder, state: "stale" as const, newFiles: folder === "dave" ? 99 : NAMES.indexOf(folder as (typeof NAMES)[number]) + 1, more: false }));
+    checkStore.state = { status: "done", total: found.length, checked: found.length, cancelled: false, results: found };
+    checkStore.waiting.clear();
+    for (const { folder, newFiles, more } of found) checkStore.waiting.set(folder, { newFiles, more });
     await moveAccountFolder(from, "dave");
+    const results = checkStore.state.status === "done" ? checkStore.state.results : [];
+    const kept = found.filter(({ folder }) => folder !== "dave").map((result) => (result.folder === from ? { ...result, folder: "dave" } : result));
+    expect(results).toEqual(kept);
+    expect(checkStore.waiting.size).toBe(kept.length);
+    for (const { folder, newFiles } of kept) expect(waitingOf(folder)?.newFiles).toBe(newFiles);
     const renamed = (names: readonly string[]) => names.map((each) => (each === from ? "dave" : each)).sort();
     const lists = await settings.getDriveSettings();
     const starred: string[] = [];
