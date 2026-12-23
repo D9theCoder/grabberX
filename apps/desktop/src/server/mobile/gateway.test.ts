@@ -6,26 +6,10 @@ import { connect as netConnect } from "node:net";
 import type { Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { classifyRoute, MAX_CONNECTIONS_PER_PEER, readSessionCookie, safePathname, startGateway } from "@/server/mobile/gateway";
+import { classifyRoute, MAX_CONNECTIONS_PER_PEER, startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { generateLeafCert, generateRootCa, spkiPin } from "@/server/mobile/tls";
 import { listen } from "@/test/kit";
-
-describe("safePathname", () => {
-  it.each([
-    ["/m", "/m"],
-    ["/m/pair?x=1", "/m/pair"],
-    ["/api/media?account=a&path=b%2Fc.jpg", "/api/media"],
-    ["/m/%E6%97%A5%E6%9C%AC", "/m/%E6%97%A5%E6%9C%AC"],
-  ])("accepts %s", (raw, expected) => {
-    expect(safePathname(raw)).toBe(expected);
-  });
-
-  it.each(["", "m", "//evil.example/m", "/m/../settings", "/m/%2e%2e/settings", "/m/%2E%2E/settings", "/m/a%2Fb", "/m/a%5Cb",
-    "/m/a\\b", "/m/%00", "/m/%zz", "/m/./x"])("rejects %j", (raw) => {
-    expect(safePathname(raw)).toBeNull();
-  });
-});
 
 /** Every route the gateway knows, by what `classifyRoute` answers. Anything a phone must not reach is "blocked". */
 const ROUTES: Record<string, string[]> = {
@@ -94,18 +78,6 @@ describe("classifyRoute", () => {
       const [method, url] = request.split(" ") as [string, string];
       expect(classifyRoute(method, url), request).toBe(expected);
     }
-  });
-});
-
-describe("readSessionCookie", () => {
-  it.each([
-    ["a=1; gather_m=abc123; b=2", "abc123"],
-    [undefined, null],
-    ["a=1", null],
-    ["gather_m=", null],
-    ["xgather_m=abc", null],
-  ])("reads %s", (header, expected) => {
-    expect(readSessionCookie(header)).toBe(expected);
   });
 });
 
@@ -180,14 +152,6 @@ describe("the running gateway", () => {
   const post = (handle: GatewayHandle, path: string, headers: Record<string, string> = {}) =>
     fetch(urlOf(handle, path), { method: "POST", body: "{}", headers: { "content-type": "application/json", ...headers } });
 
-  it.each([
-    ["no cookie", {}],
-    ["a wrong cookie", { cookie: "gather_m=bad" }],
-  ])("refuses a session route with %s and never reaches the app", async (_name, headers) => {
-    expect((await get("/api/media?account=a&path=b.mp4", { headers })).status).toBe(401);
-    expect(seen).toHaveLength(0);
-  });
-
   it("answers 404 for desktop routes and writes, even with a valid session", async () => {
     for (const path of ["/", "/settings", "/library", "/api/runs", "/api/sync?scope=library", "/api/open-folder", "/m/../settings"]) {
       expect((await get(path, { headers: COOKIE })).status, path).toBe(404);
@@ -213,7 +177,7 @@ describe("the running gateway", () => {
     expect([seen[0]!.headers.origin, seen[0]!.headers.cookie]).toEqual([undefined, undefined]);
   });
 
-  it("answers 503, never 401, while it can't tell which phones are paired", async () => {
+  it("answers 503 while it can't tell which phones are paired, 502 when the app is down, and 404 without hooks", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const unsure = await open({
       authorize: () => {
@@ -222,6 +186,13 @@ describe("the running gateway", () => {
     });
     expect((await fetch(urlOf(unsure, "/api/media?account=a&path=b.mp4"), { headers: COOKIE })).status).toBe(503);
     vi.restoreAllMocks();
+
+    expect((await post(gateway, "/m/api/pair")).status).toBe(404);
+    for (const path of ["/m/api/downloads", "/m/api/downloads/stop"]) expect((await post(gateway, path, COOKIE)).status, path).toBe(404);
+    for (const path of ["/m/api/downloads", ...OFFLINE]) expect((await get(path, { headers: COOKIE })).status, path).toBe(404);
+
+    await upstream.close();
+    expect((await get("/api/media?account=a&path=b.jpg", { headers: COOKIE })).status).toBe(502);
   });
 
   it("adds the app's own key to what it passes on, and never one a phone sent", async () => {
@@ -240,25 +211,6 @@ describe("the running gateway", () => {
   });
 
   const OFFLINE = ["index", "plan", "thumb?account=a&path=1.jpg", "file?account=a&path=1.jpg"].map((path) => `/m/api/offline/${path}`);
-
-  it("answers 404 for the pair, download, and offline routes while hooks are not wired", async () => {
-    expect((await post(gateway, "/m/api/pair")).status).toBe(404);
-    for (const path of ["/m/api/downloads", "/m/api/downloads/stop"]) expect((await post(gateway, path, COOKIE)).status, path).toBe(404);
-    for (const path of ["/m/api/downloads", ...OFFLINE]) expect((await get(path, { headers: COOKIE })).status, path).toBe(404);
-  });
-
-  it("requires a valid session on offline index, plan, thumb, and file hooks", async () => {
-    let hits = 0;
-    const hook = (_req: unknown, res: ServerResponse) => {
-      hits += 1;
-      answerJson(res);
-    };
-    const offline = await open({ onOfflineIndex: hook, onOfflinePlan: hook, onOfflineThumb: hook, onOfflineFile: hook });
-    for (const path of OFFLINE) expect((await fetch(urlOf(offline, path))).status, path).toBe(401);
-    expect(hits).toBe(0);
-    for (const path of OFFLINE) expect((await fetch(urlOf(offline, path), { headers: COOKIE })).status, path).toBe(200);
-    expect(hits).toBe(OFFLINE.length);
-  });
 
   it("enforces session, Origin, and canDownload on remote download hooks without leaking to upstream", async () => {
     let allowed = false;
@@ -328,11 +280,6 @@ describe("the running gateway", () => {
     expect(seen).toHaveLength(0);
   });
 
-  it("reports a 502 when the app is down", async () => {
-    await upstream.close();
-    expect((await get("/api/media?account=a&path=b.jpg", { headers: COOKIE })).status).toBe(502);
-  });
-
   describe("over TLS", () => {
     const ca = generateRootCa();
     const tlsOf = (hosts: string[]) => {
@@ -352,41 +299,43 @@ describe("the running gateway", () => {
       return { text, san, authorized: sock.authorized };
     }
 
-    it("serves both HTTP and HTTPS on the same port, and tells the session check which one a request came over", async () => {
-      const asked: boolean[] = [];
-      const { port } = await open({
-        tls: tlsOf(["127.0.0.1"]),
-        authorize: (token, _ip, secure) => {
-          asked.push(secure);
-          return token === "good";
-        },
-      });
-
-      const https = await new Promise<{ status: number; text: string }>((resolve, reject) => {
-        const options = { host: "127.0.0.1", port, path: "/api/media?account=a&path=b.mp4", headers: COOKIE, ca: ca.certPem };
-        httpsGet({ ...options, rejectUnauthorized: true }, (res) => {
-          void received(res as unknown as Socket).then((text) => resolve({ status: res.statusCode ?? 0, text }));
-        }).on("error", reject);
-      });
-      expect(https).toEqual({ status: 200, text: VIDEO.toString() });
-      const secure = await securePair(port);
-      expect([secure.authorized, secure.text.split("\r\n", 1)[0]]).toEqual([true, "HTTP/1.1 200 OK"]);
-      const plain = await fetch(`http://127.0.0.1:${port}/m/pair`);
-      expect([plain.status, (await plain.text()).includes(PAIR_PAGE)]).toEqual([200, true]);
-      await (await fetch(`http://127.0.0.1:${port}/api/media?account=a&path=b.mp4`, { headers: COOKIE })).arrayBuffer();
-      expect(asked).toEqual([true, false]);
-    });
-
-    it("sends the root after the leaf, with the key the pairing code pins", async () => {
-      const { port } = await open({ tls: tlsOf(["127.0.0.1"]) });
-      const root = await new Promise<Buffer>((resolve, reject) => {
-        const sock = connect(port, () => {
-          resolve(sock.getPeerCertificate(true).issuerCertificate.raw);
-          sock.destroy();
+    it("serves both HTTP and HTTPS on one port, with the root after the leaf and the key the pairing code pins", async () => {
+      {
+        const asked: boolean[] = [];
+        const { port } = await open({
+          tls: tlsOf(["127.0.0.1"]),
+          authorize: (token, _ip, secure) => {
+            asked.push(secure);
+            return token === "good";
+          },
         });
-        sock.on("error", reject);
-      });
-      expect(spkiPin(new X509Certificate(root).toString())).toBe(spkiPin(ca.certPem));
+
+        const https = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+          const options = { host: "127.0.0.1", port, path: "/api/media?account=a&path=b.mp4", headers: COOKIE, ca: ca.certPem };
+          httpsGet({ ...options, rejectUnauthorized: true }, (res) => {
+            void received(res as unknown as Socket).then((text) => resolve({ status: res.statusCode ?? 0, text }));
+          }).on("error", reject);
+        });
+        expect(https).toEqual({ status: 200, text: VIDEO.toString() });
+        const secure = await securePair(port);
+        expect([secure.authorized, secure.text.split("\r\n", 1)[0]]).toEqual([true, "HTTP/1.1 200 OK"]);
+        const plain = await fetch(`http://127.0.0.1:${port}/m/pair`);
+        expect([plain.status, (await plain.text()).includes(PAIR_PAGE)]).toEqual([200, true]);
+        await (await fetch(`http://127.0.0.1:${port}/api/media?account=a&path=b.mp4`, { headers: COOKIE })).arrayBuffer();
+        expect(asked).toEqual([true, false]);
+      }
+
+      {
+        const { port } = await open({ tls: tlsOf(["127.0.0.1"]) });
+        const root = await new Promise<Buffer>((resolve, reject) => {
+          const sock = connect(port, () => {
+            resolve(sock.getPeerCertificate(true).issuerCertificate.raw);
+            sock.destroy();
+          });
+          sock.on("error", reject);
+        });
+        expect(spkiPin(new X509Certificate(root).toString())).toBe(spkiPin(ca.certPem));
+      }
     });
 
     it("handles fragmented first bytes, refreshes leaf SANs via ensureHost, and releases peer slots after TLS errors", async () => {

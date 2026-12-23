@@ -5,7 +5,7 @@ import type { InterpolationSettings } from "./interpolation";
 
 /** Smoothed videos kept on the PC, so they play at once the next time. */
 export const smoothCacheSchema = z.object({
-  /** open-svpflow plays without a saved file, so keeping one is a choice. RIFE and EMA-VFI videos are always saved. */
+  /** A video plays without a saved file, so keeping one is a choice. */
   keep: z.boolean().catch(true).default(true),
   /** Whether videos made to match a playback speed other than 1× are saved too. */
   keepSpeeds: z.boolean().catch(false).default(false),
@@ -27,7 +27,7 @@ export interface SmoothItem {
   path: string;
   /** The version of the original, for its thumbnail's address. */
   version: string;
-  /** The engine and rate it was made with, such as "RIFE 4.26, 165 fps". */
+  /** The engine and rate it was made with, such as "open-svpflow Balanced, 165 fps". */
   madeWith: string;
   state: "waiting" | "processing" | "failed" | "saved";
   /** 0 to 1 while processing. */
@@ -63,15 +63,6 @@ export interface SmoothLibrary {
   limitBytes: number;
 }
 
-export interface AiStatus {
-  state: "unavailable" | "absent" | "installing" | "ready" | "failed";
-  /** What is being set up, or why it can't be. */
-  note: string | null;
-  /** Bytes the engine takes on disk. */
-  bytes: number;
-  folder: string;
-}
-
 /** Whether this PC can run LSFG: the app's program for it, and the user's own Lossless.dll. */
 export interface LsfgStatus {
   built: boolean;
@@ -81,9 +72,7 @@ export interface LsfgStatus {
 export function madeWith(settings: InterpolationSettings, fps: number): string {
   const { engine } = settings;
   let how: string;
-  if (engine === "rife") how = settings.rifeModel;
-  else if (engine === "ema") how = settings.emaModel;
-  else if (engine === "lsfg") {
+  if (engine === "lsfg") {
     const { performance, flowScale } = lsfgQuality(settings);
     how = `${performance ? "performance " : ""}${Math.round(flowScale * 100)}%`;
   } else how = PRESET_LABELS[settings.preset];

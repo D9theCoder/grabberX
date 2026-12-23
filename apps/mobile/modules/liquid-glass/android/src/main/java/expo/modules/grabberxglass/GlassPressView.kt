@@ -5,7 +5,9 @@ import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import expo.modules.kotlin.AppContext
 import kotlin.math.abs
 import kotlin.math.exp
@@ -57,13 +59,17 @@ private object Pull {
   const val DRIFT_OUT = 10f
 }
 
+/** Held this long without moving, the glass has the finger, and a page under it no longer scrolls with it. */
+private const val HELD_MS = 160L
+
 private fun rubberBand(offset: Float, limit: Float, resistance: Float) =
   if (limit > 0f) sign(offset) * limit * (1f - 1f / (abs(offset) * resistance / limit + 1f)) else 0f
 
 /**
  * A pressed glass button, moved as glass-layer.tsx and PULL in engine.ts move one: the whole button swells a little and
  * follows a held finger, while its glass wobbles and lights up. It watches the finger on its way to the children, so
- * their own presses work as ever, and lets go when a scroll takes the finger over.
+ * their own presses work as ever. On a page that scrolls, a swipe that starts on it still scrolls the page, while a
+ * finger that rested first pulls the glass, as it does everywhere else.
  */
 class GlassPressView(context: Context, appContext: AppContext) : PlacedView(context, appContext) {
   /** Settings → Glass → Stretch: off, the glass only lights up. */
@@ -98,6 +104,18 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
   private var lastX = 0f
   private var lastY = 0f
   private val here = IntArray(2)
+
+  private val slop = ViewConfiguration.get(context).scaledTouchSlop
+  /** The page was told to leave the finger alone. */
+  private var kept = false
+  private var refresher: SwipeRefreshLayout? = null
+  private val keepFinger = Runnable {
+    if (!down || kept) return@Runnable
+    kept = true
+    parent?.requestDisallowInterceptTouchEvent(true)
+    // Pulling to refresh doesn't ask that question, so it is turned off for as long as the glass is held.
+    refresher = scroller()?.takeIf { it.isEnabled && !it.isRefreshing }?.also { it.isEnabled = false }
+  }
 
   private val clock = FrameClock(this, ::step)
 
@@ -149,6 +167,21 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     return null
   }
 
+  private fun scroller(): SwipeRefreshLayout? {
+    var up = parent
+    while (up != null && up !is SwipeRefreshLayout) up = up.parent
+    return up as? SwipeRefreshLayout
+  }
+
+  private fun giveFingerBack() {
+    removeCallbacks(keepFinger)
+    refresher?.isEnabled = true
+    refresher = null
+    if (!kept) return
+    kept = false
+    parent?.requestDisallowInterceptTouchEvent(false)
+  }
+
   /** The middle of the button on screen with the pull taken off. */
   private fun rest(): Pair<Float, Float> {
     getLocationOnScreen(here)
@@ -172,6 +205,7 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     driftX = 0f
     driftY = 0f
     surface()?.let { it.drive(event.x - it.left - it.width / 2f, event.y - it.top - it.height / 2f) }
+    if (pull && stretch && !still) postDelayed(keepFinger, HELD_MS)
     clock.wake()
   }
 
@@ -179,11 +213,13 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     if (!down) return
     nowX = event.rawX
     nowY = event.rawY
+    if (!kept && max(abs(nowX - startX), abs(nowY - startY)) > slop) removeCallbacks(keepFinger)
     surface()?.let { it.driveTo(event.x - it.left - it.width / 2f, event.y - it.top - it.height / 2f) }
     clock.wake()
   }
 
   private fun end(cancelled: Boolean) {
+    giveFingerBack()
     if (!down) return
     down = false
     if (cancelled) {
@@ -303,6 +339,7 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
 
   override fun onDetachedFromWindow() {
     clock.stop()
+    giveFingerBack()
     down = false
     settle = 0f
     surface()?.letGo()

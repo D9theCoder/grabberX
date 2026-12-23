@@ -1,10 +1,11 @@
 import "server-only";
+import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import type { ActionResult, LibraryEntry, Run, RunStatus, Settings } from "@grabberx/shared/lib/spec";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { activeSkipReason } from "@/lib/update-messages";
-import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
+import { buildUpdateSpec, folderKey, holdsSingles } from "@/lib/update-spec";
 import type { UpdateAccountData, UpdateAllResult, UpdateAssumed, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { movingFolders } from "@/server/folder-claims";
@@ -12,6 +13,7 @@ import { settleFolderSources } from "@/server/folder-site";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
+import { hasSingles } from "@/server/singles-list";
 import { getSettings, listRuns } from "@/server/store";
 
 /**
@@ -166,6 +168,7 @@ export async function updateAccountFolders(
       continue;
     }
     if (paused.has(folderKey(entry.folder))) continue;
+    if (!wanted && holdsSingles(entry.folder, sources.get(folderKey(entry.folder)))) continue;
     // Before the spec is built: a folder that is already running is a harmless skip, even when grabberX
     // could not rebuild its spec.
     const running = runQueue.findActive(entry.folder);
@@ -198,6 +201,7 @@ export async function renameAccountFolder(from: string, to: string): Promise<Act
   if (typeof from !== "string" || typeof to !== "string") return { ok: false, error: "That folder name isn't valid." };
   const source = from.trim();
   const target = to.trim();
+  if (isSinglesFolder(source) && (await hasSingles())) return { ok: false, error: `${source} keeps its name: files from single links are saved there.` };
   // A double tap cannot start two renames.
   const release = claimFolders(source, target);
   if (!release) return { ok: false, error: "One of these folders is busy. Try again in a moment." };

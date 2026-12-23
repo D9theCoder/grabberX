@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
-import { AlertIcon, HeartIcon, MoreIcon, StackIcon } from "@/components/icons";
+import { AlertIcon, MoreIcon, StackIcon } from "@/components/icons";
 import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
@@ -30,7 +30,6 @@ export function LibraryCovers({
   cards,
   stale,
   actions,
-  favorites,
   albums = [],
 }: {
   listRef: RefObject<HTMLUListElement | null>;
@@ -44,9 +43,7 @@ export function LibraryCovers({
   /** Folders the last update check found new files for, with how many. */
   stale: ReadonlyMap<string, { newFiles: number; more: boolean }>;
   actions: AccountActions;
-  /** Favorite posts across the library; undefined leaves the Favorites tile out. */
-  favorites?: number | null;
-  /** The user's own albums, after Favorites. */
+  /** The user's own albums, before the accounts. */
   albums?: readonly AlbumSummary[];
 }) {
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
@@ -83,19 +80,6 @@ export function LibraryCovers({
         style={{ gridTemplateColumns: libraryColumnsTemplate(columns) }}
         className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(168px,calc(50%-9px)),1fr))] gap-x-4.5 gap-y-6 p-0"
       >
-        {favorites === undefined ? null : (
-          <li data-favorites-tile className="min-w-0">
-            <Link href="/library?view=favorites" className={CARD}>
-              <span aria-hidden="true" className={COVER}>
-                <HeartIcon className="absolute inset-0 m-auto size-9 text-link" />
-              </span>
-              <span className="mt-2 truncate font-medium">Favorites</span>
-              <span className="text-small text-ink-2 tabular-nums">
-                {favorites === null ? "…" : `${formatCount(favorites)} ${favorites === 1 ? "post" : "posts"}`}
-              </span>
-            </Link>
-          </li>
-        )}
         {albums.map((album) => (
           <li key={album.id} data-user-album className="min-w-0">
             <Link href={`/library?view=album&id=${album.id}`} className={CARD}>

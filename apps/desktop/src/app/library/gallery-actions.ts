@@ -47,6 +47,7 @@ export async function setFavoriteAction(account: string, keys: string[], on: boo
     return { ok: false, error: "Favorites couldn't be saved." };
   }
   revalidatePath("/library", "layout");
+  revalidatePath("/favorites");
   return { ok: true, data: null };
 }
 
@@ -59,6 +60,7 @@ export async function markSeenAction(account: string): Promise<ActionResult<null
     return { ok: false, error: "That couldn't be saved." };
   }
   revalidatePath("/library", "layout");
+  revalidatePath("/favorites");
   return { ok: true, data: null };
 }
 
@@ -95,6 +97,7 @@ async function albumChange<T>(task: () => Promise<T>, failure: string): Promise<
   try {
     const data = await task();
     revalidatePath("/library", "layout");
+    revalidatePath("/favorites");
     return { ok: true, data };
   } catch (error) {
     if (error instanceof AlbumError) return { ok: false, error: error.message };

@@ -138,36 +138,38 @@ describe("saving with the app off the screen", () => {
     expect(phone.plan).toHaveBeenLastCalledWith({ periodic: true, soon: false, charging: false });
   });
 
-  it("asks Android to go on once there is Wi-Fi when that is what it waits for", () => {
-    const { set } = engines({ done: 1, total: 9, waiting: "unmetered" });
-    saving.setSaving({ paired: true, prefs });
-    saving.setAppInFront(true);
-    saving.runEngines(set);
-    saving.setAppInFront(false);
-    expect(phone.begin).not.toHaveBeenCalled();
-    expect(phone.plan).toHaveBeenLastCalledWith({ periodic: true, soon: true, charging: false });
-  });
+  it("waits for Wi-Fi and Battery Saver, and saves as many at once as the person and the PC allow", () => {
+    {
+      const { set } = engines({ done: 1, total: 9, waiting: "unmetered" });
+      saving.setSaving({ paired: true, prefs });
+      saving.setAppInFront(true);
+      saving.runEngines(set);
+      saving.setAppInFront(false);
+      expect(phone.begin).not.toHaveBeenCalled();
+      expect(phone.plan).toHaveBeenLastCalledWith({ periodic: true, soon: true, charging: false });
+    }
 
-  it("saves as many at once as both the person and the PC allow", () => {
-    const { set, told } = engines();
-    saving.setSaving({ paired: true, prefs: { ...prefs!, keep: { ...prefs!.keep, workers: 128 } } });
-    saving.runEngines(set);
-    expect(told.workers).toBe(32);
-    saving.setPcTransfers(128);
-    expect(told.workers).toBe(128);
-  });
+    {
+      const { set, told } = engines();
+      saving.setSaving({ paired: true, prefs: { ...prefs!, keep: { ...prefs!.keep, workers: 128 } } });
+      saving.runEngines(set);
+      expect(told.workers).toBe(32);
+      saving.setPcTransfers(128);
+      expect(told.workers).toBe(128);
+    }
 
-  it("waits in Battery Saver as it comes and goes", () => {
-    const { set, told } = engines();
-    saving.setSaving({ paired: true, prefs });
-    saving.setAppInFront(true);
-    saving.runEngines(set);
-    phone.saving = true;
-    phone.power(true);
-    expect(told.held).toBe(true);
-    phone.saving = false;
-    phone.power(false);
-    expect(told.held).toBe(false);
+    {
+      const { set, told } = engines();
+      saving.setSaving({ paired: true, prefs });
+      saving.setAppInFront(true);
+      saving.runEngines(set);
+      phone.saving = true;
+      phone.power(true);
+      expect(told.held).toBe(true);
+      phone.saving = false;
+      phone.power(false);
+      expect(told.held).toBe(false);
+    }
   });
 });
 

@@ -12,7 +12,6 @@ const icon = (...paths: string[]) => createIcon(paths.join(""), 1.9);
 export const FilterIcon = icon(
   "M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z",
 );
-export const SortIcon = icon("M3 16l4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16");
 export const GlobeIcon = icon(circle(12, 12, 10), "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20");
 export const AllFilesIcon = icon(box(3, 3, 7, 7, 1), box(14, 3, 7, 7, 1), box(14, 14, 7, 7, 1), box(3, 14, 7, 7, 1));
 export const PhotoIcon = icon(box(3, 3, 18, 18, 2), circle(9, 9, 2), "M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21");
@@ -26,7 +25,6 @@ export const NewestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0
 export const OldestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7", "M15 18l3-3 3 3M18 21v-6");
 /** Lucide's copy, for Duplicates. */
 export const CopiesIcon = icon(box(8, 8, 14, 14, 2), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2");
-export const ColumnsIcon = icon(box(3, 3, 18, 18, 2), "M3 9h18M3 15h18M9 3v18M15 3v18");
 export const RecentIcon = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2");
 /** Lucide's eye, for "Most viewed". */
 export const ViewedIcon = icon("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0", circle(12, 12, 3));
@@ -35,10 +33,6 @@ export const BySizeIcon = icon(
   "M10 16h.01M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM21.946 12.013H2.054M6 16h.01",
 );
 export const ReloadIcon = icon("M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5");
-export const GearIcon = icon(
-  "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915",
-  circle(12, 12, 3),
-);
 export const PauseBarsIcon = icon(box(14, 3, 5, 18, 1), box(5, 3, 5, 18, 1));
 export const ResumeIcon = icon("M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z");
 export const RenameIcon = icon(

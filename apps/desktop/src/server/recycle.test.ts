@@ -21,7 +21,7 @@ afterAll(() => {
 });
 
 describe("recycle records", () => {
-  it("reads back what it writes, and Windows 8's fixed-length records", () => {
+  it("writes and reads Windows' records, also under a library's real place behind a link", async () => {
     const at = new Date(Date.UTC(2026, 0, 2, 3, 4, 5));
     expect(parseRecycleRecord(recycleRecord("C:\\Photos\\a\\Image\\1_1.jpg", 10, at))).toEqual({
       originalPath: "C:\\Photos\\a\\Image\\1_1.jpg",
@@ -34,6 +34,15 @@ describe("recycle records", () => {
     expect(parseRecycleRecord(v1)).toEqual({ originalPath: "D:\\x.png", deletedAt: 0 });
     expect(parseRecycleRecord(Buffer.alloc(8))).toBeNull();
     expect(parseRecycleRecord(Buffer.alloc(40, 7))).toBeNull();
+
+    const real = await put(box.root, "real-library/acct/Image/1_1.jpg", "picture");
+    await symlink(join(box.root, "real-library"), join(box.root, "linked-library"), "junction");
+    const linked = join(box.root, "linked-library", "acct");
+    expect(await sendToRecycleBin([real])).toEqual([true]);
+    expect(await restoreFromRecycleBin([join(linked, "Image", "1_1.jpg")])).toEqual([true]);
+    expect(await sendFolderToRecycleBin(join(box.root, "real-library", "acct"))).toEqual({ ok: true });
+    expect(await restoreFolderFromRecycleBin(linked)).toBe(true);
+    expect(await readFile(real, "utf8")).toBe("picture");
   });
 });
 
@@ -60,19 +69,6 @@ describe("restoreFromRecycleBin", () => {
     expect(await restoreFromRecycleBin([b])).toEqual([false]);
     expect(await readFile(b, "utf8")).toBe("new");
     expect((await readdir(bin)).filter((name) => name.startsWith("$R"))).toHaveLength(2);
-  });
-});
-
-describe("a library reached through a link", () => {
-  it("finds what Windows recorded under its real place", async () => {
-    const real = await put(box.root, "real-library/acct/Image/1_1.jpg", "picture");
-    await symlink(join(box.root, "real-library"), join(box.root, "linked-library"), "junction");
-    const linked = join(box.root, "linked-library", "acct");
-    expect(await sendToRecycleBin([real])).toEqual([true]);
-    expect(await restoreFromRecycleBin([join(linked, "Image", "1_1.jpg")])).toEqual([true]);
-    expect(await sendFolderToRecycleBin(join(box.root, "real-library", "acct"))).toEqual({ ok: true });
-    expect(await restoreFolderFromRecycleBin(linked)).toBe(true);
-    expect(await readFile(real, "utf8")).toBe("picture");
   });
 });
 
@@ -114,13 +110,30 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
     });
   }, 60_000);
 
-  it("never loses a single file with a long path", async () => {
+  it("loses nothing: not a file with a long path, nor a folder with an open file, and refuses what can't go", async () => {
     await withRealBin(async (root) => {
       const file = await put(root, `${"d".repeat(60)}/${"v".repeat(200)}.mp4`, "video");
       expect(await sendToRecycleBin([file])).toEqual([true]);
       expect(await readdir(join(root, "d".repeat(60)))).toEqual([]);
       expect(await restoreFromRecycleBin([file])).toEqual([true]);
       expect(await readFile(file, "utf8")).toBe("video");
+    });
+
+    await withRealBin(async (root) => {
+      const folder = join(root, "grabberx_open");
+      await put(folder, "Image/1_1.jpg", "picture");
+      const second = await put(folder, "Image/2_1.jpg", "picture");
+      const handle = await open(second, "r");
+      const sent = await sendFolderToRecycleBin(folder);
+      await handle.close();
+      expect(sent).toEqual({ ok: false, reason: "failed" });
+      expect((await readdir(join(folder, "Image"))).sort()).toEqual(["1_1.jpg", "2_1.jpg"]);
+    });
+
+    await withRealBin(async (root) => {
+      const file = await put(root, "a.jpg");
+      for (const path of [file, join(root, "missing"), "\\\\localhost\\nowhere\\folder"]) expect((await sendFolderToRecycleBin(path)).ok, path).toBe(false);
+      expect((await stat(file)).isFile()).toBe(true);
     });
   }, 60_000);
 
@@ -135,27 +148,6 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
       // Explorer does it after the verb returns, and only while the process that asked is still there.
       shell(`$item.InvokeVerb('undelete'); for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath '${folder}'); $i++) { Start-Sleep -Milliseconds 50 }`);
       expect(await readFile(join(folder, "Image", "1_1.jpg"), "utf8")).toBe("picture");
-    });
-  }, 60_000);
-
-  it("loses nothing when a file in it is open", async () => {
-    await withRealBin(async (root) => {
-      const folder = join(root, "grabberx_open");
-      await put(folder, "Image/1_1.jpg", "picture");
-      const second = await put(folder, "Image/2_1.jpg", "picture");
-      const handle = await open(second, "r");
-      const sent = await sendFolderToRecycleBin(folder);
-      await handle.close();
-      expect(sent).toEqual({ ok: false, reason: "failed" });
-      expect((await readdir(join(folder, "Image"))).sort()).toEqual(["1_1.jpg", "2_1.jpg"]);
-    });
-  }, 60_000);
-
-  it("refuses a file, a missing folder and a network path", async () => {
-    await withRealBin(async (root) => {
-      const file = await put(root, "a.jpg");
-      for (const path of [file, join(root, "missing"), "\\\\localhost\\nowhere\\folder"]) expect((await sendFolderToRecycleBin(path)).ok, path).toBe(false);
-      expect((await stat(file)).isFile()).toBe(true);
     });
   }, 60_000);
 });

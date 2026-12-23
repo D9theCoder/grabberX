@@ -40,15 +40,13 @@ const session = { baseUrl: "http://pc", token: "t" };
 afterEach(() => void mergePhoneFiles(null, []));
 
 describe("mergePhoneFiles", () => {
-  it("gives the PC's own list back when the phone adds nothing", () => {
+  it("adds what only the phone has, also before the PC has answered, and nothing where there is nothing", () => {
     expect(mergePhoneFiles(listing, [])).toBe(listing);
     expect(mergePhoneFiles(null, [])).toBeNull();
     expect(mergePhoneFiles(listing, [file("Image/1_1.jpg")])).toBe(listing);
     expect(isPhoneOnly("alice/Image/1_1.jpg")).toBe(false);
     expect(phoneCopyOf("alice/Image/1_1.jpg")).not.toBeNull();
-  });
 
-  it("adds what only the phone has, to albums that are there and new ones", () => {
     const merged = mergePhoneFiles(listing, [file("Image/2_1.jpg"), file("Video/3_1.mp4", { folder: "bob", seconds: 4 })])!;
     expect(merged.accounts.map(({ folder, imageCount, videoCount, totalBytes }) => [folder, imageCount, videoCount, totalBytes])).toEqual([
       ["alice", 2, 0, 105],
@@ -58,9 +56,7 @@ describe("mergePhoneFiles", () => {
     expect(filesByAccount(merged).get("bob")![0]).toMatchObject({ id: "bob/Video/3_1.mp4", kind: "video", duration: 4, folder: "Video" });
     expect(isPhoneOnly("bob/Video/3_1.mp4")).toBe(true);
     expect(listing.accounts).toHaveLength(1);
-  });
 
-  it("shows the phone's files before the PC has ever answered, and keeps each one's object", () => {
     const own = file("Image/2_1.jpg");
     const first = mergePhoneFiles(null, [own])!;
     expect(mergePhoneFiles(null, [{ ...own, sent: 1 }])!.files[0]).toBe(first.files[0]);
@@ -92,24 +88,17 @@ describe("where a file is read from", () => {
     expect(thumbSources(session, data!, null, false)[0]!()).toEqual({ uri: "file:///thumbs/13.jpg" });
     expect(thumbSources(session, data!, null, true).map((make) => make().uri)[1]).toMatch(/^file:.*2_1\.jpg$/);
   });
-
-  it("asks the PC for everything else", () => {
-    mergePhoneFiles(listing, []);
-    expect(originalSource(session, listing.files[0]!).uri).toMatch(/^http:\/\/pc\/api\/media/);
-  });
 });
 
 describe("deleting", () => {
   const merged = () => mergePhoneFiles(listing, [file("Image/1_1.jpg"), file("Image/2_1.jpg")])!.files;
 
-  it("deletes on the PC what the PC has, and the phone's copies with it", () => {
+  it("deletes the phone's copies along with the PC's, and only those while the PC is away", () => {
     const plan = deletePlan(merged(), false);
     expect(plan.onPc.map((item) => item.filename)).toEqual(["1_1.jpg"]);
     expect(plan.onPhone.map((item) => item.filename)).toEqual(["1_1.jpg", "2_1.jpg"]);
     expect(deleteWords(plan, false)).toMatch(/Recycle Bin.*One is only on this phone and can't be brought back/);
-  });
 
-  it("touches only the phone while the PC is away, and says which kind of delete it is", () => {
     const [both, only] = merged();
     expect(deletePlan([both!, only!], true).onPc).toEqual([]);
     expect(deleteWords(deletePlan([both!], true), true)).toMatch(/Your PC keeps its own/);

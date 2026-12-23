@@ -49,9 +49,6 @@ const SMOOTH_LABELS: Record<SmoothState | "unavailable", string> = {
   on: "Smooth motion",
   unneeded: "Smooth motion: this video is already smooth",
   failed: "Smooth motion couldn't run on this video",
-  unprocessed: "Smooth motion: this video isn't processed yet",
-  processing: "Smooth motion, processing",
-  setup: "Smooth motion needs the AI engine",
   unavailable: "Smooth motion needs the file on this PC",
 };
 

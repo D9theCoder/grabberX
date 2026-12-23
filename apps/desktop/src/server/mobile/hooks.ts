@@ -11,7 +11,6 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { gzipSync } from "node:zlib";
 import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
-import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
@@ -80,9 +79,8 @@ import { FolderBusyError } from "@/server/folder-claims";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
-import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
-import { cancelJob, enqueueForPhone, jobItem } from "@/server/smooth/jobs";
+import { cancelJob, enqueueForPhone } from "@/server/smooth/jobs";
 import { postMetadataFor } from "@/server/post-metadata";
 import { openLiveSmooth } from "@/server/smooth/live";
 import { findLosslessDll, lsfgShaderBundle } from "@/server/smooth/lsfg";
@@ -765,7 +763,7 @@ const onSmoothInfo = read(async (url) => {
     needed: true,
     duration: work.plan.duration,
     saved: copy?.key ?? null,
-    ai: copy || isLiveEngine(settings.engine) ? null : { ready: aiEngineReady(), item: jobItem(work.key) },
+    ai: null,
   };
   return { body: info };
 });
@@ -803,7 +801,6 @@ const onSmoothStream = paired(async (req, res) => {
   if (described.kind === "error") return fail(res, described.status, described.error);
   if (described.kind === "unneeded") return fail(res, 409, "That video doesn't need smoothing.");
   const { work, settings } = described;
-  if (!isLiveEngine(settings.engine)) return fail(res, 409, "That video has to be processed first.");
   const libs = toolsDirFor(work.settings);
   if (libs === null) return fail(res, 501, "Smooth motion isn't available in this build.");
   const copy = await findCopy(work.base, work.fps, settings.target === "screen" && work.plan.speed === 1);
@@ -815,14 +812,13 @@ const onSmoothStream = paired(async (req, res) => {
   pipeline(live.body, res, () => {});
 });
 
-// Changes nothing in the library, so no switch: any paired phone may ask, as any may ask for a thumbnail.
+// Only phone apps from before every engine could stream ask for this. It changes nothing in the library, so no switch.
 async function onSmoothMake(res: ServerResponse, body: unknown) {
   const ask = phoneSmoothSchema.safeParse(body);
   if (!ask.success) return fail(res, 400, INVALID);
   const described = await describeForPhone(ask.data, 1);
   if (described.kind === "error") return fail(res, described.status, described.error);
   if (described.kind === "ready") {
-    if (!isLiveEngine(described.settings.engine) && !aiEngineReady()) return fail(res, 409, "Set up the AI engine on the PC first, under Settings, then Motion.");
     if (!enqueueForPhone(described.work)) return fail(res, 429, "The PC has enough videos waiting to be smoothed. Try again when some are done.");
   }
   sendJson(res, 200, { ok: true });

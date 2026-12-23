@@ -22,6 +22,7 @@ export function HeaderActions({
   runStatus,
   hasLocalFolder = true,
   removed = false,
+  updates = true,
   size,
 }: {
   account: string;
@@ -29,6 +30,8 @@ export function HeaderActions({
   hasLocalFolder?: boolean;
   /** The folder just went to the Recycle Bin: there is nothing here to act on. */
   removed?: boolean;
+  /** Off in Singles, which has no account to update. */
+  updates?: boolean;
   size: { files: number; bytes: number };
 }) {
   const router = useRouter();
@@ -72,14 +75,18 @@ export function HeaderActions({
               </Button>
             </>
           ) : null}
-          <Button icon={<ClockIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
-            Update with limits
-          </Button>
-          <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
-            <SwapLabel others={["Update", "Queued", "Running"]}>
-              {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
-            </SwapLabel>
-          </Button>
+          {updates ? (
+            <>
+              <Button icon={<ClockIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
+                Update with limits
+              </Button>
+              <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
+                <SwapLabel others={["Update", "Queued", "Running"]}>
+                  {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
+                </SwapLabel>
+              </Button>
+            </>
+          ) : null}
         </GlassBar>
       </div>
       <p

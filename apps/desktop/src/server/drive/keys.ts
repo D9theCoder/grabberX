@@ -1,10 +1,10 @@
 import "server-only";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { DriveKeyStatus } from "@grabberx/shared/lib/drive";
 import { driveKeyOf, newDriveKey, parseRecoveryCode, recoveryCodeOf } from "@/server/drive/crypto";
 import type { DriveKey } from "@/server/drive/crypto";
+import { readText } from "@/server/fs-retry";
 import { serial } from "@/server/pool";
 import { gatherHome, writeJson } from "@/server/store";
 
@@ -48,7 +48,7 @@ function keyFrom(stored: Stored["keys"][number]): DriveKey | null {
 async function readStored(): Promise<Stored | "damaged" | null> {
   let raw: string;
   try {
-    raw = await readFile(keyFile(), "utf8");
+    raw = await readText(keyFile());
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : "damaged";
   }

@@ -10,6 +10,7 @@ import { useJustOn } from "@/components/gallery/use-just-on";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { cn } from "@/lib/cn";
 import type { GalleryItem } from "@grabberx/shared/lib/gallery";
+import type { SingleInfo } from "@grabberx/shared/lib/singles";
 
 export interface ThumbnailProps {
   file: GalleryItem;
@@ -28,6 +29,8 @@ export interface ThumbnailProps {
   count: number;
   /** Length from the media index, when a browser has reported it before. */
   duration?: number;
+  /** Its title and website, where the files have nothing else in common. */
+  caption?: SingleInfo;
   /** How far a partly watched video got, 0 to 1. */
   progress?: number;
   favorite: boolean;
@@ -127,6 +130,7 @@ export const Thumbnail = memo(function Thumbnail({
   selected,
   count,
   duration,
+  caption,
   progress,
   favorite,
   onPress,
@@ -224,6 +228,14 @@ export const Thumbnail = memo(function Thumbnail({
         <span className={cn(BADGE, "bottom-2 left-1.5")}>
           <PlayIcon className="size-3" fill="currentColor" />
           {seconds !== null ? formatDuration(seconds) : null}
+        </span>
+      ) : null}
+      {caption && !selecting ? (
+        <span className={cn(BADGE, "inset-x-px top-px flex-col items-start gap-0 rounded-b-none py-1", file.remote && "pl-9")}>
+          <span title={caption.title} className="w-full truncate">
+            {caption.title}
+          </span>
+          {caption.site ? <span className="w-full truncate text-on-stage/70">{caption.site}</span> : null}
         </span>
       ) : null}
       {file.kind === "video" && progress !== undefined ? (

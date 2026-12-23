@@ -74,15 +74,13 @@ describe("saved smoothed videos", () => {
     expect(await paths()).toEqual(["Video/a.mp4", "Video/b.mp4"]);
   });
 
-  it("with more frames serve a rate that only follows the screen", async () => {
+  it("serve a rate that only follows the screen, and are downloaded under a plain name", async () => {
     await keep("a.mp4", 10, 0, 165);
     const [copy] = await listCopies();
     expect(await findCopy(copy!.base, 144, false)).toBeNull();
     expect((await findCopy(copy!.base, 144, true))?.fps).toBe(165);
     expect(await findCopy(copy!.base, 240, true)).toBeNull();
-  });
 
-  it("are downloaded under a plain name", () => {
     expect(downloadName("Video/123_1.mp4", "RIFE 4.26, 120 fps")).toBe("123_1_RIFE-4.26-120-fps.mp4");
     expect(downloadName('a "b".mov', "EMA-VFI small, 59.94 fps")).toBe("a-b-_EMA-VFI-small-59.94-fps.mp4");
   });

@@ -28,12 +28,20 @@ beforeAll(async () => {
 });
 
 describe("CopyMaker", () => {
-  it("makes a copy when asked, once for everyone who asks meanwhile", async () => {
-    const maker = new CopyMaker();
-    const file = await fileOf("101_1.jpg");
-    const answers = await Promise.all([maker.request(file, "compact", 5000), maker.request(file, "compact", 5000)]);
-    expect(answers).toMatchObject([{ kind: "file", size: 5 }, { kind: "file", size: 5 }]);
-    expect(prepareImage).toHaveBeenCalledTimes(1);
+  it("makes a copy once for everyone who asks, and nothing once it was stopped", async () => {
+    {
+      const maker = new CopyMaker();
+      const file = await fileOf("101_1.jpg");
+      const answers = await Promise.all([maker.request(file, "compact", 5000), maker.request(file, "compact", 5000)]);
+      expect(answers).toMatchObject([{ kind: "file", size: 5 }, { kind: "file", size: 5 }]);
+      expect(prepareImage).toHaveBeenCalledTimes(1);
+    }
+
+    {
+      const maker = new CopyMaker();
+      await maker.stop();
+      expect(await maker.request(await fileOf("101_1.jpg"), "high", 5000)).toBe("preparing");
+    }
   });
 
   it("leaves a file alone for a while after a system error, and says for how long", async () => {
@@ -45,12 +53,6 @@ describe("CopyMaker", () => {
     expect(prepareImage).toHaveBeenCalledTimes(1);
     expect(maker.retryDelay(file, "balanced")).toBeGreaterThan(60_000);
     expect(maker.retryDelay(await fileOf("101_1.jpg"), "balanced")).toBe(0);
-  });
-
-  it("makes nothing once it was stopped", async () => {
-    const maker = new CopyMaker();
-    await maker.stop();
-    expect(await maker.request(await fileOf("101_1.jpg"), "high", 5000)).toBe("preparing");
   });
 });
 

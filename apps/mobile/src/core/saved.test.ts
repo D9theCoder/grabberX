@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { favoritesView } from "./favorites";
 import type { Listing } from "./listing";
-import { savedListingOf, savedOf } from "./saved";
+import { savedListingOf } from "./saved";
 import type { CachedCopy } from "./smooth-copies";
 
 const file = (account: string, filename: string, kind: "image" | "video" = "image"): OfflineIndexFile => ({
@@ -28,30 +27,6 @@ const listing: Listing = {
   accounts: ["zoe", "Alice", "bob"].map((folder) => ({ folder, site: "x" as const, layout: "byType" as const, imageCount: 0, videoCount: 0, totalBytes: 0 })),
   files,
 };
-
-describe("savedOf", () => {
-  const here = new Map([
-    [files[0]!.id, 40],
-    [files[1]!.id, 60],
-    [files[3]!.id, 0],
-  ]);
-  const saved = savedOf(listing, (entry) => here.get(entry.id) ?? null);
-
-  it("counts only what is on the phone, at the size it takes there", () => {
-    expect([saved.files, saved.bytes, saved.posts]).toEqual([3, 100, 2]);
-    expect(saved.accounts.map(({ account, posts }) => [account, posts])).toEqual([["Alice", 1], ["zoe", 1]]);
-  });
-
-  it("is filtered, searched and arranged as favorites are", () => {
-    expect(favoritesView(saved, { filter: "videos" }).files.map((entry) => entry.id)).toEqual([files[1]!.id]);
-    expect(favoritesView(saved, { query: "ali" }).sections.map((section) => section.title)).toEqual(["Alice"]);
-    expect(favoritesView(saved, { order: "month" }).files).toHaveLength(3);
-  });
-
-  it("is empty when nothing is saved", () => {
-    expect(savedOf(listing, () => null)).toMatchObject({ accounts: [], posts: 0, files: 0, bytes: 0 });
-  });
-});
 
 describe("savedListingOf", () => {
   it("filters accounts and files to saved media and includes cached smoothed videos", () => {

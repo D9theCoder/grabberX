@@ -17,7 +17,6 @@ import type { PcClearable, PcLimited, PcStorage, PcStorageId } from "@grabberx/s
 /** Where what can't be cleared here is looked after. */
 const ELSEWHERE: Partial<Record<PcStorageId, ReactNode>> = {
   driveKept: <SettingsTabLink tab="drive">Choose accounts</SettingsTabLink>,
-  aiEngine: <SettingsTabLink tab="motion">Open Motion</SettingsTabLink>,
 };
 
 /** Settings → Storage: what grabberX stores besides the library, what each may take, and how to clear it. */

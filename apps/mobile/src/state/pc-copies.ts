@@ -49,7 +49,7 @@ const warming = new Set<string>();
 /** Asks the PC whether it has a copy of `file` for how smooth motion is set now, and fetches its start if it has. */
 export async function warmSavedCopy(session: Session, file: OfflineIndexFile, smooth: Smooth, speed: number): Promise<void> {
   const ask = phoneAskOf(file, smooth);
-  const rate = phoneSmoothSpeed(smooth.pcMethod, smooth.settings.matchSpeed, speed);
+  const rate = phoneSmoothSpeed(smooth.settings.matchSpeed, speed);
   const key = keyOf(session, ask, rate);
   if (warming.has(key) || recentCopy(session, ask, rate) !== null) return;
   warming.add(key);

@@ -16,7 +16,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
 beforeAll(() => saveSettings({ mediaRoot: box.media }).then(() => {}));
 
 describe("cached settings", () => {
-  it("see a save and a hand edit", async () => {
+  it("see a save and a hand edit, and can't be changed through what a caller got", async () => {
     const concurrency = async () => (await getSettings()).concurrency;
     await saveSettings({ concurrency: 2 });
     await settle();
@@ -27,9 +27,7 @@ describe("cached settings", () => {
     expect(await concurrency()).toBe(3);
     await writeFile(join(box.home, "settings.json"), JSON.stringify({ mediaRoot: box.media, concurrency: 1 }));
     expect(await concurrency()).toBe(1);
-  });
 
-  it("can't be changed through what a caller got", async () => {
     await saveSettings({ pausedAccounts: ["one"] });
     await settle();
     const first = await getSettings();

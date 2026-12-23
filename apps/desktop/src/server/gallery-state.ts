@@ -1,16 +1,16 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { readFile, rename, stat } from "node:fs/promises";
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, removeAlbumPosts, sameAlbumName } from "@grabberx/shared/lib/albums";
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
-import type { AccountMarks, AccountSource, ResumePoint } from "@grabberx/shared/lib/gallery";
+import type { AccountMarks, AccountSource, HistoryGap, ResumePoint } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { ImportedMarks } from "@/lib/marks-import";
 import { folderKey } from "@/lib/update-spec";
-import { retryTransient } from "@/server/fs-retry";
+import { readText, statOf } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { keepDailyCopy, newestCopy } from "@/server/gallery-backup";
 import { serial } from "@/server/pool";
@@ -31,6 +31,7 @@ interface Account {
   views?: ViewScore;
   site?: SiteId;
   source?: AccountSource;
+  gap?: HistoryGap;
   favorites: Set<string>;
   resume: Map<string, ResumePoint>;
 }
@@ -90,6 +91,11 @@ function parseSource(value: unknown): AccountSource | undefined {
   return typeof value.account === "string" && value.account !== "" ? { site, account: value.account } : { site };
 }
 
+function parseGap(value: unknown): HistoryGap | undefined {
+  if (!isRecord(value) || typeof value.at !== "string") return undefined;
+  return typeof value.since === "string" && /^\d+$/.test(value.since) ? { at: value.at, since: value.since } : { at: value.at };
+}
+
 function parseAccount(value: Record<string, unknown>): Account {
   const account = emptyAccount();
   if (isTime(value.seenAt)) account.seenAt = value.seenAt;
@@ -100,6 +106,8 @@ function parseAccount(value: Record<string, unknown>): Account {
   if (site) account.site = site;
   const source = parseSource(value.source);
   if (source) account.source = source;
+  const gap = parseGap(value.gap);
+  if (gap) account.gap = gap;
   if (Array.isArray(value.favorites)) {
     for (const key of value.favorites) if (typeof key === "string") account.favorites.add(key);
   }
@@ -117,7 +125,7 @@ function parseAccount(value: Record<string, unknown>): Account {
 async function readState(): Promise<ReadResult> {
   let raw: string;
   try {
-    raw = await retryTransient(() => readFile(stateFile(), "utf8"));
+    raw = await readText(stateFile());
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "missing" };
     throw error;
@@ -143,10 +151,10 @@ function parseState(raw: string): State | null {
 
 function plain(state: State) {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, favorites, resume }]) => [
+    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, gap, favorites, resume }]) => [
       key,
       // JSON leaves out what is undefined.
-      { seenAt, openedAt, views, site, source, favorites: [...favorites], resume: Object.fromEntries(resume) },
+      { seenAt, openedAt, views, site, source, gap, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   return { baseline: state.baseline, accounts, albums: state.albums };
@@ -157,13 +165,13 @@ async function writeState(state: State): Promise<void> {
   shared().cached = null;
   await writeJson(file, plain(state));
   reading = null;
-  const info = await stat(file).catch(() => null);
+  const info = await statOf(file);
   shared().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
 }
 
 async function readCached(): Promise<ReadResult> {
   const file = stateFile();
-  const info = await stat(file).catch(() => null);
+  const info = await statOf(file);
   const stamp = info ? fileStamp(file, info) : null;
   const { cached } = shared();
   if (cached && cached.stamp === stamp) return { kind: "ok", state: cached.state };
@@ -232,6 +240,7 @@ function marksOf(state: State, account: string): AccountMarks {
     ...(entry?.views === undefined ? {} : { views: entry.views }),
     ...(entry?.site === undefined ? {} : { site: entry.site }),
     ...(entry?.source === undefined ? {} : { source: entry.source }),
+    ...(entry?.gap === undefined ? {} : { gap: entry.gap }),
     favorites: entry ? [...entry.favorites] : [],
     resume: entry ? Object.fromEntries(entry.resume) : {},
   };
@@ -279,6 +288,17 @@ export async function rememberSources(sources: ReadonlyArray<{ folder: string; s
     }
     return changed;
   }).catch((error: unknown) => console.warn("grabberX: could not remember which account a folder holds.", error));
+}
+
+/** Keeps what the runs that leave the history knew to be missing, or drops it where a later run got it. */
+export async function rememberGaps(gaps: ReadonlyArray<{ folder: string; gap: HistoryGap | undefined }>): Promise<void> {
+  const same = (a: HistoryGap | undefined, b: HistoryGap | undefined) => a?.at === b?.at && a?.since === b?.since;
+  const { accounts } = await load({ save: false });
+  if (gaps.every(({ folder, gap }) => same(accounts.get(folderKey(folder))?.gap, gap))) return;
+  await update((state) => {
+    for (const { folder, gap } of gaps) accountOf(state, folder).gap = gap;
+    return true;
+  });
 }
 
 export function setFavorites(account: string, keys: readonly string[], on: boolean): Promise<void> {
@@ -381,14 +401,15 @@ export async function takeAccountState(account: string): Promise<TakenAccount> {
   await update((state) => {
     taken.albums = [];
     taken.entry = state.accounts.get(key);
-    state.accounts.delete(key);
+    // Its archive went with the folder, so the runs before now say nothing about one downloaded under this name again.
+    state.accounts.set(key, { ...emptyAccount(), gap: { at: new Date().toISOString() } });
     for (const album of state.albums) {
       const posts = album.posts.filter((post) => folderKey(post.account) === key);
       if (posts.length === 0) continue;
       taken.albums.push({ id: album.id, keys: posts.map((post) => post.key) });
       removeAlbumPosts(album, posts, folderKey);
     }
-    return taken.entry !== undefined || taken.albums.length > 0;
+    return true;
   });
   return taken;
 }
@@ -397,11 +418,12 @@ export async function takeAccountState(account: string): Promise<TakenAccount> {
 export function returnAccountState(account: string, { entry, albums }: TakenAccount): Promise<void> {
   return update((state) => {
     if (entry) state.accounts.set(folderKey(account), entry);
+    else state.accounts.delete(folderKey(account));
     for (const album of state.albums) {
       const keys = albums.find((taken) => taken.id === album.id)?.keys ?? [];
       if (keys.length > 0) addAlbumPosts(album, keys.map((key) => ({ account, key })), folderKey);
     }
-    return entry !== undefined || albums.length > 0;
+    return true;
   });
 }
 
@@ -457,6 +479,8 @@ export function splitAccountState(
       const to = accountOf(state, split.folder);
       to.site = split.site;
       to.source = split.source ?? { site: split.site };
+      // Whose posts it was about isn't known, and a point of one site means nothing on another.
+      if (from.gap && !to.gap) to.gap = { at: from.gap.at };
       if (from.seenAt !== undefined && to.seenAt === undefined) to.seenAt = from.seenAt;
       for (const path of split.movedPaths) {
         const point = from.resume.get(path);
@@ -477,6 +501,24 @@ export function splitAccountState(
         }
       }
     }
+    return true;
+  });
+}
+
+/** Moves the marks of one file to another account, where it is now at `path`. */
+export function moveFileMarks(from: string, was: string, to: string, path: string): Promise<void> {
+  return update((state) => {
+    const source = state.accounts.get(folderKey(from));
+    const target = accountOf(state, to);
+    const keyOf = (key: string) => (key === was ? path : key);
+    for (const key of source?.favorites ?? []) target.favorites.add(keyOf(key));
+    const point = source?.resume.get(was);
+    if (point) target.resume.set(path, point);
+    for (const album of state.albums) {
+      for (const post of album.posts) if (folderKey(post.account) === folderKey(from)) Object.assign(post, { account: to, key: keyOf(post.key) });
+    }
+    source?.favorites.clear();
+    source?.resume.clear();
     return true;
   });
 }

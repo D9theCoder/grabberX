@@ -31,6 +31,14 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - The phone draws nothing until its start is over (`booting` in `apps/mobile/src/state/library-context.tsx`). What the first
   screen can do without is waited for only through `within` (`core/start.ts`).
 - Animate `transform` or `opacity` on the phone, not a size, a place or a `filter` (`apps/mobile/layout-motion.test.mjs`).
+- A run that ended well doesn't mean nothing is missing under the newest post. Where a download may stop is decided only by `stopPoint`
+  (`apps/desktop/src/lib/stop-point.ts`). A new kind of run goes into `update-model.property.test.ts` as an event.
+- A half file that is continued later needs a name that says which file it is half of (`partOf` in `apps/mobile/src/core/keep-engine.ts`).
+- Read and replace a state file only through `readText`, `statOf` and `replaceFile` (`apps/desktop/src/server/fs-retry.ts`): on a busy Windows a rename is
+  refused for almost a second, and the file can look missing meanwhile.
+- A run of one post (`isOnePostRun`) says nothing about its account: no update may take its settings.
+- After an `await`, read again what was decided before it. A saved time later than it could be says that the clock was wrong.
+- Whatever is kept by an account's name goes into "all that is kept of an account follows its folder" (`state.property.test.ts`).
 
 ## Skills
 
@@ -38,6 +46,7 @@ Step-by-step guides for recurring jobs, for any AI agent, are in `.agents/skills
 before you start such a job, even if your tool does not load skills by itself:
 
 - `liquid-glass-update`: update the desktop's Liquid Glass kit and keep our changes to it.
+- `mutation-hunt`: find hidden bugs with rules and mutation testing (Stryker), prove that a rule notices a bug, delete tests that say nothing new.
 
 `.agents/skills` is the only real copy. A tool that wants its own folder gets a symlink to it, as Claude Code has in
 `.claude/skills`; never copy a skill. Add a new skill to the list above. Git on Windows makes the symlink only with
@@ -65,12 +74,17 @@ Run these from the root:
 ```powershell
 npm run dev        # next dev -H 127.0.0.1 -p 3210 apps/desktop
 npm run build; npm start   # production, same host and port
-npm test           # vitest: command shape, update cutoffs, run queue, path/host/gateway guards
+npm test           # vitest: rules (*.property.test.ts) and examples, for apps/desktop, packages/shared and electron
 npm run test:e2e   # playwright: real pages in Chromium against a dev server
 npm run lint       # eslint (flat config, eslint-config-next); names its folders, never the media root
 npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's own errors (scripts/typecheck.mjs)
 ```
 
+- **Tests say rules, not examples** (`docs/INVARIANTS.md`: what always holds, how sure that is, and which rule guards each bug
+  ever fixed). Write a fix's test as `holds(...)` from `@grabberx/shared/testing/property`, for every input, and add its line to the ledger
+  there. Add an example only for what a rule can't say: a real file or line of another program, exact words, a clock change. Before adding
+  a test, look for one that would fail already. `PROPERTY_RUNS=100 npm test -- <file>` searches deeper with new inputs, `PROVE=5` tries every
+  short history of updates, and `scripts/proofs/*.py` prove the queue and the arithmetic. No test may need the internet.
 - `-w <folder>` (`npm run apk -w apps/mobile`, `npm ci -w apps/mobile`) works only from the repo root. Run from
   inside `apps/mobile` it fails with `npm error No workspaces found: --workspace=apps/mobile`. A shell often starts in
   `apps/mobile` (or stays there after a `cd`), so move to the repo root first (`Set-Location` to the folder with the
@@ -91,7 +105,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
 - Playwright exists because a page can render correct HTML on the server and still crash in the
   browser: `apps/desktop/e2e/pages.spec.ts` asserts no `pageerror` and no Next `global-error` fallback ("This page
-  couldn't load") on Download, Library, History and Settings. Add a case there whenever a component starts
+  couldn't load") on every page in every look. Add a page to `PAGES` there, and a case whenever a component starts
   or stops receiving a new prop shape, and use it to reproduce any report that `curl` cannot.
 
 - Background that isn't needed to use a setting goes behind an ⓘ (`info` on `Group`, `Row`, `SwitchRow`; `InfoTip`), not in a strip
@@ -131,13 +145,14 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   (pass `saved` to `Row`/`InputRow`/`Switch`), wrap a changing button label in `SwapLabel`, and give anything that
   arrives late its place first. `html` keeps `scrollbar-gutter: stable`; a full-screen layer locks scrolling with
   `lockPageScroll`, a dimming backdrop carries `data-scrim`. Headless Chromium hides scrollbars, so a check for
-  sideways movement must launch with `ignoreDefaultArgs: ["--hide-scrollbars"]` (`apps/desktop/e2e/shift.spec.ts`).
+  sideways movement needs `ignoreDefaultArgs: ["--hide-scrollbars"]`, which `apps/desktop/playwright.config.ts` sets.
 - It binds to `127.0.0.1:3210` only. `apps/desktop/src/proxy.ts` rejects any other `Host`. With a `src/` folder,
   Next ignores a `proxy.ts` at the app's root (`apps/desktop`), so keep it inside `src/`.
 - An Update stops at the newest saved post (`cutoffSiteOf` in `packages/shared/src/lib/twitter-id.ts`): by post id from
   `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, by the last full run's date for Bluesky and Reddit
   user pages. Add a site only if its listing runs newest first; likes, reposts, albums and feeds sorted any other way
-  must stay out, or an update misses files.
+  must stay out, or an update misses files. When a run was cut off above posts that aren't here, it stops below them instead
+  (`stopPoint`). What a run that leaves the history still says of that is `HistoryGap` in `gallery.json` (`gapToKeep`).
 - **Check for updates** (`apps/desktop/src/server/update-check.ts`) runs each account's update command with `--no-download`,
   which also records every new file in the archive. It must only ever see a throwaway copy of `archive.sqlite3`
   (`checkSteps`; its test guards this). `--simulate` cannot do the job: it marks new and held files the same.
@@ -244,7 +259,7 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   bound it with `set_end`, or wrong frames are drawn and cached.
 - Settings are `packages/shared/src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
   it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, and on the
-  phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in
+  phone at its `speedLimit` setting, 480 unless changed; `keepSpeeds` in
   `packages/shared/src/lib/smooth-cache.ts` defaults off). Both players have an algorithm / method picker
   (`motion-menu.tsx` on PC, **Method** in `apps/mobile/src/gallery/viewer.tsx`).
   `SMOOTH_FULL=1 npm test -- src/server/smooth` runs every option through the real library.
@@ -255,12 +270,8 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   algorithm, frame rate and speed matching (`packages/shared/src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
   kept at 1× whatever the PC's own `keep` says, and never at another speed. `apps/mobile/src/core/pc-smooth.ts` decides
   what plays. `apps/desktop/src/server/mobile/hooks.smooth.test.ts` runs the PC's side through the real library.
-- Saved copies are made on the PC (the phone lists, plays and deletes them), and the RIFE and EMA-VFI engines are PC
-  only (ADR-24). From source the engine is set up in `ai/` in the
-  state folder, or wherever `GATHER_SMOOTH_AI` points. Keep that folder out of the project root (or in `build/`): Python
-  and PyTorch are tens of thousands of files.
-- `worker.py` is run with `-I` and reports `stage …`, `progress done total` and `error …` lines on stderr, which
-  `apps/desktop/src/server/smooth/render.ts` reads. Change both together.
+- Saved copies are made on the PC (the phone lists, plays and deletes them). RIFE and EMA-VFI are gone (ADR-24): keep reading
+  settings, phone requests and saved copies that name them.
 - Don't download with `fetch` in the server: Next's copy of it holds the whole response in memory.
 - **LSFG** (ADR-25) runs the shaders in the user's own `Lossless.dll`. Never commit, package or log the DLL, its DXBC,
   the translated SPIR-V or anything taken from them. `npm run build:lsfg` builds the PC helper and the shader translator
@@ -287,8 +298,10 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   `gallery.json` in the state folder, written only by
   `apps/desktop/src/server/gallery-state.ts`. The desktop reaches it through Server Actions in
   `apps/desktop/src/app/library/`; a phone
-  reaches it through the gateway (see Mobile gallery). Renaming an account folder must call `renameAccountState`,
-  deleting a file `forgetFile`.
+  reaches it through the gateway (see Mobile gallery). Whatever is kept of an account by its name, there or in another
+  file, is renamed in `moveAccountRecords` (`server/library.ts`), and forgotten with a file in `forgetFile`.
+- A link that gave one file moves to the shared account `Singles` when its run ends (`server/singles.ts`, ADR-44; read it first). Which links may
+  is decided only by `mayBeSingle`. It has no account, so it is never updated: ask `holdsSingles`.
 - The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
   is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
   keeps the recorded layout.
@@ -378,7 +391,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `apps/desktop/src/server/mobile/hooks.ts`;
   without `account` it lists every account's state, for the phone's List view). The PC's processed videos come from
   `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`. Smoothing made for a phone is
-  `GET /m/api/smooth/info` and `/m/api/smooth/stream`, and `POST /m/api/smooth/make` for RIFE and EMA-VFI: session only,
+  `GET /m/api/smooth/info` and `/m/api/smooth/stream`, and `POST /m/api/smooth/make` (only older phone apps ask it): session only,
   no switch, because they add copies to the PC's cache and change nothing in the library.
 - **Storage** (ADR-39, `docs/DESIGN.md` §8.4) is the one home for sizes, limits and Clear on both apps; other tabs link to it.
   Anything new that is stored gets a row there with words from `packages/shared/src/lib/storage.ts`, and is cleared by the code

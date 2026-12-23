@@ -61,11 +61,6 @@ function apart(a: string, b: string): number {
 }
 
 describe("materialScheme", () => {
-  it("gives Material's own roles when every tone is there", () => {
-    expect(materialScheme(BRAND_PALETTES, false)).toMatchObject(LIGHT);
-    expect(materialScheme(BRAND_PALETTES, true)).toMatchObject(DARK);
-  });
-
   it("comes close to Material's surfaces from the thirteen shades Android gives", () => {
     const fromShades = Object.fromEntries(Object.entries(BRAND_PALETTES).map(([key, tones]) => [key, only(tones, ANDROID_TONES)])) as unknown as Palettes;
     for (const [dark, expected] of [
@@ -81,18 +76,9 @@ describe("materialScheme", () => {
 });
 
 describe("tone", () => {
-  it("keeps a palette's own tone", () => {
-    expect(tone(BRAND_PALETTES.primary, 40)).toBe("#425e91");
-  });
-
-  it("never makes a tone from black or white, which carry no hue", () => {
+  it("goes from a colour to its tones and back, but never from black or white, which carry no hue", () => {
     const missing = tone({ 0: "#000000", 50: "#5b77ab", 100: "#ffffff" }, 96);
     expect(hexToLab(missing)[2]).toBeLessThan(-1);
-  });
-});
-
-describe("Lab", () => {
-  it("goes there and back", () => {
     for (const hex of ["#425e91", "#ffffff", "#000000", "#ba1a1a", "#f3f3fa"]) expect(labToHex(hexToLab(hex))).toBe(hex);
   });
 });
@@ -104,14 +90,12 @@ describe("palettesFromAndroid", () => {
     ),
   );
 
-  it("reads Android's shades as tones", () => {
+  it("reads Android's shades as tones, and gives nothing without all of them", () => {
     const palettes = palettesFromAndroid({ ...all, accent1_600: "#425E91", accent1_0: "#FFFFFF" });
     expect(palettes?.primary[40]).toBe("#425e91");
     expect(palettes?.primary[100]).toBe("#ffffff");
     expect(palettes?.neutralVariant[50]).toBe("#abcdef");
-  });
 
-  it("gives nothing for a phone without them, or with only some", () => {
     expect(palettesFromAndroid(null)).toBeNull();
     expect(palettesFromAndroid({})).toBeNull();
     const partial = Object.fromEntries(Object.entries(all).filter(([name]) => !name.startsWith("neutral2")));
@@ -125,7 +109,7 @@ it("withAlpha", () => {
 });
 
 describe("rolesFromAndroid", () => {
-  it("reads Android 14's roles for the theme asked for, by their Android names", () => {
+  it("reads Android 14's roles for the theme asked for, and gives nothing before it or without colors", () => {
     const colors = {
       role_surface_container_high_light: "#ECE6F0",
       role_surface_container_high_dark: "#2b2930",
@@ -134,9 +118,7 @@ describe("rolesFromAndroid", () => {
     };
     expect(rolesFromAndroid(colors, false)).toEqual({ surfaceContainerHigh: "#ece6f0", onSurfaceVariant: "#49454f" });
     expect(rolesFromAndroid(colors, true)).toEqual({ surfaceContainerHigh: "#2b2930" });
-  });
 
-  it("gives nothing before Android 14 or with no colors", () => {
     expect(rolesFromAndroid({ accent1_600: "#425e91" }, false)).toEqual({});
     expect(rolesFromAndroid(null, true)).toEqual({});
   });

@@ -107,7 +107,7 @@ export default function PhoneStorageScreen() {
 
   return (
     <Screen
-      header={<Header back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
+      header={<Header settings={false} back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
       floating={<ProblemNotice message={message} />}
     >
       <FlashList

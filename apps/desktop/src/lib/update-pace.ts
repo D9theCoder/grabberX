@@ -36,8 +36,10 @@ const days = (ms: number) => Math.max(0, ms) / DAY_MS;
 
 /** Sittings per day. `postTimes` are the newest posts, newest first. Undefined when there are too few to tell. */
 export function postingRate(postTimes: readonly number[], now: number): number | undefined {
-  if (postTimes.length < 3) return undefined;
-  const sittings = postTimes.filter((time, index) => index === 0 || postTimes[index - 1]! - time > SITTING_MS);
+  // Posts from later than now mean the clock is behind, and their span would be nothing: a rate without end.
+  const times = postTimes.filter((time) => time < now);
+  if (times.length < 3) return undefined;
+  const sittings = times.filter((time, index) => index === 0 || times[index - 1]! - time > SITTING_MS);
   // The oldest one only says how far back the others reach.
   const counted = sittings.length > 1 ? sittings.slice(0, -1) : sittings;
   const span = sittings.length > 1 ? days(now - sittings.at(-1)!) : Infinity;
@@ -60,13 +62,16 @@ export function interestOf(opens: Opens | undefined, now: number): number {
   return 1 + (MOST_INTEREST - 1) * Math.min(1, openCount(opens, now) / FULL_INTEREST_OPENS);
 }
 
+/** A check from later than now was noted while the clock was ahead, and says nothing about when. */
+const isKnown = (lastCheckedAt: number | undefined, now: number): lastCheckedAt is number => lastCheckedAt !== undefined && lastCheckedAt <= now;
+
 /**
  * About how many posts are missing by now, times how long they have been missing, times how much they are wanted. For
  * a fixed number of requests, asking the highest first keeps the sum of all accounts lowest. The time is squared, so
  * every account gets to the front, and one that posts a hundred times as much is asked ten times as often.
  */
 export function scoreOf(lastCheckedAt: number | undefined, wanted: number, now: number): number {
-  return lastCheckedAt === undefined ? Infinity : wanted * days(now - lastCheckedAt) ** 2;
+  return !isKnown(lastCheckedAt, now) ? Infinity : wanted * days(now - lastCheckedAt) ** 2;
 }
 
 /** How long an account is left alone after a check. `wanted` is its posting rate times its interest. */
@@ -75,7 +80,7 @@ export function paceOf(wanted: number, scale: number): number {
 }
 
 export function isDue(lastCheckedAt: number | undefined, wanted: number, scale: number, now: number): boolean {
-  return lastCheckedAt === undefined || now - lastCheckedAt >= paceOf(wanted, scale) * SLACK;
+  return !isKnown(lastCheckedAt, now) || now - lastCheckedAt >= paceOf(wanted, scale) * SLACK;
 }
 
 /** Stretches every pace by as much as it takes for these accounts to need no more than `perDay` checks a day. */

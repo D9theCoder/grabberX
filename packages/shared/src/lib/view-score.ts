@@ -43,8 +43,9 @@ export function parseViewScore(value: unknown): ViewScore | undefined {
 
 /**
  * Most viewed first. Albums with the same score (above all, those never opened) keep the order `tie` gives them.
- * Scores within a hundredth are equal, so two albums opened once on the same day don't swap by the minute.
+ * Scores are compared in whole hundredths, so two albums opened once on the same day don't swap by the minute. Rounded,
+ * not by how far apart they are: then A could equal B and B equal C while A and C differ, and a sort has no answer to that.
  */
 export function compareViews(a: number, b: number): number {
-  return Math.abs(a - b) < 0.01 ? 0 : b - a;
+  return Math.round(b * 100) - Math.round(a * 100);
 }

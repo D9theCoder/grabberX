@@ -1,0 +1,251 @@
+# What always holds
+
+The rules grabberX depends on, how sure each is, and which one guards each bug that was ever fixed. A rule here is run by a test
+or a proof; read those for the exact words.
+
+## How sure is a rule
+
+| Word used here | What it means |
+| --- | --- |
+| **Proved** | Holds for every input. An SMT solver (z3) found no way out, or every state of the model was visited. |
+| **Every short history** | Every order of events up to a length was tried. Nothing that short is left out. |
+| **Tried** | Held for many made-up inputs: 100 or more in every test run, and thousands in a deeper search. Not a proof. |
+
+A proof is about the formula or the model in it, not about the code. The numbers in `arithmetic.py` are read from the code, and
+`queue.py` has a test beside it that holds the real queue to the same rules. Change such a pair together.
+
+## Running them
+
+```powershell
+npm test                                                   # the PC, shared code and shell
+npm test -w apps/mobile                                    # the phone
+$env:PROPERTY_RUNS = 100; npm test -- run-queue.property   # 100 times as many inputs, new ones each time
+$env:PROVE = 5; npm test -- update-model -t "every short"  # 759,375 histories for each of three sites, a few minutes
+pip install z3-solver; python scripts/proofs/arithmetic.py # 21 proofs, 1 s
+python scripts/proofs/queue.py                             # every state of the queue, a few seconds
+python scripts/proofs/queue.py --without                   # and what each of its guards is for
+```
+
+Without `PROPERTY_RUNS` a rule gets the same inputs every time, so a build never fails by luck. A failure prints the smallest input it
+could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into the rule's `examples`, where it is always tried first.
+
+## Writing one
+
+`holds(rule, [inputs], check, { runs, examples })` in `packages/shared/testing/property.ts` declares the test. Ready-made inputs
+(files, posts, settings, runs) are in `arbitraries.ts` beside it.
+
+- Say what must be true of the result, never how it is worked out. A rule that repeats the code can't fail.
+- For something that goes on for long, write a model: the events that can happen, and what must be true after each.
+  `run-queue`, `update-model` and `keep-engine` are the examples to follow.
+- Break the code on purpose once, and see the rule fail. The skill `.agents/skills/mutation-hunt` has the tools and the traps.
+
+## The rules
+
+### Downloads and updates
+
+| Rule | How sure | Where |
+| --- | --- | --- |
+| Two downloads never work in one folder at once, no more run than the limit, a stopped one never starts, each folder keeps its order, and every one ends | Proved for up to 4 downloads, 3 folders and limits 1 to 3 (548,721 states); tried on the real queue | `queue.py`, `run-queue.property` |
+| A Stop ends a download whose page is read another way, whatever it waits for, and nothing starts after it | Tried | `run-queue.property` |
+| After an update that ends well nothing is missing, whatever stopped, failed or was forgotten before it | Every short history (3 events; 5 with `PROVE`); tried on longer ones | `update-model.property` |
+| A post made after a run began is newer than the point that run leaves | Proved for the ids of X and Instagram; tried with a slow clock | `arithmetic.py`, `cutoff.property` |
+| Parallel workers share the files out: none is missed, none is taken twice | Proved for 1 to 128 workers | `arithmetic.py`, `command.property` |
+| A site that counts requests is never walked by two workers, also when its page is pasted | Tried | `command.property`, `links.property` |
+| The command shown reads back in PowerShell as the same arguments; nothing but digits reaches gallery-dl's Python | Tried | `command.property`, `cutoff.property` |
+| A check for updates downloads nothing and writes only to its copy of the archive | Tried | `command.property`, `update-check.property` |
+| It says of every account what is true or that it could not tell, and leaves a site alone that asked for a rest | Tried | `update-check.property` |
+| A phone gives files the same names and folders as the PC | Tried | `command.property` |
+| A file a phone sends arrives whole or not at all, never over one that is here, and never back after it was deleted | Tried | `phone-sync.property` |
+| Every line gallery-dl prints is read, an error stays an error, and bytes are counted once | Tried, and on captured output | `run.property`, `parse-line` |
+| The request budget stays in its bounds, and no site is held for more than a day and a window, whatever the clock does | Proved | `arithmetic.py`, `lib.property` |
+| Every account gets its turn | Tried | `lib.property` |
+| Automatic updates always have a next time, never further off than their interval | Tried | `time.property` |
+
+### Accounts and files
+
+| Rule | How sure | Where |
+| --- | --- | --- |
+| No path leaves its account, on the disk too, and no folder of the app is an account | Tried | `safety.property` |
+| A phone reaches only the listed routes, however a path is written; no address of the PC's own network is public in any spelling | Tried | `safety.property` |
+| Every route of a phone needs its session, and each one that changes something its switch; the gateway and the route both ask | Tried on all routes | `routes.property` |
+| A paired phone may what was switched on for it, over the connection it paired on, until it is signed out or unused for 90 days | Tried | `phones.property` |
+| A pairing code works once, within five minutes, whatever others guess meanwhile, and guesses are few | Tried | `phones.property` |
+| All that is kept of an account, also Drive's lists with Drive off, goes along when its folder is renamed and comes back when a delete is undone | Tried | `state.property` |
+| An album holds each post once under a name of its own and keeps their order | Tried | `state.property` |
+| What was saved last is what is read, however busy Windows is while a file is replaced | Tried | `replace.property` |
+| The wait a site asked for ends within a day and a window, however often it is looked at, also after a restart | Tried | `state.property` |
+| Whose account a folder is stays settled, whatever runs come later or leave the history | Tried | `state.property` |
+| Many changes at once lose none | Tried | `state.property` |
+| A delete from a phone says of each file once whether it is gone, and Undo brings back exactly those | Tried | `files.property` |
+| Clearing copies removes only what grabberX made | Tried | `files.property` |
+| The library, its archives, the keys and the records can't be cleared in Storage | Tried | `look.property` |
+| A post's files, key and date stay the same however the page is sorted, grouped or filtered | Tried | `grid.property` |
+| Two pictures at most 4 bits apart are always found together | Proved | `arithmetic.py`, `look.property` |
+
+### Google Drive
+
+| Rule | How sure | Where |
+| --- | --- | --- |
+| An encrypted file comes back whole, and one changed in any way is never called whole | Tried | `crypto.property` |
+| The bytes asked of Drive hold the bytes wanted, in whole blocks, and no more of them than needed | Proved | `arithmetic.py`, `crypto.property` |
+| One wrong symbol in a recovery key is noticed | Tried | `crypto.property` |
+| Only finished photos and videos go to Drive | Tried | `look.property` |
+| Whatever stops uploads on the way, Drive ends with each photo and video of the chosen accounts once, whole, and with nothing else | Tried | `uploads.property` |
+| No more files go up at once than was set, and at most two large ones; nothing goes while paused; nothing on Drive is ever deleted | Tried | `uploads.property` |
+
+### The phone
+
+| Rule | How sure | Where |
+| --- | --- | --- |
+| A kept file is never lost, joined from two copies or fetched twice, and in the end the phone holds what was asked for | Tried on 400,000 histories | `keep-engine.property` |
+| The list after the PC's changes is the PC's list; damage only makes it older | Tried | `phone.property` |
+| A favorite pressed away from the PC reaches it as it was pressed last | Tried | `phone.property` |
+| A smoothed copy kept on purpose is never removed, and the choice between copies settles | Proved: all 54 states by 3 choices | `phone.property` |
+| The list's distance and the grid's turn into each other, whatever the list guessed | Proved | `arithmetic.py`, `phone.property` |
+| A website chosen in Singles shows its own files and no others | Tried | `phone.property` |
+| The app's start never waits longer than it said, and never fails | Tried | `phone.property` |
+
+### The screen
+
+| Rule | How sure | Where |
+| --- | --- | --- |
+| Glass is drawn 58 to 116 times a second on any screen, or on each refresh of a slower one | Proved | `arithmetic.py`, `lib.property` |
+| Every Glass setting reaches every piece: solid at 0, clear at 100 | Tried | `look.property` |
+| Each full row of tiles fills the width, and the tile under a finger is the tile drawn there | Tried | `grid.property` |
+| Every page draws without a crash and never scrolls sideways, in every look | In a real browser | `pages.spec` |
+| A page moves nothing unless the user moved it | In a real browser | `shift.spec`, `drive.spec`, `storage.spec` |
+
+## What the rules found
+
+Counterexamples from writing them, all fixed. None was reported by a user. All are in released versions up to 1.2.15. Each rule was seen to fail with
+its bug put back (`sabotage.mjs` in `.agents/skills/mutation-hunt`).
+
+| # | What could happen | Rule | Post-mortem |
+| --- | --- | --- | --- |
+| 1 | **Updates skipped posts for good** after certain orders of events | `update-model.property` | [updates-skipped-posts](postmortems/2026-12-23-updates-skipped-posts.md) |
+| 2 | **A kept file joined from two copies** on the phone | `keep-engine.property` | [half-of-another-copy](postmortems/2026-12-23-half-of-another-copy.md) |
+| 3 | A download could start in a folder while the one before it still closed. Moving a single file to Singles, not released yet, would have made it a fault that hurts | `run-queue.property`, `queue.py` | [queue-out-of-turn](postmortems/2026-12-23-queue-out-of-turn.md) |
+| 4 | A waiting download could be passed by a later one for the same folder | `run-queue.property`, `queue.py` | [queue-out-of-turn](postmortems/2026-12-23-queue-out-of-turn.md) |
+| 5 | A page's question to the user could bring a run back that was being stopped | `run-queue.property` | [queue-out-of-turn](postmortems/2026-12-23-queue-out-of-turn.md) |
+| 6 | Scheduled updates stopped until a far date after the PC's clock had been ahead once; so did requests to a site | `time.property`, `state.property` | [clock-once-ahead](postmortems/2026-12-23-clock-once-ahead.md) |
+| 7 | An account last checked "in the future", or with posts from it, was asked never or always | `lib.property` | [clock-once-ahead](postmortems/2026-12-23-clock-once-ahead.md) |
+| 8 | Renaming a folder forgot that it is kept on this PC, and with Drive off also that it is synced | `state.property` | [choices-lost](postmortems/2026-12-23-choices-lost.md) |
+| 9 | Two processed-video settings saved at once: one was lost | `state.property` | [choices-lost](postmortems/2026-12-23-choices-lost.md) |
+| 10 | After an account was let go of, the phone still downloaded up to 512 of its files | `keep-engine.property` | [kept-files-bookkeeping](postmortems/2026-12-23-kept-files-bookkeeping.md) |
+| 11 | A file that arrived after it left the list was cleared with the wrong kind | `keep-engine.property` | [kept-files-bookkeeping](postmortems/2026-12-23-kept-files-bookkeeping.md) |
+| 12 | A kept file could lose its week of grace when the app closed just after it was back in the list | `keep-engine.property` | [kept-files-bookkeeping](postmortems/2026-12-23-kept-files-bookkeeping.md) |
+| 13 | The half of a file that is here already stayed on the phone | `keep-engine.property` | [kept-files-bookkeeping](postmortems/2026-12-23-kept-files-bookkeeping.md) |
+| 14 | A phone decoded a caption twice, so `&amp;lt;` became `<` | `look.property` | [rare-inputs](postmortems/2026-12-23-rare-inputs.md) |
+| 15 | "Most viewed" could go in a circle: A before B, B before C, C before A | `time.property` | [rare-inputs](postmortems/2026-12-23-rare-inputs.md) |
+| 16 | The command shown broke in PowerShell on curly quotes | `command.property` | [rare-inputs](postmortems/2026-12-23-rare-inputs.md) |
+| 17 | A handle of dots only, or the name of one of the site's own pages, was taken for an account | `links.property` | [rare-inputs](postmortems/2026-12-23-rare-inputs.md) |
+| 18 | The smallest size a limit shows was refused when it was typed | `look.property` | [rare-inputs](postmortems/2026-12-23-rare-inputs.md) |
+| 19 | Other spellings of this PC's own address passed for public ones | `safety.property` | [own-address-spelling](postmortems/2026-12-23-own-address-spelling.md) |
+| 20 | A minute after too many wrong pairing codes, a phone was told to wait 0 seconds and refused again | `phones.property` | [rare-inputs](postmortems/2026-12-23-rare-inputs.md) |
+| 21 | On a very busy PC the last write of a download's record was given up, and a finished download stayed "running" | `replace.property` | [record-lost-while-replaced](postmortems/2026-12-23-record-lost-while-replaced.md) |
+| 22 | While a state file was replaced it could look as if there was none: settings read as the defaults, a record as not found | `replace.property` | [record-lost-while-replaced](postmortems/2026-12-23-record-lost-while-replaced.md) |
+| 23 | **One X post downloaded on the phone changed what the account's updates take**: photos only became everything, or the other way round | `update-model.property` | [choices-lost](postmortems/2026-12-23-choices-lost.md) |
+
+## Known limits
+
+True today, and accepted:
+
+- Names that differ only in leading zeros (`a_1`, `a_01`) count as equal when sorted, so their order is the order they came in.
+- Rows are justified for windows of 200 px and more, and shapes from 1:5 to 5:1.
+- An account's folder deleted in Explorer and downloaded again halfway counts as whole, and so do two accounts in one folder whose history was cleared.
+- When the history was cleared, an update goes by the default settings from the newest saved post on. What an earlier download left out by choice (a size limit,
+  photos only) stays out.
+- Deleting an account while Drive is off leaves its copies in Drive's list.
+- With the phone's clock set back, a kept file that left the list gets its week again from then on.
+- After a restart, a kept file is known as "opened" only once the list says so. Clearing the other kept files before that takes it too.
+
+## The ledger of fixed bugs
+
+Every bug fixed in a `fix` commit or named as a fix in another one, and what would fail if it came back. **Rule** is a property; **example** a
+test of one case; **browser** a Playwright spec. **None** says why nothing here can catch it.
+
+### Downloads, updates and the queue
+
+| Fixed in | What was wrong | Guarded by |
+| --- | --- | --- |
+| 51a350e2, cb24d399 | Stop slipped through between steps, or before the start | Rule: `run-queue.property`, `queue.py` |
+| 51a350e2 | A run was registered before it was saved; History pruned active runs | Rule: `run-queue.property`, `state.property` (tidying keeps every run that isn't over) |
+| 51a350e2 | History's order; the end of a long log | Rule: `lib.property` (one order), `files.property` (whole lines) |
+| 65887d19 | An update trusted "stop when caught up" after a limited or unfinished run | Rule: `update-model.property` |
+| 65887d19 | Run ids with Windows device names; the year 9999; a drive root lost its slash | Rule: `files.property`, `run.property`, `command.property` |
+| ccd7ad2f | A site's page pasted as a link lost its request limit; a `--range` that can't be split; folders made by a preview | Rule: `command.property`, `links.property` |
+| 41dc6d54, cc87308e, ed44613e | An Instagram account turned into the X account of its name | Rule: `state.property` (whose folder it is) |
+| 55a96dcc | The cookie check asked another browser than the run | None: it depends on the browsers of a PC. `pages.spec` checks that it answers |
+| 68cdac41 | A queued run's place never went down on screen | Browser: `download.spec` |
+| 68cdac41, aa48dbdc | "1024 KB" instead of "1 MB" | Rule: `time.property` (a size never reads 1024) |
+| 34f4402b | History showed 0 while a run was active | Browser: `download.spec` (live progress) |
+| cb6fe9ac | A phone's request was never answered when its handler failed | Example: `gateway` |
+
+### Library, files and state
+
+| Fixed in | What was wrong | Guarded by |
+| --- | --- | --- |
+| 6c2f0121 | A file already gone counted as a failed delete | Rule: `files.property` (deleting from a phone) |
+| 0d66f616 | A large selection couldn't be deleted | Rule: `run.property` (a full delete request fits), `phone.property` (split into requests) |
+| ed7e7b15 | A copies folder chosen by the user lost their own files | Rule: `files.property` (only what grabberX made) |
+| ed7e7b15, 9d792968 | A setting saved while another was written was lost, or turned Drive on again | Rule: `state.property` (settings) |
+| 6354a93a, a5db9168 | One cache setting put another back | Rule: `look.property`; example: `smooth/cache` |
+| ed44613e | A replaced file kept its old size for up to 10 minutes | Example: `media-tree` |
+| e653c9d5 | Copies made by an older version stayed for good | Example: `offline/settings` |
+| 36d872d3, 9d792968, 053fa544 | Full reviews: library, run and Drive data lost on failures | Rule: `state.property`, `files.property`, `phone.property`; examples beside the code |
+
+### Google Drive
+
+| Fixed in | What was wrong | Guarded by |
+| --- | --- | --- |
+| e7b2ef25, bd0fe8da | Uploads started over, one bad file ended the pass, a full Drive had no name | Rule: `uploads.property`; example: `drive` |
+| ed7e7b15 | The catalog was overwritten while it loaded; sign-out was undone by a late answer; a paused upload read the whole list again | Example: `drive`, `state-files` |
+| cbebba98, 72e016f1 | Drive stayed empty on a phone after its first access | Example: `state/drive` |
+| 4981dc03, c612ec4d, 025f8998 | The account picker flipped twice, scrolled sideways, squeezed its rows | Browser: `drive.spec` |
+
+### The phone
+
+| Fixed in | What was wrong | Guarded by |
+| --- | --- | --- |
+| 59e4ac1b | After a zoom a file opened from the wrong place | Rule: `phone.property` (the grid), `arithmetic.py` |
+| 6b91c711 | Drag to select went past the end; a list already on its way undid a star | Rule: `phone.property` (dragging, favorites) |
+| bc133777, e01ac747 | A video started over when its copy arrived | Rule: `phone.property` (changes its source only when it must) |
+| e01ac747 | Clearing kept files deleted what was to stay, to fetch it again | Rule: `keep-engine.property` |
+| 0fd689c8 | A favorite was kept a second time by hand | Rule: `phone.property` (kept anyway, never by hand on top) |
+| ea80dd2d | A split album lost what was kept of it | Rule: `phone.property` (a split album takes along what is kept) |
+| 9a3dad77 | The app waited for Drive or the keystore and opened empty | Rule: `phone.property` (the start of the app) |
+| c4ea4e24 | Storage took seconds for each thousand favorites | Example: `storage` (favorites are read once at most) |
+| 969579a4, b6e8b31f | Smaller copies of files that are kept whole | None: copies are no longer made by themselves (ADR-40) |
+| 3374778b | A phone showed no picture for a video until the PC had opened it | Example: `mobile/hooks` (a thumbnail of any file a phone asks for) |
+| 84c10aab | An album's cover faded instead of flying | Example: `use-album-flight` |
+| 45540e62, 82453d03 | Settings half typed were lost; a notice couldn't be closed | None: screens. `AGENTS.md` has the rule |
+| f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
+| e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |
+| f3aa77d8, a6885d74, ae7efb36, 597f97f0 | Crashes and starts of smooth motion | None: native code on a phone's graphics card |
+
+### The desktop's screens
+
+| Fixed in | What was wrong | Guarded by |
+| --- | --- | --- |
+| 79abe307 | The Library crashed in the browser and not on the server | Browser: `pages.spec` |
+| e34d5f48, 17bf1abf, b8a7b32b | Pages scrolled sideways, segmented controls took two rows, Download didn't fit | Browser: `pages.spec` |
+| e848580b, 9ea205a2 | Things moved by themselves | Browser: `shift.spec`, `drive.spec`, `storage.spec` |
+| e28bb1b9, c60c3475 | A double click beside a video's middle lost the zoom | Rule: `grid.property` (a skip stays inside the video); browser: `player.spec` |
+| 4d659d07, e7bc7efe, f449a4c8 | Fullscreen kept the header or had no way out; keys and focus of the viewer | Browser: `player.spec` |
+| d09dbe95, c91fd892, 2d4b71dd | Menus over video or a busy page couldn't be read | Browser: `smooth.spec`, `look.spec` |
+| b886728a | Uneven frames of glass on 75 to 165 Hz screens | Rule: `lib.property` (frame cap), `arithmetic.py` |
+| 2bfe93bc | Storage's errors couldn't be closed | Browser: `storage.spec` |
+| (after 1.2.15) | "Show in Library" was a Classic button in every look | The compiler: `buttonClass` can't be used outside `button.tsx`, and `LinkButton` has all three looks |
+| 2f06c3a6, d6fa0a5f | An emptied path was saved; the check's answer went away | None: small forms, not worth a browser test each |
+| 0956d034, d92317bf, b0531c13, 9853cef8 | Colours, wrapping and sizes | None: looks |
+
+### The shell, builds and helpers
+
+| Fixed in | What was wrong | Guarded by |
+| --- | --- | --- |
+| ff1215fa, 5b774ce8 | The packaged server missed modules; types failed only in the build | Build: `smoke-packaged.mjs`, `npm run typecheck` |
+| 6de775bd, ccd7ad2f, f8c97d71 | Updates of the app waited for a quit, or came during a download | None: needs an installer and Windows. `docs/PACKAGING.md` has the steps |
+| 9aab574f | Saved choices were lost with a new port at each start | None: the shell's start |
+| 0be0449c, cdc279c3, 16fae964 | The dev server reloaded in a loop; a closed stream was closed again; polls piled up | None: seen only over time |
+| 9a533814 | Scene cuts in RIFE and EMA-VFI | None: both are gone (ADR-24) |
+| d356e96f, 7ea7b995, e2cbc8c0 | Tests, and the guards of the change before | — |

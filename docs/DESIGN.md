@@ -371,7 +371,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
-  nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
+  nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. Right-click, or the ⋯ button
   that appears on hover: Open, Update, Update with limits…, Open folder, Pause or Resume updates, Rename…, Download with options, Delete folder….
 - **Paused accounts** are left out of `Update all`, the check's update button and automatic updates. A paused cover
   carries a `Paused` mark (pause bars, `warn` on the page's surface) in its top left corner, and a list row's status
@@ -458,7 +458,13 @@ No folder browsing.
   size and modified time. Image sizes and video lengths come from the per-folder index, so rows are right on the
   first paint; `/api/media/dims?account=…&all=1` fills the rest.
 
-### 6.3 Favorites (`/library?view=favorites`)
+### 6.2.1 Singles (`/library/Singles`)
+
+One tile for every link that gave a single file (ADR-44). Inside, each file shows its title and website over its top edge, and with two or
+more websites **Website** narrows the page to one. The Library's line of tools has **Tidy up**: a dialog that lists the older folders with one file,
+says what happens to them, and moves nothing until **Move n files**.
+
+### 6.3 Favorites (`/favorites`, in the sidebar)
 
 Favorite posts from every account, one section per account (handle linking to it, file count), with the same
 tiles, viewer and menus. Removing a star removes the tile; while the viewer is open it waits until the viewer
@@ -469,7 +475,7 @@ points live in `gallery.json` in the state folder, never in media folders or the
 
 ### 6.3.1 Albums (`/library?view=album&id=…`)
 
-The user's own albums: named lists of posts from any accounts. Their tiles follow Favorites on the Library's covers
+The user's own albums: named lists of posts from any accounts. Their tiles come first on the Library's covers
 (a stack icon, the name, "12 posts"); the Library's search matches their names too. **Add to album…** is on a
 tile's menu, on the menu of a selection ("Add 3 to an album…") and in the selection bar. It opens a dialog listing
 the albums (a click adds to one) with a **New album** field under them ("Make album" starts it with the chosen
@@ -580,10 +586,7 @@ empty page says to turn on **Save metadata**.
   than **Picture size** is scaled down to it first. A file that is only on Drive can't be smoothed. On the PC, the
   frame rate **VSync (screen rate)** matches the screen the window is on, and follows the window to a screen with
   another rate.
-- **Saved and processed videos** (PC, ADR-24). A smoothed video is kept, so it plays at once the next time. With RIFE or
-  EMA-VFI the original plays while a copy is made: a notice over the top of the picture says where it is (**Process**,
-  **Stop**, **Try again**, or **Set up** when the engine is missing) and keeps one width. Turning smooth motion on asks
-  for the video on screen; other videos wait for **Process**. While a saved copy plays, **Download** asks which file:
+- **Saved and processed videos** (PC, ADR-24). A smoothed video is kept, so it plays at once the next time. While a saved copy plays, **Download** asks which file:
   the smoothed video or the original. Settings → Motion lists the first three processed videos; with more, **View all N
   videos** opens the whole list on its own page (`/settings/videos`), whose back link returns to Motion.
 - **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
@@ -671,7 +674,7 @@ Content is one narrow column of groups.
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder, Group a post's files and Remove empty accounts · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
-| Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
+| Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Storage | What grabberX stores besides the library, its limits and **Clear** (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
 | Drive | **Google Drive (Experimental)** (below) |
@@ -791,6 +794,10 @@ look at touch sizes (§2) with iOS conventions: large titles, accent text button
 Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
 - **Pairing.** **Scan QR code**, or paste the link, from grabberX → Settings → Phones → **Pair a phone**.
+- **Settings** is in the bar at the top of every screen, before the ⋯ menu, and leaves back to the tab it was opened from.
+- **The list view** has **Status** and **Website** above its rows: values with a menu in Liquid Glass, chips in Material, words in Classic. Its order is
+  in the ⋯ menu, as the grid's is.
+- **Held glass on a page that scrolls:** a swipe scrolls the page; a finger that rests on a button for 160 ms pulls the glass and the page stays.
 - **Tabs.** A bar at the bottom: **Library**, **Favorites**, **Download**, **History** and **Search**, the current one in accent.
   Search opens the screen that finds accounts by name, as Liquid Glass's search circle does: a way back to the Library
   and the field at the bottom, above the keyboard, plain on the bar's ground (no glass) in Classic and Material.
@@ -835,7 +842,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   open to change). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
   turns to icons too when its words don't fit beside the sort. Those are Classic's; the other looks draw the row their own
-  way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. There is no "New since
+  way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. **Singles** (§6.2.1) shows each file's
+  title and website over its top edge, painted like the other badges in every look, with the badge of that corner inside it; five across
+  has room for the title only. With two or more websites **Website** is on a line of its own under Show, drawn as the Library
+  list's **Site**: a globe and blue words in Classic, a glass capsule in Liquid Glass, a filter chip in Material 3. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
   **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
@@ -939,10 +949,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
   then as it is.
   **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
-  Optical Flow, RIFE, EMA-VFI), **Frame rate** and, for the first two, **Match playback speed** with its limit, and the
+  Optical Flow, Lossless Scaling), **Frame rate** and **Match playback speed** with its limit, and the
   viewer's menu has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
-  NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds; RIFE and EMA-VFI leave the
-  original playing and say how far the PC has got, then change over at the same place. That line shows with the bars.
+  NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds.
   Anything that stops the PC doing it is said the same way, and the original plays.
   While the PC's saved copy plays, the viewer's **Download** asks which file, **Smoothed video** or **Original video**,
   as on the PC, and the menu has two rows under **Smoothed video**. **Cache locally** keeps it inside the app to play
@@ -1110,8 +1119,8 @@ One place for what grabberX stores, what it may take, and clearing it. Other tab
 - **Clear** always asks. The question says how much it frees and whether the data comes back.
 
 **On the PC** (Settings → Storage): **On this PC** lists Smaller copies for phones, Opened Drive files, Drive accounts kept on this
-PC, Thumbnails, Processed videos, Thumbnails for phones, AI engine, and Search, history and app data. Accounts kept from
-Drive and the AI engine link to the tab that looks after them, and the app's own data has no button.
+PC, Thumbnails, Processed videos, Thumbnails for phones, and Search, history and app data. Accounts kept from
+Drive link to the tab that looks after them, and the app's own data has no button.
 
 **On the phone**, a switch at the top chooses **This phone** or **PC**:
 

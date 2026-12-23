@@ -1,7 +1,6 @@
-import { accountFor, expect, makeAccount, removeAccount, solidPng, test } from "./helpers";
+import { accountFor, chooseLook, expect, solidPng, test, withAccount } from "./helpers";
 
-// Headless Chromium hides scrollbars by default, and the bug this guards only exists when the page has one.
-test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] }, reducedMotion: "no-preference" });
+test.use({ reducedMotion: "no-preference" });
 
 const account = "example_viewer_e2e";
 const pictures = async () => {
@@ -11,7 +10,7 @@ const pictures = async () => {
 };
 accountFor(account, pictures);
 
-test("the picture lands where the viewer then shows it", async ({ page }) => {
+test("the picture lands where the viewer then shows it, and the arrow keys move between tiles", async ({ page }) => {
   await page.goto(`/library/${account}`);
   const tile = page.locator("button[data-index='0']");
   await expect(tile.locator("img")).toBeVisible({ timeout: 30_000 });
@@ -34,17 +33,27 @@ test("the picture lands where the viewer then shows it", async ({ page }) => {
   const landing = Number(await page.locator("body").getAttribute("data-landing"));
   const shown = await page.locator("[role=dialog] img[data-viewer-media]").boundingBox();
   expect(Math.abs(shown!.x + shown!.width / 2 - landing)).toBeLessThan(1);
+
+  const dialog = page.getByRole("dialog");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(tile).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("button[data-index='1']")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("button[data-index]:focus")).not.toHaveAttribute("data-index", "1");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
 });
 
-for (const look of ["classic", "glass"]) {
+for (const look of ["classic", "glass"] as const) {
   test(`the strip scrolls without bringing a thumbnail back over the picture, ${look}`, async ({ page }) => {
     // Its own: a worker that is done removes the file's account, which another may still be showing.
     const own = `example_strip_${look}`;
-    await makeAccount(own, await pictures());
     // Without a graphics card the glass is drawn by the processor.
     test.slow();
-    await page.addInitScript((value) => {
-      localStorage.setItem("gather-look", value);
+    await chooseLook(page, look);
+    await page.addInitScript(() => {
       // A fade that doesn't hold its end shows the thumbnail at full strength again until React takes it out.
       const fills: unknown[] = [];
       Object.assign(window, { coverFades: fills });
@@ -53,37 +62,38 @@ for (const look of ["classic", "glass"]) {
         if (this.hasAttribute("data-viewer-cover")) fills.push(typeof options === "object" ? options.fill : undefined);
         return animate.call(this, keyframes, options);
       };
-    }, look);
-    await page.goto(`/library/${own}`);
-    const tile = page.locator("button[data-index='0']");
-    await expect(tile.locator("img")).toBeVisible({ timeout: 30_000 });
-    await tile.click();
-    const dialog = page.getByRole("dialog").first();
-    const strip = dialog.getByRole("group", { name: "Nearby files" });
-    await expect(strip).toBeVisible();
-    await expect(page.getByTestId("hero-layer")).toHaveCount(0);
-    const box = (await strip.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    });
+    await withAccount(own, await pictures(), async () => {
+      await page.goto(`/library/${own}`);
+      const tile = page.locator("button[data-index='0']");
+      await expect(tile.locator("img")).toBeVisible({ timeout: 30_000 });
+      await tile.click();
+      const dialog = page.getByRole("dialog").first();
+      const strip = dialog.getByRole("group", { name: "Nearby files" });
+      await expect(strip).toBeVisible();
+      await expect(page.getByTestId("hero-layer")).toHaveCount(0);
+      const box = (await strip.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
-    // One notch is one file.
-    await page.mouse.wheel(0, 100);
-    await expect(dialog).toHaveAccessibleName(/, 2 of 80$/);
-    await page.waitForTimeout(600);
+      // One notch is one file.
+      await page.mouse.wheel(0, 100);
+      await expect(dialog).toHaveAccessibleName(/, 2 of 80$/);
+      await page.waitForTimeout(600);
 
-    const fades = () => page.evaluate(() => (window as unknown as { coverFades: unknown[] }).coverFades);
-    await expect(async () => {
-      for (let notch = 0; notch < 25; notch++) {
-        await page.mouse.wheel(0, 30);
-        await page.waitForTimeout(12);
-      }
-      await expect(dialog.locator("[data-viewer-cover]")).toHaveCount(0);
-      await expect(dialog.locator("img[data-viewer-media]")).toBeVisible();
-      // A slow PC may drop the thumbnail before the picture is there, with nothing left to fade.
-      expect((await fades()).length).toBeGreaterThan(0);
-    }).toPass();
-    await expect(dialog).not.toHaveAccessibleName(/, 2 of 80$/);
-    await expect(page).toHaveURL(/file=/);
-    expect(new Set(await fades())).toEqual(new Set(["forwards"]));
-    await removeAccount(own);
+      const fades = () => page.evaluate(() => (window as unknown as { coverFades: unknown[] }).coverFades);
+      await expect(async () => {
+        for (let notch = 0; notch < 25; notch++) {
+          await page.mouse.wheel(0, 30);
+          await page.waitForTimeout(12);
+        }
+        await expect(dialog.locator("[data-viewer-cover]")).toHaveCount(0);
+        await expect(dialog.locator("img[data-viewer-media]")).toBeVisible();
+        // A slow PC may drop the thumbnail before the picture is there, with nothing left to fade.
+        expect((await fades()).length).toBeGreaterThan(0);
+      }).toPass();
+      await expect(dialog).not.toHaveAccessibleName(/, 2 of 80$/);
+      await expect(page).toHaveURL(/file=/);
+      expect(new Set(await fades())).toEqual(new Set(["forwards"]));
+    });
   });
 }

@@ -62,16 +62,14 @@ describe("resolveVideoSmooth", () => {
     });
   });
 
-  it("uses the PC when Made on PC and reachable with no cached copy", () => {
+  it("is made where Made on says, or on the phone away from the PC with no cached copy", () => {
     expect(resolveVideoSmooth({ ...base, madeOnPc: true, away: false, cachedId: null })).toEqual({
       useCached: false,
       askPc: true,
       smoothOnPhone: false,
       fallbackToPhone: false,
     });
-  });
 
-  it("automatically falls back to phone smoothing when Made on PC and detached with no cached copy", () => {
     expect(resolveVideoSmooth({ ...base, madeOnPc: true, away: true, cachedId: null, hasPlain: true })).toEqual({
       useCached: false,
       askPc: false,
@@ -84,9 +82,7 @@ describe("resolveVideoSmooth", () => {
       smoothOnPhone: false,
       fallbackToPhone: true,
     });
-  });
 
-  it("uses phone smoothing when Made on phone and no cached copy", () => {
     expect(resolveVideoSmooth({ ...base, madeOnPc: false, away: false, cachedId: null })).toEqual({
       useCached: false,
       askPc: false,

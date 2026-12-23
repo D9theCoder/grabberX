@@ -8,6 +8,7 @@ import { NO_PHONE_ACCESS } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
 import { viewed } from "@grabberx/shared/lib/view-score";
+import { movedToSingles } from "../core/singles";
 import {
   ApiError,
   fetchAccess,
@@ -459,6 +460,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         changePrefs((saved) => folders.reduce((prefs, folder) => withSeen(prefs, next, folder), { ...saved, keep: splitKeep(saved.keep, from, moved, folders) }));
         followSplit(from, moves.map(({ file }) => file));
       }
+      for (const [from, files] of movedToSingles(phoneNow().files, next.files)) followSplit(from, files);
     },
     [changePrefs],
   );

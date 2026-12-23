@@ -69,33 +69,35 @@ describe("checking through an X List", () => {
     return { asked, results: state.status === "done" ? Object.fromEntries(state.results.map((r) => [r.folder, r])) : {} };
   }
 
-  it("answers for the accounts on it, and asks the others one by one", async () => {
-    const day = 24 * HOUR;
-    const folders = [await account("busy", NOW - day), await account("quiet", NOW - day), await account("absent", NOW - day), await account("overdue", NOW - day)];
-    await changeCheckHistory((history) => {
-      const recent = { checkedAt: NOW - 2 * HOUR, directAt: NOW - 2 * HOUR };
-      history.accounts = { busy: recent, quiet: recent, absent: recent, overdue: { checkedAt: NOW - HOUR, directAt: NOW - 8 * day } };
-    });
-    const older = Array.from({ length: 20 }, (_, i) => `someone|${idAt(NOW - 3 * HOUR - i)}|jpg`);
-    const { asked, results } = await check(
-      folders,
-      ["Busy", "quiet", "overdue"],
-      [`Busy|${idAt(NOW - HOUR)}|jpg`, `Busy|${idAt(NOW - HOUR)}|mp4`, ...older],
-    );
-    expect(results.busy).toMatchObject({ state: "stale", newFiles: 2 });
-    expect(results.quiet).toMatchObject({ state: "current" });
-    // Not on the List, and last asked directly over a week ago.
-    expect(asked.map((url) => url.replace("https://x.com/", "")).sort()).toEqual(["absent/media", "i/lists/42", "i/lists/42/members", "overdue/media"]);
-  });
+  it("answers for the accounts on it, and asks the others, or everyone when it did not reach back far enough", async () => {
+    {
+      const day = 24 * HOUR;
+      const folders = [await account("busy", NOW - day), await account("quiet", NOW - day), await account("absent", NOW - day), await account("overdue", NOW - day)];
+      await changeCheckHistory((history) => {
+        const recent = { checkedAt: NOW - 2 * HOUR, directAt: NOW - 2 * HOUR };
+        history.accounts = { busy: recent, quiet: recent, absent: recent, overdue: { checkedAt: NOW - HOUR, directAt: NOW - 8 * day } };
+      });
+      const older = Array.from({ length: 20 }, (_, i) => `someone|${idAt(NOW - 3 * HOUR - i)}|jpg`);
+      const { asked, results } = await check(
+        folders,
+        ["Busy", "quiet", "overdue"],
+        [`Busy|${idAt(NOW - HOUR)}|jpg`, `Busy|${idAt(NOW - HOUR)}|mp4`, ...older],
+      );
+      expect(results.busy).toMatchObject({ state: "stale", newFiles: 2 });
+      expect(results.quiet).toMatchObject({ state: "current" });
+      // Not on the List, and last asked directly over a week ago.
+      expect(asked.map((url) => url.replace("https://x.com/", "")).sort()).toEqual(["absent/media", "i/lists/42", "i/lists/42/members", "overdue/media"]);
+    }
 
-  it("asks every account when the List did not reach back far enough", async () => {
-    const folders = [await account("one", NOW - 48 * HOUR), await account("two", NOW - 48 * HOUR)];
-    await changeCheckHistory((history) => {
-      const then = { checkedAt: NOW - 30 * HOUR, directAt: NOW - 30 * HOUR };
-      history.accounts = { one: then, two: then };
-      delete history.members;
-    });
-    const { asked } = await check(folders, ["one", "two"], [`someone|${idAt(NOW - HOUR)}|jpg`], 4);
-    expect(asked.filter((url) => url.endsWith("/media"))).toHaveLength(2);
+    {
+      const folders = [await account("one", NOW - 48 * HOUR), await account("two", NOW - 48 * HOUR)];
+      await changeCheckHistory((history) => {
+        const then = { checkedAt: NOW - 30 * HOUR, directAt: NOW - 30 * HOUR };
+        history.accounts = { one: then, two: then };
+        delete history.members;
+      });
+      const { asked } = await check(folders, ["one", "two"], [`someone|${idAt(NOW - HOUR)}|jpg`], 4);
+      expect(asked.filter((url) => url.endsWith("/media"))).toHaveLength(2);
+    }
   });
 });

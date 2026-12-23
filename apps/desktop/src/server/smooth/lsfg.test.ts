@@ -37,21 +37,23 @@ describe.skipIf(tools === null || installed === null || !hasFfmpeg())("LSFG on t
 });
 
 describe("finding the user's Lossless.dll", () => {
-  it("takes the path set under Settings, quoted as Explorer copies it, and no other when it is wrong", () => {
-    const dll = join(box.root, "Lossless.dll");
-    writeFileSync(dll, "not a real one");
-    expect(findLosslessDll(`"${dll}"`)).toBe(dll);
-    expect(findLosslessDll(join(box.root, "missing", "Lossless.dll"))).toBeNull();
-    writeFileSync(join(box.root, "other.dll"), "x");
-    expect(findLosslessDll(join(box.root, "other.dll"))).toBeNull();
-  });
+  it("takes the path set under Settings, no other when it is wrong, and tells versions of the DLL apart", () => {
+    {
+      const dll = join(box.root, "Lossless.dll");
+      writeFileSync(dll, "not a real one");
+      expect(findLosslessDll(`"${dll}"`)).toBe(dll);
+      expect(findLosslessDll(join(box.root, "missing", "Lossless.dll"))).toBeNull();
+      writeFileSync(join(box.root, "other.dll"), "x");
+      expect(findLosslessDll(join(box.root, "other.dll"))).toBeNull();
+    }
 
-  it("tells one version of the DLL from another", () => {
-    const dll = join(box.root, "Lossless.dll");
-    writeFileSync(dll, "one");
-    const before = dllStamp(dll);
-    writeFileSync(dll, "a longer one");
-    expect(dllStamp(dll)).not.toBe(before);
-    expect(dllStamp(join(box.root, "missing.dll"))).toBe("none");
+    {
+      const dll = join(box.root, "Lossless.dll");
+      writeFileSync(dll, "one");
+      const before = dllStamp(dll);
+      writeFileSync(dll, "a longer one");
+      expect(dllStamp(dll)).not.toBe(before);
+      expect(dllStamp(join(box.root, "missing.dll"))).toBe("none");
+    }
   });
 });

@@ -22,11 +22,13 @@ export function isPublicAddress(raw: string): boolean {
     return true;
   }
   if (isIP(address) === 6) {
-    if (address === "::" || address === "::1") return false;
+    // One address has many spellings ("0:0:0:0:0:0:0:1" is "::1"); the URL parser writes the short one.
+    const short = new URL(`http://[${address}]/`).hostname.slice(1, -1);
+    if (short === "::" || short === "::1") return false;
     // Unique local (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), the old site-local (fec0::/10).
-    if (/^(f[cd]|fe[89a-f]|ff)[0-9a-f]{0,2}:/.test(address)) return false;
-    // IPv4-compatible and NAT64 forms carry an IPv4 address inside; refused rather than unpacked.
-    if (/^::(\d|[0-9a-f]{1,4}:)/.test(address) || address.startsWith("64:ff9b:")) return false;
+    if (/^(f[cd]|fe[89a-f]|ff)[0-9a-f]{0,2}:/.test(short)) return false;
+    // IPv4-compatible, NAT64, 6to4 and Teredo forms carry an IPv4 address inside; refused rather than unpacked.
+    if (/^::(\d|[0-9a-f]{1,4}:)|^(64:ff9b|2002|2001:0?):/.test(short)) return false;
     return true;
   }
   return false;

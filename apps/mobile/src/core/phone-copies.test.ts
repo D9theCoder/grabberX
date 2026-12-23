@@ -18,37 +18,37 @@ describe("the videos waiting for this phone to save its smoothing", () => {
     for (const text of [null, "", "{", "[]", "3"]) expect(parseQueue(text)).toEqual(EMPTY_QUEUE);
   });
 
-  it("holds each video once, the oldest first, and no more than its limit", () => {
-    const queue = withJob(withJob(EMPTY_QUEUE, job("a")), job("a", { addedAt: 2 }));
-    expect(queue.jobs).toEqual([job("a")]);
-    let many = EMPTY_QUEUE;
-    for (let index = 0; index <= MOST_WAITING; index++) many = withJob(many, job(`v${index}`));
-    expect(many.jobs).toHaveLength(MOST_WAITING);
-    expect(many.jobs[0]!.id).toBe("v1");
-    expect(withoutJob(queue, "a").jobs).toEqual([]);
-  });
-
-  it("gives up on one that keeps failing, at the settings it failed at", () => {
-    let queue = withJob(EMPTY_QUEUE, job("a"));
-    for (let tries = 1; tries < MOST_TRIES; tries++) {
-      queue = failed(queue, "a", "s1");
-      expect(queue.jobs[0]!.tries).toBe(tries);
+  it("holds each video once, the oldest first, up to its limit, and gives up on one that keeps failing", () => {
+    {
+      const queue = withJob(withJob(EMPTY_QUEUE, job("a")), job("a", { addedAt: 2 }));
+      expect(queue.jobs).toEqual([job("a")]);
+      let many = EMPTY_QUEUE;
+      for (let index = 0; index <= MOST_WAITING; index++) many = withJob(many, job(`v${index}`));
+      expect(many.jobs).toHaveLength(MOST_WAITING);
+      expect(many.jobs[0]!.id).toBe("v1");
+      expect(withoutJob(queue, "a").jobs).toEqual([]);
     }
-    queue = failed(queue, "a", "s1");
-    expect(queue.jobs).toEqual([]);
-    expect(gaveUpOn(queue, "a", "s1")).toBe(true);
-    expect(gaveUpOn(queue, "a", "s2")).toBe(false);
-    expect(givenUp(withJob(EMPTY_QUEUE, job("b")), "b", "s1")).toEqual({ jobs: [], givenUp: { b: "s1" } });
+
+    {
+      let queue = withJob(EMPTY_QUEUE, job("a"));
+      for (let tries = 1; tries < MOST_TRIES; tries++) {
+        queue = failed(queue, "a", "s1");
+        expect(queue.jobs[0]!.tries).toBe(tries);
+      }
+      queue = failed(queue, "a", "s1");
+      expect(queue.jobs).toEqual([]);
+      expect(gaveUpOn(queue, "a", "s1")).toBe(true);
+      expect(gaveUpOn(queue, "a", "s2")).toBe(false);
+      expect(givenUp(withJob(EMPTY_QUEUE, job("b")), "b", "s1")).toEqual({ jobs: [], givenUp: { b: "s1" } });
+    }
   });
 
-  it("knows which answers end a video's wait", () => {
+  it("says what the videos wait for, and knows which answers end a wait", () => {
     expect(afterOutcome("kept")).toBe("done");
     expect(afterOutcome("pinned")).toBe("done");
     for (const outcome of ["tooBig", "notNeeded", "unsupported"] as const) expect(afterOutcome(outcome)).toBe("giveUp");
     for (const outcome of ["busy", "charger", "wifi", "hot", "stopped"] as const) expect(afterOutcome(outcome)).toBe("wait");
-  });
 
-  it("says plainly what the videos wait for", () => {
     expect(waitingLine(0, null, null)).toBeNull();
     expect(waitingLine(1, 0.426, null)).toBe("Saving a video now, 42%.");
     expect(waitingLine(3, 0.5, null)).toBe("Saving a video now, 50%, then 2 more.");

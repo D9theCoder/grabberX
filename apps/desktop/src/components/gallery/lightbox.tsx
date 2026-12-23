@@ -21,7 +21,6 @@ import { lockPageScroll } from "@/components/gallery/scroll-lock";
 import { resumePointFor } from "@grabberx/shared/gallery/sections";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { mediaUrl, versionOf, viewUrl } from "@/components/gallery/thumbnail";
-import { SmoothNotice } from "@/components/gallery/smooth-notice";
 import { useSmoothVideo } from "@/components/gallery/use-smooth-video";
 import { isWarm, warmImage } from "@/components/gallery/warm";
 import { useJustOn } from "@/components/gallery/use-just-on";
@@ -946,14 +945,10 @@ export function Lightbox({
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
         {/* Holds the picture and the video bar, so its height and the arrows' middle are the same for both kinds. */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div data-viewer-part={immersive ? undefined : "stage"} className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
         {file.kind === "video" ? <Buffering key={`${id} buffering`} video={videoEl} /> : null}
-        {/* Beside the stage, not in it, so pressing its button isn't taken for a press on the picture. */}
-        {file.kind === "video" && !scrubbing ? (
-          <SmoothNotice key={`${id} notice`} state={smooth.state} job={smooth.job} onProcess={smooth.process} onStop={smooth.stop} />
-        ) : null}
         <div
           ref={stage}
           onPointerDown={onPointerDown}

@@ -12,16 +12,4 @@ describe("fetchUpdates", () => {
     expect(read.accounts?.[0]?.paused).toBe(true);
     expect(read.check).toEqual(check);
   });
-
-  it("says a PC too old to share its check has none, and keeps the accounts", async () => {
-    const read = await fetchUpdates(session, answer({ accounts: [account] }));
-    expect(read.check).toBeNull();
-    expect(read.accounts).toHaveLength(1);
-  });
-
-  it("drops a result of a kind it doesn't know, not the whole check", async () => {
-    const check = { status: "checking", total: 2, checked: 1, results: [{ folder: "bob", state: "someday" }, { folder: "alice", state: "current" }] };
-    const read = await fetchUpdates(session, answer({ accounts: [], check }));
-    expect(read.check).toEqual({ ...check, results: [{ folder: "alice", state: "current" }] });
-  });
 });

@@ -36,13 +36,6 @@ extraResources:
     to: extractors
     filter:
       - "*.py"
-  # What RIFE and EMA-VFI run; Python, PyTorch and the weights are downloaded from Settings, not shipped.
-  - from: scripts/ai-interp
-    to: smooth/ai
-    filter:
-      - worker.py
-      - manifest.json
-      - requirements.lock
 
 asar: true
 

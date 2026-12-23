@@ -218,14 +218,10 @@ export const MOTION_SOURCES = ["search", "nvof"] as const;
 export type MotionSource = (typeof MOTION_SOURCES)[number];
 export const MOTION_SOURCE_LABELS: Record<MotionSource, string> = { search: "Block search", nvof: "NVIDIA Optical Flow" };
 
-/** open-svpflow and LSFG keep up with playback; RIFE and EMA-VFI process a whole video first, on the PC only. */
-export const ENGINES = ["svpflow", "lsfg", "rife", "ema"] as const;
+/** Both keep up with playback. Settings saved with RIFE or EMA-VFI, which are gone (ADR-24), read as open-svpflow. */
+export const ENGINES = ["svpflow", "lsfg"] as const;
 export type Engine = (typeof ENGINES)[number];
-export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", lsfg: "LSFG", rife: "RIFE", ema: "EMA-VFI" };
-
-export function isLiveEngine(engine: Engine): boolean {
-  return engine === "svpflow" || engine === "lsfg";
-}
+export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", lsfg: "LSFG" };
 
 export const LSFG_FLOW_SCALES = [0.25, 0.5, 0.75, 1] as const;
 
@@ -236,17 +232,6 @@ export function lsfgQuality(settings: Pick<InterpolationSettings, "lsfgFlowScale
     performance: settings.lsfgPerformance ?? device === "phone",
   };
 }
-
-/** The released weights worth choosing between: the newest, the one its author recommends, a lighter and a heavier one. */
-export const RIFE_MODELS = ["4.26", "4.25", "4.25.lite", "4.26.heavy"] as const;
-export type RifeModel = (typeof RIFE_MODELS)[number];
-export const RIFE_MODEL_LABELS: Record<RifeModel, string> = {
-  "4.26": "4.26, newest", "4.25": "4.25, general use", "4.25.lite": "4.25 lite, lighter", "4.26.heavy": "4.26 heavy, slower",
-};
-
-export const EMA_MODELS = ["small", "full"] as const;
-export type EmaModel = (typeof EMA_MODELS)[number];
-export const EMA_MODEL_LABELS: Record<EmaModel, string> = { small: "Small, faster", full: "Full, slowest" };
 
 type Tree = { [key: string]: unknown };
 
@@ -274,22 +259,13 @@ const extraSchema = z
 
 export const interpolationSettingsSchema = z.object({
   engine: oneOf(ENGINES, "svpflow"),
-  rifeModel: oneOf(RIFE_MODELS, "4.26"),
-  /** RIFE measures motion on a half-size picture: faster, and better for very large movement. */
-  rifeHalfMotion: flag(false),
-  emaModel: oneOf(EMA_MODELS, "small"),
-  /** EMA-VFI also reads each pair turned upside down and averages the two answers, at twice the time. */
-  emaTwice: flag(false),
-  /** How different two frames must be, from 0 to 1, to count as a cut that nothing is drawn across. 0 is off. */
-  cut: z.number().min(0).max(1).catch(0.15).default(0.15),
-  tensorrt: flag(true),
   /** Null follows the device: the whole picture on the PC, three quarters on a phone. */
   lsfgFlowScale: z.number().min(0.25).max(1).nullable().catch(null).default(null),
   /** LSFG's lighter network. Null follows the device: off on the PC, on on a phone. */
   lsfgPerformance: z.boolean().nullable().catch(null).default(null),
   /** Where the user's own Lossless.dll is, when it isn't where Steam or its installer puts it. The PC's only. */
   lsfgDll: z.string().max(500).catch("").default(""),
-  /** Makes more frames in slow motion and fewer when sped up. Only a live engine is fast enough for it. */
+  /** Makes more frames in slow motion and fewer when sped up. */
   matchSpeed: flag(true),
   motion: oneOf(MOTION_SOURCES, "search"),
   target: oneOf(INTERPOLATION_TARGETS, "60"),
@@ -381,8 +357,6 @@ export const ALGORITHM_CHOICES = [
   { id: "search", label: "Block search", hint: "Plays while it is made." },
   { id: "nvof", label: "NVIDIA Optical Flow", hint: "Plays while it is made, on an NVIDIA card." },
   { id: "lsfg", label: "Lossless Scaling", hint: "Plays while it is made, with your copy of Lossless Scaling." },
-  { id: "rife", label: "RIFE", hint: "Processed before it plays." },
-  { id: "ema", label: "EMA-VFI", hint: "Processed before it plays. The slowest." },
 ] as const;
 export type AlgorithmChoice = (typeof ALGORITHM_CHOICES)[number]["id"];
 

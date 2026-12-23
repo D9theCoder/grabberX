@@ -14,7 +14,6 @@ import { installedVersion } from "@/server/gallery-dl";
 import { listAccounts } from "@/server/library";
 import { getMobileStatus } from "@/server/mobile/service";
 import { getCopiesLimitMB } from "@/server/offline/settings";
-import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { getCacheSettings } from "@/server/smooth/cache";
 import { lsfgStatus } from "@/server/smooth/lsfg";
 import { smoothLibrary } from "@/server/smooth/overview";
@@ -84,7 +83,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             initialLsfg={lsfgStatus(smooth.lsfgDll)}
             initialCache={smoothCache}
             initialLibrary={smoothVideos}
-            aiInstalled={aiEngineReady()}
           />
         }
         storageSlot={

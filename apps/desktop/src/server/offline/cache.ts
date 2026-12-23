@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { retryTransient } from "@/server/fs-retry";
+import { replaceFile } from "@/server/fs-retry";
 import { mapLimit } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome } from "@/server/store";
@@ -36,7 +36,7 @@ export async function writeBytesAtomic(file: string, bytes: Buffer): Promise<voi
   const temp = tempNameFor(file);
   try {
     await writeFile(temp, bytes);
-    await retryTransient(() => rename(temp, file));
+    await replaceFile(temp, file);
   } catch (error) {
     await rm(temp, { force: true }).catch(() => {});
     throw error;

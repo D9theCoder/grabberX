@@ -70,7 +70,7 @@ describe("deleteAccountFolder", () => {
     await rm(at("alice"), { recursive: true });
   });
 
-  it("never touches anything but an account's own folder inside the library", async () => {
+  it("never touches anything but an account's own folder inside the library, nor a link to another one", async () => {
     await put(box.root, "outside/archive.sqlite3");
     await put(box.root, "outside/Image/1_1.jpg");
     await put(box.media, "holiday/photo.jpg"); // The user's own: grabberX never made it.
@@ -82,9 +82,7 @@ describe("deleteAccountFolder", () => {
     }
     for (const odd of [null, undefined, 3, ["neighbour"], {}]) expect((await deleteAccountFolder(odd as unknown as string)).ok).toBe(false);
     expect([await binned(), (await readdir(box.root, { recursive: true })).filter((name) => !name.startsWith("home")).sort()]).toEqual(before);
-  });
 
-  it("refuses a link to another folder, which is not the account", async () => {
     await put(box.root, "elsewhere/archive.sqlite3");
     await put(box.root, "elsewhere/Image/1_1.jpg");
     // A junction on Windows, as a symbolic link needs a right most users don't have.
@@ -108,7 +106,7 @@ describe("deleteAccountFolder", () => {
     expect(both.filter((result) => result.ok)).toHaveLength(1);
   });
 
-  it("leaves the copies on Google Drive alone and only stops listing them", async () => {
+  it("leaves the copies on Google Drive alone, and never brings a folder back over one that is there again", async () => {
     busy.drive = true;
     await account("dora");
     const entry = { account: "dora", path: "Image/1_1.jpg", name: "1_1.jpg", id: "f1", size: 1, mtimeMs: 1, syncedAt: 1 } as unknown as Parameters<typeof recordDriveUploadedFile>[0];
@@ -119,9 +117,7 @@ describe("deleteAccountFolder", () => {
     expect((await restoreAccountFolder("dora")).ok).toBe(true);
     expect(await findDriveFile("dora", "Image/1_1.jpg")).not.toBeNull();
     await rm(at("dora"), { recursive: true });
-  });
 
-  it("does not bring a folder back over one that is there again", async () => {
     await account("erin");
     expect((await deleteAccountFolder("erin")).ok).toBe(true);
     await put(box.media, "erin/Image/9_1.jpg", "new");
@@ -155,7 +151,7 @@ describe("removing an account with its last file", () => {
     expect(wasJustRemoved("gina")).toBe(false);
   });
 
-  it("keeps a folder with anything in it that grabberX didn't put there as a record", async () => {
+  it("keeps a folder while it downloads, with files only on Google Drive, or with anything grabberX didn't put there", async () => {
     await saveSettings({ removeEmptyAccounts: true });
     const kept = ["Image/3_1.JPG", "Video/deep/er/3_1.mp4", "2024/3_1.webp", "notes.txt", "Image/3_1.jpg.part", "backup.zip", "song.mp3", "raw.CR2", "Image/data.json", "Image/archive.sqlite3"];
     for (const [index, file] of kept.entries()) {
@@ -169,9 +165,7 @@ describe("removing an account with its last file", () => {
     await symlink(at("neighbour"), at("keeplink/more"), "junction");
     expect(await removeIfEmpty("keeplink")).toBe(false);
     expect(await exists(at("neighbour/Image/1_1.jpg"))).toBe(true);
-  });
 
-  it("keeps a folder while it downloads, and one with files that are only on Google Drive", async () => {
     await saveSettings({ removeEmptyAccounts: true });
     await account("henry", []);
     busy.folder = "henry";

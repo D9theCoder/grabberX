@@ -12,7 +12,6 @@ import {
   CalendarIcon,
   CopiesIcon,
   EraseIcon,
-  GearIcon,
   KeepIcon,
   PauseBarsIcon,
   RecentIcon,
@@ -152,13 +151,11 @@ export function LibraryMenu({
   onClose,
   busy,
   onUpdateAll,
-  onSettings,
 }: {
   open: boolean;
   onClose: () => void;
   busy: boolean;
   onUpdateAll: () => void;
-  onSettings: () => void;
 }) {
   const { prefs, setSort, access, problem, listing } = useLibrary();
   const list = prefs.view === "list";
@@ -196,7 +193,6 @@ export function LibraryMenu({
         hint={away ? "Needs your PC, and it can't be reached right now." : null}
         onPress={choose(() => openScreen("/duplicates"))}
       />
-      <SheetRow label="Settings" icon={GearIcon} onPress={choose(onSettings)} />
     </Menu>
   );
 }

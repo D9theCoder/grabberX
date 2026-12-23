@@ -1,3 +1,4 @@
+import type { SingleInfo } from "@grabberx/shared/lib/singles";
 import type { AccountMarks, GalleryItem, GalleryMeta } from "@grabberx/shared/lib/gallery";
 import type { RunStatus, SiteId } from "@grabberx/shared/lib/spec";
 
@@ -7,6 +8,8 @@ export interface AccountFacts {
   /** Present when this folder holds runs or archive entries from more than one site (primary site first). */
   mixedSites?: SiteId[];
   marks: AccountMarks;
+  /** In Singles: the title and website of each file, by its path. */
+  singles?: Record<string, SingleInfo>;
   lastRunAt?: string;
   runStatus?: RunStatus;
   /** What the last check found to download. */

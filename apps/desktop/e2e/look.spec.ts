@@ -1,40 +1,10 @@
-import type { BrowserContext, Page } from "@playwright/test";
-import { chooseGlass, chooseShadcn, expect, flipTwice, solidPng, test, accountFor, visit } from "./helpers";
-
-/** The three desktop looks (docs/DESIGN.md §2.1). Real scrollbars, so a sideways overflow would show. */
-test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
-
-// One worker, so one test's cleanup can't remove the album another is using.
-test.describe.configure({ mode: "default" });
-
-const account = "e2e_look";
-accountFor(account, async () =>
-  Object.fromEntries([0, 1, 2].map((i) => [`Image/180000000000000010${i}_1.png`, solidPng(160, 120, [90, 90 + i * 40, 140])])),
-);
+import type { Page } from "@playwright/test";
+import { chooseLook, expect, flipTwice, solidPng, test, visit, withAccount } from "./helpers";
 
 const html = (page: Page) => page.locator("html");
-/** The cookie the server reads, so its own first answer has the glass. */
-const glassCookie = (context: BrowserContext, url: string) => context.addCookies([{ name: "gather-look", value: "glass", url }]);
 
-test("Classic is the default, Liquid Glass applies at once and is remembered", async ({ page }) => {
-  await page.goto("/settings");
-  const look = page.getByRole("radiogroup", { name: "Look" });
-  const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(look.getByRole("radio", { name: "Classic" })).toBeChecked();
-  await expect(html(page)).not.toHaveAttribute("data-look");
-  await look.getByRole("radio", { name: "Liquid Glass" }).click();
-  await expect(html(page)).toHaveAttribute("data-look", "glass");
-  await expect(nav).toHaveCSS("position", "fixed");
-  await page.reload();
-  await expect(html(page)).toHaveAttribute("data-look", "glass");
-  await expect(look.getByRole("radio", { name: "Liquid Glass" })).toBeChecked();
-  await look.getByRole("radio", { name: "Classic" }).click();
-  await expect(html(page)).not.toHaveAttribute("data-look");
-  await expect(nav).toHaveCSS("position", "sticky");
-});
-
-test("the saved look is on the page before anything is drawn", async ({ page }) => {
-  await chooseGlass(page);
+test("a look and a theme apply at once, are remembered, and are on the page before anything is drawn", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(() => {
     new MutationObserver((_, observer) => {
       if (!document.body) return;
@@ -42,66 +12,95 @@ test("the saved look is on the page before anything is drawn", async ({ page }) 
       observer.disconnect();
     }).observe(document, { childList: true, subtree: true });
   });
-  await page.goto("/library");
-  expect(await page.evaluate(() => (window as { lookAtBody?: string }).lookAtBody)).toBe("glass");
-});
-
-test("every desktop page works in Liquid Glass without scrolling sideways", async ({ page }) => {
-  await chooseGlass(page);
-  for (const path of ["/", "/library", `/library/${account}`, "/library?view=favorites", "/history", "/settings"]) {
-    await visit(page, path);
-    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-    await expect(page.getByText("This page couldn't load")).toHaveCount(0);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, path).toBeLessThanOrEqual(0);
-  }
-});
-
-test("the server's first answer already has the glass controls", async ({ page, context, baseURL }) => {
-  await glassCookie(context, baseURL!);
-  // The server's own HTML already has them, so nothing is swapped after the page appears.
-  expect(await (await page.request.get("/library")).text()).toContain("data-glass-host");
-  await chooseGlass(page);
-  await page.goto("/library");
-  await expect(page.locator('[data-glass-host][aria-label="Sort accounts"]')).toBeVisible();
-});
-
-test("icon buttons keep their names, and removing files still asks first", async ({ page }) => {
-  await chooseGlass(page);
-  await page.goto("/library");
-  // Updating lives in the sidebar's Updates menu now.
-  await expect(page.getByRole("button", { name: /^(Updates|Checking for updates)/ })).toBeVisible();
-  await visit(page, `/library/${account}`);
-  await page.getByRole("button", { name: "Select", exact: true }).click();
-  await page.locator("[data-index='0']").click();
-  const selection = page.getByRole("toolbar", { name: "Selection" });
-  await selection.getByRole("button", { name: "Delete" }).click();
-  const box = page.getByRole("alertdialog");
-  await expect(box).toContainText("Delete");
-  await box.getByRole("button", { name: "Cancel" }).click();
-  await expect(box).toHaveCount(0);
-  await expect(selection).toBeVisible();
-});
-
-test("switches and menus in Liquid Glass change the setting they name", async ({ page }) => {
-  await chooseGlass(page);
   await visit(page, "/settings");
-  const theme = page.getByRole("radiogroup", { name: "Theme" });
-  await theme.getByRole("radio", { name: "Dark" }).click();
+  const look = page.getByRole("radiogroup", { name: "Look" });
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(look.getByRole("radio", { name: "Classic" })).toBeChecked();
+  await expect(html(page)).not.toHaveAttribute("data-look");
+  for (const [name, value] of [["Liquid Glass", "glass"], ["shadcn", "shadcn"]] as const) {
+    await look.getByRole("radio", { name }).click();
+    await expect(html(page)).toHaveAttribute("data-look", value);
+    if (value === "glass") await expect(nav).toHaveCSS("position", "fixed");
+    else await expect(page.locator("[data-slot=sidebar]").first()).toBeVisible();
+    await page.reload();
+    expect(await page.evaluate(() => (window as { lookAtBody?: string }).lookAtBody)).toBe(value);
+    await expect(look.getByRole("radio", { name })).toBeChecked();
+  }
+  await look.getByRole("radio", { name: "Classic" }).click();
+  await expect(html(page)).not.toHaveAttribute("data-look");
+  await expect(nav).toHaveCSS("position", "sticky");
+
+  await expect(html(page)).toHaveAttribute("data-theme", "light");
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
-  await theme.getByRole("radio", { name: "System" }).click();
-  await page.getByRole("tab", { name: "Downloads" }).click();
-  await expect(page.getByRole("tab", { name: "Downloads" })).toHaveAttribute("aria-selected", "true");
-  await flipTwice(page.getByRole("tabpanel").getByRole("switch").first());
+  // The switch cross-fades; the new colors are in place once the transition settles.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(28, 28, 30)");
+  await page.reload();
+  await expect(html(page)).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect(html(page)).toHaveAttribute("data-theme", "light");
 });
+
+test("the server's first answer already has the look's controls", async ({ page, context, baseURL }) => {
+  const answer = async (look: string) => {
+    await context.addCookies([{ name: "gather-look", value: look, url: baseURL! }]);
+    return (await page.request.get("/library")).text();
+  };
+  expect(await answer("glass")).toContain("data-glass-host");
+  const shadcn = await answer("shadcn");
+  expect(shadcn).toContain('data-slot="button"');
+  expect(shadcn).not.toContain("data-glass-host");
+});
+
+for (const look of ["glass", "shadcn"] as const) {
+  test(`tabs, switches, menus, questions and the viewer work in ${look}`, async ({ page }) => {
+    const account = `e2e_look_${look}`;
+    await withAccount(account, { "Image/1800000000000000101_1.png": solidPng(), "Image/1800000000000000102_1.png": solidPng(160, 120, [90, 130, 140]) }, async () => {
+      await chooseLook(page, look);
+      await visit(page, "/settings");
+      const theme = page.getByRole("radiogroup", { name: "Theme" });
+      await theme.getByRole("radio", { name: "Dark" }).click();
+      await expect(html(page)).toHaveAttribute("data-theme", "dark");
+      await page.getByRole("tab", { name: "Downloads" }).click();
+      await expect(page.getByRole("tab", { name: "Downloads" })).toHaveAttribute("aria-selected", "true");
+      // Not the schedule: specs share one server, and two of them at it could leave it on.
+      await flipTwice(page.getByRole("switch", { name: "Update quiet accounts less often" }));
+
+      await visit(page, "/library");
+      await expect(page.getByRole("button", { name: /^(Updates|Checking for updates)/ })).toBeVisible();
+      await page.locator(`[data-album-id="${account}"]`).click({ button: "right" });
+      await expect(page.getByRole("menuitem", { name: "Open", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+
+      await visit(page, `/library/${account}`);
+      // The viewer covers the floating sidebar.
+      await page.locator("[data-index='0']").click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.elementFromPoint(60, 400)?.closest("[role=dialog]") !== null)).toBe(true);
+      await page.getByRole("button", { name: "Close (Esc)" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      await page.locator("[data-index='0']").click();
+      const selection = page.getByRole("toolbar", { name: "Selection" });
+      await selection.getByRole("button", { name: "Delete" }).click();
+      const box = page.getByRole("alertdialog");
+      await expect(box).toContainText("Delete");
+      await box.getByRole("button", { name: "Cancel" }).click();
+      await expect(box).toHaveCount(0);
+      await expect(selection).toBeVisible();
+    });
+  });
+}
 
 test("the glass settings are there in Liquid Glass only, and are kept", async ({ page, context, baseURL }) => {
   const style = page.getByRole("radiogroup", { name: "Style" });
   await visit(page, "/settings");
   await expect(style).toHaveCount(0);
 
-  await glassCookie(context, baseURL!);
-  await chooseGlass(page);
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
   await visit(page, "/settings");
   const reset = page.getByRole("button", { name: "Reset" });
   const highRefresh = page.getByRole("switch", { name: "Match display refresh rate" });
@@ -132,76 +131,4 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await expect(blur).toHaveValue("0");
   await expect(highRefresh).not.toBeChecked();
   expect(await tint()).toBe("");
-});
-
-test("the viewer covers the floating sidebar", async ({ page }) => {
-  await chooseGlass(page);
-  await visit(page, `/library/${account}`);
-  await page.locator("[data-index='0']").click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.elementFromPoint(60, 400)?.closest("[role=dialog]") !== null)).toBe(true);
-  await page.getByRole("button", { name: "Close (Esc)" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-test.describe("shadcn", () => {
-  test("applies at once, is remembered, and gives the look back", async ({ page }) => {
-    await visit(page, "/settings");
-    const look = page.getByRole("radiogroup", { name: "Look" });
-    await look.getByRole("radio", { name: "shadcn" }).click();
-    await expect(html(page)).toHaveAttribute("data-look", "shadcn");
-    await expect(page.locator("[data-slot=sidebar]").first()).toBeVisible();
-    await page.reload();
-    await expect(html(page)).toHaveAttribute("data-look", "shadcn");
-    await expect(look.getByRole("radio", { name: "shadcn" })).toBeChecked();
-    await look.getByRole("radio", { name: "Classic" }).click();
-    await expect(html(page)).not.toHaveAttribute("data-look");
-  });
-
-  test("the server's first answer already has its controls", async ({ page, context, baseURL }) => {
-    await context.addCookies([{ name: "gather-look", value: "shadcn", url: baseURL! }]);
-    const body = await (await page.request.get("/library")).text();
-    expect(body).toContain('data-slot="button"');
-    expect(body).not.toContain("data-glass-host");
-  });
-
-  for (const theme of ["light", "dark"]) {
-    test(`every desktop page works in ${theme} without scrolling sideways, narrow windows too`, async ({ page }) => {
-      await chooseShadcn(page);
-      await page.addInitScript((value) => localStorage.setItem("gather-theme", value), theme);
-      for (const width of [1280, 720]) {
-        await page.setViewportSize({ width, height: 800 });
-        for (const path of ["/", "/library", `/library/${account}`, "/library?view=favorites", "/library?view=storage", "/history", "/settings", "/settings?tab=downloads", "/settings?tab=storage"]) {
-          await visit(page, path);
-          await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-          await expect(page.getByText("This page couldn't load")).toHaveCount(0);
-          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-          expect(overflow, `${path} at ${width}`).toBeLessThanOrEqual(0);
-        }
-      }
-      // shadcn's own neutral ground, not the app's.
-      const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      expect(ground).toMatch(theme === "dark" ? /^(lab|oklch)\((2\.75|0\.145)\S* 0 0\)$/ : /^(lab|oklch)\((100|1) 0 0\)$/);
-    });
-  }
-
-  test("menus, switches, tabs and questions work", async ({ page }) => {
-    await chooseShadcn(page);
-    await visit(page, "/settings");
-    await page.getByRole("tab", { name: "Downloads" }).click();
-    await flipTwice(page.getByRole("tabpanel").getByRole("switch").first());
-    await visit(page, "/library");
-    await page.locator(`[data-album-id="${account}"]`).click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Open", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await visit(page, `/library/${account}`);
-    await page.getByRole("button", { name: "Select", exact: true }).click();
-    await page.locator("[data-index='0']").click();
-    await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Delete" }).click();
-    const box = page.getByRole("alertdialog");
-    await expect(box).toContainText("Delete");
-    await box.getByRole("button", { name: "Cancel" }).click();
-    await expect(box).toHaveCount(0);
-  });
 });

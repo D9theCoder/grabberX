@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm, stat } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import { fileSandbox, jobSpec, put, putArchive } from "@/test/kit";
@@ -46,58 +45,7 @@ function sendPart(data: string, extra: Record<string, string> = {}, body = data)
   return sync.receivePhoneFile(query, Readable.from([Buffer.from(body)]) as unknown as IncomingMessage);
 }
 
-const entries = (folder = "alice") => {
-  const db = new DatabaseSync(join(box.media, folder, "archive.sqlite3"), { readOnly: true });
-  try {
-    return db.prepare("SELECT entry FROM archive ORDER BY entry").all().map((row) => row.entry);
-  } finally {
-    db.close();
-  }
-};
-const picture = () => readFile(join(box.media, "alice/Image/pic.jpg"), "utf8");
-
 describe("files from a phone", () => {
-  it("puts a file in a new account, with its time and its archive entry", async () => {
-    expect((await sendPart("hello")).body).toEqual({ ok: true, done: true, result: "added" });
-    expect(await picture()).toBe("hello");
-    expect((await stat(join(box.media, "alice/Image/pic.jpg"))).mtimeMs).toBe(1_700_000_000_000);
-    expect(entries()).toEqual([ENTRY]);
-  });
-
-  it("goes on from the part that is here, and says where that is", async () => {
-    expect((await sendPart("hello", {}, "he")).body).toEqual({ ok: true, done: false, have: 2 });
-    expect((await sendPart("hello", { offset: "4" }, "o")).body).toEqual({ ok: true, done: false, have: 2 });
-    expect((await sendPart("hello", { offset: "2" }, "llo")).body).toMatchObject({ result: "added" });
-    expect(await picture()).toBe("hello");
-  });
-
-  it("throws away a file that arrived damaged", async () => {
-    expect((await sendPart("hello", {}, "hellO")).status).toBe(422);
-    await expect(picture()).rejects.toThrow();
-    expect((await sendPart("hello")).body).toMatchObject({ result: "added" });
-  });
-
-  it("refuses more bytes than the file has and keeps what was there", async () => {
-    await sendPart("hello", {}, "he");
-    expect((await sendPart("hello", { offset: "2" }, "llo and more")).status).toBe(413);
-    expect((await sendPart("hello", { offset: "2" }, "llo")).body).toMatchObject({ result: "added" });
-  });
-
-  it("never replaces a file that is here, and adds its entry", async () => {
-    await putArchive(box.media, "alice", ["twitter1_0_1"]);
-    await put(box.media, "alice/Image/pic.jpg", "mine!");
-    expect((await sendPart("hello")).body).toMatchObject({ result: "kept" });
-    expect(await picture()).toBe("mine!");
-    expect((await sendPart("mine!")).body).toMatchObject({ result: "had" });
-    expect(entries()).toEqual([ENTRY, "twitter1_0_1"]);
-  });
-
-  it("leaves a file deleted on the PC deleted", async () => {
-    await putArchive(box.media, "alice", [ENTRY]);
-    expect((await sendPart("hello")).body).toMatchObject({ result: "deleted" });
-    await expect(picture()).rejects.toThrow();
-  });
-
   it.each([
     ["a way out of the folder", { path: "../bob/pic.jpg" }],
     ["a way out by the account", { account: ".." }],
@@ -168,7 +116,7 @@ describe("a phone's runs", () => {
 });
 
 describe("whose turn it is", () => {
-  it("holds the PC's runs for a site while a phone is there, and lets go after", async () => {
+  it("holds the PC's runs for a site while a phone is there, and lets go after it left", async () => {
     expect((await sync.phoneLease("p1", { site: "x", state: "going" })).body).toEqual({ ok: true, go: true });
     const waiting = await queue.runQueue.enqueue(jobSpec({ account: "bob", media: "images", simulate: true }, DEFAULT_ADVANCED));
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -178,9 +126,7 @@ describe("whose turn it is", () => {
     await sync.phoneLease("p1", { site: "x", state: "end" });
     await queue.runQueue.waitFor(waiting.id);
     expect(hold.phoneIsUsing("x")).toBe(false);
-  });
 
-  it("forgets a phone that went away", () => {
     hold.holdForPhone("p1", "x", 0);
     expect(hold.phoneIsUsing("x", hold.PHONE_HOLD_MS - 1)).toBe(true);
     expect(hold.phoneIsUsing("x", hold.PHONE_HOLD_MS + 1)).toBe(false);

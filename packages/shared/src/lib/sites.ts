@@ -68,7 +68,7 @@ export const SITES: SiteDef[] = [
     id: "instagram", label: "Instagram", prefix: "@", placeholder: "username",
     beta: true, parallel: false, supportsSize: false,
     hosts: ["instagram.com"],
-    handlePattern: /^[A-Za-z0-9._]{1,30}$/,
+    handlePattern: /^(?!\.+$)[A-Za-z0-9._]{1,30}$/,
     handleError: "Instagram usernames are 1–30 letters, numbers, periods or _",
     linkError: "That link isn't an Instagram profile.",
     urlFor: (account) => `https://www.instagram.com/${account}/`,
@@ -79,7 +79,7 @@ export const SITES: SiteDef[] = [
     id: "bluesky", label: "Bluesky", prefix: "bsky.app/profile/", placeholder: "name.bsky.social",
     beta: true, parallel: true, supportsSize: false,
     hosts: ["bsky.app"],
-    handlePattern: /^[A-Za-z0-9._:-]{1,100}$/,
+    handlePattern: /^(?!\.+$)[A-Za-z0-9._:-]{1,100}$/,
     handleError: "Bluesky handles look like name.bsky.social",
     linkError: "That link isn't a Bluesky profile.",
     urlFor: (account) => `https://bsky.app/profile/${account}`,
@@ -155,7 +155,8 @@ export function validateAccount(
     handle = candidate;
   }
   handle = handle.replace(/^@/, "");
-  return def.handlePattern.test(handle) ? { ok: true, account: handle } : fail(def.handleError);
+  const isPage = def.handleFromPath === firstProfile && NON_PROFILE_PATHS.has(handle);
+  return def.handlePattern.test(handle) && !isPage ? { ok: true, account: handle } : fail(def.handleError);
 }
 
 /** The named site a page URL points to, so a generic "Other URL" run still follows that site's rules. */

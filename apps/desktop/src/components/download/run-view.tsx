@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { stopRun } from "@/app/actions";
@@ -11,7 +10,7 @@ import { CoverPicture } from "@/components/library-cover";
 import { openAccountFolder } from "@/components/open-folder";
 import { RunProgressView } from "@/components/run-progress";
 import type { RunStreamState } from "@/components/run-stream-reducer";
-import { Button, buttonClass, Spinner } from "@/components/ui/button";
+import { Button, LinkButton, Spinner } from "@/components/ui/button";
 import { LogView } from "@/components/ui/log-view";
 import { Notice } from "@/components/ui/notice";
 import { useNow } from "@/components/use-now";
@@ -218,9 +217,7 @@ export function RunView(props: RunViewProps) {
                 New download
               </Button>
               {account ? (
-                <Link href={`/library/${encodeURIComponent(account.folder)}`} className={buttonClass("secondary")}>
-                  Show in Library
-                </Link>
+                <LinkButton href={`/library/${encodeURIComponent(account.folder)}`}>Show in Library</LinkButton>
               ) : null}
               <Button onClick={openFolder}>Open folder</Button>
               <Button loading={props.runAgainPending} onClick={props.onRunAgain}>

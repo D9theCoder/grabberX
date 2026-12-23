@@ -50,7 +50,7 @@ function generateToken(): string {
 function prune(current: PairingState, now: number): void {
   for (const [key, entry] of current.pending) if (entry.expiresAt <= now) current.pending.delete(key);
   for (const [ip, window] of current.byIp) {
-    if (window.blockedUntil <= now && now - window.windowStart > WINDOW_MS) current.byIp.delete(ip);
+    if (window.blockedUntil <= now && now - window.windowStart >= WINDOW_MS) current.byIp.delete(ip);
   }
 }
 
@@ -87,13 +87,13 @@ export type ConsumeResult = { ok: true } | { ok: false; reason: "invalid" } | { 
 
 function recordFailure(current: PairingState, ip: string, now: number): void {
   let window = current.byIp.get(ip);
-  if (!window || now - window.windowStart > WINDOW_MS) {
+  if (!window || now - window.windowStart >= WINDOW_MS) {
     window = { count: 0, windowStart: now, blockedUntil: window?.blockedUntil ?? 0 };
     current.byIp.set(ip, window);
   }
   window.count += 1;
   if (window.count >= IP_FAILURES_PER_MINUTE) window.blockedUntil = now + IP_BLOCK_MS;
-  if (now - current.global.windowStart > WINDOW_MS) current.global = { count: 0, windowStart: now };
+  if (now - current.global.windowStart >= WINDOW_MS) current.global = { count: 0, windowStart: now };
   current.global.count += 1;
 }
 
@@ -120,7 +120,7 @@ export function consumePairingToken(token: unknown, ip: string, now: number = Da
   if (window && window.blockedUntil > now) {
     return { ok: false, reason: "limited", retryAfterSeconds: Math.ceil((window.blockedUntil - now) / 1000) };
   }
-  if (now - current.global.windowStart <= WINDOW_MS && current.global.count >= GLOBAL_FAILURES_PER_MINUTE) {
+  if (now - current.global.windowStart < WINDOW_MS && current.global.count >= GLOBAL_FAILURES_PER_MINUTE) {
     return { ok: false, reason: "limited", retryAfterSeconds: Math.ceil((current.global.windowStart + WINDOW_MS - now) / 1000) };
   }
   recordFailure(current, ip, now);

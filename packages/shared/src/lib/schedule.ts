@@ -57,7 +57,8 @@ export function nextRunAt(frequency: ScheduleFrequency, after: Date): Date {
 
 /**
  * A due time well past means grabberX was closed then: one catch-up pass, not one per day missed. Just past
- * means due now (timers fire late). No due time, or one for another frequency, is replanned from now.
+ * means due now (timers fire late). No due time, or one for another frequency, is replanned from now, and so is one
+ * further off than the next pass can be: the clock was ahead when it was saved, and updates would wait for that day.
  */
 export function planSchedule(
   frequency: ScheduleFrequency,
@@ -65,7 +66,8 @@ export function planSchedule(
   now: Date,
 ): { nextDueAt: Date; catchUp: boolean } {
   const savedAt = saved.frequency === frequencyKey(frequency) ? Date.parse(saved.nextDueAt ?? "") : NaN;
-  if (!Number.isFinite(savedAt)) return { nextDueAt: nextRunAt(frequency, now), catchUp: false };
+  const next = nextRunAt(frequency, now);
+  if (!Number.isFinite(savedAt) || savedAt > next.getTime()) return { nextDueAt: next, catchUp: false };
   return { nextDueAt: new Date(savedAt), catchUp: now.getTime() - savedAt > CATCH_UP_GRACE_MS };
 }
 

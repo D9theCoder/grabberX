@@ -12,17 +12,11 @@ function turn(deltas: number[], gap: number) {
 }
 
 describe("the wheel over the filmstrip", () => {
-  it("moves one file for one notch, however many come with a pause between", () => {
+  it("moves one file for one notch, gathers pace while it spins, and takes a trackpad's swipe for one", () => {
     expect(turn([100, 100, 100], 300)).toEqual([1, 1, 1]);
     expect(turn([-100], 300)).toEqual([-1]);
-  });
-
-  it("gathers pace while the wheel spins, and starts over the other way", () => {
     expect(turn(Array.from({ length: 10 }, () => 100), 50)).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 4, 4]);
     expect(turn([100, 100, 100, -100], 50)).toEqual([1, 1, 2, -1]);
-  });
-
-  it("takes a trackpad's big deltas for the same swipe its small ones began", () => {
     expect(turn([4, 20, 80, 140, 60, 10], 16)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 });

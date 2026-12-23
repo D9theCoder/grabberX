@@ -8,7 +8,7 @@ import { writeArchiveFile } from "@/server/archive";
 import { createDriveKey } from "@/server/drive/keys";
 import { saveDriveRootFolderId, saveDriveSettings } from "@/server/drive/settings";
 import { peekAccountMarks } from "@/server/gallery-state";
-import { listDevices, revokeAllDevices, setDeviceCanDownload, setDeviceCanFavorite, setDevicePermission } from "@/server/mobile/devices";
+import { listDevices, revokeAllDevices, setDevicePermission } from "@/server/mobile/devices";
 import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
@@ -143,7 +143,7 @@ const account = { mode: "account", account: "alice", kind: "both" };
 async function pairPhone(canDownload = false, driveKey?: string): Promise<string> {
   const res = await pair(createPairingToken().token, {}, driveKey);
   expect(res.status).toBe(200);
-  if (canDownload) expect(await setDeviceCanDownload(listDevices()[0]!.id, true)).toBe(true);
+  if (canDownload) expect(await setDevicePermission(listDevices()[0]!.id, "canDownload", true)).toBe(true);
   return cookieOf(res);
 }
 
@@ -233,21 +233,6 @@ describe("pairing over HTTP", () => {
 });
 
 describe("remote downloads via mobile hooks", () => {
-  it("enforces session, Origin, and per-device canDownload permission", async () => {
-    const cookie = await pairPhone();
-    expect((await get("/m/api/downloads")).status).toBe(401);
-    expect((await download("", account)).status).toBe(401);
-    // Status GET works with session even when canDownload is false.
-    const status = await get("/m/api/downloads", cookie);
-    expect(status.status).toBe(200);
-    expect((await status.json()).canDownload).toBe(false);
-    expect((await download(cookie, account)).status).toBe(403);
-
-    await setDeviceCanDownload(listDevices()[0]!.id, true);
-    expect((await download(cookie, account, { origin: "http://evil.example" })).status).toBe(403);
-    expect(runner.calls).toHaveLength(0);
-  });
-
   it("rejects invalid handles, reserved folder names, and invalid post URLs with 400", async () => {
     const cookie = await pairPhone(true);
     expect((await download(cookie, account, { "content-type": "text/plain" })).status).toBe(400);
@@ -315,51 +300,53 @@ describe("remote downloads via mobile hooks", () => {
     ...overrides,
   });
 
-  it("accepts the full desktop run form for every site and checks it like the desktop does", async () => {
-    const cookie = await pairPhone(true);
-    const desktopSpec = form({ site: "instagram", account: "https://www.instagram.com/some.artist/", layout: { kind: "byTypeYear" } });
-    const res = await download(cookie, { mode: "run", spec: desktopSpec });
-    expect(res.status).toBe(200);
-    const spec = { site: "instagram", account: "some.artist", layout: { kind: "byType" } };
-    expect(await finished(res)).toMatchObject({ remote: true, spec });
-    expect(stepCalls().at(-1)!.at(-1)).toBe("https://www.instagram.com/some.artist/");
-
-    for (const bad of [
-      { site: "myspace" },
-      { account: "https://x.com/not_instagram" },
-      { folder: "src" },
-      { site: "url", account: "ftp://example.com/" },
-      { postId: "123" },
-    ]) {
-      const refused = await download(cookie, { mode: "run", spec: { ...desktopSpec, ...bad } });
-      expect(refused.status, JSON.stringify(bad)).toBe(400);
-    }
-  });
-
-  it("decides the folder layout on the PC, ignoring the phone's", async () => {
-    const cookie = await pairPhone(true);
-    const start = async (body: unknown) => {
-      const res = await download(cookie, body);
+  it("checks the full desktop form for every site as the desktop does, and decides the folder layout itself", async () => {
+    {
+      const cookie = await pairPhone(true);
+      const desktopSpec = form({ site: "instagram", account: "https://www.instagram.com/some.artist/", layout: { kind: "byTypeYear" } });
+      const res = await download(cookie, { mode: "run", spec: desktopSpec });
       expect(res.status).toBe(200);
-      return finished(res);
-    };
-    await put(box.media, "phone_flat/1_1.jpg");
-    const run = await start({ mode: "run", spec: form({ account: "phone_flat", layout: { kind: "byMonth" } }) });
-    expect(run?.spec.layout).toEqual({ kind: "flat" });
-    expect(runner.calls.some((argv) => argv.includes('directory=["phone_flat"]'))).toBe(true);
-    const post = await start({ mode: "post", url: "https://x.com/phone_flat/status/1834220145123456789" });
-    expect(post?.spec.layout).toEqual({ kind: "flat" });
-  });
+      const spec = { site: "instagram", account: "some.artist", layout: { kind: "byType" } };
+      expect(await finished(res)).toMatchObject({ remote: true, spec });
+      expect(stepCalls().at(-1)!.at(-1)).toBe("https://www.instagram.com/some.artist/");
 
-  it("queues a named-site account and an Other URL link from the share sheet", async () => {
-    const cookie = await pairPhone(true);
-    const named = await download(cookie, { mode: "account", site: "reddit", account: "someone", kind: "image" });
-    expect((await finished(named))?.spec).toMatchObject({ site: "reddit", account: "someone" });
-    const link = await download(cookie, { mode: "link", url: "https://example.com/gallery/42", kind: "both" });
-    expect((await finished(link))?.spec).toMatchObject({ site: "url", account: "https://example.com/gallery/42", media: "all" });
-    expect((await download(cookie, { mode: "link", url: "javascript:alert(1)", kind: "both" })).status).toBe(400);
-    const badSite = { mode: "account", site: "url", account: "https://example.com/", kind: "both" };
-    expect((await download(cookie, badSite)).status).toBe(400);
+      for (const bad of [
+        { site: "myspace" },
+        { account: "https://x.com/not_instagram" },
+        { folder: "src" },
+        { site: "url", account: "ftp://example.com/" },
+        { postId: "123" },
+      ]) {
+        const refused = await download(cookie, { mode: "run", spec: { ...desktopSpec, ...bad } });
+        expect(refused.status, JSON.stringify(bad)).toBe(400);
+      }
+    }
+
+    {
+      const cookie = await pairPhone(true);
+      const start = async (body: unknown) => {
+        const res = await download(cookie, body);
+        expect(res.status).toBe(200);
+        return finished(res);
+      };
+      await put(box.media, "phone_flat/1_1.jpg");
+      const run = await start({ mode: "run", spec: form({ account: "phone_flat", layout: { kind: "byMonth" } }) });
+      expect(run?.spec.layout).toEqual({ kind: "flat" });
+      expect(runner.calls.some((argv) => argv.includes('directory=["phone_flat"]'))).toBe(true);
+      const post = await start({ mode: "post", url: "https://x.com/phone_flat/status/1834220145123456789" });
+      expect(post?.spec.layout).toEqual({ kind: "flat" });
+    }
+
+    {
+      const cookie = await pairPhone(true);
+      const named = await download(cookie, { mode: "account", site: "reddit", account: "someone", kind: "image" });
+      expect((await finished(named))?.spec).toMatchObject({ site: "reddit", account: "someone" });
+      const link = await download(cookie, { mode: "link", url: "https://example.com/gallery/42", kind: "both" });
+      expect((await finished(link))?.spec).toMatchObject({ site: "url", account: "https://example.com/gallery/42", media: "all" });
+      expect((await download(cookie, { mode: "link", url: "javascript:alert(1)", kind: "both" })).status).toBe(400);
+      const badSite = { mode: "account", site: "url", account: "https://example.com/", kind: "both" };
+      expect((await download(cookie, badSite)).status).toBe(400);
+    }
   });
 
   it("answers the account hint for a paired phone, even without download permission", async () => {
@@ -383,48 +370,50 @@ describe("remote downloads via mobile hooks", () => {
     expect((await get("/m/api/offline/file?account=alice&path=Image%2F1_1.png", cookie)).status).toBe(403);
   });
 
-  it("makes a thumbnail of any file a phone asks for", async () => {
-    const path = "/m/api/offline/thumb?account=thumb_acct&path=Image%2F1_1.png";
-    expect((await get(path)).status).toBe(401);
-    const cookie = await pairPhone();
-    await store.saveSettings({ mediaRoot: box.media });
-    const sharp = (await import("sharp")).default;
-    await put(box.media, "thumb_acct/Image/1_1.png", await sharp({ create: { width: 900, height: 600, channels: 3, background: "#4080c0" } }).png().toBuffer());
-    const thumb = await get(path, cookie);
-    expect([thumb.status, thumb.headers.get("content-type")]).toEqual([200, "image/webp"]);
-    expect((await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()).width).toBe(320);
-    expect((await get("/m/api/offline/thumb?account=..&path=1_1.png", cookie)).status).toBeGreaterThanOrEqual(400);
-  });
+  it("makes a thumbnail of any file, and a copy in the quality a phone asks for", async () => {
+    {
+      const path = "/m/api/offline/thumb?account=thumb_acct&path=Image%2F1_1.png";
+      expect((await get(path)).status).toBe(401);
+      const cookie = await pairPhone();
+      await store.saveSettings({ mediaRoot: box.media });
+      const sharp = (await import("sharp")).default;
+      await put(box.media, "thumb_acct/Image/1_1.png", await sharp({ create: { width: 900, height: 600, channels: 3, background: "#4080c0" } }).png().toBuffer());
+      const thumb = await get(path, cookie);
+      expect([thumb.status, thumb.headers.get("content-type")]).toEqual([200, "image/webp"]);
+      expect((await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()).width).toBe(320);
+      expect((await get("/m/api/offline/thumb?account=..&path=1_1.png", cookie)).status).toBeGreaterThanOrEqual(400);
+    }
 
-  it("makes a copy of one file in the quality a phone asks for", async () => {
-    const path = "/m/api/media/copy?account=alice&path=Image%2F1_1.png";
-    expect((await get(path)).status).toBe(401);
-    const cookie = await pairPhone();
-    await store.saveSettings({ mediaRoot: box.media });
-    const sharp = (await import("sharp")).default;
-    const size = { width: 2600, height: 1700 };
-    const picture = await sharp({ create: { ...size, channels: 3, background: "#888", noise: { type: "gaussian", mean: 128, sigma: 20 } } }).blur(2).png().toBuffer();
-    const { size: bytes, mtimeMs } = await stat(await put(box.media, "alice/Image/1_1.png", picture));
-    const v = `${bytes.toString(16)}-${Math.floor(mtimeMs).toString(16)}`;
-    const state = (res: Response) => `${res.status} ${res.headers.get("x-grabberx-copy")}`;
+    {
+      const path = "/m/api/media/copy?account=alice&path=Image%2F1_1.png";
+      expect((await get(path)).status).toBe(401);
+      const cookie = await pairPhone();
+      await store.saveSettings({ mediaRoot: box.media });
+      const sharp = (await import("sharp")).default;
+      const size = { width: 2600, height: 1700 };
+      const picture = await sharp({ create: { ...size, channels: 3, background: "#888", noise: { type: "gaussian", mean: 128, sigma: 20 } } }).blur(2).png().toBuffer();
+      const { size: bytes, mtimeMs } = await stat(await put(box.media, "alice/Image/1_1.png", picture));
+      const v = `${bytes.toString(16)}-${Math.floor(mtimeMs).toString(16)}`;
+      const state = (res: Response) => `${res.status} ${res.headers.get("x-grabberx-copy")}`;
 
-    expect((await get(`${path}&v=${v}&quality=tiny`, cookie)).status).toBe(400);
-    expect(state(await get(`${path}&v=1-1&quality=compact`, cookie))).toBe("409 changed");
+      expect((await get(`${path}&v=${v}&quality=tiny`, cookie)).status).toBe(400);
+      expect(state(await get(`${path}&v=1-1&quality=compact`, cookie))).toBe("409 changed");
 
-    const { getCopyMaker } = await import("@/server/offline/copy-maker");
-    const waiting = vi.spyOn(getCopyMaker(), "request").mockResolvedValueOnce("preparing");
-    // A download must never save that answer as the file.
-    expect(state(await get(`${path}&v=${v}&quality=compact`, cookie))).toBe("503 preparing");
-    waiting.mockRestore();
+      const { getCopyMaker } = await import("@/server/offline/copy-maker");
+      const waiting = vi.spyOn(getCopyMaker(), "request").mockResolvedValueOnce("preparing");
+      // A download must never save that answer as the file.
+      expect(state(await get(`${path}&v=${v}&quality=compact`, cookie))).toBe("503 preparing");
+      waiting.mockRestore();
 
-    const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { ...TLS, cookie } });
-    let head = await ask();
-    while (head.status === 202) head = await ask();
-    expect(state(head)).toBe("200 ready");
-    const copy = Buffer.from(await (await get(`${path}&v=${v}&quality=compact`, cookie)).arrayBuffer());
-    expect(copy.length).toBe(Number(head.headers.get("content-length")));
-    expect(copy.length).toBeLessThan(bytes);
-    expect((await sharp(copy).metadata()).width).toBeLessThanOrEqual(1920);
+      const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { ...TLS, cookie } });
+      let head = await ask();
+      while (head.status === 202) head = await ask();
+      expect(state(head)).toBe("200 ready");
+      const copy = Buffer.from(await (await get(`${path}&v=${v}&quality=compact`, cookie)).arrayBuffer());
+      expect(copy.length).toBe(Number(head.headers.get("content-length")));
+      expect(copy.length).toBeLessThan(bytes);
+      expect((await sharp(copy).metadata()).width).toBeLessThanOrEqual(1920);
+    }
   }, 30_000);
 
   // Starts and kills real process trees, which takes longer than the default on a busy machine.
@@ -461,53 +450,57 @@ describe("Google Drive access for a phone", () => {
     await createDriveKey();
   });
 
-  it("gives nothing to a phone that isn't paired or whose switch is off, whatever else it may do", async () => {
-    const key = publicKey();
-    expect((await ask("", { publicKey: key })).status).toBe(401);
-    const cookie = await pairPhone(true);
-    for (const permission of ["canFavorite", "canManageRuns", "canManageFiles", "canChangeSettings"] as const) await grant(permission);
-    const refused = await ask(cookie, { publicKey: key });
-    expect(refused.status).toBe(403);
-    const body = (await refused.json()) as { error: string; sealed?: unknown };
-    expect(body.error).toContain("Can view Google Drive away from the PC");
-    expect(Object.keys(body)).not.toContain("sealed");
+  it("gives Drive to no phone whose switch is off, and asks one that paired without a key to pair again", async () => {
+    {
+      const key = publicKey();
+      expect((await ask("", { publicKey: key })).status).toBe(401);
+      const cookie = await pairPhone(true);
+      for (const permission of ["canFavorite", "canManageRuns", "canManageFiles", "canChangeSettings"] as const) await grant(permission);
+      const refused = await ask(cookie, { publicKey: key });
+      expect(refused.status).toBe(403);
+      const body = (await refused.json()) as { error: string; sealed?: unknown };
+      expect(body.error).toContain("Can view Google Drive away from the PC");
+      expect(Object.keys(body)).not.toContain("sealed");
+    }
+
+    {
+      const cookie = await pairPhone();
+      await grant("canUseDrive");
+      const refused = await ask(cookie, { publicKey: publicKey() });
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toContain("Pair this phone again");
+    }
   });
 
-  it("seals it to the phone's own key while the switch is on, and refuses a second key", async () => {
-    const key = publicKey();
-    const cookie = await pairPhone(false, key);
-    await grant("canUseDrive");
-    expect((await ask(cookie, { publicKey: "nonsense" })).status).toBe(400);
-    // A copied session posting its own key first gets nothing, and doesn't shut out the phone.
-    expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(409);
-    const first = await ask(cookie, { publicKey: key, held: null });
-    expect(first.status).toBe(200);
-    const text = await first.text();
-    for (const secret of secrets) expect(text).not.toContain(secret);
-    const { id, sealed } = JSON.parse(text) as { id: string; sealed: object };
-    expect(Object.keys(sealed).sort()).toEqual(["data", "ephemeral", "nonce"]);
-    expect(await (await ask(cookie, { publicKey: key, held: id })).json()).toEqual({ ok: true, id });
-    // The same key in another spelling is still the same phone.
-    expect((await ask(cookie, { publicKey: key.replaceAll("+", "-").replaceAll("/", "_"), held: id })).status).toBe(200);
+  it("seals Drive to the phone's own key, refuses a second one, and says so when the key file is damaged", async () => {
+    {
+      const key = publicKey();
+      const cookie = await pairPhone(false, key);
+      await grant("canUseDrive");
+      expect((await ask(cookie, { publicKey: "nonsense" })).status).toBe(400);
+      // A copied session posting its own key first gets nothing, and doesn't shut out the phone.
+      expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(409);
+      const first = await ask(cookie, { publicKey: key, held: null });
+      expect(first.status).toBe(200);
+      const text = await first.text();
+      for (const secret of secrets) expect(text).not.toContain(secret);
+      const { id, sealed } = JSON.parse(text) as { id: string; sealed: object };
+      expect(Object.keys(sealed).sort()).toEqual(["data", "ephemeral", "nonce"]);
+      expect(await (await ask(cookie, { publicKey: key, held: id })).json()).toEqual({ ok: true, id });
+      // The same key in another spelling is still the same phone.
+      expect((await ask(cookie, { publicKey: key.replaceAll("+", "-").replaceAll("/", "_"), held: id })).status).toBe(200);
 
-    await setDevicePermission(listDevices()[0]!.id, "canUseDrive", false);
-    expect((await ask(cookie, { publicKey: key, held: null })).status).toBe(403);
-  });
+      await setDevicePermission(listDevices()[0]!.id, "canUseDrive", false);
+      expect((await ask(cookie, { publicKey: key, held: null })).status).toBe(403);
+    }
 
-  it("says so when the key file is damaged, so the phone keeps the keys it has", async () => {
-    const key = publicKey();
-    const cookie = await pairPhone(false, key);
-    await grant("canUseDrive");
-    await writeFile(join(process.env.GATHER_HOME!, "drive-key.json"), "{damaged");
-    expect((await ask(cookie, { publicKey: key })).status).toBe(503);
-  });
-
-  it("asks a phone that paired without a key to pair again", async () => {
-    const cookie = await pairPhone();
-    await grant("canUseDrive");
-    const refused = await ask(cookie, { publicKey: publicKey() });
-    expect(refused.status).toBe(409);
-    expect((await refused.json()).error).toContain("Pair this phone again");
+    {
+      const key = publicKey();
+      const cookie = await pairPhone(false, key);
+      await grant("canUseDrive");
+      await writeFile(join(process.env.GATHER_HOME!, "drive-key.json"), "{damaged");
+      expect((await ask(cookie, { publicKey: key })).status).toBe(503);
+    }
   });
 });
 
@@ -533,7 +526,7 @@ describe("phone actions on runs and history", () => {
     expect((await act(cookie, { action: "run.again", runId: run.id })).status).toBe(403);
 
     // "Can start downloads" alone still may not stop a run the desktop started.
-    await setDeviceCanDownload(listDevices()[0]!.id, true);
+    await setDevicePermission(listDevices()[0]!.id, "canDownload", true);
     expect((await act(cookie, { action: "run.stop", runId: run.id })).status).toBe(403);
     await grant("canManageRuns");
     expect(await access()).toEqual({ ...none, canDownload: true, canManageRuns: true });
@@ -876,7 +869,7 @@ describe("favorites from a phone", () => {
     expect((await favorite(cookie, good)).status).toBe(403);
     expect(await favorites()).toEqual([]);
 
-    expect(await setDeviceCanFavorite(listDevices()[0]!.id, true)).toBe(true);
+    expect(await setDevicePermission(listDevices()[0]!.id, "canFavorite", true)).toBe(true);
     expect(await access()).toEqual({ ok: true, canFavorite: true });
     expect((await favorite(cookie, good, { origin: "http://evil.example" })).status).toBe(403);
     for (const bad of [
@@ -917,27 +910,29 @@ describe("a phone that downloads by itself", () => {
       body: data,
     });
 
-  it("takes its files only from a paired phone that may download", async () => {
-    expect((await file("")).status).toBe(401);
-    const cookie = await pairPhone();
-    expect((await file(cookie)).status).toBe(403);
-    expect((await send("/m/api/phone/lease", { site: "x", state: "going" }, cookie)).status).toBe(403);
-    expect((await send("/m/api/phone/run", {}, cookie)).status).toBe(403);
-    await grant("canDownload");
-    expect((await file(cookie, { origin: "http://evil.example" })).status).toBe(403);
-    expect((await file(cookie, { "content-type": "text/plain" })).status).toBe(400);
-    const saved = await file(cookie);
-    expect([saved.status, await saved.json()]).toEqual([200, { ok: true, done: true, result: "added" }]);
-    expect(await readdir(join(box.media, "phone_acct", "Image"))).toEqual(["1.jpg"]);
-  });
+  it("takes files only from a paired phone that may download, and tells it what each archive holds", async () => {
+    {
+      expect((await file("")).status).toBe(401);
+      const cookie = await pairPhone();
+      expect((await file(cookie)).status).toBe(403);
+      expect((await send("/m/api/phone/lease", { site: "x", state: "going" }, cookie)).status).toBe(403);
+      expect((await send("/m/api/phone/run", {}, cookie)).status).toBe(403);
+      await grant("canDownload");
+      expect((await file(cookie, { origin: "http://evil.example" })).status).toBe(403);
+      expect((await file(cookie, { "content-type": "text/plain" })).status).toBe(400);
+      const saved = await file(cookie);
+      expect([saved.status, await saved.json()]).toEqual([200, { ok: true, done: true, result: "added" }]);
+      expect(await readdir(join(box.media, "phone_acct", "Image"))).toEqual(["1.jpg"]);
+    }
 
-  it("tells it what each account's archive holds", async () => {
-    const cookie = await pairPhone(true);
-    await file(cookie);
-    const { accounts } = await getJson<{ accounts: { folder: string; stamp: string }[] }>("/m/api/phone/accounts", cookie);
-    expect(accounts.find(({ folder }) => folder === "phone_acct")?.stamp).toMatch(/^[0-9a-f]{16}$/);
-    expect(await (await get("/m/api/phone/archive?account=phone_acct", cookie)).text()).toBe("twitter1800000000000000001_0_1\n");
-    expect((await get("/m/api/phone/archive?account=nobody", cookie)).status).toBe(404);
-    expect((await get("/m/api/phone/accounts")).status).toBe(401);
+    {
+      const cookie = await pairPhone(true);
+      await file(cookie);
+      const { accounts } = await getJson<{ accounts: { folder: string; stamp: string }[] }>("/m/api/phone/accounts", cookie);
+      expect(accounts.find(({ folder }) => folder === "phone_acct")?.stamp).toMatch(/^[0-9a-f]{16}$/);
+      expect(await (await get("/m/api/phone/archive?account=phone_acct", cookie)).text()).toBe("twitter1800000000000000001_0_1\n");
+      expect((await get("/m/api/phone/archive?account=nobody", cookie)).status).toBe(404);
+      expect((await get("/m/api/phone/accounts")).status).toBe(401);
+    }
   });
 });

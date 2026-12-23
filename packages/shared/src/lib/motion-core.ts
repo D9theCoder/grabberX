@@ -48,14 +48,6 @@ export function rubberBand(offset: number, dimension: number, stiffness = 0.55):
   return offset < 0 ? -shown : shown;
 }
 
-/** Time a settle takes at the release speed (px per ms), so a fast flick finishes fast and a slow drag is not hurried. */
-export function settleDuration(distance: number, velocity: number, min = 180, max = 380): number {
-  "worklet";
-  const speed = Math.abs(velocity);
-  if (speed < 0.01) return max;
-  return Math.min(max, Math.max(min, Math.abs(distance) / speed));
-}
-
 export function containRect(box: Rect, aspect: number): Rect {
   "worklet";
   if (!(aspect > 0) || box.width <= 0 || box.height <= 0) return box;

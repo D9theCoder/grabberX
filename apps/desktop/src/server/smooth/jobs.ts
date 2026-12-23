@@ -3,13 +3,12 @@ import { createWriteStream } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
-import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 import { runFfmpeg } from "@/server/offline/ffmpeg";
 import type { VideoCodec } from "@/server/offline/ffmpeg";
 import { findCopy, partPath, publishCopy } from "@/server/smooth/cache";
-import { renderAi, renderLive } from "@/server/smooth/render";
+import { renderLive } from "@/server/smooth/render";
 import type { Render } from "@/server/smooth/render";
 import { toolsDirFor, watchLiveStreams } from "@/server/smooth/stream";
 import type { SmoothPlan, SmoothStream } from "@/server/smooth/stream";
@@ -67,9 +66,9 @@ function queue(): Queue {
   return found;
 }
 
-/** A live engine's jobs share the card with the stream being watched, so they wait; it can redo one in little time. */
+/** The jobs share the card with the stream being watched, so they wait; one is redone in little time. */
 function pause(state: Queue): void {
-  const job = state.jobs.find((entry) => entry.state === "processing" && isLiveEngine(entry.settings.engine));
+  const job = state.jobs.find((entry) => entry.state === "processing");
   if (!job?.render) return;
   job.paused = true;
   job.render.stop();
@@ -89,8 +88,8 @@ function drop(state: Queue, job: Job): void {
 
 async function pump(): Promise<void> {
   const state = queue();
-  if (state.busy) return;
-  const job = state.jobs.find((entry) => entry.state === "waiting" && (!isLiveEngine(entry.settings.engine) || state.live === 0));
+  if (state.busy || state.live > 0) return;
+  const job = state.jobs.find((entry) => entry.state === "waiting");
   if (!job) return;
   state.busy = true;
   Object.assign(job, { state: "processing", progress: 0, note: "Starting", first: null });
@@ -105,7 +104,7 @@ async function pump(): Promise<void> {
     part = await partPath(job.key);
     const libs = toolsDirFor(job.settings);
     if (!wanted()) return;
-    if (job.paused || (isLiveEngine(job.settings.engine) && state.live > 0)) {
+    if (job.paused || state.live > 0) {
       Object.assign(job, { state: "waiting", paused: false, note: null });
       return;
     }
@@ -121,16 +120,9 @@ async function pump(): Promise<void> {
         job.note = null;
         if (!job.first && progress > 0) job.first = { at: Date.now(), progress };
       },
-      onStage: (text: string) => {
-        job.note = text;
-      },
     };
-    if (isLiveEngine(job.settings.engine)) {
-      if (libs === null) throw new Error("Smooth motion isn't available in this build.");
-      job.render = renderLive(libs, request);
-    } else {
-      job.render = renderAi(request);
-    }
+    if (libs === null) throw new Error("Smooth motion isn't available in this build.");
+    job.render = renderLive(libs, request);
     await job.render.done;
     if (!wanted()) return;
     await publishCopy(part, job.key, metaOf(job, job.addedAt));
@@ -154,7 +146,7 @@ function dropOldFailures(state: Queue): void {
   for (const job of [...state.jobs]) if (job.state === "failed" && now - (job.failedAt ?? now) > FAILED_KEPT_MS) drop(state, job);
 }
 
-/** An AI video takes minutes to hours, so a phone can't line up more than this. */
+/** A phone can't line up more than this. */
 const PHONE_WAITING_MAX = 20;
 
 /** As `enqueue`, for a phone: false when enough videos are waiting already. */
@@ -197,10 +189,6 @@ export function cancelAllJobs(): void {
   for (const job of [...queue().jobs]) cancelJob(job.key);
 }
 
-export function cancelAiJobs(): void {
-  for (const job of [...queue().jobs]) if (!isLiveEngine(job.settings.engine)) cancelJob(job.key);
-}
-
 function itemOf(job: Job): SmoothItem {
   const made = job.first ? job.progress - job.first.progress : 0;
   const left = job.first && made > 0.01 ? ((1 - job.progress) * (Date.now() - job.first.at)) / 1000 / made : null;
@@ -222,11 +210,6 @@ function itemOf(job: Job): SmoothItem {
 export function jobItems(): SmoothItem[] {
   dropOldFailures(queue());
   return queue().jobs.map(itemOf);
-}
-
-export function jobItem(key: string): SmoothItem | null {
-  const job = queue().jobs.find((entry) => entry.key === key);
-  return job ? itemOf(job) : null;
 }
 
 /** A live stream stopped sooner than this was only flicked past, and isn't worth finishing. */

@@ -1,7 +1,7 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
-import { accountFor, expect, mediaPath, solidPng, stored, test, visit } from "./helpers";
+import { LOOKS, accountFor, chooseLook, expect, mediaPath, solidPng, stored, test, visit } from "./helpers";
 
 // They fill and clear the one state folder.
 test.describe.configure({ mode: "serial" });
@@ -21,10 +21,10 @@ async function fill(): Promise<void> {
 
 const row = (page: Page, id: string) => page.locator(`[data-storage="${id}"]`);
 
-for (const look of ["classic", "glass", "shadcn"] as const) {
-  test(`each item is cleared by itself in ${look}, after a question`, async ({ page }) => {
+for (const look of LOOKS) {
+  test(`an item is cleared by itself after a question, and a limit saves only when asked, in ${look}`, async ({ page }) => {
     await fill();
-    await page.addInitScript((value) => localStorage.setItem("gather-look", value), look);
+    await chooseLook(page, look);
     await visit(page, "/settings?tab=storage");
     await expect(row(page, "driveCache")).toHaveText("3 MB");
     await expect(row(page, "phoneThumbs")).toHaveText("1 MB");
@@ -42,11 +42,8 @@ for (const look of ["classic", "glass", "shadcn"] as const) {
     await expect(row(page, "driveCache")).toHaveText("0 B");
     await expect(row(page, "phoneThumbs")).toHaveText("1 MB");
     expect(await readdir(mediaPath(account))).toEqual(expect.arrayContaining(["Image", "archive.sqlite3"]));
-  });
 
-  test(`a limit says what it removes, and saves only when asked, in ${look}`, async ({ page }) => {
     await fill();
-    await page.addInitScript((value) => localStorage.setItem("gather-look", value), look);
     await visit(page, "/settings?tab=storage");
     await expect(row(page, "driveCache")).toHaveText("3 MB");
     const button = page.getByRole("button", { name: /^Limit for opened Drive files: / });
@@ -76,15 +73,19 @@ for (const look of ["classic", "glass", "shadcn"] as const) {
   });
 }
 
-test("the sizes that arrive late move nothing", async ({ page }) => {
+test("the sizes are read only once Storage is opened, and move nothing when they arrive late", async ({ page }) => {
   await fill();
   let release = () => {};
+  let asked = 0;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/api/storage", async (route) => {
+    asked += 1;
     await held;
     await route.continue();
   });
-  await page.goto("/settings?tab=storage");
+  await visit(page, "/settings");
+  expect(asked).toBe(0);
+  await page.getByRole("tab", { name: "Storage" }).click();
   const places = () =>
     page.locator("#panel-storage [data-row]").evaluateAll((rows) => rows.slice(0, 12).map((item) => Math.round(item.getBoundingClientRect().top)));
   await expect(page.getByText("Reading sizes…")).toBeVisible();
@@ -92,6 +93,7 @@ test("the sizes that arrive late move nothing", async ({ page }) => {
   release();
   await expect(row(page, "driveCache")).toHaveText("3 MB");
   expect(await places()).toEqual(before);
+  expect(asked).toBe(1);
 });
 
 test("a failure can be tried again or closed", async ({ page }) => {
@@ -111,15 +113,4 @@ test("a failure can be tried again or closed", async ({ page }) => {
   await expect(notice).toBeVisible();
   await notice.getByRole("button", { name: "Close" }).click();
   await expect(notice).toBeHidden();
-});
-
-test("the sizes are read only once Storage is opened", async ({ page }) => {
-  let asked = 0;
-  page.on("request", (request) => {
-    if (request.url().endsWith("/api/storage")) asked += 1;
-  });
-  await visit(page, "/settings");
-  expect(asked).toBe(0);
-  await page.getByRole("tab", { name: "Storage" }).click();
-  await expect.poll(() => asked).toBe(1);
 });

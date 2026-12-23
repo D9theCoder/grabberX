@@ -10,6 +10,7 @@ import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
+import { TidyDialog } from "@/components/library/tidy-dialog";
 import { mixedSiteNames, splitSummaryMessage } from "@grabberx/shared/lib/site-split";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
@@ -115,7 +116,7 @@ export function LibraryView({
   rows: LibraryRow[];
   now: number;
   initialCheck?: UpdateCheckState;
-  /** The user's own albums, shown after Favorites. */
+  /** The user's own albums, shown before the accounts. */
   albums?: AlbumSummary[];
 }) {
   const cards = useAccountCards(rows);
@@ -138,6 +139,7 @@ export function LibraryView({
   const search = useSlashToSearch();
   const covers = useRef<HTMLUListElement>(null);
   const before = useRef<CoverSnapshot | null>(null);
+  const [tidying, setTidying] = useState(false);
 
   useEffect(() => setPrefs(readPrefs()), []);
 
@@ -177,13 +179,11 @@ export function LibraryView({
   const complete = rows.every((row) => cards[row.entry.folder] !== undefined);
   let files = 0;
   let bytes = 0;
-  let favorites = 0;
   for (const row of rows) {
     const card = cards[row.entry.folder];
     if (!card) continue;
     files += card.images + card.videos;
     bytes += card.bytes;
-    favorites += card.favoriteCount;
   }
 
   return (
@@ -246,6 +246,9 @@ export function LibraryView({
             <Link href="/library?view=storage" className="hover:text-ink hover:underline">
               Storage
             </Link>
+            <button type="button" onClick={() => setTidying(true)} className="hover:text-ink hover:underline">
+              Tidy up
+            </button>
           </nav>
           {message ? (
             <Notice tone={message.tone} onClose={() => setMessage(null)}>
@@ -298,7 +301,6 @@ export function LibraryView({
           cards={cards}
           stale={staleCounts}
           actions={actions}
-          favorites={needle ? undefined : complete ? favorites : null}
           albums={needle ? albums.filter((album) => album.name.toLowerCase().includes(needle)) : albums}
         />
       )}
@@ -310,6 +312,15 @@ export function LibraryView({
         onClose={() => actions.split(null)}
         onSplit={(result) => {
           setMessage({ tone: "info", text: splitSummaryMessage(result) });
+          router.refresh();
+        }}
+      />
+      <TidyDialog
+        open={tidying}
+        onClose={() => setTidying(false)}
+        onDone={({ moved, left }) => {
+          const files = `${formatCount(moved)} ${moved === 1 ? "file is" : "files are"} in Singles now.`;
+          setMessage({ tone: left > 0 ? "danger" : "info", text: left > 0 ? `${files} ${formatCount(left)} couldn't be moved.` : files });
           router.refresh();
         }}
       />

@@ -1,16 +1,13 @@
 "use server";
 
-import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, INTERPOLATION_TARGETS, isLiveEngine, methodOf, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, INTERPOLATION_TARGETS, methodOf, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings, InterpolationTarget } from "@grabberx/shared/lib/interpolation";
 import type { LsfgStatus, SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
-import { aiEngineReady, installAiEngine, removeAiEngine, stopAiInstall } from "@/server/smooth/ai-runtime";
 import { removeCopy, saveCacheSettings } from "@/server/smooth/cache";
-import { cancelAiJobs, cancelJob, enqueue } from "@/server/smooth/jobs";
+import { cancelJob } from "@/server/smooth/jobs";
 import { findLosslessDll, LSFG_MISSING, lsfgStatus } from "@/server/smooth/lsfg";
 import { toolsDirFor } from "@/server/smooth/stream";
-import { describeSmooth } from "@/server/smooth/request";
-import { screenRateOf } from "@/server/smooth/screen";
 import { getSmoothSettings, saveSmoothSettings } from "@/server/smooth/settings";
 
 async function answer<T>(work: () => Promise<T>, otherwise: string): Promise<ActionResult<T>> {
@@ -68,18 +65,6 @@ export async function saveSmoothCacheAction(change: Partial<SmoothCacheSettings>
   return answer(() => saveCacheSettings(change), "Those settings couldn't be saved.");
 }
 
-/** Makes a saved copy of one video, ahead of anything else waiting. */
-export async function processSmoothAction(account: string, path: string, screen: number): Promise<ActionResult<null>> {
-  return answer(async () => {
-    const described = await describeSmooth(String(account), String(path), screenRateOf(screen), true);
-    if (described.kind === "error") throw new Error(described.error);
-    if (described.kind === "unneeded") return null;
-    if (!isLiveEngine(described.settings.engine) && !aiEngineReady()) throw new Error("Set up the AI engine under Settings, Motion, first.");
-    enqueue(described.work, true);
-    return null;
-  }, "That video couldn't be queued.");
-}
-
 export async function stopSmoothJobAction(id: string): Promise<ActionResult<null>> {
   return answer(async () => {
     cancelJob(String(id));
@@ -92,26 +77,4 @@ export async function deleteSmoothCopyAction(id: string): Promise<ActionResult<n
     await removeCopy(String(id));
     return null;
   }, "That video couldn't be deleted.");
-}
-
-export async function setUpAiAction(): Promise<ActionResult<null>> {
-  return answer(async () => {
-    installAiEngine();
-    return null;
-  }, "The AI engine couldn't be set up.");
-}
-
-export async function stopAiSetupAction(): Promise<ActionResult<null>> {
-  return answer(async () => {
-    stopAiInstall();
-    return null;
-  }, "The setup couldn't be stopped.");
-}
-
-export async function removeAiAction(): Promise<ActionResult<null>> {
-  return answer(async () => {
-    cancelAiJobs();
-    await removeAiEngine();
-    return null;
-  }, "The AI engine couldn't be removed.");
 }

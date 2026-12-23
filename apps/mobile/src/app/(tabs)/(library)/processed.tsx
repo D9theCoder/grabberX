@@ -15,7 +15,7 @@ export default function ProcessedScreen() {
   useHideTabs(true);
   return (
     <Screen
-      header={<Header title="Processed videos" back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
+      header={<Header settings={false} title="Processed videos" back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
       floating={<ProblemNotice />}
     >
       <ScrollView contentContainerStyle={[styles.page, { paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }]}>

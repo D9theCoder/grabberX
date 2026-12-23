@@ -12,7 +12,7 @@ import { FAST, SPRING } from "./motion";
 const MAX_STEP_MS = 20;
 
 export { fly, hasLandings, holdAway, interruptLandings, pin, whileLanding } from "./flight-store";
-export type { Flight, FlightSpec, PinnedFlight } from "./flight-store";
+export type { Flight, PinnedFlight } from "./flight-store";
 
 export function useAway(key: string): boolean {
   const watch = useCallback((listener: () => void) => watchAway(key, listener), [key]);

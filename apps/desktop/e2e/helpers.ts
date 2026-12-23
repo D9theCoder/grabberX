@@ -65,6 +65,16 @@ export function accountFor(account: string, files: () => Promise<Record<string, 
   test.afterAll(() => removeAccount(account));
 }
 
+/** The same for one test, or one round of it. */
+export async function withAccount(account: string, files: Record<string, Buffer | string>, run: () => Promise<void>): Promise<void> {
+  await makeAccount(account, files);
+  try {
+    await run();
+  } finally {
+    await removeAccount(account);
+  }
+}
+
 /** A JSON file of the server's state folder, or null before it is written. */
 export const stored = (name: string) =>
   readFile(join(process.env.GATHER_HOME!, name), "utf8").then(JSON.parse, () => null);
@@ -74,8 +84,23 @@ export async function visit(page: Page, path: string): Promise<void> {
   await page.waitForLoadState("networkidle");
 }
 
-export const chooseGlass = (page: Page) => page.addInitScript(() => localStorage.setItem("gather-look", "glass"));
-export const chooseShadcn = (page: Page) => page.addInitScript(() => localStorage.setItem("gather-look", "shadcn"));
+/** The three desktop looks (docs/DESIGN.md §2.1). */
+export const LOOKS = ["classic", "glass", "shadcn"] as const;
+export type Look = (typeof LOOKS)[number];
+
+/** For every page opened from now on. The last call wins, so one test can go through the looks. */
+export const chooseLook = (page: Page, look: Look) => page.addInitScript((value) => localStorage.setItem("gather-look", value), look);
+
+/**
+ * The app's own crash screen (`src/app/error.tsx`), or Next's fallback, which replaces <html>. Neither shows up in the
+ * HTML the server sends, so call this only once the page has settled.
+ */
+export async function expectNoCrash(page: Page): Promise<void> {
+  await expect(page.locator("html#__next_error__")).toHaveCount(0);
+  await expect(page.getByText(/This page hit a problem|This page couldn't load/)).toHaveCount(0);
+}
+
+export const heading = (page: Page, name: string | RegExp, level = 2) => page.getByRole("heading", { level, name });
 
 /** Flips a switch and back, checking that each save shows. */
 export async function flipTwice(toggle: Locator): Promise<void> {

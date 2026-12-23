@@ -644,7 +644,6 @@ const phoneSmoothInfoSchema = z.union([
     needed: z.literal(true),
     duration: z.number(),
     saved: z.string().nullable(),
-    ai: z.object({ ready: z.boolean(), item: smoothItemSchema.nullable() }).nullable(),
   }),
 ]);
 
@@ -661,10 +660,6 @@ export async function fetchPhoneSmooth(session: Session, ask: PhoneSmoothAsk, sp
 export function smoothStreamSource(session: Session, ask: PhoneSmoothAsk, speed: number, start: number, turn: number) {
   const query = new URLSearchParams({ ...ask, speed: String(speed), start: start.toFixed(3), turn: String(turn) });
   return { uri: `${session.baseUrl}/m/api/smooth/stream?${query.toString()}`, headers: authHeaders(session) };
-}
-
-export function makePhoneSmooth(session: Session, ask: PhoneSmoothAsk, fetchImpl: Fetch = fetch): Promise<unknown> {
-  return post(session, "/m/api/smooth/make", ask, SHORT_TIMEOUT_MS, fetchImpl);
 }
 
 /** Which LSFG shaders the PC can give this phone: their name, why it has none, or null from a PC too old to have any. */

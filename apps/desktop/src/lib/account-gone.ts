@@ -1,4 +1,4 @@
-import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { isOnePostRun } from "@grabberx/shared/lib/shared-link";
 import { siteForUrl } from "@grabberx/shared/lib/sites";
 import type { AccountProblem, JobSpec } from "@grabberx/shared/lib/spec";
 
@@ -24,7 +24,7 @@ export function isAccountGoneLine(line: string, spec: Pick<JobSpec, "site" | "ac
 
 /** A single post that is gone says nothing about its account. */
 export function coversWholeAccount(spec: Pick<JobSpec, "site" | "account" | "postId">): boolean {
-  return spec.postId === undefined && !isPostLinkRun(spec);
+  return !isOnePostRun(spec);
 }
 
 // gallery-dl's own wording: X raises "<name>'s Tweets are protected", Instagram warns "<name>'s posts are private".

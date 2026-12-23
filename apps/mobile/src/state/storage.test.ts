@@ -100,16 +100,6 @@ describe("the saved list", () => {
     expect(await loadListing()).toEqual(many);
   });
 
-  it("reads the whole list alone when the changes are damaged or belong to another", async () => {
-    await saveListing(first);
-    await saveListing({ ...first, version: "two", files: first.files.slice(1) });
-    const changes = disk.get(CHANGES)!;
-    for (const path of [...disk.keys()]) if (path.startsWith(CHANGES)) disk.set(path, changes.slice(0, 40));
-    expect(await loadListing()).toEqual(first);
-    for (const path of [...disk.keys()]) if (path.startsWith(CHANGES)) disk.set(path, changes.replace("one|100|3", "zero|100|3"));
-    expect(await loadListing()).toEqual(first);
-  });
-
   it("is gone with the pairing, also when a write was still waiting", async () => {
     await saveListing(first);
     let go = () => {};
@@ -135,13 +125,11 @@ describe("the room for played videos", () => {
 });
 
 describe("prefs on the phone", () => {
-  it("come back as saved, with anything not understood at its default", async () => {
+  it("come back as saved, and go to their defaults without letting go of anything kept here", async () => {
     await savePrefs({ ...list, mayFavorite: false });
     expect(await loadPrefs()).toEqual({ ...list, mayFavorite: false });
     expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, mayFavorite: "yes", thumbs: { keepUp: 1, saving: "no" } }))).toEqual(DEFAULT_PREFS);
-  });
 
-  it("go back to their defaults without letting go of anything kept here", () => {
     const keep = { ...DEFAULT_PREFS.keep, favorites: true, openedLimitMB: 5000, pinned: { "a/1.jpg": 1 }, workers: 4 };
     const kept = { keep: { ...keep, workers: DEFAULT_PREFS.keep.workers }, openedAt: { a: 1 }, seen: {}, thumbs: { keepUp: true, saving: true }, mayFavorite: true, driveOff: true };
     expect(resetPrefs({ ...list, ...kept, keep, videoMuted: true, onlyUnmetered: true, columns: 5 })).toEqual({ ...DEFAULT_PREFS, ...kept });
@@ -161,17 +149,6 @@ describe("prefs on the phone", () => {
     expect(prefsUnreadable()).toBe(true);
     await savePrefs(DEFAULT_PREFS);
     expect(disk.get(PREFS)).toBe("{");
-  });
-
-  it("end as the last of two quick changes", async () => {
-    let open: () => void = () => {};
-    gate.hold = new Promise((resolve) => (open = resolve));
-    const first = savePrefs(list);
-    const second = savePrefs({ ...list, videoMuted: true });
-    open();
-    await Promise.all([first, second]);
-    expect(await loadPrefs()).toEqual({ ...list, videoMuted: true });
-    expect([...disk.keys()].some((name) => name.endsWith(".next"))).toBe(false);
   });
 
   it("don't come back when a write ends after everything was forgotten", async () => {

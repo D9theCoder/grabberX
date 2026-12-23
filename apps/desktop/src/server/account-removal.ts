@@ -93,7 +93,7 @@ async function holdsOnlyRecords(dir: string, top = true): Promise<boolean> {
 
 const warn = (what: string) => (error: unknown) => console.warn(`grabberX: could not ${what} after deleting a folder.`, error);
 
-async function remove(account: string, onlyWhenEmpty: boolean): Promise<ActionResult<{ folder: string; onDrive: number }>> {
+async function remove(account: string, onlyWhenEmpty: boolean, always = false): Promise<ActionResult<{ folder: string; onDrive: number }>> {
   const folder = typeof account === "string" ? account.trim() : "";
   const missing = { ok: false, error: "That account isn't in the library." } as const;
   if (!isValidFolderName(folder) || isReserved(folder)) return missing;
@@ -107,7 +107,7 @@ async function remove(account: string, onlyWhenEmpty: boolean): Promise<ActionRe
     if (!dir) return missing;
     const drive = await isDriveEnabled();
     if (onlyWhenEmpty) {
-      if (!settings.removeEmptyAccounts) return { ok: false, error: "That is turned off." };
+      if (!always && !settings.removeEmptyAccounts) return { ok: false, error: "That is turned off." };
       if (!(await holdsOnlyRecords(dir)) || (drive && (await listDriveAccountFiles(folder)).length > 0)) return { ok: false, error: `${folder} isn't empty.` };
     }
     const sent = await sendFolderToRecycleBin(dir);
@@ -141,6 +141,11 @@ async function remove(account: string, onlyWhenEmpty: boolean): Promise<ActionRe
 /** Moves an account's folder, with everything in it, to the Recycle Bin. */
 export function deleteAccountFolder(account: string): Promise<ActionResult<{ folder: string; onDrive: number }>> {
   return remove(account, false);
+}
+
+/** For a folder whose only file just moved to another account: it goes whatever Settings says of empty accounts. */
+export function removeEmptiedFolder(account: string): Promise<ActionResult<{ folder: string; onDrive: number }>> {
+  return remove(account, true, true);
 }
 
 /** After a file was deleted: takes the folder too when that was its last one and the setting asks for it. Never throws. */

@@ -216,7 +216,7 @@ const ROOM_AT_ONCE = PC_LIMITS_NOW.transfers + 64;
 // request never lands on a socket that is being closed.
 const upstreamAgent = new Agent({ keepAlive: true, maxSockets: ROOM_AT_ONCE, timeout: 4000 });
 
-export const LOCAL_KEY_HEADER = "x-gather-local";
+const LOCAL_KEY_HEADER = "x-gather-local";
 
 function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number, upstreamKey?: string): void {
   const tooLarge = () => reply(res, 413, "That request was too large.\n");

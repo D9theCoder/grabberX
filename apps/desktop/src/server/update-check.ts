@@ -11,7 +11,7 @@ import type { CheckOutcome, CheckResult, UpdateCheckState } from "@/lib/update-c
 import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site";
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
-import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
+import { buildUpdateSpec, folderKey, holdsSingles } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
 import type { AccountCheck, PendingCheck } from "@/server/check-history";
@@ -252,7 +252,8 @@ export class UpdateChecker {
     const now = this.deps.now();
     const asked = accounts.filter((a) => !a.remote && !paused.has(folderKey(a.folder)) && (left === null || left.has(folderKey(a.folder))));
     const sources = await settleFolderSources(settings.mediaRoot, asked.map((entry) => entry.folder), runs);
-    const queue = await mapLimit(asked, 8, async (entry): Promise<Waiting> => {
+    const accountsHere = asked.filter((entry) => !holdsSingles(entry.folder, sources.get(folderKey(entry.folder))));
+    const queue = await mapLimit(accountsHere, 8, async (entry): Promise<Waiting> => {
       const from = sources.get(folderKey(entry.folder));
       const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from });
       const known = checkedOf(history, entry.folder, runs);

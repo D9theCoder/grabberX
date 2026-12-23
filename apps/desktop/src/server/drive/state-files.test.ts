@@ -40,7 +40,7 @@ const entry = (path: string): DriveFileEntry => ({
 });
 
 describe("Drive catalog file", () => {
-  it("keeps the hidden files when drive-index.json is found damaged", async () => {
+  it("keep the hidden files and the last settings when a file is found damaged", async () => {
     await recordDriveUploadedFile(entry("Image/1.jpg"));
     await hideDriveFile("alice", "Image/1.jpg");
     await writeFile(join(box.home, "drive-index.json"), Buffer.alloc(256));
@@ -48,25 +48,7 @@ describe("Drive catalog file", () => {
     await restart();
     expect(await listHiddenDriveFiles()).toEqual(["alice/Image/1.jpg"]);
     expect((await readdir(box.home)).some((name) => name.startsWith("drive-index.json.damaged-"))).toBe(true);
-  });
 
-  it("writes nothing over a catalog that can't be opened, and reads it again once it can", async () => {
-    await hideDriveFile("alice", "Image/2.jpg");
-    await restart();
-    // A folder in its place can't be read as a file: the stand-in for a file locked by another program.
-    const file = join(box.home, "drive-index.json");
-    await rm(file);
-    await mkdir(file);
-    await expect(hideDriveFile("alice", "Image/3.jpg")).rejects.toThrow("couldn't be opened");
-
-    await rm(file, { recursive: true });
-    await writeFile(file, JSON.stringify({ version: 1, accounts: {}, hidden: { alice: ["Image/2.jpg"] } }));
-    expect(await listHiddenDriveFiles()).toEqual(["alice/Image/2.jpg"]);
-  });
-});
-
-describe("Drive settings file", () => {
-  it("puts the last saved settings back when drive.json is found damaged", async () => {
     await saveDriveSettings({ accounts: ["alice", "bob"], keepOnPc: ["bob"] });
     await writeFile(join(box.home, "drive.json"), "{");
 
@@ -76,13 +58,29 @@ describe("Drive settings file", () => {
     expect(settings.keepOnPc).toEqual(["bob"]);
   });
 
-  it("refuses to save over settings that can't be opened right now", async () => {
-    await saveDriveSettings({ accounts: ["alice"] });
-    await restart();
-    const file = join(box.home, "drive.json");
-    await rm(file);
-    await mkdir(file);
-    expect((await getDriveSettings()).accounts).toEqual([]);
-    await expect(saveDriveSettings({ paused: true })).rejects.toThrow("couldn't be read just now");
+  it("write nothing over a file that can't be opened right now", async () => {
+    {
+      await hideDriveFile("alice", "Image/2.jpg");
+      await restart();
+      // A folder in its place can't be read as a file: the stand-in for a file locked by another program.
+      const file = join(box.home, "drive-index.json");
+      await rm(file);
+      await mkdir(file);
+      await expect(hideDriveFile("alice", "Image/3.jpg")).rejects.toThrow("couldn't be opened");
+
+      await rm(file, { recursive: true });
+      await writeFile(file, JSON.stringify({ version: 1, accounts: {}, hidden: { alice: ["Image/2.jpg"] } }));
+      expect(await listHiddenDriveFiles()).toEqual(["alice/Image/2.jpg"]);
+    }
+
+    {
+      await saveDriveSettings({ accounts: ["alice"] });
+      await restart();
+      const file = join(box.home, "drive.json");
+      await rm(file);
+      await mkdir(file);
+      expect((await getDriveSettings()).accounts).toEqual([]);
+      await expect(saveDriveSettings({ paused: true })).rejects.toThrow("couldn't be read just now");
+    }
   });
 });

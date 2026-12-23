@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { TidyItem } from "@grabberx/shared/lib/singles";
 import type { SplitPlan, SplitResult } from "@grabberx/shared/lib/site-split";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { ActionResult, SiteId } from "@grabberx/shared/lib/spec";
@@ -13,6 +14,7 @@ import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { planTidy, tidySingles } from "@/server/singles";
 import { updateChecker } from "@/server/update-check";
 
 // The logic lives in src/server/library-commands.ts, which the phone's gateway shares; these only refresh the pages.
@@ -71,6 +73,31 @@ export async function splitAccount(folder: string, targets?: unknown): Promise<A
     revalidatePath("/history");
   }
   return result;
+}
+
+/** The folders that hold a single file of a link, which Tidy up would move to Singles. */
+export async function previewTidy(): Promise<ActionResult<TidyItem[]>> {
+  try {
+    return { ok: true, data: await planTidy() };
+  } catch (error) {
+    console.error("grabberX: could not look for single files.", error);
+    return { ok: false, error: "The library couldn't be looked through. Try again." };
+  }
+}
+
+export async function tidyUp(folders: unknown): Promise<ActionResult<{ moved: number; left: number }>> {
+  const parsed = z.array(z.string().max(64)).max(100_000).safeParse(folders);
+  if (!parsed.success) return { ok: false, error: "Those folders aren't valid." };
+  try {
+    const data = await tidySingles(parsed.data);
+    revalidatePath("/library", "layout");
+    revalidatePath("/favorites");
+    revalidatePath("/history");
+    return { ok: true, data };
+  } catch (error) {
+    console.error("grabberX: could not tidy up.", error);
+    return { ok: false, error: "The files couldn't be moved. Close anything using them and try again." };
+  }
 }
 
 export async function updateAll(): Promise<ActionResult<UpdateAllResult>> {

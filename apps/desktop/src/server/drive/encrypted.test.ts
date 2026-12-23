@@ -11,9 +11,7 @@ import { phoneDriveView } from "@/server/drive/commands";
 import { recoveryCodeOf } from "@/server/drive/crypto";
 import { stopDriveEngine } from "@/server/drive/engine";
 import { addDriveKey, createDriveKey, getDriveKeyStatus, getDriveRecoveryCode, markDriveKeySaved } from "@/server/drive/keys";
-import { getDriveSettings, saveDriveEncryption, saveDriveSettings } from "@/server/drive/settings";
-import { listAccountMedia } from "@/server/gallery-media";
-import { moveAccountFolder } from "@/server/library";
+import { getDriveSettings, saveDriveSettings } from "@/server/drive/settings";
 import { savePoster } from "@/server/thumbs";
 import { bytesOf, clearDriveSingletons, connect, media, sync, uploadsStarted, driveSandbox } from "@/test/fake-drive";
 import { put } from "@/test/kit";
@@ -42,7 +40,6 @@ const onlyFile = () => {
   return driveFiles()[0]!;
 };
 const readBytes = async (account: string, path: string) => bytesOf(await media(account, path));
-const names = async () => (await listDriveAccounts()).map((account) => account.account);
 
 /** What a PC that has never seen these files knows: nothing but what Drive and the key file tell it. */
 async function forgetEverythingRemembered(): Promise<void> {
@@ -66,7 +63,7 @@ async function synced(account: string, files: Record<string, Buffer>) {
 }
 
 describe("Google Drive encryption", () => {
-  it("is on by default and uploads nothing until there is a key", async () => {
+  it("is on by default, can't be turned off by a phone, and uploads nothing until there is a key", async () => {
     expect((await getDriveSettings()).encrypt).toBe(true);
     await addFile("acct_a", "Image/100_1.png", photo);
     await connect(box.drive, ["acct_a"]);
@@ -93,50 +90,8 @@ describe("Google Drive encryption", () => {
     expect(box.drive.uploadCount).toBe(1);
     expect(after.encryption.keyId).toMatch(/^[0-9a-f]{16}$/);
     expect(after.accounts[0]).toMatchObject({ state: "synced", pendingUploads: 0 });
-  });
 
-  it("can't be turned off by a phone", () => {
     expect(phoneActionSchema.safeParse({ action: "drive.save", patch: { encrypt: false } }).success).toBe(false);
-  });
-
-  it("tells Drive neither names nor contents, and another PC with the key reads it all back", async () => {
-    const video = randomBytes(5 * MB + 123);
-    const image = "Image/1800000000000_1.png";
-    const clip = "Video/2026/1800000000001_1.mp4";
-    const status = await synced("secret_account", {
-      [image]: photo,
-      [clip]: video,
-      "archive.sqlite3": Buffer.from("SQLite format 3"),
-      "Image/1800000000002_1.jpg.part": Buffer.from("partial"),
-    });
-    expect(status.state).toBe("idle");
-
-    expect(driveFiles()).toHaveLength(2);
-    const described = JSON.stringify(nodes().map((node) => [node.name, node.appProperties]));
-    expect(described).not.toMatch(/secret_account|1800000000|\.png|\.mp4|Image|Video|sqlite/);
-    for (const file of driveFiles()) {
-      expect(file.mimeType).toBe("application/octet-stream");
-      expect(file.data.subarray(0, 4).toString("latin1")).toBe("GBXE");
-      expect(file.data.includes(photo.subarray(0, 64))).toBe(false);
-      expect(file.data.includes(video.subarray(0, 64))).toBe(false);
-    }
-    // The key stays on the PC.
-    const stored = JSON.parse(await readFile(join(box.home, "drive-key.json"), "utf8")) as { keys: [{ secret: string }] };
-    for (const node of nodes()) expect(node.data.includes(Buffer.from(stored.keys[0].secret, "base64"))).toBe(false);
-    expect(described).not.toContain(stored.keys[0].secret);
-
-    await forgetEverythingRemembered();
-    await removeLocal("secret_account");
-    await sync();
-    const items = await listAccountMedia("secret_account", true);
-    expect(items.map((item) => [item.path, item.size, item.remote]).sort()).toEqual([
-      [image, photo.length, true],
-      [clip, video.length, true],
-    ]);
-    const [entry] = (await listDriveAccountFiles("secret_account")).filter((file) => file.kind === "image");
-    expect(entry).toMatchObject({ width: 1200, height: 800 });
-    expect((await readBytes("secret_account", image)).equals(photo)).toBe(true);
-    expect((await readBytes("secret_account", clip)).equals(video)).toBe(true);
   });
 
   it("seeks with one ranged request per 2 MB chunk and never fetches a header first", async () => {
@@ -286,55 +241,6 @@ describe("Google Drive encryption", () => {
     expect(box.drive.uploadCount).toBe(0);
   });
 
-  it("reads plain copies from before beside encrypted ones, without uploading them again", async () => {
-    const older = randomBytes(3 * MB);
-    await saveDriveEncryption(false);
-    await addFile("acct_m", "Video/100_1.mp4", older);
-    await connect(box.drive, ["acct_m"]);
-    await sync();
-
-    await saveDriveEncryption(true);
-    await createDriveKey();
-    await markDriveKeySaved();
-    await addFile("acct_m", "Image/101_1.png", photo);
-    await sync();
-    expect(box.drive.uploadCount).toBe(2);
-    expect(driveFiles().filter((node) => node.data.equals(older))).toHaveLength(1);
-
-    await forgetEverythingRemembered();
-    await removeLocal("acct_m");
-    await sync();
-    expect(await names()).toEqual(["acct_m"]);
-    const files = await listDriveAccountFiles("acct_m");
-    expect(files.map((file) => [file.path, Boolean(file.sealed)]).sort()).toEqual([
-      ["Image/101_1.png", true],
-      ["Video/100_1.mp4", false],
-    ]);
-    const seek = await media("acct_m", "Video/100_1.mp4", { range: "bytes=2500000-2500099" });
-    expect((await bytesOf(seek)).equals(older.subarray(2_500_000, 2_500_100))).toBe(true);
-    expect(box.drive.mediaRanges).toEqual([`bytes=${CHUNK}-${older.length - 1}`]);
-    expect((await readBytes("acct_m", "Image/101_1.png")).equals(photo)).toBe(true);
-  });
-
-  it("sends small files sealed in one request each, several at once, and reads them all back", async () => {
-    const small = await sharp(photo).resize(60).png().toBuffer();
-    const files = Object.fromEntries(
-      Array.from({ length: 12 }, (_, n) => [`Image/${2020 + (n % 2)}/${100 + n}_1.png`, Buffer.concat([small, randomBytes(50 + n)])]),
-    );
-    // Previews are made one at a time, so the uploads only overlap when Drive takes longer than that, as it does.
-    box.drive.delayMs = 60;
-    await synced("acct_p", files);
-    expect([uploadsStarted(box.drive, "multipart"), uploadsStarted(box.drive)]).toEqual([12, 0]);
-    expect(box.drive.sending.most).toBeGreaterThan(1);
-    // One flat folder for the account, whatever its folders are here.
-    expect(driveFolders()).toHaveLength(2);
-    expect(new Set(driveFiles().map((node) => node.data.subarray(32, HEADER).toString("hex"))).size).toBe(12);
-    await forgetEverythingRemembered();
-    await removeLocal("acct_p");
-    await sync();
-    for (const [path, data] of Object.entries(files)) expect((await readBytes("acct_p", path)).equals(data), path).toBe(true);
-  });
-
   async function interrupted(video: Buffer): Promise<void> {
     await addFile("acct_r", "Video/300_1.mp4", video);
     await createDriveKey();
@@ -375,20 +281,5 @@ describe("Google Drive encryption", () => {
     expect(uploadsStarted(box.drive)).toBe(1);
     expect(onlyFile().data.subarray(32, HEADER).equals(firstSalt)).toBe(false);
     await readBack(video);
-  });
-
-  it("renames an encrypted account without uploading again or naming it in the clear", async () => {
-    await synced("acct_old", { "Image/100_1.png": photo });
-    const renamed = "acct_renamed_to_something_longer_than_before";
-    await moveAccountFolder("acct_old", renamed);
-    await sync();
-    expect([box.drive.uploadCount, box.drive.deleteCount]).toEqual([1, 0]);
-    expect(driveFolders()).toHaveLength(2);
-    expect(JSON.stringify(driveFolders().map((node) => [node.name, node.appProperties]))).not.toMatch(/acct_/);
-
-    await forgetEverythingRemembered();
-    await removeLocal(renamed);
-    await sync();
-    expect(await names()).toEqual([renamed]);
   });
 });

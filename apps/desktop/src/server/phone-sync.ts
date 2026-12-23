@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { PhoneAccount, PhoneFileAnswer } from "@grabberx/shared/lib/phone-downloads";
+import { isSinglesFolder, mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { ErrorKind, JobSpec, Run, Settings } from "@grabberx/shared/lib/spec";
 import { buildCommand, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
@@ -166,6 +167,8 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   const spec = await asOnThisPc(prepared.spec, folder, settings);
   const runId = runIdFor(id, startedAt, folder);
   const before = await getRun(runId);
+  // Its file moved on when it arrived the first time; saving the run again would point it at a folder that is gone.
+  if (before && isSinglesFolder(folderNameFor(before.spec))) return answer({ runId });
   const errorKind = status !== "failed" ? undefined : diskFull ? "diskFull" : (before?.errorKind ?? errorKindOf(log ?? ""));
   const run: Run = {
     id: runId,
@@ -185,6 +188,17 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   }
   await saveRun(run);
   if (log && !before) await appendLog(runId, log);
+  if (status === "done" && mayBeSingle(spec)) {
+    const { dropEmptied, settleSingle } = await import("@/server/singles");
+    const moved = await settleSingle(run).catch((error: unknown) => {
+      console.error("grabberX: could not move a phone's single file to its shared folder.", error);
+      return null;
+    });
+    if (moved !== null) {
+      await saveRun({ ...run, spec: { ...spec, folder: moved } });
+      await dropEmptied(folder);
+    }
+  }
   dropCheckResult(folder);
   return answer({ runId });
 }

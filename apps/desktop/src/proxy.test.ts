@@ -27,7 +27,9 @@ describe("proxy", () => {
   describe("with the shell's per-launch key", () => {
     const KEY = "k".repeat(43);
 
-    it("answers only requests that carry it", () => {
+    it("checks nothing without the shell's key, answers only requests that carry it once there is one, and leaves the health check open", () => {
+      expect(passes(ask("/library"))).toBe(true);
+
       vi.stubEnv("GATHER_LOCAL_KEY", KEY);
       expect(passes(ask("/library", { "x-gather-local": KEY }))).toBe(true);
       for (const given of [undefined, "", "wrong", KEY.slice(1), `${KEY}x`]) {
@@ -36,15 +38,9 @@ describe("proxy", () => {
       // A server action from another program, with the right Host and Origin, is still refused.
       expect(ask("/settings", { origin: "http://127.0.0.1:3210", "next-action": "abc" }).status).toBe(403);
       expect(ask("/_next/static/chunks/app.js").status).toBe(403);
-    });
 
-    it("leaves the health check open for the shell to see the server come up", () => {
       vi.stubEnv("GATHER_LOCAL_KEY", KEY);
       expect(passes(ask("/api/health"))).toBe(true);
-    });
-
-    it("checks nothing when no key is set (npm run dev, the tests)", () => {
-      expect(passes(ask("/library"))).toBe(true);
     });
   });
 });

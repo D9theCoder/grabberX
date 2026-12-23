@@ -21,39 +21,41 @@ function setUp(count: number) {
 }
 
 describe("startWorkers", () => {
-  it("starts all 128, the first few a second apart and the rest closer together", async () => {
-    const { ends, waits, starters, wait, settle } = setUp(128);
-    const handle = startWorkers(starters, 1000, wait, () => true);
-    await settle();
-    expect(ends).toHaveLength(128);
-    expect(waits.slice(0, 5)).toEqual([1000, 1000, 1000, 400, 400]);
-    ends.forEach((end) => end({ exitCode: 0 }));
-    expect(await handle.done).toEqual({ exitCode: 0 });
-  });
+  it("starts all 128 while memory allows, holds the rest back meanwhile, and starts none once stopped", async () => {
+    {
+      const { ends, waits, starters, wait, settle } = setUp(128);
+      const handle = startWorkers(starters, 1000, wait, () => true);
+      await settle();
+      expect(ends).toHaveLength(128);
+      expect(waits.slice(0, 5)).toEqual([1000, 1000, 1000, 400, 400]);
+      ends.forEach((end) => end({ exitCode: 0 }));
+      expect(await handle.done).toEqual({ exitCode: 0 });
+    }
 
-  it("holds the rest back while memory is short, and leaves none out", async () => {
-    const { ends, starters, wait, settle } = setUp(7);
-    const handle = startWorkers(starters, 0, wait, () => false);
-    await settle();
-    expect(ends).toHaveLength(4);
-    // One at a time from there: each starts when nothing else runs any more.
-    ends.slice(0, 4).forEach((end) => end({ exitCode: 0 }));
-    await settle();
-    expect(ends).toHaveLength(5);
-    ends[4]!({ exitCode: 0 });
-    await settle();
-    ends[5]!({ exitCode: 0 });
-    await settle();
-    ends[6]!({ exitCode: 1 });
-    expect(await handle.done).toEqual({ exitCode: 1 });
-  });
+    {
+      const { ends, starters, wait, settle } = setUp(7);
+      const handle = startWorkers(starters, 0, wait, () => false);
+      await settle();
+      expect(ends).toHaveLength(4);
+      // One at a time from there: each starts when nothing else runs any more.
+      ends.slice(0, 4).forEach((end) => end({ exitCode: 0 }));
+      await settle();
+      expect(ends).toHaveLength(5);
+      ends[4]!({ exitCode: 0 });
+      await settle();
+      ends[5]!({ exitCode: 0 });
+      await settle();
+      ends[6]!({ exitCode: 1 });
+      expect(await handle.done).toEqual({ exitCode: 1 });
+    }
 
-  it("starts nothing more once stopped, also while it waits for memory", async () => {
-    const { ends, starters, wait, settle } = setUp(20);
-    const handle = startWorkers(starters, 0, wait, () => false);
-    await settle();
-    await handle.stop();
-    await handle.done;
-    expect(ends).toHaveLength(4);
+    {
+      const { ends, starters, wait, settle } = setUp(20);
+      const handle = startWorkers(starters, 0, wait, () => false);
+      await settle();
+      await handle.stop();
+      await handle.done;
+      expect(ends).toHaveLength(4);
+    }
   });
 });

@@ -20,8 +20,6 @@ const MAX_STREAMS = 3;
 const FRAGMENT_SECONDS = 0.25;
 const HELPER = process.platform === "win32" ? "grabberx-smooth.exe" : "grabberx-smooth";
 
-export const smoothHelper = () => HELPER;
-
 /** The folder with `grabberx-smooth` and open-svpflow's libraries, or null when this build has none. */
 export function smoothToolsDir(): string | null {
   const dir = envSmooth() ?? (isPackaged() ? null : join(/*turbopackIgnore: true*/ devRoot(), "build", "svpflow", "bin"));

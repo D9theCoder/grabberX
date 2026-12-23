@@ -90,11 +90,6 @@ export function envExtractors(): string | undefined {
   return fromEnv("GATHER_EXTRACTORS");
 }
 
-/** Where the downloaded AI engine is, for trying it without another download. Otherwise it is `ai` in the state folder. */
-export function envSmoothAi(): string | undefined {
-  return fromEnv("GATHER_SMOOTH_AI");
-}
-
 /** The install directory; a library placed inside it would be lost on update. */
 export function envAppDir(): string | undefined {
   return fromEnv("GATHER_APP_DIR");

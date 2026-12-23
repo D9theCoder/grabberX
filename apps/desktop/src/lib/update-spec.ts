@@ -1,15 +1,19 @@
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import { healthOf } from "@grabberx/shared/lib/account-health";
+import type { HistoryGap } from "@grabberx/shared/lib/gallery";
 import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
-import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { isOnePostRun, isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
-import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER, runsOfSource, siteOfSource } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
 import { compareRunIds } from "@/lib/run-order";
+import { isWholeAccountRun, stopPoint } from "@/lib/stop-point";
+import type { StopPoint } from "@/lib/stop-point";
 
 export interface UpdatePlan {
   spec: JobSpec;
@@ -74,13 +78,6 @@ export function resolveLayout(folder: string, runs: readonly Run[], onDisk: Layo
   return latest?.spec.layout ?? onDisk ?? { kind: "byType" };
 }
 
-/** A real run of the account as a whole: not a preview, one post, the newest files or a date window. */
-function isWholeAccountRun(spec: JobSpec): boolean {
-  const { simulate, postId, dateFrom, dateTo, advanced } = spec;
-  const narrowed = advanced.range !== undefined || dateFrom !== undefined || dateTo !== undefined;
-  return !simulate && !postId && !isPostLinkRun(spec) && !narrowed;
-}
-
 /**
  * Adds the latest run's time, site and state to a Library entry. Up to date means its latest real run covered
  * the whole account and finished without failures, and nothing is running.
@@ -121,14 +118,8 @@ function newerIso(a: string | undefined, b: string | undefined): string | undefi
   return tb >= ta ? b : a;
 }
 
-/** True when `run` walked the whole feed for everything `target` wants, leaving no older backlog. */
-function isCompleteRun(run: Run, target: JobSpec): boolean {
-  if (run.status !== "done" || !isWholeAccountRun(run.spec)) return false;
-  if (run.spec.media !== "all" && run.spec.media !== target.media) return false;
-  if (target.site !== "x") return true;
-  const { retweets, replies } = run.spec.advanced;
-  return !(target.advanced.retweets && !retweets) && !(target.advanced.replies && !replies);
-}
+/** The folder of single files from many pages (ADR-44): there is no account in it to update. */
+export const holdsSingles = (folder: string, from: FolderSource | undefined): boolean => isSinglesFolder(folder) && from?.source === undefined && from?.sites[0] === "url";
 
 /**
  * A Library "Update": the latest run's preferences without its one-off parts (preview, --range, dates,
@@ -146,8 +137,9 @@ export function buildUpdateSpec(
   options: { archiveTip?: ArchiveTip; from?: FolderSource } = {},
 ): ActionResult<UpdatePlan> {
   const { archiveTip, from } = options;
+  if (holdsSingles(folder, from)) return { ok: false, error: `${folder} holds single files from different pages, so there is nothing to update.` };
   const all = runsForFolder(folder, runs);
-  const history = runsOfSource(all.filter((run) => !isPostLinkRun(run.spec)), from?.source);
+  const history = runsOfSource(all.filter((run) => !isOnePostRun(run.spec)), from?.source);
   // Without this, a folder such as instagram_posts would be guessed to be an X account of that name.
   if (all.length > 0 && all.every((run) => isPostLinkRun(run.spec))) {
     return { ok: false, error: `Only single posts are saved in ${folder}, so there is nothing to update.` };
@@ -170,51 +162,15 @@ export function buildUpdateSpec(
     const own: JobSpec = { ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk };
     const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
     const assumed = from?.guessed ? siteOfSource(source) : undefined;
-    return carriedOver(base, { caughtUp: true, cutoff: tipForSpec(base, archiveTip) }, assumed);
+    return carriedOver(base, stopPoint(base, all, { archiveTip, gap: from?.gap }), assumed);
   }
 
-  const next = (caughtUp: boolean, cutoff?: string) => carriedOver(previous.spec, { caughtUp, cutoff });
-  if (previous.spec.simulate) return next(false);
-
-  const cutoffSite = cutoffSiteOf(previous.spec);
-  const archiveId = tipForSpec(previous.spec, archiveTip);
-  const completeIndex = realRuns.findIndex((run) => isCompleteRun(run, previous.spec));
-
-  if (completeIndex === 0) {
-    // Latest real run finished cleanly across all steps: the archive tip is consistent for every media type.
-    // Sites without ids in the archive stop at the time that run started instead.
-    const { startedAt } = previous;
-    const sinceDate =
-      cutoffSite && isDateCutoff(cutoffSite) && startedAt ? checkpointFromIso(cutoffSite, startedAt) : undefined;
-    return next(true, archiveId ?? sinceDate);
-  }
-
-  if (completeIndex > 0) {
-    // An earlier full run completed, followed by one or more failed/stopped/limited runs. If none of those
-    // wrote anything, the archive tip is still consistent.
-    if (!realRuns.slice(0, completeIndex).some((run) => run.counts.saved > 0)) return next(true, archiveId);
-    // A failed run saved some files (e.g. Step 1 images before Step 2 videos failed), so the archive tip
-    // may be ahead of videos. Bound the retry by the last completed run's checkpoint instead of walking all
-    // history, and leave -T off so Step 1 doesn't stop before reaching that checkpoint.
-    const { newestPostId, startedAt } = realRuns[completeIndex]!;
-    const checkpoint =
-      newestPostId ?? (cutoffSite && startedAt ? checkpointFromIso(cutoffSite, startedAt) : undefined);
-    return next(false, cutoffSite !== null && checkpoint ? minPostId(archiveId, checkpoint) : undefined);
-  }
-
-  // No completed run is in history. If every grabberX run on this folder saved nothing and only skipped
-  // files already in archive.sqlite3 (e.g. an imported folder whose first Update hit a rate limit), trust
-  // the archive tip so it recovers instead of spiraling into full-history walks.
-  const onlySkippedExisting =
-    archiveId !== undefined &&
-    realRuns.every((run) => run.counts.saved === 0) &&
-    realRuns.some((run) => run.counts.skipped > 0);
-  return onlySkippedExisting ? next(true, archiveId) : next(false);
+  return carriedOver(previous.spec, previous.spec.simulate ? { caughtUp: false } : stopPoint(previous.spec, all, { archiveTip, gap: from?.gap }));
 }
 
 function carriedOver(
   base: JobSpec,
-  stop: { caughtUp: boolean; cutoff?: string },
+  stop: StopPoint,
   assumedSite?: SiteId,
 ): ActionResult<UpdatePlan> {
   const advanced: Advanced = { ...base.advanced, noSkip: false };
@@ -233,4 +189,27 @@ function carriedOver(
   const parsed = parseJobSpec(spec);
   if (!parsed.ok) return parsed;
   return { ok: true, data: assumedSite ? { spec: parsed.data, assumedSite } : { spec: parsed.data } };
+}
+
+/**
+ * The spec "Run again" queues: the recorded one, with the points an incremental run stops at read again. `freshCutoff`
+ * true makes any run incremental, and false keeps the recorded points.
+ */
+export function runAgainSpec(
+  { spec }: Run,
+  runs: readonly Run[],
+  { freshCutoff, ...known }: { archiveTip?: ArchiveTip; gap?: HistoryGap; freshCutoff?: boolean } = {},
+): JobSpec {
+  const isIncremental = cutoffOf(spec) !== undefined || spec.advanced.abortAfterSkipped !== undefined;
+  if (spec.simulate || spec.postId || freshCutoff === false || !(freshCutoff || isIncremental)) return spec;
+  const { caughtUp, cutoff } = stopPoint(spec, runs, known);
+  const { sincePostId: _id, sinceTime: _time, abortAfterSkipped, ...advanced } = spec.advanced;
+  return {
+    ...spec,
+    advanced: {
+      ...advanced,
+      ...(caughtUp && abortAfterSkipped !== undefined ? { abortAfterSkipped } : {}),
+      ...(cutoffSiteOf(spec) !== null && cutoff ? cutoffSetting(spec, cutoff) : {}),
+    },
+  };
 }

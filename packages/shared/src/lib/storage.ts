@@ -42,7 +42,8 @@ export function sizeIndex(choices: readonly number[], mb: number): number {
 export function parseSizeGB(text: string, { minMB, maxMB }: SizeRange): { mb: number } | { error: string } {
   const raw = text.trim().replace(",", ".");
   if (!/^(\d+\.?\d*|\.\d+)$/.test(raw)) return { error: "Type a number of GB, like 3 or 1.5." };
-  const mb = Math.round(Number(raw) * 1024);
+  // The smallest size, as `sizeInGB` writes it, can round to just under itself.
+  const mb = Number(raw) === Number(sizeInGB(minMB)) ? minMB : Math.round(Number(raw) * 1024);
   if (mb < minMB) return { error: `Use ${sizeLabel(minMB)} or more.` };
   if (mb > maxMB) return { error: `Use ${sizeLabel(maxMB)} or less.` };
   return { mb };
@@ -59,7 +60,7 @@ export function bytesOver(usedBytes: number, limitMB: number, { fixedBytes = 0, 
 }
 
 /** What the PC stores that can be seen in Storage. */
-export const PC_STORAGE_IDS = ["phoneCopies", "driveCache", "driveKept", "thumbs", "smooth", "phoneThumbs", "aiEngine", "appData"] as const;
+export const PC_STORAGE_IDS = ["phoneCopies", "driveCache", "driveKept", "thumbs", "smooth", "phoneThumbs", "appData"] as const;
 export type PcStorageId = (typeof PC_STORAGE_IDS)[number];
 
 /** What can be cleared. The library, archives, keys, sign-ins, favorites and run records are never among these. */
@@ -143,11 +144,10 @@ export const PC_STORAGE_TEXT: Record<PcStorageId, StorageText> = {
   smooth: {
     label: "Processed videos",
     hint: "Smoothed videos, ready to play.",
-    ask: "Your original videos stay. A cleared video has to be processed again, which can take hours with RIFE or EMA-VFI.",
+    ask: "Your original videos stay. They are smoothed again while they play.",
     first: "Videos not watched for longest go first. Your original videos stay.",
   },
   phoneThumbs: { label: "Thumbnails for phones", hint: "Made again when a phone asks.", ask: "Phones keep the thumbnails they already have. The PC makes these again when a phone asks." },
-  aiEngine: { label: "AI engine", hint: "RIFE and EMA-VFI. Set up and removed under Motion.", ask: "" },
   appData: { label: "Search, history and app data", hint: "grabberX needs this, so it isn't cleared here.", ask: "" },
 };
 

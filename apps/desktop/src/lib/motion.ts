@@ -1,7 +1,7 @@
 import { clamp, DURATION } from "@grabberx/shared/lib/motion-core";
 import type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
 
-export { clamp, containRect, DURATION, rubberBand, settleDuration, SPRINGS } from "@grabberx/shared/lib/motion-core";
+export { clamp, containRect, DURATION, rubberBand, SPRINGS } from "@grabberx/shared/lib/motion-core";
 export type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
 export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
@@ -139,16 +139,6 @@ export function flipTransform({ x, y, sx, sy }: FlipDelta): string {
 /** Where an element that wears `matrix` (a, d: scales; e, f: shifts) from the top-left corner appears when laid out at `rect`. */
 export function visualRect(rect: Rect, { a, d, e, f }: { a: number; d: number; e: number; f: number }): Rect {
   return { left: rect.left + e, top: rect.top + f, width: rect.width * a, height: rect.height * d };
-}
-
-/** `rect` as seen after the whole grid was scaled by `scale` around `origin`. */
-export function scaledAround(rect: Rect, scale: number, origin: { x: number; y: number }): Rect {
-  return {
-    left: origin.x + (rect.left - origin.x) * scale,
-    top: origin.y + (rect.top - origin.y) * scale,
-    width: rect.width * scale,
-    height: rect.height * scale,
-  };
 }
 
 /** The id of the rect holding the point, or else the nearest one. */

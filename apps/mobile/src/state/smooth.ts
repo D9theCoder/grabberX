@@ -101,12 +101,6 @@ export function phoneMadeWith(): string {
   return `${method}, on this phone`;
 }
 
-export function applySmooth(player: VideoPlayer) {
-  const { on, pc } = read();
-  if (!on || pc) return;
-  attachPhoneSmooth(player);
-}
-
 function fractionOf(value: number): { num: number; den: number } {
   return Math.abs(value - Math.round(value)) < 1e-4 ? { num: Math.round(value), den: 1 } : { num: Math.round(value * 1000), den: 1000 };
 }

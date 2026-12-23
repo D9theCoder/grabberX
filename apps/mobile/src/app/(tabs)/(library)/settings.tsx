@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useNavigation } from "expo-router";
 import { createContext, memo, startTransition, use, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
@@ -24,7 +24,7 @@ import { Notice, TextButton } from "../../../ui/controls";
 import { PhoneDriveGroup } from "../../../settings/phone-drive";
 import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
-import { openScreen } from "../../../ui/go";
+import { openScreen, settingsOrigin } from "../../../ui/go";
 import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../../ui/group";
 import { Header } from "../../../ui/header";
 import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
@@ -103,6 +103,11 @@ function ProcessedPanel() {
   return seen ? <ProcessedVideos limit={SMOOTH_LISTED} /> : null;
 }
 
+interface Leaving {
+  addListener: (event: "beforeRemove", listener: () => void) => () => void;
+  getParent: () => { navigate: (screen: string) => void } | undefined;
+}
+
 export default function SettingsScreen() {
   const [chosen, setChosen] = useState<TabId>(lastTab);
   const { away } = useMedia();
@@ -110,6 +115,17 @@ export default function SettingsScreen() {
   // The lens moves with the press. The section follows as soon as it is ready, without holding the lens up.
   const section = useDeferredValue(tab);
   const { message, say } = useMessage();
+  const [origin] = useState(settingsOrigin);
+  const navigation = useNavigation<Leaving>();
+  // Settings lies on the Library's screens. However it is left, a person who came from another tab lands back on it.
+  useEffect(
+    () =>
+      navigation.addListener("beforeRemove", () => {
+        const tabs = navigation.getParent();
+        if (origin.tab) setTimeout(() => tabs?.navigate(origin.tab!), 0);
+      }),
+    [navigation, origin],
+  );
   // The sections are switched from the bottom, within a thumb's reach, where the app's tabs would be.
   useHideTabs(true);
 
@@ -123,7 +139,7 @@ export default function SettingsScreen() {
   return (
     <Screen
       keyboard
-      header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
+      header={<Header settings={false} title="Settings" back={{ label: origin.label, onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
       floating={
         <>
           <Sections tabs={tabs} current={tab} onChange={choose} />

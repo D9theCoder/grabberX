@@ -60,9 +60,7 @@ Differences from the plan below:
   pins a tag and SHA-256 and refuses a mismatch. Settings has "Look for updates" / "Update now" (`gallery-dl
   --update-check` and `--update`), refused while a run is active.
 - **Smooth motion ships in the installer** (`resources\smooth`, ADR-23): `npm run pack` and `npm run dist` build it
-  with `npm run build:svpflow`, which needs Rust and git. RIFE and EMA-VFI add only their worker and two lists
-  (`resources\smooth\ai`, ADR-24); Python, PyTorch and the weights are downloaded from Settings into the state folder.
-  Changing `manifest.json` or `requirements.lock` makes installed apps ask to set the engine up again.
+  with `npm run build:svpflow`, which needs Rust and git.
 - **LSFG's programs ship in the installer** (`resources\lsfg`, ADR-25): `npm run pack` and `npm run dist` build them with
   `npm run build:lsfg`, which also needs Visual Studio's C++ tools. Nothing of Lossless Scaling is shipped.
 - **The page reader ships in the installer** (`resources\extractors`, ADR-42) as a plain file, because gallery-dl.exe loads it.

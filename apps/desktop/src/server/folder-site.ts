@@ -2,6 +2,7 @@ import "server-only";
 import { stat } from "node:fs/promises";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
 import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { isSinglesFolder, mayBeSingle, SINGLES_FOLDER } from "@grabberx/shared/lib/singles";
 import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
@@ -13,6 +14,7 @@ import { peekAccountMarks, rememberSources } from "@/server/gallery-state";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
+import { hasSingles, isKnownSingle } from "@/server/singles-list";
 
 const isDirectory = async (path: string) => (await stat(path).catch(() => null))?.isDirectory() ?? false;
 
@@ -29,8 +31,10 @@ export interface FolderSiteInfo {
 
 /** What is known of a folder's account: `lib/folder-source.ts` decides, this gathers what it goes by. */
 async function readFolderSource(mediaRoot: string, folder: string, runs: readonly Run[], active: readonly Run[]): Promise<FolderSource> {
+  // Its files come from many pages, so no run of one says whose folder it is.
+  if (isSinglesFolder(folder) && (await hasSingles())) return { sites: ["url"], guessed: false };
   const [archive, marks] = await Promise.all([readArchiveEvidence(mediaRoot, folder), peekAccountMarks(folder)]);
-  return folderSource({
+  const source = folderSource({
     folder,
     runs: runsForFolder(folder, runs),
     archive,
@@ -38,6 +42,7 @@ async function readFolderSource(mediaRoot: string, folder: string, runs: readonl
     remembered: marks.source,
     shown: marks.site,
   });
+  return marks.gap ? { ...source, gap: marks.gap } : source;
 }
 
 const activeIn = (folder: string) =>
@@ -110,6 +115,7 @@ export async function resolveDownloadFolder(
   mediaRoot: string,
   runs: readonly Run[],
 ): Promise<DownloadFolderResolution> {
+  if (mayBeSingle(spec) && (await isKnownSingle(spec.account))) return { ok: true, folder: SINGLES_FOLDER };
   const baseFolder = folderNameFor(spec);
   const targetSite = siteOfSpec(spec);
   // One post's link names its account's folder by itself (`postFolderOf`), so that is no choice of the user's.

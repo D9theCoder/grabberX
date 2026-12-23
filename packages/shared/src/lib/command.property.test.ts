@@ -1,0 +1,173 @@
+import { describe } from "vitest";
+import { fc, holds } from "@grabberx/shared/testing/property";
+import { isoDay, jobSpec } from "@grabberx/shared/testing/arbitraries";
+import { browsedStep, buildCommand, checkSteps, formatCommand, pageStep, parallelBlock, probeArgv, stepTargetDirs, withoutHold, workerArgv, workerCount } from "./command";
+import { phoneSteps } from "./phone-downloads";
+import { folderNameFor, siteDef } from "./sites";
+import { DEFAULT_ADVANCED } from "./spec";
+import type { JobSpec } from "./spec";
+import { cutoffOf, cutoffSiteOf } from "./twitter-id";
+
+const SETTINGS = { mediaRoot: "D:\\Media Files", cookies: { browser: "firefox" as const } };
+const after = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1];
+const count = (argv: string[], flag: string) => argv.filter((arg) => arg === flag).length;
+
+/** What PowerShell hands the program for a line of `formatCommand`: its quoting rules, without variables. */
+function powershell(command: string): string[] {
+  const words: string[] = [];
+  let word: string | null = null;
+  let quote = "";
+  const single = "'‘’‚‛";
+  const double = "\"“”„";
+  for (let at = 0; at < command.length; at++) {
+    const char = command[at]!;
+    if (quote) {
+      const closes = quote === "'" ? single.includes(char) : double.includes(char);
+      if (!closes) {
+        if (quote === "\"" && (char === "$" || char === "`")) throw new Error("PowerShell would expand this");
+        word += char;
+      } else if ((quote === "'" ? single : double).includes(command[at + 1] || "\n")) word += command[++at]!;
+      else quote = "";
+    } else if (char === "`" && command[at + 1] === "\n") at++;
+    else if (/\s/.test(char)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else if (single.includes(char) || double.includes(char)) {
+      quote = single.includes(char) ? "'" : "\"";
+      word ??= "";
+    } else word = (word ?? "") + char;
+  }
+  return word === null ? words : [...words, word];
+}
+
+describe("the command a download runs", () => {
+  holds("it starts in the media folder, ends with the address, and keeps one record per account", [jobSpec], (spec) => {
+    const folder = folderNameFor(spec);
+    return buildCommand(spec, SETTINGS).every(({ argv }) =>
+      argv[0] === "-d" && argv[1] === "D:\\Media Files" &&
+      argv.at(-1) === siteDef(spec.site).urlFor(spec.account) &&
+      count(argv, "--download-archive") === 1 && after(argv, "--download-archive") === `D:\\Media Files/${folder}/archive.sqlite3` &&
+      count(argv, "--filter") === 1 && count(argv, "--post-filter") <= 1 && count(argv, "--range") <= 1);
+  }, { runs: 300 });
+
+  holds("photos come before videos, each asked for once", [jobSpec], (spec) => {
+    const labels = buildCommand(spec, SETTINGS).map(({ label }) => label).join();
+    return spec.media === "all" ? labels === "all" || labels === "images,videos" : labels === spec.media;
+  });
+
+  holds("photos and videos walk the profile once, unless a limit would then count both together", [jobSpec], (spec) => {
+    const { range, abortAfterSkipped } = spec.advanced;
+    const stopsAtPost = cutoffSiteOf(spec) !== null && cutoffOf(spec) !== undefined;
+    const one = spec.media === "all" && range === undefined && (abortAfterSkipped === undefined || stopsAtPost);
+    return (buildCommand(spec, SETTINGS)[0]!.label === "all") === one;
+  }, { runs: 300 });
+
+  holds("every option of X has the prefix without which gallery-dl drops it", [jobSpec], (spec) =>
+    buildCommand(spec, SETTINGS).every(({ argv }) => argv.every((arg, at) => argv[at - 1] !== "-o" || !arg.startsWith("twitter."))) &&
+    (spec.site !== "x" || buildCommand(spec, SETTINGS).every(({ argv }) => argv.includes("extractor.twitter.videos=true"))));
+
+  holds("the last day asked for is part of the download", [jobSpec, isoDay], (spec, dateTo) => {
+    const [step] = buildCommand({ ...spec, dateFrom: undefined, dateTo }, SETTINGS);
+    return Date.parse(after(step!.argv, "--date-before")!) - Date.parse(dateTo) === 86_400_000;
+  });
+
+  holds("a drive or the root keeps its slash", [jobSpec, fc.constantFrom("D:\\", "D:", "/", "D:/")], (spec, mediaRoot) =>
+    /^([A-Z]:)?\/$/.test(buildCommand(spec, { ...SETTINGS, mediaRoot })[0]!.argv[1]!) && !after(buildCommand(spec, { ...SETTINGS, mediaRoot })[0]!.argv, "--download-archive")!.includes("//"));
+
+  holds("the text shown reads back in PowerShell as the very same arguments", [jobSpec, fc.string({ unit: fc.constantFrom(..."ab '\"$`“”„‘’‚‛{}[]()%&|;,\\/?=".split("")), minLength: 1, maxLength: 20 })], (spec, odd) => {
+    const argv = [...buildCommand(spec, SETTINGS)[0]!.argv.slice(0, -1), "-o", `x=${odd}`, `https://a.example/${odd.replace(/\s/g, "")}`];
+    return JSON.stringify(powershell(formatCommand(argv))) === JSON.stringify(["gallery-dl", ...argv]);
+  }, { runs: 500 });
+});
+
+describe("several downloads at once", () => {
+  holds("the workers share the files out: none is missed, none is taken twice", [fc.integer({ min: 2, max: 128 }), fc.option(fc.integer({ min: 1, max: 600 }), { nil: undefined }), fc.integer({ min: 1, max: 9 })], (workers, last, first) => {
+    const range = last === undefined ? [] : ["--range", `${first}-${first + last - 1}`];
+    const total = first - 1 + (last ?? 400);
+    const taken: number[] = [];
+    for (let worker = 1; worker <= workers; worker++) {
+      const argv = workerArgv(["--filter", "True", ...range, "url"], worker, workers, "parts");
+      const [start, stop, step] = after(argv, "--range")!.split(":") as [string, string, string];
+      for (let file = Number(start); file < (stop ? Number(stop) : total + 1); file += Number(step)) taken.push(file);
+    }
+    const from = last === undefined ? 1 : first;
+    return taken.sort((a, b) => a - b).join() === Array.from({ length: total - from + 1 }, (_, at) => from + at).join();
+  });
+
+  holds("only where the site and the folders allow it, and never more than were asked for or than there are files", [jobSpec], (spec) => {
+    const workers = workerCount(spec);
+    const { parallel = 1, range = Infinity } = spec.advanced;
+    const steps = buildCommand(spec, SETTINGS);
+    return (
+      workers >= 1 && workers <= Math.min(Math.max(1, parallel), range) &&
+      (workers === 1 || (parallelBlock(spec) === null && (spec.layout.kind === "byType" || spec.layout.kind === "flat"))) &&
+      steps.every((step) => (step.workers?.length ?? 1) === workers) &&
+      new Set(steps[0]!.workers?.map((argv) => argv.find((arg) => arg.startsWith("downloader.part-directory")))).size === (workers === 1 ? 0 : workers)
+    );
+  }, { runs: 300 });
+
+  holds("a site that limits requests is never walked by two, also when its page is pasted", [jobSpec.filter(({ site }) => ["x", "instagram", "pixiv", "reddit"].includes(site))], (spec) => {
+    const parallel = { ...spec.advanced, parallel: 8 };
+    const pasted: JobSpec = { ...spec, site: "url", account: siteDef(spec.site).urlFor(spec.account), advanced: parallel };
+    return workerCount({ ...spec, advanced: parallel }) === 1 && workerCount(pasted) === 1;
+  });
+
+  holds("a range it cannot split is refused, not dropped", [fc.constantFrom("1,2", "1-5,8", "::2", "a")], (range) => {
+    try {
+      workerArgv(["--range", range, "url"], 1, 2, "parts");
+      return false;
+    } catch {
+      return true;
+    }
+  });
+
+  holds("the folders a step makes first are the ones its files go to", [jobSpec.filter(({ layout }) => layout.kind === "byType" || layout.kind === "flat")], (spec) =>
+    buildCommand(spec, SETTINGS).every(({ label, argv }) => {
+      const directory = after(argv, "-o")!;
+      return stepTargetDirs(spec, SETTINGS, label).every((dir) => dir.startsWith("D:\\Media Files/") && directory.includes(dir.split("/").slice(1).map((part) => `"${part}"`).join(",")));
+    }));
+});
+
+describe("the other forms of the same command", () => {
+  holds("a check downloads nothing and writes only to its copy of the archive", [jobSpec], (spec) =>
+    checkSteps(spec, SETTINGS, "copy.sqlite3").every(({ argv, workers }) =>
+      argv.includes("--no-download") && !argv.includes("--simulate") && !argv.includes("--no-skip") && workers === undefined &&
+      after(argv, "--download-archive") === "copy.sqlite3" && !argv.join(" ").includes("archive.sqlite3")));
+
+  holds("a phone gives files the same names and folders as the PC, but keeps its record in its own storage", [jobSpec], (spec) => {
+    const dirs = { root: "/media", archives: "/data/archives", parts: "/data/parts" };
+    const own = phoneSteps(spec, dirs);
+    const pc = buildCommand({ ...spec, advanced: { ...spec.advanced, parallel: undefined } }, SETTINGS);
+    return own.length === pc.length && own.every((argv, at) =>
+      after(argv, "-o") === after(pc[at]!.argv, "-o") && after(argv, "--filter") === after(pc[at]!.argv, "--filter") &&
+      after(argv, "--post-filter") === after(pc[at]!.argv, "--post-filter") && argv.at(-1) === pc[at]!.argv.at(-1) &&
+      after(argv, "--download-archive") === `/data/archives/${folderNameFor(spec)}.sqlite3` &&
+      argv.includes("path-restrict=windows") && !argv.includes("--cookies-from-browser") && !argv.includes("--write-metadata"));
+  });
+
+  holds("a page that is read keeps the filter, folders and archive, and letting go of the player changes nothing else", [jobSpec, fc.boolean()], (spec, ffmpeg) => {
+    const reader = { extractors: "ex", ...(ffmpeg ? { ffmpeg: "ff.exe" } : {}), firefox: { name: "UA", profile: "P" } };
+    return buildCommand(spec, SETTINGS).every((step) => {
+      const read = pageStep(step, spec, reader);
+      const held = pageStep(step, spec, { ...reader, browser: true });
+      const saved = browsedStep(read, "page.json");
+      return (
+        read.argv.slice(2, step.argv.length + 1).join("\0") === step.argv.slice(0, -1).join("\0") && read.argv.at(-1) === `page:${step.argv.at(-1)}` &&
+        held.argv.length === read.argv.length + 2 && withoutHold(held).argv.join("\0") === read.argv.join("\0") &&
+        saved.argv.at(-1) === read.argv.at(-1) && saved.argv.includes("extractor.page.saved=page.json") &&
+        read.argv.some((arg) => arg.startsWith("extractor.page.firefox=")) === (spec.advanced.cookies.browser === "firefox")
+      );
+    });
+  });
+
+  holds("the count of an account's posts is asked for without touching its record", [jobSpec], (spec) => {
+    const argv = probeArgv(spec, SETTINGS);
+    return argv[0] === "-j" && after(argv, "--range") === "1" && !argv.includes("--download-archive") && argv.at(-1) === siteDef(spec.site).urlFor(spec.account);
+  });
+
+  holds("one post of X is asked for by itself, with nothing that stops early", [fc.stringMatching(/^[1-9]\d{17}$/)], (postId) => {
+    const spec: JobSpec = { site: "x", account: "name", postId, media: "all", layout: { kind: "byType" }, simulate: false, advanced: { ...DEFAULT_ADVANCED, sincePostId: "5", abortAfterSkipped: 3 } };
+    const { argv } = buildCommand(spec, SETTINGS)[0]!;
+    return argv.at(-1) === `https://x.com/name/status/${postId}` && !argv.includes("--post-filter") && !argv.includes("-T");
+  }, { runs: 20 });
+});

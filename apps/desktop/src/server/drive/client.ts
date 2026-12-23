@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { open, rename, rm } from "node:fs/promises";
+import { open, rm } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { basename } from "node:path";
 import { Readable } from "node:stream";
@@ -13,7 +13,7 @@ import { DRIVE_FOLDER_MIME as FOLDER_MIME } from "@grabberx/shared/lib/drive-rem
 import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
 import { DriveAuthError, getValidDriveAccessToken, markDriveAuthExpired } from "@/server/drive/auth";
 import { driveApiBase } from "@/server/drive/settings";
-import { retryTransient } from "@/server/fs-retry";
+import { replaceFile } from "@/server/fs-retry";
 import { tempNameFor } from "@/server/offline/cache";
 
 /** Resumable upload chunk size (must be a multiple of 256 KB per Google Drive spec). */
@@ -430,7 +430,7 @@ export async function downloadDriveToFile(fileId: string, destPath: string, thro
       : Readable.from([Buffer.from(await res.arrayBuffer())]);
     if (through) await pipeline(source, through, createWriteStream(temp));
     else await pipeline(source, createWriteStream(temp));
-    await retryTransient(() => rename(temp, destPath));
+    await replaceFile(temp, destPath);
   } catch (error) {
     await rm(temp, { force: true }).catch(() => {});
     throw error;
