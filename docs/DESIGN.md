@@ -469,8 +469,11 @@ No folder browsing.
 
 ### 6.2.1 Singles (`/library/Singles`)
 
-One tile for every link that gave a single file (ADR-44). Inside, each file shows its title and website over its top edge, and with two or
-more websites **Website** narrows the page to one. The Library's line of tools has **Tidy up**: a dialog that lists the older folders with one file,
+One tile for every link that gave a single file (ADR-44). Inside, the files are grouped by website, as Favorites are by
+account: a title with the website, such as **example.com**, and its count beside it in quiet text ("2 files"). Websites are in order of name, and
+**Website not known** is last. Show, Sort and the thumbnail size work as in any account; Sort orders the files within each website. The tiles have
+nothing drawn over them that others don't, and say the website to a screen reader. There is no "New since your last visit" section: the
+first title has "n new" and **Mark all seen** at its end instead. The Library's line of tools has **Tidy up**: a dialog that lists the older folders with one file,
 says what happens to them, and moves nothing until **Move n files**.
 
 ### 6.2.2 Your own files
@@ -877,10 +880,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   open to change). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
   turns to icons too when its words don't fit beside the sort. Those are Classic's; the other looks draw the row their own
-  way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. **Singles** (§6.2.1) shows each file's
-  title and website over its top edge, painted like the other badges in every look, with the badge of that corner inside it; five across
-  has room for the title only. With two or more websites **Website** is on a line of its own under Show, drawn as the Library
-  list's **Site**: a globe and blue words in Classic, a glass capsule in Liquid Glass, a filter chip in Material 3. There is no "New since
+  way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. **Singles** (§6.2.1) has a title for each website
+  where others have one for each month, with the count at its end, in the Library and in Offline; in Liquid Glass the toolbar names the
+  website as it names a month. A PC too old to send the websites leaves it by month. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
   **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them

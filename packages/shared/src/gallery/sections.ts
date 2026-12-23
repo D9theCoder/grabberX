@@ -53,6 +53,7 @@ export function accountSections({
   favorites,
   seenAt,
   grouped = true,
+  websites,
 }: {
   account: string;
   site?: SiteId;
@@ -64,7 +65,16 @@ export function accountSections({
   seenAt: number;
   /** A post with several files is one tile. */
   grouped?: boolean;
+  /** In Singles: the website of each file, by its path. */
+  websites?: Readonly<Record<string, string>>;
 }): GridSection[] {
+  // An older PC tells none, and then Singles is laid out as any other account.
+  if (websites && items.some((item) => websites[item.path])) {
+    return websiteSections(filterItems(items, filter, favorites, site), websites, (own) => {
+      const posts = sortPosts(toPosts(own, site), sort);
+      return (grouped ? posts : splitPosts(posts)).map((post) => ({ account, site, post }));
+    });
+  }
   const tileOf = (post: GalleryPost): GridTile => ({ account, site, post });
   let posts = sortPosts(toPosts(filterItems(items, filter, favorites, site), site), sort);
   if (!grouped) posts = splitPosts(posts);
@@ -84,6 +94,22 @@ export function accountSections({
     sections.push({ id: key, title, month: { year, month }, tiles: inMonth.map(tileOf) });
   }
   return sections;
+}
+
+export const NO_WEBSITE = "Website not known";
+
+/** One section per website, by name, and last the files nobody knows the website of. */
+function websiteSections(items: readonly GalleryItem[], websites: Readonly<Record<string, string>>, tilesOf: (items: GalleryItem[]) => GridTile[]): GridSection[] {
+  const bySite = new Map<string, GalleryItem[]>();
+  for (const item of items) {
+    const name = websites[item.path] ?? "";
+    const own = bySite.get(name);
+    if (own) own.push(item);
+    else bySite.set(name, [item]);
+  }
+  const names = [...bySite.keys()].filter(Boolean).sort();
+  if (bySite.has("")) names.push("");
+  return names.map((name) => ({ id: `site:${name}`, title: name || NO_WEBSITE, tiles: tilesOf(bySite.get(name)!) }));
 }
 
 /** One section per account, holding only the posts still in `favorites` (ids of account and post key). */

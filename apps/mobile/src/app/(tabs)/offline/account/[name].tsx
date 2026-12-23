@@ -9,7 +9,7 @@ import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
-import { accountView, fileOfTile, filesByAccount, FILTERS } from "../../../../core/library";
+import { accountView, fileOfTile, FILTERS } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { counted } from "../../../../core/look";
 import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
@@ -25,7 +25,6 @@ import { useOpenViewer } from "../../../../gallery/use-open-viewer";
 import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
-import { useWebsite, WebsiteFilter } from "../../../../gallery/website-filter";
 import { useLibrary } from "../../../../state/library-context";
 import { useSaved } from "../../../../state/use-saved";
 import type { StackNavigation } from "../../../../ui/apple-stack";
@@ -65,11 +64,10 @@ export default function OfflineAccountScreen() {
 
   const grouped = prefs.groupPosts;
   const account = useMemo(() => saved?.listing.accounts.find((entry) => entry.folder === name) ?? null, [saved, name]);
-  const { websites, website, setWebsite } = useWebsite(account, saved ? filesByAccount(saved.listing).get(name) : undefined);
   const singles = account?.websites;
   const view = useMemo(
-    () => (saved ? accountView(saved.listing, name, { filter, sort, grouped, website }) : null),
-    [saved, name, filter, sort, grouped, website],
+    () => (saved ? accountView(saved.listing, name, { filter, sort, grouped }) : null),
+    [saved, name, filter, sort, grouped],
   );
   const favorites = useMemo(() => new Set(account?.favorites), [account]);
 
@@ -107,12 +105,13 @@ export default function OfflineAccountScreen() {
   const renderMonth = useCallback(
     (row: MonthRow) => (
       <SectionBar style={styles.month}>
-        <Text accessibilityRole="header" style={[type.label, { color: colors.ink2 }]}>
+        <Text accessibilityRole="header" numberOfLines={1} style={singles ? [type.title, styles.website, { color: colors.ink }] : [type.label, { color: colors.ink2 }]}>
           {row.title}
         </Text>
+        {singles ? <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>{counted(row.count, "file")}</Text> : null}
       </SectionBar>
     ),
-    [colors],
+    [colors, singles],
   );
 
   const renderRow = useCallback(
@@ -163,10 +162,7 @@ export default function OfflineAccountScreen() {
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
       {totalFiles > 0 ? (
-        <>
-          <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
-          <WebsiteFilter websites={websites} website={website} onChange={setWebsite} />
-        </>
+        <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       ) : null}
     </View>
   );
@@ -293,6 +289,8 @@ export default function OfflineAccountScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   grid: { flex: 1, overflow: "hidden" },
-  month: { justifyContent: "center", paddingHorizontal: space.screen, height: MONTH_HEIGHT },
+  website: { flex: 1 },
+  numbers: { fontVariant: ["tabular-nums"] },
+  month: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.screen, height: MONTH_HEIGHT },
   empty: { paddingHorizontal: space.screen, paddingTop: space.small },
 });

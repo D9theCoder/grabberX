@@ -12,7 +12,7 @@ import { listAccounts } from "@/server/library";
 import { renameAccountFolder, updateAccountFolder } from "@/server/library-commands";
 import { getOfflineIndexSnapshot } from "@/server/offline/index";
 import { dropEmptied, planTidy, settleSingle, tidySingles } from "@/server/singles";
-import { singlesInfo } from "@/server/singles-list";
+import { singlesWebsites } from "@/server/singles-list";
 import { getRun, getSettings, listRuns, saveRun } from "@/server/store";
 import { makeSandbox, put } from "@/test/kit";
 import type { Sandbox } from "@/test/kit";
@@ -68,7 +68,7 @@ describe("a link that gave one file", () => {
     expect(marks.favorites).toEqual(["Video/first-clip.mp4"]);
     expect(marks.resume["Video/first-clip.mp4"]).toMatchObject({ position: 5 });
     expect((await getAlbum(album.id))?.posts).toEqual([{ account: "Singles", key: "Video/first-clip.mp4" }]);
-    expect(await singlesInfo()).toEqual({ "Video/first-clip.mp4": { title: "first clip", site: "example.com" } });
+    expect(await singlesWebsites()).toEqual({ "Video/first-clip.mp4": "example.com" });
     expect((await listAccounts()).map((account) => account.folder)).toEqual(["Singles"]);
     // What a phone shows on the tile.
     expect((await getOfflineIndexSnapshot()).accounts).toMatchObject([{ folder: "Singles", websites: { "Video/first-clip.mp4": "example.com" } }]);

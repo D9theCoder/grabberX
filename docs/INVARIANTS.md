@@ -114,7 +114,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A favorite pressed away from the PC reaches it as it was pressed last | Tried | `phone.property` |
 | A smoothed copy kept on purpose is never removed, and the choice between copies settles | Proved: all 54 states by 3 choices | `phone.property` |
 | The list's distance and the grid's turn into each other, whatever the list guessed | Proved | `arithmetic.py`, `phone.property` |
-| A website chosen in Singles shows its own files and no others | Tried | `phone.property` |
+| Singles has one section for each website, by name, the unknown ones last, and shows every file once in its own. With no website known it is as any other account | Tried | `grid.property`, `phone.property` |
 | Leaving Settings, by any way back and from any depth, finds every tab and every screen in it as it was | Tried, in expo-router's own reducers | `way-back.property` |
 | Something shared to the app opens Download in the same tabs, also over Settings | Tried, in expo-router's own reducers | `way-back.property` |
 | The app's start never waits longer than it said, and never fails | Tried | `phone.property` |

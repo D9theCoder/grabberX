@@ -1,7 +1,6 @@
 import "server-only";
 import { join } from "node:path";
-import { singleTitle, siteNameOf } from "@grabberx/shared/lib/singles";
-import type { SingleInfo } from "@grabberx/shared/lib/singles";
+import { siteNameOf } from "@grabberx/shared/lib/singles";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, readJsonFile, writeJson } from "@/server/store";
@@ -35,6 +34,7 @@ export function rememberSingle(path: string, url: string): Promise<void> {
   });
 }
 
-export async function singlesInfo(): Promise<Record<string, SingleInfo>> {
-  return Object.fromEntries([...(await read())].map(([path, url]) => [path, { title: singleTitle(path.slice(path.lastIndexOf("/") + 1)), site: siteNameOf(url) }]));
+/** The website of each file in Singles, by its path. */
+export async function singlesWebsites(): Promise<Record<string, string>> {
+  return Object.fromEntries([...(await read())].map(([path, url]) => [path, siteNameOf(url)]));
 }

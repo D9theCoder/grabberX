@@ -7,7 +7,7 @@ import { changesBetween } from "@/lib/gallery-changes";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
 import { enrichLibraryEntry, folderKey, holdsOwnFiles } from "@/lib/update-spec";
 import { settleFolderSources } from "@/server/folder-site";
-import { singlesInfo } from "@/server/singles-list";
+import { singlesWebsites } from "@/server/singles-list";
 import { completeAccountMeta, knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { wasJustRemoved } from "@/server/account-removal";
@@ -63,12 +63,12 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
   const sites = from?.sites ?? [];
   const site = await accountSite(account, entry.site);
   // Empty when a folder of that name is an account's own.
-  const singles = isSinglesFolder(account) ? await singlesInfo() : {};
+  const websites = isSinglesFolder(account) ? await singlesWebsites() : {};
   const facts: AccountFacts = {
     site,
     ...(sites.length > 1 ? { mixedSites: sites } : {}),
     marks,
-    ...(Object.keys(singles).length > 0 ? { singles } : {}),
+    ...(Object.keys(websites).length > 0 ? { websites } : {}),
     ...(holdsOwnFiles(from) ? { ownFiles: true } : {}),
     lastRunAt: entry.lastRunAt,
     runStatus: runQueue.findActive(account)?.status,

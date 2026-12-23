@@ -308,20 +308,19 @@ export const SORTS: { value: GallerySort; label: string }[] = [
 export function accountView(
   listing: Listing,
   folder: string,
-  { filter = "all", sort = "newest", grouped = true, website = "" }: { filter?: GalleryFilter; sort?: GallerySort; grouped?: boolean; website?: string } = {},
+  { filter = "all", sort = "newest", grouped = true }: { filter?: GalleryFilter; sort?: GallerySort; grouped?: boolean } = {},
 ): AccountView {
   const account = listing.accounts.find((candidate) => candidate.folder === folder);
   const site = account?.site;
   const own = filesByAccount(listing).get(folder) ?? NO_FILES;
   // The same object back means the grid has nothing to lay out or draw again.
-  const key = JSON.stringify([folder, site, filter, sort, grouped, account?.favorites, website && [website, account?.websites]]);
+  const key = JSON.stringify([folder, site, filter, sort, grouped, account?.favorites, account?.websites]);
   const held = views.get(own);
   if (held?.key === key) return held.view;
   const source = new Map<string, OfflineIndexFile>();
   const items: GalleryItem[] = [];
   for (const file of own) {
     const item = galleryItem(file);
-    if (website && account?.websites?.[item.path] !== website) continue;
     source.set(file.id, file);
     items.push(item);
   }
@@ -335,6 +334,7 @@ export function accountView(
     // "New since your last visit" is marked on the PC, and the listing doesn't carry it.
     seenAt: Number.MAX_SAFE_INTEGER,
     grouped,
+    websites: account?.websites,
   });
   const view = { sections, files: viewerFiles(sections), source };
   views.set(own, { key, view });

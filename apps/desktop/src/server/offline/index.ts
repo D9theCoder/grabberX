@@ -19,7 +19,7 @@ import { isMediaName, walkMedia } from "@/server/offline/walk";
 import type { MediaDir } from "@/server/offline/walk";
 import { resolveAccountDir } from "@/server/paths";
 import { mapLimit, remember } from "@/server/pool";
-import { singlesInfo } from "@/server/singles-list";
+import { singlesWebsites } from "@/server/singles-list";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, getSettings, listRuns } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
@@ -150,11 +150,11 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
 /** Where each file in Singles came from. None for a folder of that name that is an account's of its own. */
 async function websitesIn(folder: string, files: readonly OfflineIndexFile[]): Promise<Record<string, string> | undefined> {
   if (!isSinglesFolder(folder)) return undefined;
-  const known = await singlesInfo();
+  const known = await singlesWebsites();
   const here = files.flatMap((file) => {
     const path = offlineRelPath(file.folder, file.filename);
-    const info = known[path];
-    return info ? [[path, info.site] as const] : [];
+    const website = known[path];
+    return website === undefined ? [] : [[path, website] as const];
   });
   return here.length > 0 ? Object.fromEntries(here) : undefined;
 }

@@ -50,10 +50,13 @@ test("Tidy up shows the list first, then puts the single files in Singles", asyn
   await expect(page.locator('[data-album-id="example.com_first-clip"]')).toHaveCount(0);
 
   await visit(page, "/library/Singles");
-  await expect(page.getByText("example.org", { exact: true })).toBeVisible();
+  for (const [site, file] of [["example.com", "first-clip.webm"], ["example.org", "second-clip.webm"]] as const) {
+    const section = page.getByRole("region", { name: site });
+    await expect(section.getByRole("heading", { name: site })).toBeVisible();
+    await expect(section.getByText("1 file", { exact: true })).toBeVisible();
+    await expect(section.getByRole("button", { name: `${file}, from ${site}` })).toBeVisible();
+  }
+  // Nothing is drawn over the tiles.
+  await expect(page.getByText("first clip", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Website" }).click();
-  await page.getByRole("option", { name: "example.com" }).click();
-  await expect(page.locator("[data-tile-id]")).toHaveCount(1);
-  await expect(page.getByText("first clip", { exact: true })).toBeVisible();
 });

@@ -1666,15 +1666,18 @@ which on many made-up inputs, with the bug each one would have caught.
   entries, favorites, resume point, albums and run records, and the empty folder goes to the Recycle Bin through `account-removal.ts`.
   The archive is written first: an entry too many does no harm while the file is still in its old folder. One move at a time (`line`).
 - **The same link again** is sent to Singles from the start (`isKnownSingle` in `resolveDownloadFolder`), whose archive knows the file. Which link gave
-  which file is in `singles.json` in the state folder, as run records are pruned. The titles and websites shown come from it too.
+  which file is in `singles.json` in the state folder, as run records are pruned. The websites shown come from it too.
 - **Singles has no account:** `readFolderSource` says so, `buildUpdateSpec` refuses it (`holdsSingles`), and Update all, the schedule and the check for updates leave it
   out. It can't be renamed. If a folder of that name was an account's before, nothing is ever moved there.
 - **Tidy up** (Library) does the same for folders from before. It shows the list and moves nothing until that is agreed to. Copies on Google
   Drive stay where they are; the moved file is uploaded again if Singles is synced.
 - **From a phone:** its run is settled the same way once the PC has all of its files (`recordPhoneRun`), and the phone moves its own copy after it
   (`movedToSingles`).
-- **On the phone** its tiles show the title, which is made of the file's name, and the website, which the PC sends with the library as `websites` of
-  that one account (`OfflineIndexAccount`). It is kept with the list, so it is there away from the PC too. An older PC sends none, and the tiles look as before.
+- **Its page is grouped by website**, on the PC and the phone: `accountSections` takes the website of each file and makes one section for each, by the
+  host's name alone, and one last section for the files nobody knows it of, such as those the user added. The tiles are those of any other account.
+  Until 1.2.18 each tile had its title and website drawn over it, and a filter chose one website; the sections do both.
+- **The phone** gets the websites with the library as `websites` of that one account (`OfflineIndexAccount`). They are kept with the list, so they are
+  there away from the PC too. An older PC sends none, and Singles is then grouped by month as any other account.
 
 ### ADR-45: The user's own photos and videos in the library
 

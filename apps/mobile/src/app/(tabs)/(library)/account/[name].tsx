@@ -37,7 +37,6 @@ import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
-import { useWebsite, WebsiteFilter } from "../../../../gallery/website-filter";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { useAct, usePc } from "../../../../state/use-pc";
@@ -103,10 +102,9 @@ export default function AccountScreen() {
 
   const grouped = prefs.groupPosts;
   const account = listing?.accounts.find((item) => item.folder === name);
-  const { websites, website, setWebsite } = useWebsite(account, listing ? filesByAccount(listing).get(name) : undefined);
   const view = useMemo(
-    () => (listing ? accountView(listing, name, { filter, sort, grouped, website }) : null),
-    [listing, name, filter, sort, grouped, website],
+    () => (listing ? accountView(listing, name, { filter, sort, grouped }) : null),
+    [listing, name, filter, sort, grouped],
   );
   const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
@@ -155,7 +153,7 @@ export default function AccountScreen() {
   const renderMonth = useCallback(
     (row: MonthRow) => (
       <SectionBar style={styles.month}>
-        <Text accessibilityRole="header" style={[type.title, { color: colors.ink, flex: 1 }]}>
+        <Text accessibilityRole="header" numberOfLines={1} style={[type.title, { color: colors.ink, flex: 1 }]}>
           {row.title}
         </Text>
         <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
@@ -282,10 +280,7 @@ export default function AccountScreen() {
       <LargeTitle title={name} subtitle={subtitle} />
       {total.files > 0 ? (
         // Pinching the grid picks how many go across.
-        <>
-          <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
-          <WebsiteFilter websites={websites} website={website} onChange={setWebsite} />
-        </>
+        <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       ) : null}
     </View>
   );

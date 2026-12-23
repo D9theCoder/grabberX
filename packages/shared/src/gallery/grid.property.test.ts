@@ -6,7 +6,7 @@ import type { Album } from "../lib/albums";
 import { filterItems, postKeyOf, sortPosts, splitPosts, toPosts } from "../lib/gallery";
 import { decidePressMove, HOLD_TOLERANCE, startsHoldTimer } from "./hold-select";
 import { centreOf, heldShift, justify, nearestInRow, rowOfIndex, tileAt, visibleRows } from "./layout";
-import { accountSections, favoriteSections, fileIdOf, layoutSections, monthAt, pruneSections, resumePointFor, tileIds, toggleIds, viewerFiles } from "./sections";
+import { accountSections, favoriteSections, fileIdOf, layoutSections, monthAt, NO_WEBSITE, pruneSections, resumePointFor, tileIds, toggleIds, viewerFiles } from "./sections";
 import { DEFAULT_PREFS, parsePrefs, PLAYBACK_SPEEDS, skipTarget, speedIndex, tapRegion } from "./video-player";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
@@ -65,6 +65,25 @@ describe("an account's page", () => {
       files.map(({ item }) => item.path).sort().join() === filterItems(items, filter, favorites, "x").map(({ path }) => path).sort().join() &&
       files.every((file) => tileIds(tiles[file.tile]!)[file.part] === file.id) &&
       times.every((time, at) => at === 0 || (sort === "newest" ? time <= times[at - 1]! : time >= times[at - 1]!)) &&
+      new Set(sections.map(({ id }) => id)).size === sections.length
+    );
+  }, { runs: 200 });
+
+  holds("Singles has one section for each website, in order of name and with the unknown ones last, and shows every file once in its own", [galleryItems(), fc.array(fc.constantFrom("b.example", "a.example", "c.example", "", null), { minLength: 40, maxLength: 40 }), fc.constantFrom("all" as const, "photos" as const, "videos" as const, "favorites" as const), fc.constantFrom("newest" as const, "oldest" as const), fc.boolean()], (items, from, filter, sort, grouped) => {
+    // Null is a file that isn't in the list at all, "" one whose link had no website.
+    const websites = Object.fromEntries(items.flatMap(({ path }, at) => (from[at % from.length] == null ? [] : [[path, from[at % from.length]!]])));
+    const favorites = favoritesOf(items);
+    const given = { account: "Singles", items, filter, sort, favorites, seenAt: 0, grouped };
+    const sections = accountSections({ ...given, websites });
+    if (!Object.values(websites).some(Boolean)) return JSON.stringify(sections) === JSON.stringify(accountSections(given));
+    const titles = sections.map(({ title }) => title);
+    const wanted = filterItems(items, filter, favorites);
+    const times = (own: (typeof sections)[number]) => own.tiles.map(({ post }) => post.postedAt);
+    return (
+      titles.join() === [...[...new Set(wanted.flatMap(({ path }) => websites[path] || []))].sort(), ...(wanted.some(({ path }) => !websites[path]) ? [NO_WEBSITE] : [])].join() &&
+      sections.every((section) => section.tiles.length > 0 && section.tiles.every(({ post }) => post.items.every(({ path }) => (websites[path] || NO_WEBSITE) === section.title)) &&
+        times(section).every((time, at, all) => at === 0 || (sort === "newest" ? time <= all[at - 1]! : time >= all[at - 1]!))) &&
+      viewerFiles(sections).map(({ item }) => item.path).sort().join() === wanted.map(({ path }) => path).sort().join() &&
       new Set(sections.map(({ id }) => id)).size === sections.length
     );
   }, { runs: 200 });

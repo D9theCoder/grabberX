@@ -1,6 +1,6 @@
 /** The phone's own rules, each for any list, any order of events and any size of screen. */
 import { afterEach, describe, expect, vi } from "vitest";
-import { accountSections } from "@grabberx/shared/gallery/sections";
+import { accountSections, NO_WEBSITE } from "@grabberx/shared/gallery/sections";
 import { PHONE_ACT_BODY_BYTES, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile, OfflineIndexResponse } from "@grabberx/shared/lib/offline";
 import { galleryItems } from "@grabberx/shared/testing/arbitraries";
@@ -23,7 +23,6 @@ import { NO_PENDING, parsePendingFavorites, queueFavorites, sendFavorites, witho
 import type { PendingFavorites } from "./pending-favorites";
 import { EMPTY_QUEUE, failed, MOST_TRIES, MOST_WAITING, parseQueue, withJob } from "./phone-copies";
 import { mergeRuns } from "./phone-runs";
-import { websitesOf } from "./singles";
 import { beginSweep, sweepTo } from "./selection";
 import { copyOfFile, losersTo, parseCopies, pcKeepWanted, phoneCopyId, phoneCopyWanted, stepsAside, stillHeld, withCopy, withPlayed } from "./smooth-copies";
 import type { CachedCopy, CopyWinner } from "./smooth-copies";
@@ -61,17 +60,26 @@ const listingOf = (files: OfflineIndexFile[], version = "v1"): Listing => ({
 });
 describe("the websites in Singles", () => {
   const site = fc.constantFrom("a.example", "b.example", "");
-  holds("each shows its own files and no others, none chosen shows all, and no website without a file is offered", [indexFiles, fc.array(site, { minLength: 30, maxLength: 30 }), fc.boolean()], (all, sites, grouped) => {
+  holds("the album has a section for each, also away from the PC, and an older PC's list looks as any other album", [indexFiles, fc.array(site, { minLength: 30, maxLength: 30 }), fc.boolean()], (all, sites, grouped) => {
     const files = all.map((file) => ({ ...file, account: "Singles", id: file.id.replace(/^[^/]+/, "Singles") })).filter((file, at, list) => list.findIndex(({ id }) => id === file.id) === at);
     const pathOf = (file: OfflineIndexFile) => file.id.slice("Singles/".length);
     // Every third file is one the PC knows no link of.
     const websites = Object.fromEntries([["Video/deleted.mp4", "gone.example"], ...files.flatMap((file, at) => (at % 3 === 2 ? [] : [[pathOf(file), sites[at]!]]))]);
-    const listing: Listing = { version: "v", fetchedAt: 1, files, accounts: [{ folder: "Singles", layout: "byType", imageCount: 0, videoCount: 0, totalBytes: 0, websites }] };
-    const shown = (website: string) => [...accountView(parseListing(serializeListing(listing))!, "Singles", { grouped, website }).source.keys()].sort();
-    const offered = websitesOf(websites, files);
-    expect(offered).toEqual([...new Set(files.flatMap((file) => websites[pathOf(file)] || []))].sort());
-    for (const website of offered) expect(shown(website)).toEqual(files.filter((file) => websites[pathOf(file)] === website).map(({ id }) => id).sort());
-    expect(shown("")).toEqual(files.map(({ id }) => id).sort());
+    const listing = (known?: Record<string, string>): Listing => ({ version: "v", fetchedAt: 1, files, accounts: [{ folder: "Singles", layout: "byType", imageCount: 0, videoCount: 0, totalBytes: 0, ...(known ? { websites: known } : {}) }] });
+    // Written to the phone and read back, as Offline has it.
+    const view = accountView(parseListing(serializeListing(listing(websites)))!, "Singles", { grouped });
+    expect([...view.source.keys()].sort()).toEqual(files.map(({ id }) => id).sort());
+    const without = accountView(listing(), "Singles", { grouped });
+    if (!files.some((file) => websites[pathOf(file)])) {
+      expect(view.sections).toEqual(without.sections);
+      return;
+    }
+    expect(view.sections.map(({ title }) => title)).toEqual([
+      ...[...new Set(files.flatMap((file) => websites[pathOf(file)] || []))].sort(),
+      ...(files.some((file) => !websites[pathOf(file)]) ? [NO_WEBSITE] : []),
+    ]);
+    for (const { title, tiles } of view.sections) for (const { post } of tiles) for (const { path } of post.items) expect(websites[path] || NO_WEBSITE).toBe(title);
+    expect(without.sections.every(({ month }) => month !== undefined)).toBe(true);
   });
 });
 

@@ -2,12 +2,6 @@ import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 
-/** The websites the files here came from, by name. */
-export function websitesOf(known: Readonly<Record<string, string>> | undefined, files: readonly OfflineIndexFile[]): string[] {
-  if (!known) return [];
-  return [...new Set(files.flatMap((file) => known[offlineRelPath(file.folder, file.filename)] || []))].sort();
-}
-
 interface OwnFile {
   folder: string;
   path: string;

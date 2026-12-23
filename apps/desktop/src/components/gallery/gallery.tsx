@@ -11,11 +11,9 @@ import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { SelectIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { Select } from "@/components/ui/select";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
 import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, ThumbSize } from "@grabberx/shared/lib/gallery";
-import type { SingleInfo } from "@grabberx/shared/lib/singles";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 
 export interface GalleryProps {
@@ -34,25 +32,20 @@ export interface GalleryProps {
   grouped?: boolean;
   /** Its folder just went to the Recycle Bin with its last file. */
   removed?: boolean;
-  /** In Singles: the title and website of each file, by its path. */
-  singles?: Record<string, SingleInfo>;
+  /** In Singles: the website of each file, by its path. The page then has one section for each. */
+  websites?: Record<string, string>;
 }
 
 const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
-export function Gallery({ account, site, items: all, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false, singles }: GalleryProps) {
+export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false, websites }: GalleryProps) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize, stepSize] = useThumbSize();
   const [viewing, setViewing] = useState(false);
   const [seenHere, setSeenHere] = useState(0);
   const [seenProblem, setSeenProblem] = useState("");
-  const [from, setFrom] = useState("");
-  const websites = useMemo(() => [...new Set(all.flatMap((item) => singles?.[item.path]?.site || []))].sort(), [all, singles]);
-  // Its last file may have been deleted while its site was chosen.
-  const website = websites.includes(from) ? from : "";
-  const items = useMemo(() => (website ? all.filter((item) => singles?.[item.path]?.site === website) : all), [all, singles, website]);
 
   const favoriteBase = useMemo(
     () => new Set(marks.favorites.map((key) => fileIdOf(account, key))),
@@ -82,9 +75,12 @@ export function Gallery({ account, site, items: all, meta, marks, initialFile, m
         favorites: new Set([...filterFavorites].map((id) => id.slice(account.length + 1))),
         seenAt,
         grouped,
+        websites,
       }),
-    [account, site, items, filter, sort, filterFavorites, seenAt, grouped],
+    [account, site, items, filter, sort, filterFavorites, seenAt, grouped, websites],
   );
+  // Its sections are the websites, so what is new has no section of its own there.
+  const fresh = useMemo(() => (websites ? items.filter((item) => item.addedAt > seenAt).length : 0), [websites, items, seenAt]);
 
   // From an effect, never during render, and once per visit: a refresh must not count as another one.
   const recorded = useRef("");
@@ -121,8 +117,8 @@ export function Gallery({ account, site, items: all, meta, marks, initialFile, m
       />
     ) : null}
     <MediaGrid
-      viewKey={`${filter}:${sort}:${website}`}
-      captions={singles}
+      viewKey={`${filter}:${sort}`}
+      websites={websites}
       sections={sections}
       dimensions={dimensions}
       durations={durations}
@@ -167,9 +163,6 @@ export function Gallery({ account, site, items: all, meta, marks, initialFile, m
             ]}
           />
           <div className="flex flex-wrap items-center gap-3">
-            {websites.length > 1 ? (
-              <Select label="Website" value={website} onChange={setFrom} options={[{ value: "", label: "All websites" }, ...websites.map((value) => ({ value, label: value }))]} />
-            ) : null}
             <Segmented
               label="Sort by"
               size="sm"
@@ -204,23 +197,25 @@ export function Gallery({ account, site, items: all, meta, marks, initialFile, m
           </div>
         </>
       )}
-      sectionExtra={(section) =>
-        section.isNew ? (
+      sectionExtra={(section) => {
+        if (section.month) return null;
+        const count = section.tiles.reduce((sum, tile) => sum + tile.post.items.length, 0);
+        return (
           <>
-            <span className="text-small text-ink-2 tabular-nums">
-              {formatCount(section.tiles.reduce((sum, tile) => sum + tile.post.items.length, 0))}{" "}
-              {section.tiles.length === 1 && section.tiles[0]!.post.items.length === 1 ? "file" : "files"}
+            <span className="flex-none text-small text-ink-2 tabular-nums">
+              {formatCount(count)} {count === 1 ? "file" : "files"}
             </span>
-            <button
-              type="button"
-              onClick={markSeen}
-              className="ml-auto flex-none rounded-sm text-small text-link hover:underline"
-            >
-              Mark all seen
-            </button>
+            {section.isNew || (fresh > 0 && section.id === sections[0]?.id) ? (
+              <span className="ml-auto flex flex-none items-center gap-3 text-small">
+                {section.isNew ? null : <span className="text-ink-2 tabular-nums">{formatCount(fresh)} new</span>}
+                <button type="button" onClick={markSeen} className="rounded-sm text-link hover:underline">
+                  Mark all seen
+                </button>
+              </span>
+            ) : null}
           </>
-        ) : null
-      }
+        );
+      }}
     />
     </>
   );

@@ -7,13 +7,6 @@ import type { JobSpec } from "./spec";
 export const SINGLES_FOLDER = "Singles";
 export const isSinglesFolder = (folder: string): boolean => folder.toLowerCase() === SINGLES_FOLDER.toLowerCase();
 
-/** What a file in Singles shows of where it came from. */
-export interface SingleInfo {
-  title: string;
-  /** The website, such as "example.com". */
-  site: string;
-}
-
 /**
  * Whether a run's file may go to Singles: a link to a website without profiles grabberX knows, in the folder grabberX
  * named after it. A folder the user named stays theirs, and a post of X, Instagram, TikTok, Pixiv, Reddit or Bluesky
@@ -25,6 +18,7 @@ export function mayBeSingle(spec: Pick<JobSpec, "site" | "account" | "folder">):
   return folderNameFor(spec).toLowerCase() === own.toLowerCase();
 }
 
+/** The website a link is on, such as "example.com": the host alone. */
 export const siteNameOf = (url: string): string => linkUrl(url)?.hostname.toLowerCase().replace(/^www\./, "") ?? "";
 
 /** A file's name as a title: no extension, and spaces where a page had put something else. */
