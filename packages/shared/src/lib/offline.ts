@@ -1,4 +1,3 @@
-import { compareNames } from "./post-info";
 import type { DetectedLayout, SiteId } from "./spec";
 import type { MediaKind } from "./media-types";
 
@@ -55,6 +54,8 @@ export interface OfflineIndexAccount {
   site?: SiteId;
   /** Favorite post keys. */
   favorites?: string[];
+  /** In Singles: the website each file came from, by its path in the folder. A PC before 1.2.16 sends none. */
+  websites?: Record<string, string>;
   folder: string;
   layout: DetectedLayout;
   lastRunAt?: string;
@@ -105,14 +106,6 @@ export function offlineRelPath(folder: string, filename: string): string {
 
 export function offlineFileId(account: string, folder: string, filename: string): string {
   return `${account}/${offlineRelPath(folder, filename)}`;
-}
-
-/** Deterministic newest-first ordering across files (tweet_id filename descending, then mtime, then id). */
-export function compareOfflineNewestFirst(
-  a: Pick<OfflineIndexFile, "filename" | "mtime" | "id">,
-  b: Pick<OfflineIndexFile, "filename" | "mtime" | "id">,
-): number {
-  return compareNames(b.filename, a.filename) || b.mtime - a.mtime || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /** A video this many pixels over the quality's short edge (1088 for 1080p, from macroblock rounding) is not worth re-encoding. */

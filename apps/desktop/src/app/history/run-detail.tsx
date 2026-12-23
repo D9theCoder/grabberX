@@ -122,9 +122,11 @@ export async function RunDetail({ id }: { id: string }) {
             ))}
           </dl>
         </Fold>
-        <Fold title="Command">
-          <CommandBlock steps={run.steps.map((step) => ({ label: step.label, command: maskSecrets(formatCommand(step.argv)) }))} />
-        </Fold>
+        {run.steps.length > 0 ? (
+          <Fold title="Command">
+            <CommandBlock steps={run.steps.map((step) => ({ label: step.label, command: maskSecrets(formatCommand(step.argv)) }))} />
+          </Fold>
+        ) : null}
         <Fold title="Log" open={run.status === "failed"}>
           {lines.length > 0 ? (
             <>

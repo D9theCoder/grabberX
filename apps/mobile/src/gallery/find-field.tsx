@@ -1,6 +1,8 @@
 import { useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { TextInputInstance } from "react-native";
+import { usePageGlass } from "../ui/controls";
+import { Glass } from "../ui/glass";
 import { CloseIcon, SearchIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { ripple } from "../ui/material";
@@ -10,19 +12,15 @@ import { radius, space, type, useColors } from "../ui/theme";
 const HEIGHT = 44;
 const MATERIAL_HEIGHT = 48;
 
-/** Narrows the list it heads to what is typed. It is part of the page, so it is a plain fill in Liquid Glass too. */
+/** Narrows the list it heads to what is typed: a field of glass in Liquid Glass, as the PC's search is. */
 export function FindField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   const colors = useColors();
   const { glass, material } = useLook();
   const input = useRef<TextInputInstance>(null);
+  const ground = usePageGlass();
   const height = material ? MATERIAL_HEIGHT : HEIGHT;
-  return (
-    <View
-      style={[
-        styles.field,
-        { height, borderRadius: glass || material ? height / 2 : radius.medium, backgroundColor: material ? colors.surface : colors.fill },
-      ]}
-    >
+  const content = (
+    <>
       <SearchIcon color={colors.ink2} size={20} />
       <TextInput
         ref={input}
@@ -52,6 +50,23 @@ export function FindField({ label, value, onChange }: { label: string; value: st
       ) : (
         <View style={{ width: height }} />
       )}
+    </>
+  );
+  if (ground !== null) {
+    return (
+      <Glass surface radius={height / 2} ground={ground} style={[styles.field, { height }]}>
+        {content}
+      </Glass>
+    );
+  }
+  return (
+    <View
+      style={[
+        styles.field,
+        { height, borderRadius: glass || material ? height / 2 : radius.medium, backgroundColor: material ? colors.surface : colors.fill },
+      ]}
+    >
+      {content}
     </View>
   );
 }

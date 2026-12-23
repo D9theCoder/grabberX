@@ -116,14 +116,15 @@ export function saveDriveEncryption(encrypt: boolean): Promise<DriveSettings> {
   return update(() => ({ encrypt }));
 }
 
-/** Updates the selected Drive sync accounts list when a synced local folder is renamed. Returns true if it was selected. */
+/** Gives a renamed folder its place in the accounts that sync and in those kept on this PC. Returns true if it was to sync. */
 export async function renameDriveAccountSetting(from: string, to: string): Promise<boolean> {
   const current = await getDriveSettings();
   const fromKey = from.toLowerCase();
   const matches = (name: string) => name.toLowerCase() === fromKey;
-  if (!current.enabled || !current.accounts.some(matches)) return false;
-  await update(({ accounts }) => ({ accounts: normalizeAccountFolders(accounts.map((name) => (matches(name) ? to : name))) }));
-  return true;
+  if (![...current.accounts, ...current.keepOnPc].some(matches)) return false;
+  const renamed = (names: readonly string[]) => normalizeAccountFolders(names.map((name) => (matches(name) ? to : name)));
+  await update(({ accounts, keepOnPc }) => ({ accounts: renamed(accounts), keepOnPc: renamed(keepOnPc) }));
+  return current.accounts.some(matches);
 }
 
 /** Takes a deleted folder out of the accounts that sync, or puts it back after an undo. Returns true if that changed anything. */

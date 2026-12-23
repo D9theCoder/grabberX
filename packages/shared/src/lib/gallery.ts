@@ -46,6 +46,14 @@ export interface AccountSource {
   account?: string;
 }
 
+/** Posts an account's folder misses, kept once the run that left them out is no longer in the history. */
+export interface HistoryGap {
+  /** When that run began. */
+  at: string;
+  /** Nothing is missing at or below this post id, or Unix time where the site has none. */
+  since?: string;
+}
+
 export interface AccountMarks {
   /** Files added after this are "new". */
   seenAt: number;
@@ -56,6 +64,7 @@ export interface AccountMarks {
   site?: SiteId;
   /** Whose folder it is, once that was settled. Run history is pruned, and this stays. */
   source?: AccountSource;
+  gap?: HistoryGap;
   /** Post keys. */
   favorites: string[];
   /** Keyed by item path. */

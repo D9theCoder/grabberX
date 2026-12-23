@@ -32,6 +32,10 @@ export async function register(): Promise<void> {
     void import("@/server/smooth/cache").then(({ startCacheSweeper }) => startCacheSweeper());
   }, LATER_DELAY_MS).unref();
   setTimeout(() => {
+    // Frees the folder of the AI engine this version no longer has. Once it is gone, this does nothing.
+    void import("@/server/smooth/retired-engine").then(({ removeRetiredEngine }) => removeRetiredEngine()).catch((error: unknown) => console.error("grabberX: could not remove the old AI engine.", error));
+  }, LATER_DELAY_MS).unref();
+  setTimeout(() => {
     // Experimental Google Drive sync: off by default; does nothing unless enabled in Settings -> Drive.
     void import("@/server/drive/engine").then(({ startDriveEngineIfEnabled }) => startDriveEngineIfEnabled());
   }, LATER_DELAY_MS).unref();

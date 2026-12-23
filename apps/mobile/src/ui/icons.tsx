@@ -53,8 +53,6 @@ export const PhoneIcon = createIcon(ICON_PATHS.phone);
 export const StarIcon = createIcon(ICON_PATHS.star);
 export const GridIcon = createIcon(ICON_PATHS.grid);
 export const RefreshIcon = createIcon(ICON_PATHS.reload);
-export const PencilIcon = createIcon(ICON_PATHS.pencil);
-export const StopIcon = createIcon(ICON_PATHS.stop);
 export const ListIcon = createIcon(ICON_PATHS.list);
 export const ChevronIcon = createIcon(ICON_PATHS.chevron);
 export const UpDownIcon = createIcon(ICON_PATHS.upDown);
@@ -65,6 +63,7 @@ export const PhotosIcon = createIcon(ICON_PATHS.photos);
 export const SmoothIcon = createIcon(ICON_PATHS.smooth);
 export const DownloadCircleIcon = createIcon(ICON_PATHS.downloadCircle);
 export const ClockIcon = createIcon(ICON_PATHS.clock);
+export const SelectIcon = createIcon(ICON_PATHS.select);
 export const SettingsIcon = createIcon(ICON_PATHS.sliders);
 export const InfoIcon = createIcon(ICON_PATHS.info);
 export const ExternalIcon = createIcon(ICON_PATHS.external);
@@ -94,10 +93,5 @@ export function SkipIcon({ direction, seconds, color, size = 24 }: IconProps & {
 
 // Only the phone app has these.
 export const ShareIcon = createIcon("M12 15V4M7.5 8.5L12 4l4.5 4.5M6 12H5v8h14v-8h-1");
-export const VideoIcon = createIcon("M3 6.5h12v11H3zM15 10.5l6-3.5v10l-6-3.5");
-export const ArrowDownIcon = createIcon("M12 4v16M6 14l6 6 6-6");
-export const ArrowUpIcon = createIcon("M12 20V4M6 10l6-6 6 6");
-export const SizeIcon = createIcon("M4 7h16M4 12h11M4 17h6");
-export const NameIcon = createIcon("M4 19l5-14 5 14M6 14h6M17 5v14M14.5 16.5L17 19l2.5-2.5");
 /** Lucide's star-off (ISC licence): takes a favorite away. */
 export const UnstarIcon = createIcon("M8.34 8.34L2 9.27l5 4.87L5.82 21 12 17.77 18.18 21l-.59-3.43M18.42 12.76L22 9.27l-6.91-1L12 2l-1.44 2.91M2 2l20 20");

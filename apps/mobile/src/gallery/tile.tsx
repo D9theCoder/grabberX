@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut, withSpring } from "react-native-reanimated";
 import type { GridTile } from "@grabberx/shared/gallery/sections";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
+import { singleTitle } from "@grabberx/shared/lib/singles";
 import { GAP } from "../core/grid-geometry";
 import { onPhoneAs, subscribeKept } from "../state/keep";
 import type { OnPhone } from "../state/keep";
@@ -62,6 +63,7 @@ export const Tile = memo(function Tile({
   size,
   skin,
   favorite,
+  website,
   selecting = false,
   selected = false,
   holding = false,
@@ -74,6 +76,8 @@ export const Tile = memo(function Tile({
   size: number;
   skin: TileSkin;
   favorite: boolean;
+  /** In Singles: where the file came from. The tile then shows its title too. */
+  website?: string;
   selecting?: boolean;
   selected?: boolean;
   holding?: boolean;
@@ -88,6 +92,8 @@ export const Tile = memo(function Tile({
   const starred = useJustStarred(file.id, favorite);
   const smoothed = useSmoothed(file);
   const onPhone = useOnPhone(file, skin.phoneBadge && !selecting);
+  const titled = website !== undefined && !selecting;
+  const onPhoneIcon = onPhone === "kept" ? <PhoneIcon color={ON_STAGE} size={12} /> : onPhone ? <ClockIcon color={ON_STAGE} size={12} /> : null;
   const badge = [styles.badge, { borderRadius: skin.badgeRadius }];
   const badgeInline = [styles.badgeInline, { borderRadius: skin.badgeRadius }];
   // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
@@ -100,7 +106,7 @@ export const Tile = memo(function Tile({
     <Pressable
       accessibilityRole={selecting ? "checkbox" : "imagebutton"}
       accessibilityState={selecting ? { checked: selected } : undefined}
-      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}${smoothed ? ", smoothed" : ""}${onPhone === "kept" ? ", kept on this phone" : onPhone === "cached" ? ", cached on this phone" : ""}`}
+      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${website ? `, from ${website}` : ""}${favorite ? ", favorite" : ""}${smoothed ? ", smoothed" : ""}${onPhone === "kept" ? ", kept on this phone" : onPhone === "cached" ? ", cached on this phone" : ""}`}
       onPress={press}
       onPressIn={pressIn}
       style={{ width: size, height: size }}
@@ -110,12 +116,28 @@ export const Tile = memo(function Tile({
           <Thumb file={file} />
         </Eased.View>
         {selecting || holding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={selected} /> : null}
-        {onPhone ? (
+        {titled ? (
+          // Over the tile's edge, with the top corners' badges in it, as they would lie on the title.
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.caption}>
+            {onPhoneIcon}
+            <View style={styles.captionWords}>
+              <Text numberOfLines={1} style={styles.badgeText}>
+                {singleTitle(file.filename)}
+              </Text>
+              {website && size >= ROOM_FOR_WEBSITE ? (
+                <Text numberOfLines={1} style={[styles.badgeText, styles.quiet]}>
+                  {website}
+                </Text>
+              ) : null}
+            </View>
+            {parts > 1 ? <StackIcon color={ON_STAGE} size={12} /> : null}
+          </View>
+        ) : onPhoneIcon ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[badge, styles.topLeft]}>
-            {onPhone === "kept" ? <PhoneIcon color={ON_STAGE} size={12} /> : <ClockIcon color={ON_STAGE} size={12} />}
+            {onPhoneIcon}
           </View>
         ) : null}
-        {parts > 1 ? (
+        {parts > 1 && !titled ? (
           <View style={[badge, styles.topRight]}>
             <StackIcon color={ON_STAGE} size={12} />
             <Text style={styles.badgeText}>{parts}</Text>
@@ -150,6 +172,9 @@ export const Tile = memo(function Tile({
     </Pressable>
   );
 });
+
+/** Five across leaves a tile room for one line. */
+const ROOM_FOR_WEBSITE = 100;
 
 // Held it sinks slowly, for as long as a hold takes, and comes back quickly; chosen it steps back on an ease-out.
 const HELD = 0.96;
@@ -254,6 +279,9 @@ const styles = StyleSheet.create({
   badgeInline: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, height: 18, backgroundColor: "rgba(14,14,14,0.75)" },
   badgeRow: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 4 },
   badgeText: { color: ON_STAGE, fontSize: 11, fontVariant: ["tabular-nums"] },
+  caption: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 6, paddingVertical: 3, backgroundColor: "rgba(14,14,14,0.75)" },
+  captionWords: { flex: 1 },
+  quiet: { opacity: 0.7 },
   topRight: { top: 4, right: 4 },
   topLeft: { top: 4, left: 4 },
   bottomRight: { bottom: 4, right: 4 },

@@ -7,7 +7,7 @@ import { AT_ONCE_CHOICES, atOnceIndex } from "@grabberx/shared/lib/at-once";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { InGroup, InToolbar, PILL_HEIGHT, PillBody, usePageGlass } from "./controls";
+import { GlassItem, InGroup, InToolbar, PILL_HEIGHT, PillBody, usePageGlass } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
@@ -296,6 +296,42 @@ export function SwitchRow({
 }
 
 /** Shows the choice made; a tap lists the others. */
+/** SelectRow's value on its own in Liquid Glass, for a choice that heads a list. Its owner shows the menu it grows into. */
+export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; onPress: () => void }) {
+  const colors = useColors();
+  const chosen = useAnchorBody();
+  const ink = disabled ? colors.ink3 : colors.ink;
+  const shown = (
+    <View style={[styles.picker, styles.glassPicker]}>
+      <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: ink }]}>
+        {value}
+      </Text>
+      <View style={styles.arrows}>
+        <UpDownIcon color={ink} size={16} />
+      </View>
+    </View>
+  );
+  return (
+    <GlassItem
+      to={1}
+      dim={0.5}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => {
+        rememberAnchor(null, chosen);
+        onPress();
+      }}
+      style={styles.pickerTarget}
+    >
+      <MenuAnchor body={chosen} label={shown}>
+        <PillBody disabled={disabled}>{shown}</PillBody>
+      </MenuAnchor>
+    </GlassItem>
+  );
+}
+
 export function SelectRow<T extends string>({
   value,
   options,
@@ -663,7 +699,9 @@ export function FieldRow({
   const { glass, material } = useLook();
   const m = useMaterial();
   const [focused, setFocused] = useState(false);
-  const input = (
+  const ground = usePageGlass();
+  const width = wide ? styles.wide : styles.narrow;
+  const field = (
     <TextInput
       accessibilityLabel={text.label}
       value={value}
@@ -682,8 +720,8 @@ export function FieldRow({
       style={[
         type.body,
         styles.input,
-        wide ? styles.wide : styles.narrow,
-        { backgroundColor: colors.paper, color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
+        ground === null && width,
+        { backgroundColor: ground === null ? colors.paper : "transparent", color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
         // The PC's fields are capsules in Liquid Glass.
         glass && styles.glassInput,
         // Material's outlined text field: a 1 dp outline, 2 dp in primary while typed in, red with an error.
@@ -691,6 +729,8 @@ export function FieldRow({
       ]}
     />
   );
+  // The glass lies behind the words, as in the PC's fields.
+  const input = ground === null ? field : <Glass surface radius={TOUCH / 2} ground={ground} style={width}>{field}</Glass>;
   const shown = { ...text, hint: error ?? text.hint, tone: error ? ("danger" as const) : text.tone };
   return wide ? <StackedRow {...shown}>{input}</StackedRow> : <Row {...shown}>{input}</Row>;
 }
@@ -778,6 +818,7 @@ const styles = StyleSheet.create({
   dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
+  pickerTarget: { minHeight: TOUCH, justifyContent: "center", flexShrink: 1 },
   glassInput: { borderRadius: TOUCH / 2, paddingHorizontal: 14 },
   wide: { alignSelf: "stretch" },
   narrow: { width: 120 },

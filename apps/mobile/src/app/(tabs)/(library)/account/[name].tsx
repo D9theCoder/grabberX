@@ -9,6 +9,7 @@ import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { accountView, fileOfTile, filesByAccount, FILTERS } from "../../../../core/library";
@@ -36,6 +37,7 @@ import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
+import { useWebsite, WebsiteFilter } from "../../../../gallery/website-filter";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { useAct, usePc } from "../../../../state/use-pc";
@@ -47,7 +49,7 @@ import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
-import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
+import { MoreIcon, RefreshIcon, SaveIcon, SelectIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
 import { Portal } from "../../../../ui/portal";
 import { Screen, usePullRefresh, useTopSpace } from "../../../../ui/screen";
@@ -100,9 +102,11 @@ export default function AccountScreen() {
   }, [name, markOpened, markSeen]);
 
   const grouped = prefs.groupPosts;
+  const account = listing?.accounts.find((item) => item.folder === name);
+  const { websites, website, setWebsite } = useWebsite(account, listing ? filesByAccount(listing).get(name) : undefined);
   const view = useMemo(
-    () => (listing ? accountView(listing, name, { filter, sort, grouped }) : null),
-    [listing, name, filter, sort, grouped],
+    () => (listing ? accountView(listing, name, { filter, sort, grouped, website }) : null),
+    [listing, name, filter, sort, grouped, website],
   );
   const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
@@ -121,7 +125,9 @@ export default function AccountScreen() {
     const own = (listing && filesByAccount(listing).get(name)) ?? [];
     return { files: own.length, bytes: own.reduce((sum, file) => sum + file.size, 0) };
   }, [listing, name]);
-  const favorites = useMemo(() => new Set(listing?.accounts.find((account) => account.folder === name)?.favorites), [listing, name]);
+  const favorites = useMemo(() => new Set(account?.favorites), [account]);
+  /** Set in Singles only. */
+  const singles = account?.websites;
 
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
   const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
@@ -177,6 +183,7 @@ export default function AccountScreen() {
                 size={size}
                 skin={skin}
                 favorite={favorites.has(tile.post.key)}
+                website={singles?.[offlineRelPath(file.folder, file.filename)]}
                 selecting={selecting}
                 selected={selecting && tileIds(tile).every((id) => selected.has(id))}
                 holding={holding === index}
@@ -187,7 +194,7 @@ export default function AccountScreen() {
           })}
         </TileRow>
       ),
-    [view, size, skin, favorites, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
+    [view, size, skin, favorites, singles, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
   );
 
   const chosen = selection.chosen();
@@ -206,12 +213,11 @@ export default function AccountScreen() {
       : chosen.length > 1
         ? "Share sends one file at a time."
         : null;
-  const account = listing?.accounts.find((item) => item.folder === name);
   const all = (listing && filesByAccount(listing).get(name)) ?? [];
   const onlyHere = all.length > 0 && all.every((file) => isPhoneOnly(file.id));
   const mixed = facts.data?.mixedSites;
   const subtitle = [
-    mixed ? mixedSiteNames(mixed) : account?.site && account.site !== "url" ? siteDef(account.site).label : null,
+    singles ? "Single files from different websites" : mixed ? mixedSiteNames(mixed) : account?.site && account.site !== "url" ? siteDef(account.site).label : null,
     counted(total.files, "file"),
     formatBytes(total.bytes),
     facts.data?.paused ? "Automatic updates paused" : null,
@@ -222,7 +228,11 @@ export default function AccountScreen() {
   // Away from the PC the phone updates the account itself.
   const here = pc.away && phoneDownloadsAvailable;
   /** Why Update can't be used now, or null when it can. */
-  const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
+  const updateBlocked = singles
+    ? "Singles holds single files from different websites, so there is nothing to update."
+    : here
+      ? null
+      : whyNot(pc.away, access, "canDownload");
   async function update() {
     if (updateBlocked) {
       actions.say(updateBlocked, true);
@@ -272,7 +282,10 @@ export default function AccountScreen() {
       <LargeTitle title={name} subtitle={subtitle} />
       {total.files > 0 ? (
         // Pinching the grid picks how many go across.
-        <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+        <>
+          <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+          <WebsiteFilter websites={websites} website={website} onChange={setWebsite} />
+        </>
       ) : null}
     </View>
   );
@@ -298,7 +311,13 @@ export default function AccountScreen() {
                 disabled={pc.busy !== null || running !== undefined}
                 onPress={() => void update()}
               />
-              <TextButton label="Select" disabled={tiles.length === 0} onPress={selection.start} />
+              <TextButton
+                label={glass ? undefined : "Select"}
+                accessibilityLabel="Select"
+                icon={glass ? <SelectIcon color={colors.accent} /> : undefined}
+                disabled={tiles.length === 0}
+                onPress={selection.start}
+              />
               <TextButton menu accessibilityLabel="Account options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
             </Header>
           )

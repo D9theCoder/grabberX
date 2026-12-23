@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     "./lib/*": "./src/lib/*.ts",
-    "./gallery/*": "./src/gallery/*.ts"
+    "./gallery/*": "./src/gallery/*.ts",
+    "./testing/*": "./testing/*.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

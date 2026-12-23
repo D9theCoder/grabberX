@@ -56,5 +56,3 @@ export function useFadeThrough() {
 
   return useMemo(() => ({ opacity, scale, busy, out, fadeIn, reset }), [opacity, scale, busy, out, fadeIn, reset]);
 }
-
-export type FadeThrough = ReturnType<typeof useFadeThrough>;

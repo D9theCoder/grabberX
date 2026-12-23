@@ -157,10 +157,6 @@ export async function listAccounts(): Promise<LibraryEntry[]> {
   return accounts.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
 }
 
-export async function getAccountStats(folder: string): Promise<AccountStats> {
-  return accountStats(folder, resolveAccountDir((await getSettings()).mediaRoot, folder));
-}
-
 export function forgetAccountStats(): void {
   statsCache.clear();
   forgetAccountList();
@@ -196,11 +192,10 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
   await renameFolderInRuns(source, target).catch(warn("update run history"));
   await renameAccountState(source, target).catch(warn("move favorites"));
   await renameInCheckHistory(source, target);
-  if (await isDriveEnabled()) {
-    const wasSelected = await renameDriveAccountSetting(source, target).catch(warn("update Google Drive settings"));
-    await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch(warn("update Google Drive catalog"));
-    getDriveEngine().renameAccountStatus(source, target);
-  }
+  // Also while Drive is off: turned on again, it would list the old name beside this folder and not sync it.
+  const wasSelected = await renameDriveAccountSetting(source, target).catch(warn("update Google Drive settings"));
+  await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch(warn("update Google Drive catalog"));
+  if (await isDriveEnabled()) getDriveEngine().renameAccountStatus(source, target);
 }
 
 /**

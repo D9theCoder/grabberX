@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { PC_LIMITS_BEFORE } from "@grabberx/shared/lib/at-once";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { DATE_OPTIONS } from "@grabberx/shared/lib/form-helpers";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -38,7 +39,8 @@ import { useLibrary } from "../../state/library-context";
 import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
-import { PrimaryButton, SecondaryButton, TextButton } from "../../ui/controls";
+import { PrimaryButton, SecondaryButton, TextButton, usePageGlass } from "../../ui/controls";
+import { Glass } from "../../ui/glass";
 import { openScreen } from "../../ui/go";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
@@ -233,17 +235,7 @@ export default function DownloadScreen() {
         ) : (
           <>
             <View style={styles.account}>
-              <View
-                style={[
-                  styles.field,
-                  {
-                    borderRadius: shape.field,
-                    paddingHorizontal: shape.rowPadding - FIELD_BORDER,
-                    backgroundColor: colors.sunken,
-                    borderColor: found?.tone === "danger" ? colors.danger : "transparent",
-                  },
-                ]}
-              >
+              <FieldBox danger={found?.tone === "danger"}>
                 <SearchIcon color={colors.ink2} size={18} />
                 {site.prefix && form.accountInput ? <Text style={[type.body, { color: colors.ink2 }]}>{site.prefix}</Text> : null}
                 <TextInput
@@ -261,7 +253,7 @@ export default function DownloadScreen() {
                   style={[type.body, styles.input, { color: colors.ink }]}
                 />
                 {site.beta ? <Text style={[type.small, { color: colors.ink2 }]}>beta</Text> : null}
-              </View>
+              </FieldBox>
               {/* Two lines are kept: the PC's answer arrives after typing stops, and must not push the form down. */}
               <Text
                 accessibilityLiveRegion="polite"
@@ -407,6 +399,20 @@ const DATE_FIELDS = [
   ["dateFrom", "From"],
   ["dateTo", "To"],
 ] as const;
+
+/** The box round the account: glass on a page of Liquid Glass, as the PC's field is, else a fill. */
+function FieldBox({ danger, children }: { danger: boolean; children: ReactNode }) {
+  const colors = useColors();
+  const shape = useShape();
+  const ground = usePageGlass();
+  const style = [styles.field, { borderRadius: shape.field, paddingHorizontal: shape.rowPadding - FIELD_BORDER, borderColor: danger ? colors.danger : "transparent" }];
+  if (ground === null) return <View style={[style, { backgroundColor: colors.sunken }]}>{children}</View>;
+  return (
+    <Glass surface radius={shape.field} ground={ground} style={style}>
+      {children}
+    </Glass>
+  );
+}
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.screen },

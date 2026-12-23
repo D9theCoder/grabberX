@@ -55,7 +55,11 @@ export function plainCaption(value: string): string | null {
   if (/<[a-z/][^>]*>/i.test(result)) {
     result = result.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n").replace(/<[^>]*>/g, "");
   }
-  result = decodeEntities(result)
+  return tidied(decodeEntities(result));
+}
+
+function tidied(value: string): string | null {
+  const result = value
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -169,10 +173,13 @@ export function postMetadataFromJson(source: string): PostMetadata | null {
   return postMetadataOf(tweetId ? { ...data, tweet_id: tweetId } : data);
 }
 
-/** Checks a value that came over the network, so a phone shows nothing it can't trust. */
+/**
+ * Checks a value that came over the network, so a phone shows nothing it can't trust. The caption is plain text already:
+ * read as HTML once more, a "<b>" someone wrote in it would be gone.
+ */
 export function readPostMetadata(value: unknown): PostMetadata | null {
   if (!isRecord(value)) return null;
-  const caption = typeof value.caption === "string" ? plainCaption(value.caption) : null;
+  const caption = typeof value.caption === "string" ? tidied(value.caption) : null;
   const postedAt = typeof value.postedAt === "number" && Number.isFinite(value.postedAt) && value.postedAt > 0 ? value.postedAt : null;
   const url = typeof value.url === "string" ? postLink(value.url, Object.values(POST_HOSTS).flat()) : null;
   return caption === null && postedAt === null && url === null ? null : { caption, postedAt, url };

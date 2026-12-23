@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { phoneSmoothSpeed } from "@grabberx/shared/lib/phone-smooth";
-import { fetchPhoneSmooth, makePhoneSmooth, smoothStreamSource } from "../core/api";
+import { fetchPhoneSmooth, smoothStreamSource } from "../core/api";
 import type { Session } from "../core/api";
 import { pcPlanOf } from "../core/pc-smooth";
 import { savedCopyClip } from "./media-ready";
@@ -12,9 +12,6 @@ import { phoneAskOf, recentCopy, rememberCopy } from "./pc-copies";
 import type { VideoClip } from "./media-ready";
 import { useSmooth } from "./smooth";
 
-const POLL_MS = 2000;
-/** RIFE takes minutes over a video, so one that is only swiped past isn't asked for. */
-const DWELL_MS = 2000;
 /** Several skips in a row ask the PC once, for where the last one lands. */
 const SEEK_SETTLE_MS = 300;
 
@@ -80,7 +77,7 @@ export function usePcSmooth({
   resume: { current: Resume | null };
 }): PcSmooth | null {
   const { settings, pcMethod, speedLimit } = useSmooth();
-  const rate = phoneSmoothSpeed(pcMethod, settings.matchSpeed, speed);
+  const rate = phoneSmoothSpeed(settings.matchSpeed, speed);
   const ask = phoneAskOf(file, { settings, pcMethod, speedLimit });
   const [shown, setShown] = useState<Shown | null>(null);
   const [seeking, setSeeking] = useState<number | null>(null);
@@ -124,7 +121,6 @@ export function usePcSmooth({
   useEffect(() => {
     if (!active || !session || !original || paused || current.current?.stream?.madeFor === madeFor) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const itself = (note: string | null) => show(original, null, note);
 
     async function look(from: Session) {
@@ -142,29 +138,14 @@ export function usePcSmooth({
       if (!live) return;
       if (plan.kind === "file") return itself(plan.note);
       if (plan.kind === "copy") return show(savedCopyClip(from, plan.id), null, null, plan.id);
-      if (plan.kind === "stream") {
-        const offset = where().at;
-        const source = smoothStreamSource(from, ask, rate, offset, ++sequence.current);
-        return show({ ...source, contentType: "progressive" }, { offset, length: plan.length, madeFor }, null);
-      }
-      itself(plan.note);
-      timer = setTimeout(() => void (plan.make ? make(from) : look(from)), plan.make ? DWELL_MS : POLL_MS);
-    }
-
-    async function make(from: Session) {
-      try {
-        await makePhoneSmooth(from, ask);
-      } catch (error) {
-        if (live) itself(error instanceof Error ? error.message : "That video couldn't be queued.");
-        return;
-      }
-      if (live) timer = setTimeout(() => void look(from), POLL_MS);
+      const offset = where().at;
+      const source = smoothStreamSource(from, ask, rate, offset, ++sequence.current);
+      show({ ...source, contentType: "progressive" }, { offset, length: plan.length, madeFor }, null);
     }
 
     void look(session);
     return () => {
       live = false;
-      clearTimeout(timer);
     };
   }, [active, session, original?.uri, paused, madeFor]);
 

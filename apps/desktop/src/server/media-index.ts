@@ -223,12 +223,3 @@ export async function recordDuration(folder: string, file: MediaFile, seconds: n
     scheduleSave(folder, index);
   }
 }
-
-/** For tests: forget everything held in memory. */
-export function resetMediaIndexMemory(): void {
-  const state = indexState();
-  state.memory.clear();
-  for (const entry of state.pendingSaves.values()) clearTimeout(entry.timer);
-  state.pendingSaves.clear();
-  state.write = serial();
-}

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { browsedStep, buildCommand, pageStep, stepTargetDirs, withoutHold, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import { mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { AccountProblem, ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
@@ -96,6 +97,8 @@ interface QueueDeps {
   readArchiveTip?: typeof defaultReadArchiveTip;
   saveCachedTotal?: typeof defaultSaveCachedTotal;
   pauseAccount?: (folder: string) => Promise<unknown>;
+  settleSingle?: (run: Run) => Promise<string | null>;
+  dropEmptied?: (folder: string) => Promise<void>;
   budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
   freeGB?: (dir: string) => Promise<number | null>;
   pageReader?: typeof findPageReader;
@@ -166,6 +169,8 @@ export class RunQueue {
   private readonly reserved = new Set<string>();
   private requestCount = 0;
   private readonly active = new Map<string, ActiveRun>();
+  /** Runs whose download has ended while their file may still move to another folder: theirs is not free yet. */
+  private readonly ending = new Set<Run>();
   private readonly listeners = new Map<string, Set<(event: StreamEvent) => void>>();
   private readonly finished: string[] = [];
   /** So two enqueues in the same tick cannot both claim the same id. */
@@ -185,6 +190,9 @@ export class RunQueue {
       readArchiveTip: deps.readArchiveTip ?? defaultReadArchiveTip,
       saveCachedTotal: deps.saveCachedTotal ?? defaultSaveCachedTotal,
       pauseAccount: deps.pauseAccount ?? ((folder) => setAccountPaused(folder, true)),
+      // Loaded when needed: it looks at this queue itself.
+      settleSingle: deps.settleSingle ?? (async (run) => (await import("@/server/singles")).settleSingle(run)),
+      dropEmptied: deps.dropEmptied ?? (async (folder) => (await import("@/server/singles")).dropEmptied(folder)),
       budget: deps.budget ?? requestBudget,
       freeGB: deps.freeGB ?? defaultFreeGB,
       pageReader: deps.pageReader ?? findPageReader,
@@ -417,14 +425,25 @@ export class RunQueue {
           console.error("grabberX: could not read settings, so queued runs stay queued.", error);
           return;
         }
+        const passedOver = new Set<string>();
         for (const run of this.queuedInOrder()) {
           // The list is a snapshot, and beginRun awaits: a queued run can be stopped, and a running
           // one can end, meanwhile. Both are read fresh for every candidate.
           if (run.status !== "queued") continue;
-          const running = [...this.active.values()].map((entry) => entry.run);
-          if (!canStart(run, running, settings.concurrency)) continue;
-          if (await this.held(run, settings)) continue;
-          if (run.status === "queued") await this.beginRun(run, settings);
+          const running = [...[...this.active.values()].map((entry) => entry.run), ...this.ending];
+          // A folder can become free while another run starts: the one that waits for it longest goes first.
+          if (passedOver.has(folderOf(run))) continue;
+          if (!canStart(run, running, settings.concurrency) || (await this.held(run, settings))) {
+            passedOver.add(folderOf(run));
+            continue;
+          }
+          if (run.status !== "queued") continue;
+          await this.beginRun(run, settings);
+          // Starting it took a moment, in which one passed over may have got its turn.
+          if (run.status !== "queued") {
+            this.pumpAgain = true;
+            break;
+          }
         }
       } while (this.pumpAgain);
     } finally {
@@ -639,7 +658,8 @@ export class RunQueue {
     const isName = /^extractor\.page\.user-agent=/;
     if (firefox) run.steps = run.steps.map((step) => ({ ...step, argv: step.argv.map((arg) => (isName.test(arg) ? `extractor.page.user-agent=${firefox.name}` : arg)) }));
     active.wantsBrowser = undefined;
-    await this.setStatus(run, "running");
+    // As in execute: "running" must not undo a Stop that landed meanwhile.
+    if (!active.stopRequested) await this.setStatus(run, "running");
     return true;
   }
 
@@ -936,6 +956,20 @@ export class RunQueue {
     const { run, settings } = active;
     if (!this.active.has(run.id)) return;
     this.active.delete(run.id);
+    this.ending.add(run);
+    try {
+      await this.close(active, status, errorKind);
+    } finally {
+      this.ending.delete(run);
+    }
+    await this.pump();
+    void pruneRuns(settings.historyRetention).catch((error: unknown) => {
+      console.error("grabberX: could not prune run history.", error);
+    });
+  }
+
+  private async close(active: ActiveRun, status: RunStatus, errorKind?: ErrorKind): Promise<void> {
+    const { run, settings } = active;
     clearInterval(active.progressTimer);
     active.probeAbort?.abort();
     if (typeof active.browsed === "object") await active.browsed.remove();
@@ -960,12 +994,22 @@ export class RunQueue {
     }
     await this.flushLog(active);
     this.emitCounts(run);
+    if (completed && !run.spec.simulate && mayBeSingle(run.spec)) await this.moveSingle(run);
     await this.setStatus(run, status);
     this.rememberFinished(run.id);
-    await this.pump();
-    void pruneRuns(settings.historyRetention).catch((error: unknown) => {
-      console.error("grabberX: could not prune run history.", error);
-    });
+  }
+
+  /** Before the end is told, so whoever hears of it finds the file where it stays. */
+  private async moveSingle(run: Run): Promise<void> {
+    const left = folderNameFor(run.spec);
+    try {
+      const folder = await this.deps.settleSingle(run);
+      if (folder === null) return;
+      run.spec = { ...run.spec, folder };
+      await this.deps.dropEmptied(left);
+    } catch (error) {
+      console.error("grabberX: could not move a single file to its shared folder.", error);
+    }
   }
 
   /** Pauses an account whose whole listing failed because it no longer exists, so bulk updates leave it out. */

@@ -4,13 +4,10 @@ import { rectOf } from "@/components/gallery/viewer-transition";
 import { animate, finishedOf, flipDelta, flipTransform, isFlipNoop, SPRINGS, springCurve } from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
 
-/** Every cover tile of the Library's grid: the albums, and the Favorites tile, under an id no folder can have. */
-const TILES = "[data-album-id], [data-favorites-tile]";
-const FAVORITES_ID = "\0favorites";
+/** Every cover tile of the Library's grid. */
+const TILES = "[data-album-id]";
 
-function idOf(node: HTMLElement): string {
-  return node.dataset.albumId ?? FAVORITES_ID;
-}
+const idOf = (node: HTMLElement): string => node.dataset.albumId!;
 
 /** Where the covers were before a change of how many go across, and the one to hold in place. */
 export interface CoverSnapshot {

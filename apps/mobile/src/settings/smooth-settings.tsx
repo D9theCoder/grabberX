@@ -100,8 +100,6 @@ export function SmoothSettings() {
 
   const phoneValues = effectiveValues({ ...settings, values: {} }, "phone");
   const algorithm = Number(effectiveValues(settings, "phone")["smooth.algo"] ?? 13);
-  // RIFE and EMA-VFI make one video and play it at any speed.
-  const speedMatters = !pc || pcMethod === "search" || pcMethod === "nvof" || pcMethod === "lsfg";
   const lsfg = !pc && settings.engine === "lsfg";
   /** open-svpflow makes the frames, on this phone. */
   const searching = !pc && !lsfg;
@@ -247,15 +245,13 @@ export function SmoothSettings() {
             onChange={(size) => change({ size })}
           />
         )}
-        {speedMatters ? (
-          <SwitchRow
-            label="Match playback speed"
-            hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
-            value={settings.matchSpeed}
-            onChange={(matchSpeed) => change({ matchSpeed })}
-          />
-        ) : null}
-        {speedMatters && settings.matchSpeed ? (
+        <SwitchRow
+          label="Match playback speed"
+          hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
+          value={settings.matchSpeed}
+          onChange={(matchSpeed) => change({ matchSpeed })}
+        />
+        {settings.matchSpeed ? (
           <SelectRow
             label="Slow motion limit"
             hint="The most frames made for each second of video. A higher limit stays smooth at slower speeds."

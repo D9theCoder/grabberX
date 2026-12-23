@@ -1,4 +1,5 @@
 import "server-only";
+import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { GalleryItem } from "@grabberx/shared/lib/gallery";
@@ -6,6 +7,7 @@ import { changesBetween } from "@/lib/gallery-changes";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
 import { enrichLibraryEntry, folderKey } from "@/lib/update-spec";
 import { settleFolderSources } from "@/server/folder-site";
+import { singlesInfo } from "@/server/singles-list";
 import { completeAccountMeta, knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { wasJustRemoved } from "@/server/account-removal";
@@ -59,10 +61,13 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
   const entry = enrichLibraryEntry({ folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() }, runs);
   const sites = localDir === null ? [] : ((await settleFolderSources(settings.mediaRoot, [account], runs)).get(folderKey(account))?.sites ?? []);
   const site = await accountSite(account, entry.site);
+  // Empty when a folder of that name is an account's own.
+  const singles = isSinglesFolder(account) ? await singlesInfo() : {};
   const facts: AccountFacts = {
     site,
     ...(sites.length > 1 ? { mixedSites: sites } : {}),
     marks,
+    ...(Object.keys(singles).length > 0 ? { singles } : {}),
     lastRunAt: entry.lastRunAt,
     runStatus: runQueue.findActive(account)?.status,
     waiting: waitingOf(account),

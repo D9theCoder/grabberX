@@ -16,6 +16,32 @@ export function mayOpen(): boolean {
   return true;
 }
 
+interface Navigation {
+  getParent(): Navigation | undefined;
+  getState(): { type?: string; index: number; routes: readonly { name: string }[] } | undefined;
+}
+
+/** The tabs Settings can be opened from, by the name of their route. It is one of the Library's own screens. */
+const TAB_NAMES: Record<string, string> = { favorites: "Favorites", download: "Download", offline: "Offline", history: "History", search: "Search" };
+
+let settingsFrom: { tab: string | null; label: string } = { tab: null, label: "Library" };
+
+/** Opens Settings, and remembers the tab in front, for leaving it. Only from an event: it reads where the app is. */
+export function openSettings(navigation: Navigation, deeper: boolean): void {
+  if (!mayOpen()) return;
+  let tab: string | null = null;
+  for (let at: Navigation | undefined = navigation; at; at = at.getParent()) {
+    const state = at.getState();
+    if (state?.type === "tab") tab = state.routes[state.index]?.name ?? null;
+  }
+  const name = tab ? TAB_NAMES[tab] : undefined;
+  settingsFrom = name ? { tab, label: name } : { tab: null, label: deeper ? "Back" : "Library" };
+  // The Library may not have been open yet; its first screen goes under Settings.
+  router.push("/settings", { withAnchor: true });
+}
+
+export const settingsOrigin = () => settingsFrom;
+
 /** `router.push`, but a second press before the first one's screen is there does nothing. */
 export function openScreen(...to: Parameters<typeof router.push>): void {
   if (mayOpen()) router.push(...to);

@@ -281,7 +281,7 @@ export function formatCommand(argv: string[], exe = "gallery-dl"): string {
 function quoteArg(value: string): string {
   const isUrl = /^https?:\/\//i.test(value);
   if (!isUrl && /^[A-Za-z0-9_./:\\=,-]+$/.test(value)) return value;
-  // Double quotes only where PowerShell would expand nothing inside them.
-  if (!/["$`]/.test(value) && (isUrl || value.includes("'"))) return `"${value}"`;
-  return `'${value.replaceAll("'", "''")}'`;
+  // Double quotes only where PowerShell would expand nothing inside them. It takes curly quotes for straight ones.
+  if (!/["$`“”„]/.test(value) && (isUrl || value.includes("'"))) return `"${value}"`;
+  return `'${value.replace(/['‘’‚‛]/g, "$&$&")}'`;
 }

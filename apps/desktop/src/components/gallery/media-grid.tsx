@@ -54,6 +54,7 @@ import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { ResumePoint } from "@grabberx/shared/lib/gallery";
+import type { SingleInfo } from "@grabberx/shared/lib/singles";
 import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
 
@@ -105,6 +106,8 @@ export interface MediaGridProps {
   /** Gives the grid the page's side padding, for a page that has none of its own. */
   inset?: boolean;
   sectionTitle?: (section: GridSection) => ReactNode;
+  /** The title and website to show on a file, by its path. */
+  captions?: Record<string, SingleInfo>;
   sectionExtra?: (section: GridSection) => ReactNode;
   /** Shown when no section has a tile. */
   empty: ReactNode;
@@ -166,6 +169,7 @@ export function MediaGrid({
   toolbar,
   inset = false,
   sectionTitle,
+  captions,
   sectionExtra,
   empty,
   notice,
@@ -961,6 +965,7 @@ export function MediaGrid({
                           }
                           count={tile.post.items.length}
                           duration={durations[id]}
+                          caption={captions?.[first.path]}
                           progress={point ? Math.min(1, point.position / point.duration) : undefined}
                           favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
                           onPress={onPress}

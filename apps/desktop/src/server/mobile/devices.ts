@@ -250,9 +250,6 @@ export function driveKeyMatch(token: string | null, key: string): "pinned" | "ot
   return device.driveKey === key ? "pinned" : "other";
 }
 
-export const setDeviceCanDownload = (id: string, on: boolean) => setDevicePermission(id, "canDownload", on);
-export const setDeviceCanFavorite = (id: string, on: boolean) => setDevicePermission(id, "canFavorite", on);
-
 export function listDevices(now = Date.now()): DeviceInfo[] {
   return [...state().byHash.values()].map((device) => publicInfo(device, now)).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }

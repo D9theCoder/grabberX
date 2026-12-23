@@ -1,8 +1,9 @@
 import "server-only";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { JobSpec, Run } from "@grabberx/shared/lib/spec";
-import { cutoffOf, cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { runAgainSpec, runsForFolder } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
+import { peekAccountMarks } from "@/server/gallery-state";
 import { runQueue } from "@/server/run-queue";
 import { prepareRunSpec } from "@/server/run-request";
 import { getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
@@ -12,7 +13,7 @@ import { getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
  * gateway answers outside a Next request, and the desktop actions do that themselves.
  */
 
-/** The spec a "Run again" of `id` queues: the recorded one, with an incremental cutoff brought up to date. */
+/** The spec a "Run again" of `id` queues (`runAgainSpec`). */
 export async function prepareRunAgain(
   id: string,
   options?: { freshCutoff?: boolean },
@@ -23,22 +24,10 @@ export async function prepareRunAgain(
   // Its folder name belongs to another account now: running it again would download this one into that folder.
   if (previous.folderRetired) return { ok: false, error: `The folder ${folderNameFor(previous.spec)} belongs to another account now, so this run can't be run again.` };
 
-  let spec = previous.spec;
-  // Re-running an incremental update replays a cutoff from weeks ago unless it is read again from the archive.
-  const shouldRefreshCutoff =
-    !spec.simulate &&
-    !spec.postId &&
-    cutoffSiteOf(spec) !== null &&
-    (options?.freshCutoff === true || (options?.freshCutoff !== false && Boolean(cutoffOf(spec))));
-  if (shouldRefreshCutoff) {
-    const settings = await getSettings().catch(() => undefined);
-    if (settings) {
-      const tip = await readArchiveTip(settings.mediaRoot, folderNameFor(spec)).catch(() => undefined);
-      const newest = tipForSpec(spec, tip);
-      if (newest) spec = { ...spec, advanced: { ...spec.advanced, sincePostId: newest } };
-    }
-  }
-  const prepared = prepareRunSpec(spec);
+  const folder = folderNameFor(previous.spec);
+  const [settings, runs, { gap }] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER), peekAccountMarks(folder)]);
+  const archiveTip = await readArchiveTip(settings.mediaRoot, folder).catch(() => undefined);
+  const prepared = prepareRunSpec(runAgainSpec(previous, runsForFolder(folder, runs), { archiveTip, gap, freshCutoff: options?.freshCutoff }));
   return prepared.ok ? { ok: true, spec: prepared.spec } : { ok: false, error: prepared.error };
 }
 

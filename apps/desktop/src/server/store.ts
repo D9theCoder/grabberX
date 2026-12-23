@@ -11,10 +11,13 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { DEFAULT_SCHEDULE, MAX_INTERVAL_HOURS, MIN_INTERVAL_HOURS, type ScheduleState } from "@grabberx/shared/lib/schedule";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { Run, Settings } from "@grabberx/shared/lib/spec";
+import { runsOfSource } from "@/lib/folder-source";
 import { compareRunIds } from "@/lib/run-order";
+import { gapToKeep } from "@/lib/stop-point";
+import { folderKey, runsForFolder } from "@/lib/update-spec";
 import { devRoot } from "@/server/dev-root";
 import { envAppDir, envGalleryDl, envHome, envMediaRoot, isPackaged } from "@/server/env";
-import { retryTransient } from "@/server/fs-retry";
+import { readText, replaceFile, retryTransient, statOf } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { listIdOf } from "@/lib/x-list";
 import { assertSafeMediaRoot, isDeviceName, isValidFolderName } from "@/server/paths";
@@ -120,7 +123,7 @@ export async function writeAtomic(file: string, data: string, { durable = false 
     } finally {
       await handle.close();
     }
-    await retryTransient(() => rename(temp, file));
+    await replaceFile(temp, file);
   } catch (error) {
     await unlink(temp).catch(() => {});
     throw error;
@@ -135,7 +138,7 @@ export function writeJson(file: string, value: unknown, options?: WriteOptions):
 /** What a JSON file holds, or undefined when it is missing or unreadable. */
 export async function readJson(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(file, "utf8")) as unknown;
+    return JSON.parse(await readText(file)) as unknown;
   } catch {
     return undefined;
   }
@@ -156,7 +159,7 @@ export type JsonFileRead =
 export async function readJsonFile(file: string): Promise<JsonFileRead> {
   let raw: string;
   try {
-    raw = await retryTransient(() => readFile(file, "utf8"));
+    raw = await readText(file);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? { kind: "missing" } : { kind: "busy", error };
@@ -182,7 +185,7 @@ export async function setAsideDamaged(file: string): Promise<string | null> {
 
 /** False until the first settings save, so the UI can send a new user to the setup screen. */
 export async function isConfigured(): Promise<boolean> {
-  const info = await stat(settingsFile()).catch(() => null);
+  const info = await statOf(settingsFile());
   return info?.isFile() ?? false;
 }
 
@@ -363,11 +366,10 @@ type SavedSettings = { kind: "missing" } | { kind: "busy"; error: unknown } | { 
 /** What the settings file holds. A damaged file is replaced from the backup first. */
 async function readSavedSettings(): Promise<SavedSettings> {
   const file = settingsFile();
-  const info = await stat(file).catch(() => null);
-  if (!info) return { kind: "missing" };
-  const stamp = fileStamp(file, info);
+  const info = await statOf(file);
+  const stamp = info && fileStamp(file, info);
   const cache = settingsCache();
-  if (cache.entry?.stamp === stamp) return { kind: "ok", saved: cache.entry.saved };
+  if (stamp && cache.entry?.stamp === stamp) return { kind: "ok", saved: cache.entry.saved };
   const readAt = Date.now();
   const read = await readJsonFile(file);
   if (read.kind === "missing") return read;
@@ -383,7 +385,7 @@ async function readSavedSettings(): Promise<SavedSettings> {
     return again.kind === "busy" ? again : { kind: "missing" };
   }
   const saved = settingsFrom(read.value);
-  if (isSettled(info.mtimeMs, readAt)) cache.entry = { stamp, saved };
+  if (stamp && isSettled(info.mtimeMs, readAt)) cache.entry = { stamp, saved };
   return { kind: "ok", saved };
 }
 
@@ -542,23 +544,24 @@ export async function saveRun(run: Run): Promise<void> {
 
 /**
  * Parsed run records by file path. History re-renders every 2 s during a run and lists every record; a finished
- * record never changes, so a stat replaces reading and parsing it again. A rewrite changes mtime or size.
+ * record never changes, so a stat replaces reading and parsing it again. A rewrite is a new file (see `writeAtomic`).
  */
-const runCache = new Map<string, { mtimeMs: number; size: number; run: Run }>();
+const runCache = new Map<string, { stamp: string; run: Run }>();
 
 export async function getRun(id: string): Promise<Run | undefined> {
   if (!isValidRunId(id)) return undefined;
   const file = runFile(id);
-  const info = await stat(file).catch(() => null);
+  const info = await statOf(file);
   if (!info) {
     runCache.delete(file);
     return undefined;
   }
+  const stamp = fileStamp(file, info);
   const cached = runCache.get(file);
-  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return structuredClone(cached.run);
+  if (cached?.stamp === stamp) return structuredClone(cached.run);
   const parsed = await readJson(file);
   if (!isRunRecord(parsed)) return undefined;
-  runCache.set(file, { mtimeMs: info.mtimeMs, size: info.size, run: structuredClone(parsed) });
+  runCache.set(file, { stamp, run: structuredClone(parsed) });
   return parsed;
 }
 
@@ -652,13 +655,21 @@ async function removeRunFiles(id: string): Promise<void> {
   runCache.delete(runFile(id));
 }
 
-/** A run may be the last to say whose account its folder is, so that is kept before the run goes. */
+/** A run may be the last to say whose account its folder is, or that posts are missing, so that is kept before it goes. */
 async function rememberAccountsOf(doomed: readonly Run[], all: readonly Run[]): Promise<void> {
   const folders = [...new Set(doomed.filter((run) => !run.folderRetired).map((run) => folderNameFor(run.spec)))];
   if (folders.length === 0) return;
   // Imported here because that module reads this one.
   const { settleFolderSources } = await import("@/server/folder-site");
-  await settleFolderSources((await getSettings()).mediaRoot, folders, all);
+  const { rememberGaps } = await import("@/server/gallery-state");
+  const sources = await settleFolderSources((await getSettings()).mediaRoot, folders, all);
+  const gone = new Set(doomed.map((run) => run.id));
+  await rememberGaps(
+    folders.map((folder) => {
+      const from = sources.get(folderKey(folder));
+      return { folder, gap: gapToKeep(runsOfSource(runsForFolder(folder, all), from?.source), gone, from?.gap) };
+    }),
+  );
 }
 
 // A queued, running or stopping record is live state: removing it would hide a run that is still going and leave the

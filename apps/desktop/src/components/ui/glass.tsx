@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { createContext, useContext } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { UpDownIcon } from "@/components/icons";
@@ -64,6 +65,17 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
       ) : word ? undefined : (
         children
       )}
+    </GlassButton>
+  );
+}
+
+export function GlassKitLink({ href, children, classic }: { href: string; children: string; classic: ReactNode }) {
+  const place = useContext(PlaceContext);
+  if (place === "pane") return classic;
+  const bar = place === "bar";
+  return (
+    <GlassButton asChild size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} className={bar ? undefined : SOFT}>
+      <Link href={href}>{children}</Link>
     </GlassButton>
   );
 }

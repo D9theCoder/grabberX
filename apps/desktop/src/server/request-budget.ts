@@ -1,6 +1,6 @@
 import "server-only";
 import { join } from "node:path";
-import { DEFAULT_COOLDOWN_S, freeAt, limitedBy, newBucket, spent, START_BUDGET } from "@/lib/request-budget";
+import { DEFAULT_COOLDOWN_S, freeAt, limitedBy, newBucket, rolled, spent, START_BUDGET } from "@/lib/request-budget";
 import type { Bucket } from "@/lib/request-budget";
 import { countsRequests } from "@grabberx/shared/lib/request-site";
 import { SITES } from "@grabberx/shared/lib/sites";
@@ -94,8 +94,12 @@ export class RequestBudget {
 
   /** When the site may be asked again, or null when it may be asked now. */
   async heldUntil(key: string): Promise<number | null> {
-    const bucket = (await this.load()).get(key);
+    const buckets = await this.load();
     const now = this.now();
+    const saved = buckets.get(key);
+    // A wait noted while the clock was ahead is cut to a day, and that day has to start only once.
+    if (saved && rolled(saved, now) !== saved) await this.change(key, rolled);
+    const bucket = buckets.get(key);
     const at = bucket ? freeAt(bucket, countsRequests(key), now) : 0;
     return at > now ? at : null;
   }

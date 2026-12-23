@@ -177,7 +177,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
     <Screen
       header={
         <Header back={{ label: "History", onPress: back }}>
-          {run ? <TextButton menu accessibilityLabel="Run options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} /> : null}
+          <TextButton menu accessibilityLabel="Run options" disabled={!run} icon={<MoreIcon color={run ? colors.accent : colors.ink3} />} onPress={() => setMenu(true)} />
         </Header>
       }
       floating={<ProblemNotice message={pc.message ?? (run && detail.error ? { text: detail.error, danger: true } : null)} />}

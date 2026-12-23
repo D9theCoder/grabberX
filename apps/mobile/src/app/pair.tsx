@@ -1,11 +1,13 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
+import type { ComponentProps } from "react";
 import { BackHandler, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
 import { looksLikePairingLink } from "../core/api";
 import { useLibrary } from "../state/library-context";
-import { InGroup, PrimaryButton, TextButton } from "../ui/controls";
+import { InGroup, PrimaryButton, TextButton, usePageGlass } from "../ui/controls";
+import { Glass } from "../ui/glass";
 import { useLook } from "../ui/look";
 import { ON_STAGE, STAGE, type, useColors, useShape } from "../ui/theme";
 import { Text, TextInput } from "../ui/text";
@@ -25,7 +27,6 @@ export default function PairScreen() {
 /** Scanning or pasting a pairing code; `onPair` rejects with what to tell the user. */
 export function PairForm({ title, intro, note, onPair }: { title: string; intro: string; note?: string | null; onPair: (link: string) => Promise<void> }) {
   const colors = useColors();
-  const shape = useShape();
   const { glass } = useLook();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
@@ -109,7 +110,7 @@ export function PairForm({ title, intro, note, onPair }: { title: string; intro:
           ) : null}
           <View style={styles.paste}>
             <Text style={[type.small, { color: colors.ink2 }]}>Or paste the pairing link</Text>
-            <TextInput
+            <LinkField
               accessibilityLabel="Pairing link"
               value={link}
               onChangeText={setLink}
@@ -120,7 +121,6 @@ export function PairForm({ title, intro, note, onPair }: { title: string; intro:
               keyboardType="url"
               returnKeyType="go"
               onSubmitEditing={() => void submit(link)}
-              style={[styles.input, { color: colors.ink, backgroundColor: colors.fill, borderRadius: shape.field }]}
             />
             <TextButton label="Pair" disabled={busy || link.trim() === ""} onPress={() => void submit(link)} />
           </View>
@@ -132,6 +132,19 @@ export function PairForm({ title, intro, note, onPair }: { title: string; intro:
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/** Glass on a page of Liquid Glass, as the PC's fields are, else a fill. */
+function LinkField(props: ComponentProps<typeof TextInput>) {
+  const colors = useColors();
+  const shape = useShape();
+  const ground = usePageGlass();
+  if (ground === null) return <TextInput {...props} style={[styles.input, { color: colors.ink, backgroundColor: colors.fill, borderRadius: shape.field }]} />;
+  return (
+    <Glass surface radius={shape.field} ground={ground}>
+      <TextInput {...props} style={[styles.input, { color: colors.ink }]} />
+    </Glass>
   );
 }
 

@@ -13,7 +13,7 @@ import { siteDef } from "@grabberx/shared/lib/sites";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchAccountStates } from "../core/api";
 import type { AccountState } from "../core/api";
-import { isNewAlbum, LIST_SORTS } from "../core/library";
+import { isNewAlbum } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
 import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
@@ -30,12 +30,13 @@ import { Checkbox } from "../ui/checkbox";
 import { PrimaryButton, TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { Glass, GlassRow } from "../ui/glass";
+import { SelectPill } from "../ui/group";
 import { Capsule, LargeTitle } from "../ui/header";
 import { CloseIcon, MoreIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { FilterChip, IconButton } from "../ui/material";
-import { FilterIcon, GlobeIcon, ReloadIcon, SortIcon } from "../ui/menu-icons";
+import { FilterIcon, GlobeIcon, ReloadIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { useHideTabs, useTabSpace } from "../ui/tab-space";
@@ -43,7 +44,6 @@ import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { NewBadge } from "./album-card";
 import { PausedBadge } from "./paused-badge";
-import { LIBRARY_ICONS } from "./menus";
 import { useAccountMenu } from "./account-menu";
 import { Thumb } from "./thumb";
 
@@ -136,7 +136,7 @@ export function AccountList({
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   refreshControl: ReactElement<RefreshControlProps>;
 }) {
-  const { listing, prefs, setSort, access } = useLibrary();
+  const { listing, prefs, access } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const dark = useColorScheme() === "dark";
@@ -151,7 +151,7 @@ export function AccountList({
   const [siteFilter, setSiteFilter] = useState<SiteId | "all">("all");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   // What a menu shows stays while it closes; only `open` changes.
-  const [picking, setPicking] = useState<{ what: "sort" | "status" | "site"; open: boolean } | null>(null);
+  const [picking, setPicking] = useState<{ what: "status" | "site"; open: boolean } | null>(null);
 
   // A run starting or ending changes what the PC says about its account.
   const working = [...runs].map(([folder, status]) => `${folder}:${status}`).join();
@@ -196,7 +196,6 @@ export function AccountList({
   const chosen = useMemo(() => cards.filter((card) => selected.has(card.folder)).map((card) => card.folder), [cards, selected]);
   const allSelected = visible.length > 0 && visible.every((card) => selected.has(card.folder));
   const statusLabel = STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label;
-  const sortLabel = LIST_SORTS.find((sort) => sort.value === prefs.sort)!.label;
 
   // Away from the PC the phone updates accounts itself.
   const here = pc.away && phoneDownloadsAvailable;
@@ -333,51 +332,26 @@ export function AccountList({
   const choosing = chosen.length > 0;
 
   const header = useMemo(() => {
-    const pickFrom = (what: "sort" | "status" | "site") => () => setPicking({ what, open: true });
+    const pickFrom = (what: "status" | "site") => () => setPicking({ what, open: true });
     const heading = <LargeTitle title="Library" subtitle={subtitle} inset={false} />;
     if (cards.length === 0) return <View style={[styles.title, { paddingTop: top }]}>{heading}</View>;
-    const sortTool = (
-      // In Classic it says the order, until a filter's word needs the room.
-      <Tool key="sort" menu icon={SortIcon} label={glass || filters ? undefined : sortLabel} accessibilityLabel={`Sort: ${sortLabel}`} onPress={pickFrom("sort")} />
-    );
-    const filterTools = [
-      <Tool
-        key="status"
-        menu
-        icon={FilterIcon}
-        label={status && !glass ? statusLabel : undefined}
-        on={status}
-        accessibilityLabel={statusSpoken}
-        disabled={!known}
-        onPress={pickFrom("status")}
-      />,
-      showSite ? (
-        <Tool key="site" menu icon={GlobeIcon} label={site && !glass ? siteLabel : undefined} on={site} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} />
-      ) : null,
-    ];
     return (
       <View style={[styles.header, { paddingTop: top }]}>
-        <View style={styles.title}>
-          <View style={styles.fill}>{heading}</View>
-          {/* One quiet body beside the title, which says in words what the filters that are on let through. */}
-          {glass ? (
-            <Capsule flat>
-              {sortTool}
-              {filterTools}
-            </Capsule>
-          ) : null}
-        </View>
+        <View style={styles.title}>{heading}</View>
         {material ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips} contentContainerStyle={styles.chipRow}>
-            <FilterChip label={sortLabel} accessibilityLabel={`Sort: ${sortLabel}`} onPress={pickFrom("sort")} />
             <FilterChip label={status ? statusLabel : "Status"} accessibilityLabel={statusSpoken} on={status} disabled={!known} onPress={pickFrom("status")} />
             {showSite ? <FilterChip label={site ? siteLabel : "Site"} accessibilityLabel={`Site: ${siteLabel}`} on={site} onPress={pickFrom("site")} /> : null}
           </ScrollView>
-        ) : glass ? null : (
+        ) : glass ? (
+          <View style={styles.pickers}>
+            <SelectPill value={statusLabel} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
+            {showSite ? <SelectPill value={siteLabel} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
+          </View>
+        ) : (
           <View style={styles.tools}>
-            {sortTool}
-            <View style={styles.fill} />
-            {filterTools}
+            <Tool menu icon={FilterIcon} label={statusLabel} on={status} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
+            {showSite ? <Tool menu icon={GlobeIcon} label={siteLabel} on={site} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
           </View>
         )}
         {visible.length > 0 ? (
@@ -391,7 +365,7 @@ export function AccountList({
         ) : null}
       </View>
     );
-  }, [subtitle, filters, top, cards.length, sortLabel, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
+  }, [subtitle, top, cards.length, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
 
   const closePicker = () => setPicking((current) => current && { ...current, open: false });
   const pick = afterClosing(closePicker);
@@ -424,14 +398,7 @@ export function AccountList({
       ) : null}
 
       <Menu open={picking?.open ?? false} onClose={closePicker}>
-        {picking?.what === "sort" ? (
-          <>
-            <SheetHeading>Sort accounts</SheetHeading>
-            {LIST_SORTS.map(({ value, label }) => (
-              <SheetRow key={value} label={label} icon={LIBRARY_ICONS[value]} checked={prefs.sort === value} onPress={pick(() => setSort(value))} />
-            ))}
-          </>
-        ) : picking?.what === "status" ? (
+        {picking?.what === "status" ? (
           <>
             <SheetHeading>Status</SheetHeading>
             {STATUS_FILTERS.map(({ value, label }) => (
@@ -454,14 +421,14 @@ export function AccountList({
   );
 }
 
-/** An icon of the list's own tools: in the toolbar's ink on Liquid Glass's capsule, in the accent on a plain page. */
+/** One of Classic's own tools for the list: an icon and what it is set to, in the accent. */
 function Tool({
   icon: Icon,
   disabled,
   ...button
 }: {
   icon: ComponentType<IconProps>;
-  label?: string;
+  label: string;
   accessibilityLabel: string;
   menu?: boolean;
   on?: boolean;
@@ -633,6 +600,7 @@ const styles = StyleSheet.create({
   header: { gap: space.tight, paddingBottom: space.tight },
   title: { flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.small },
   tools: { flexDirection: "row", alignItems: "center" },
+  pickers: { flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.small },
   // To the screen's edges, so a chip scrolls off it and not under a margin.
   chips: { marginHorizontal: -space.small },
   chipRow: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },

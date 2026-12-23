@@ -71,11 +71,6 @@ export async function readPostTimes(mediaRoot: string, folder: string): Promise<
   return (await scanOf(mediaRoot, folder)).postTimes;
 }
 
-/** Distinct sites that have recorded downloads in `<mediaRoot>/<folder>/archive.sqlite3`. */
-export async function readArchiveSites(mediaRoot: string, folder: string): Promise<SiteId[]> {
-  return (await scanOf(mediaRoot, folder)).sites;
-}
-
 /** What the archive says about whose folder it is in. */
 export async function readArchiveEvidence(mediaRoot: string, folder: string): Promise<ArchiveEvidence> {
   const { sites, other } = await scanOf(mediaRoot, folder);

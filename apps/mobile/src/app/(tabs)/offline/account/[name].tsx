@@ -8,7 +8,8 @@ import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
-import { accountView, fileOfTile, FILTERS } from "../../../../core/library";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
+import { accountView, fileOfTile, filesByAccount, FILTERS } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { counted } from "../../../../core/look";
 import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
@@ -24,6 +25,7 @@ import { useOpenViewer } from "../../../../gallery/use-open-viewer";
 import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
+import { useWebsite, WebsiteFilter } from "../../../../gallery/website-filter";
 import { useLibrary } from "../../../../state/library-context";
 import { useSaved } from "../../../../state/use-saved";
 import type { StackNavigation } from "../../../../ui/apple-stack";
@@ -62,11 +64,13 @@ export default function OfflineAccountScreen() {
   const viewer = useOpenViewer();
 
   const grouped = prefs.groupPosts;
-  const view = useMemo(
-    () => (saved ? accountView(saved.listing, name, { filter, sort, grouped }) : null),
-    [saved, name, filter, sort, grouped],
-  );
   const account = useMemo(() => saved?.listing.accounts.find((entry) => entry.folder === name) ?? null, [saved, name]);
+  const { websites, website, setWebsite } = useWebsite(account, saved ? filesByAccount(saved.listing).get(name) : undefined);
+  const singles = account?.websites;
+  const view = useMemo(
+    () => (saved ? accountView(saved.listing, name, { filter, sort, grouped, website }) : null),
+    [saved, name, filter, sort, grouped, website],
+  );
   const favorites = useMemo(() => new Set(account?.favorites), [account]);
 
   const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
@@ -117,25 +121,29 @@ export default function OfflineAccountScreen() {
         renderMonth(row)
       ) : (
         <TileRow>
-          {row.tiles.map(({ tile, index }, column) => (
-            <Tile
-              key={column}
-              tile={tile}
-              file={fileOfTile(view!, tile)!}
-              index={index}
-              size={size}
-              skin={skin}
-              favorite={favorites.has(tile.post.key)}
-              selecting={selecting}
-              selected={selecting && tileIds(tile).every((id) => selected.has(id))}
-              holding={holding === index}
-              onPress={onPressTile}
-              onPressIn={selecting ? undefined : prepareTile}
-            />
-          ))}
+          {row.tiles.map(({ tile, index }, column) => {
+            const file = fileOfTile(view!, tile)!;
+            return (
+              <Tile
+                key={column}
+                tile={tile}
+                file={file}
+                index={index}
+                size={size}
+                skin={skin}
+                favorite={favorites.has(tile.post.key)}
+                website={singles?.[offlineRelPath(file.folder, file.filename)]}
+                selecting={selecting}
+                selected={selecting && tileIds(tile).every((id) => selected.has(id))}
+                holding={holding === index}
+                onPress={onPressTile}
+                onPressIn={selecting ? undefined : prepareTile}
+              />
+            );
+          })}
         </TileRow>
       ),
-    [view, size, skin, favorites, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
+    [view, size, skin, favorites, singles, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
   );
 
   const chosen = selection.chosen();
@@ -154,7 +162,12 @@ export default function OfflineAccountScreen() {
   const header = (
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
-      {totalFiles > 0 ? <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} /> : null}
+      {totalFiles > 0 ? (
+        <>
+          <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+          <WebsiteFilter websites={websites} website={website} onChange={setWebsite} />
+        </>
+      ) : null}
     </View>
   );
 

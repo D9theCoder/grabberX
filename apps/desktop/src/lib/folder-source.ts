@@ -1,7 +1,7 @@
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { siteDef, validateAccount } from "@grabberx/shared/lib/sites";
-import type { AccountSource } from "@grabberx/shared/lib/gallery";
+import type { AccountSource, HistoryGap } from "@grabberx/shared/lib/gallery";
 import type { Run, SiteId } from "@grabberx/shared/lib/spec";
 
 /** "Stop when caught up": gallery-dl stops after this many files the account already has (DESIGN §6). */
@@ -33,6 +33,8 @@ export interface FolderSource {
   source?: AccountSource;
   /** The account isn't on record: it is read off the folder's name. */
   guessed: boolean;
+  /** Posts that runs no longer in the history left out. */
+  gap?: HistoryGap;
 }
 
 /** The named site of a source: a profile's page under "Other URL" still belongs to that site. */

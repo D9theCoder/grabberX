@@ -1,9 +1,8 @@
 import "server-only";
 import { createHash, createPrivateKey, createPublicKey, createSign, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
 import type { KeyObject } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { retryTransient } from "@/server/fs-retry";
+import { readText } from "@/server/fs-retry";
 import { gatherHome, writeAtomic } from "@/server/store";
 
 // ASN.1 DER primitives for X.509 v3 certificate generation (RFC 5280) signed with ECDSA P-256 + SHA-256.
@@ -270,7 +269,7 @@ interface StoredCa {
 /** The saved CA while it is a CA of this version, matches its key and has more than a month left. */
 async function savedCa(file: string): Promise<StoredCa | null> {
   // A file that is there but can't be opened throws: a new root would turn away every paired phone.
-  const text = await retryTransient(() => readFile(file, "utf8")).catch((error: NodeJS.ErrnoException) => {
+  const text = await readText(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });

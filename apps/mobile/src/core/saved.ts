@@ -1,50 +1,15 @@
 /** What this phone can open by itself, for the Offline tab. */
-import { postKeyOf } from "@grabberx/shared/lib/gallery";
-import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
-import type { Favorites } from "./favorites";
-import { filesByAccount, galleryItem } from "./library";
 import type { Listing } from "./listing";
 import type { CachedCopy } from "./smooth-copies";
-
-/** In the shape of the favorites, so `favoritesView` filters, sorts and arranges it. */
-export interface Saved extends Favorites {
-  files: number;
-  bytes: number;
-}
 
 /** A filtered library holding only files saved on this phone, for the Gallery-style Offline tab. */
 export interface SavedLibrary {
   listing: Listing;
   bytes: number;
   smoothed: number;
-}
-
-/** Every file `bytesOf` finds on this phone; it answers the size taken here, or null for a file that isn't. */
-export function savedOf(listing: Listing, bytesOf: (file: OfflineIndexFile) => number | null): Saved {
-  const source = new Map<string, OfflineIndexFile>();
-  const accounts: Saved["accounts"] = [];
-  const sites = new Map(listing.accounts.map(({ folder, site }) => [folder, site]));
-  let bytes = 0;
-  for (const [account, files] of filesByAccount(listing)) {
-    const site = sites.get(account);
-    const items: GalleryItem[] = [];
-    const posts = new Set<string>();
-    for (const file of files) {
-      const size = bytesOf(file);
-      if (size === null) continue;
-      const item = galleryItem(file);
-      bytes += size;
-      source.set(file.id, file);
-      posts.add(postKeyOf(item, site));
-      items.push(item);
-    }
-    if (items.length > 0) accounts.push({ account, site, items, posts: posts.size });
-  }
-  accounts.sort((a, b) => compareNames(a.account, b.account));
-  return { accounts, posts: accounts.reduce((sum, account) => sum + account.posts, 0), source, files: source.size, bytes };
 }
 
 /**
@@ -84,6 +49,7 @@ export function savedListingOf(
       videoCount: 0,
       totalBytes: 0,
       favorites: meta?.favorites,
+      websites: meta?.websites,
     };
     account.imageCount += file.kind === "image" ? 1 : 0;
     account.videoCount += file.kind === "video" ? 1 : 0;

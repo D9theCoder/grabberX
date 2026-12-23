@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { INTERPOLATION_TARGETS, MAX_SPEED_FPS, withAlgorithm } from "./interpolation";
 import type { AlgorithmChoice, InterpolationSettings, InterpolationTarget } from "./interpolation";
-import type { SmoothItem } from "./smooth-cache";
 
 /** Smooth motion made on the PC for a phone: what the phone asks for, and what the PC answers. */
 
@@ -15,6 +14,11 @@ export const DEFAULT_PHONE_SPEED_LIMIT: PhoneSpeedLimit = 480;
 /** What a phone app from before the setting was given, and still is. */
 const UNSAID_SPEED_LIMIT = 240;
 
+const METHODS = ["search", "nvof", "lsfg"] as const satisfies readonly AlgorithmChoice[];
+/** A phone app from before RIFE and EMA-VFI went still asks for them, and gets the block search. */
+const GONE_METHODS = ["rife", "ema"] as const;
+const isGone = (method: string): method is (typeof GONE_METHODS)[number] => (GONE_METHODS as readonly string[]).includes(method);
+
 /**
  * As it travels, in the address or in a small JSON body, so every value is text. The algorithm, the frame rate and
  * speed matching are the phone's; everything else is the PC's own Motion settings.
@@ -22,7 +26,7 @@ const UNSAID_SPEED_LIMIT = 240;
 export const phoneSmoothSchema = z.object({
   account: z.string().min(1).max(64),
   path: z.string().min(1).max(1024),
-  method: z.enum(["search", "nvof", "lsfg", "rife", "ema"] satisfies AlgorithmChoice[]),
+  method: z.enum([...METHODS, ...GONE_METHODS]).transform((method): AlgorithmChoice => (isGone(method) ? "search" : method)),
   target: z.enum(INTERPOLATION_TARGETS),
   match: z.enum(["0", "1"]),
   screen: z.string().regex(/^\d{1,4}$/),
@@ -40,8 +44,8 @@ export type PhoneSmoothInfo =
       duration: number;
       /** The saved copy's id, when there is one. */
       saved: string | null;
-      /** For RIFE and EMA-VFI, which process a whole video before it plays. Null when it can be streamed. */
-      ai: { ready: boolean; item: SmoothItem | null } | null;
+      /** Older phone apps read this: null says the video can be streamed, as every one can now. */
+      ai?: null;
     };
 
 export function phoneSmoothSettings(saved: InterpolationSettings, ask: PhoneSmoothAsk): InterpolationSettings {
@@ -58,10 +62,7 @@ export function phoneTarget(target: InterpolationTarget, screenFps: number): Int
   return target !== "x2" && target !== "screen" && Number(target) > screenFps ? "screen" : target;
 }
 
-/**
- * The speed the PC is asked to make frames for. RIFE and EMA-VFI make one video, at the rate for 1×, and it is played
- * at any speed, so for them a change of speed asks for nothing new.
- */
-export function phoneSmoothSpeed(method: AlgorithmChoice, matchSpeed: boolean, speed: number): number {
-  return matchSpeed && (method === "search" || method === "nvof" || method === "lsfg") ? speed : 1;
+/** The speed the PC is asked to make frames for. */
+export function phoneSmoothSpeed(matchSpeed: boolean, speed: number): number {
+  return matchSpeed ? speed : 1;
 }

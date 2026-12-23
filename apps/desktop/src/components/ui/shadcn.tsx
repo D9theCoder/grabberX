@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Button as BaseButton } from "@/components/shadcn/button";
+import { Button as BaseButton, buttonVariants } from "@/components/shadcn/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/shadcn/alert-dialog";
+import { cn as merge } from "@/components/shadcn/cn";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/shadcn/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/shadcn/dialog";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldTitle } from "@/components/shadcn/field";
@@ -74,6 +76,14 @@ export function ShadcnButton({ variant = "secondary", size = "md", loading = fal
         content
       )}
     </BaseButton>
+  );
+}
+
+export function ShadcnLink({ href, children }: { href: string; children: string }) {
+  return (
+    <Link href={href} data-slot="button" className={merge(buttonVariants({ variant: VARIANTS.secondary }))}>
+      {children}
+    </Link>
   );
 }
 

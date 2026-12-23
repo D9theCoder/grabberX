@@ -11,9 +11,11 @@ import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { SelectIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
 import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, ThumbSize } from "@grabberx/shared/lib/gallery";
+import type { SingleInfo } from "@grabberx/shared/lib/singles";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 
 export interface GalleryProps {
@@ -32,18 +34,25 @@ export interface GalleryProps {
   grouped?: boolean;
   /** Its folder just went to the Recycle Bin with its last file. */
   removed?: boolean;
+  /** In Singles: the title and website of each file, by its path. */
+  singles?: Record<string, SingleInfo>;
 }
 
 const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
-export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false }: GalleryProps) {
+export function Gallery({ account, site, items: all, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false, singles }: GalleryProps) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize, stepSize] = useThumbSize();
   const [viewing, setViewing] = useState(false);
   const [seenHere, setSeenHere] = useState(0);
   const [seenProblem, setSeenProblem] = useState("");
+  const [from, setFrom] = useState("");
+  const websites = useMemo(() => [...new Set(all.flatMap((item) => singles?.[item.path]?.site || []))].sort(), [all, singles]);
+  // Its last file may have been deleted while its site was chosen.
+  const website = websites.includes(from) ? from : "";
+  const items = useMemo(() => (website ? all.filter((item) => singles?.[item.path]?.site === website) : all), [all, singles, website]);
 
   const favoriteBase = useMemo(
     () => new Set(marks.favorites.map((key) => fileIdOf(account, key))),
@@ -112,7 +121,8 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
       />
     ) : null}
     <MediaGrid
-      viewKey={`${filter}:${sort}`}
+      viewKey={`${filter}:${sort}:${website}`}
+      captions={singles}
       sections={sections}
       dimensions={dimensions}
       durations={durations}
@@ -157,6 +167,9 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             ]}
           />
           <div className="flex flex-wrap items-center gap-3">
+            {websites.length > 1 ? (
+              <Select label="Website" value={website} onChange={setFrom} options={[{ value: "", label: "All websites" }, ...websites.map((value) => ({ value, label: value }))]} />
+            ) : null}
             <Segmented
               label="Sort by"
               size="sm"

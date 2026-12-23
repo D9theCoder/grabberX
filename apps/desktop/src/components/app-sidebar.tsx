@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, SunIcon } from "@/components/icons";
+import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, StarIcon, SunIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { TaskBubble } from "@/components/task-bubble";
 import { UpdatesMenu } from "@/components/updates-menu";
@@ -29,6 +29,7 @@ const RELEASES_URL = "https://github.com/D9theCoder/grabberX/releases/latest";
 const LINKS = [
   { href: "/", label: "Download", Icon: DownloadCircleIcon },
   { href: "/library", label: "Library", Icon: PhotosIcon },
+  { href: "/favorites", label: "Favorites", Icon: StarIcon },
   { href: "/history", label: "History", Icon: ClockIcon },
   { href: "/settings", label: "Settings", Icon: SlidersIcon },
 ] as const;
@@ -102,7 +103,7 @@ export function AppSidebar() {
             )}
           >
             <Icon className="size-4.25 flex-none text-link" />
-            {/* The names are dropped in a very narrow window, where four icons are all that fit. */}
+            {/* The names are dropped in a very narrow window, where the icons are all that fit. */}
             <span data-text={label} className="reserve-bold max-[480px]:sr-only">
               {label}
             </span>

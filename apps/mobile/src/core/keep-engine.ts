@@ -109,6 +109,8 @@ export const MISSING_GRACE_MS = 7 * 24 * 60 * MINUTE;
 const named = (key: string, quality: OfflineQuality) => (quality === "original" ? key : `${key}.${quality}`);
 const HELD = /^([0-9a-f]{16})\.(\d+)(?:\.(high|balanced|compact))?$/;
 const KEY_LENGTH = 16;
+/** What a half-saved file is part of, without the size that a smaller copy's name also has. */
+const partOf = (name: string) => name.slice(0, -PART_SUFFIX.length).replace(/\.\d+(?=\.|$)/, "");
 
 interface Held {
   name: string;
@@ -157,6 +159,7 @@ export class KeepEngine {
    */
   private readonly reasons = new Map<string, KeepReason>();
   private wanted: KeepWanted[] = [];
+  private wantedKeys = new Set<string>();
   /** Nothing is dropped before the library has said what is wanted; starting before then would wipe what was kept. */
   private wantedReady = false;
   private workers = 3;
@@ -169,6 +172,11 @@ export class KeepEngine {
   private poked = false;
   private readonly cooling = new Map<string, { until: number; tries: number; preparing?: { since: number; waits: boolean } }>();
   private readonly fetching = new Set<string>();
+  /**
+   * The half-saved smaller copies, by key and quality. The PC may have made one again since, and the rest of the new one
+   * doesn't fit the start of the old one, so its size is in its name and another size starts over.
+   */
+  private readonly halves = new Map<string, string>();
   /** The room the files on their way still need, each counted whole until it is here. */
   private reserved = 0;
   /** Half-saved files no longer wanted are looked for after the wanted list changes, not every round. */
@@ -243,15 +251,22 @@ export class KeepEngine {
    */
   setWanted(wanted: KeepWanted[], released: Iterable<string> = []): void {
     const keys = new Set<string>();
+    let back = false;
     for (const { file, reason } of wanted) {
       const key = fileKey(file);
       keys.add(key);
       this.released.delete(key);
       this.reasons.set(key, reason);
+      if (this.missingSince.delete(key)) back = true;
     }
-    for (const key of [...this.reasons.keys()]) if (!keys.has(key) && !this.held.has(key)) this.reasons.delete(key);
+    // Noted now and not in the next round, or an app closed in between would count its time from before.
+    if (back) this.saveNotes();
+    // One on its way is held in a moment, and is then cleared with its own kind.
+    const coming = new Set([...this.fetching].map((part) => part.slice(0, KEY_LENGTH)));
+    for (const key of [...this.reasons.keys()]) if (!keys.has(key) && !this.held.has(key) && !coming.has(key)) this.reasons.delete(key);
     for (const key of released) this.released.add(key);
     this.wanted = wanted;
+    this.wantedKeys = keys;
     this.wantedReady = true;
     this.tidyParts = true;
     this.wake();
@@ -352,16 +367,15 @@ export class KeepEngine {
         const key = fileKey(file);
         if (!stays.has(key)) this.released.add(key);
       }
-      this.wanted = this.wanted.filter(({ file }) => stays.has(fileKey(file)));
+      this.keepWanting(({ file }) => stays.has(fileKey(file)));
     }
     const { store } = this.options;
-    const wanted = new Set(this.wanted.map(({ file }) => fileKey(file)));
     for (const [key, held] of [...this.held]) {
       if (stays.has(key)) continue;
       store.remove(held.name);
       this.held.delete(key);
       this.missingSince.delete(key);
-      if (!wanted.has(key)) this.reasons.delete(key);
+      if (!this.wantedKeys.has(key)) this.reasons.delete(key);
     }
     for (const [key, spare] of [...this.spare]) {
       if (stays.has(key)) continue;
@@ -381,15 +395,14 @@ export class KeepEngine {
    * moment later. A file wanted for another reason as well is wanted for that one, so it stays.
    */
   forget(reason: KeepReason): void {
-    const wanted = new Set(this.wanted.map(({ file }) => fileKey(file)));
     let changed = false;
     for (const [key, why] of this.reasons) {
-      if (why !== reason || (!wanted.has(key) && !this.held.has(key))) continue;
+      if (why !== reason || (!this.wantedKeys.has(key) && !this.held.has(key))) continue;
       this.released.add(key);
       changed = true;
     }
     if (!changed) return;
-    this.wanted = this.wanted.filter((item) => item.reason !== reason);
+    this.keepWanting((item) => item.reason !== reason);
     this.tidyParts = true;
     this.wake();
     this.emit();
@@ -401,6 +414,11 @@ export class KeepEngine {
   };
 
   snapshot = (): KeepSnapshot => this.snapshotValue;
+
+  private keepWanting(stays: (item: KeepWanted) => boolean): void {
+    this.wanted = this.wanted.filter(stays);
+    this.wantedKeys = new Set(this.wanted.map(({ file }) => fileKey(file)));
+  }
 
   private wake(): void {
     this.poked = true;
@@ -513,10 +531,7 @@ export class KeepEngine {
     let soonest: number | null = null;
     let notesChanged = false;
     for (const [key, held] of this.options.onlyAdds ? [] : [...this.held]) {
-      if (keys.has(key)) {
-        if (this.missingSince.delete(key)) notesChanged = true;
-        continue;
-      }
+      if (keys.has(key)) continue;
       if (!this.released.has(key)) {
         let since = this.missingSince.get(key);
         if (since === undefined || since > now) {
@@ -544,9 +559,13 @@ export class KeepEngine {
     if (notesChanged) this.saveNotes();
     if (this.tidyParts && !this.options.onlyAdds) {
       this.tidyParts = false;
-      const parts = new Set([...keys].map(([key, { quality }]) => named(key, quality)));
+      const parts = new Set([...keys].filter(([key, { quality }]) => this.held.get(key)?.quality !== quality).map(([key, { quality }]) => named(key, quality)));
+      this.halves.clear();
       for (const name of store.list()) {
-        if (name.endsWith(PART_SUFFIX) && !parts.has(name.slice(0, -PART_SUFFIX.length)) && !this.fetching.has(name)) store.remove(name);
+        if (!name.endsWith(PART_SUFFIX)) continue;
+        const id = partOf(name);
+        if (parts.has(id) && !this.halves.has(id)) this.halves.set(id, name);
+        else if (!this.fetching.has(name)) store.remove(name);
       }
     }
 
@@ -637,9 +656,15 @@ export class KeepEngine {
   private async save(item: Todo, signal: AbortSignal): Promise<void> {
     const { key, file, quality, source } = item;
     const { store } = this.options;
+    // The list can change while a round goes on, which may hold hundreds of files, and while the PC is asked about one.
+    if (!this.wantedKeys.has(key)) return;
     const expected = source.kind === "copy" ? await this.sizeOfCopy(item, source.uri, signal) : file.size;
-    if (expected === null) return;
-    const part = `${named(key, quality)}${PART_SUFFIX}`;
+    if (expected === null || !this.wantedKeys.has(key)) return;
+    const id = named(key, quality);
+    const part = `${source.kind === "copy" ? named(`${key}.${expected}`, quality) : id}${PART_SUFFIX}`;
+    const half = this.halves.get(id);
+    if (half && half !== part) store.remove(half);
+    this.halves.set(id, part);
     const needs = Math.max(0, expected - store.size(part));
     if (store.freeBytes() < needs + this.reserved + SPARE_BYTES) {
       // The room may only be spoken for by the others on their way, so this one is looked at again after them.
@@ -677,6 +702,7 @@ export class KeepEngine {
     const name = named(`${key}.${size}`, quality);
     const before = this.held.get(key);
     store.rename(part, name);
+    this.halves.delete(id);
     this.held.set(key, { name, bytes: size, quality });
     if (before && before.name !== name) store.remove(before.name);
     this.cooling.delete(key);

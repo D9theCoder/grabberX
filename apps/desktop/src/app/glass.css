@@ -192,6 +192,10 @@
     padding: 12px 12px 8px;
     border: 0;
   }
+  /* The film strip has this margin under it. With one file there is none, and the picture or its bar lay on the window's edge. */
+  & [data-viewer-part="stage"]:last-child {
+    padding-bottom: 16px;
+  }
   & [data-viewer-part="strip"] {
     margin: 8px 12px 12px;
     overflow: hidden;

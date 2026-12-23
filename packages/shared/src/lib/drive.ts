@@ -47,8 +47,6 @@ export const driveSettingsSchema = z.object({
 
 export type DriveSettings = z.infer<typeof driveSettingsSchema>;
 
-export const DEFAULT_DRIVE_SETTINGS: DriveSettings = driveSettingsSchema.parse({});
-
 export const driveSettingsPatchSchema = z.object({
   enabled: z.boolean().optional(),
   accounts: accounts.optional(),

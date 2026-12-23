@@ -1,3 +1,4 @@
+import { useNavigation } from "expo-router";
 import { Children, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -6,19 +7,34 @@ import { MenuAnchor, useAnchorBody } from "./anchor";
 import { InToolbar, TextButton, usePageGlass } from "./controls";
 import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "./detached";
 import { Glass, GlassRow } from "./glass";
-import { ArrowBackIcon, BackIcon, CloseIcon } from "./icons";
+import { openSettings } from "./go";
+import { ArrowBackIcon, BackIcon, CloseIcon, SettingsIcon } from "./icons";
 import { useLook } from "./look";
 import { IconButton } from "./material";
 import { bars, space, TOUCH, type, useColors } from "./theme";
 import { Text } from "./text";
 
-/** The row at the top of every screen: a way back on the left, buttons on the right. */
+/**
+ * A screen's buttons with the one for Settings among them: before the menu of what is used less, which stays at the end.
+ */
+function useActions(children: ReactNode, settings: boolean, deeper: boolean): ReactElement[] {
+  const colors = useColors();
+  const navigation = useNavigation();
+  const actions = Children.toArray(children).filter(isValidElement);
+  if (!settings) return actions;
+  const gear = <TextButton key="settings" accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={() => openSettings(navigation, deeper)} />;
+  const last = actions.at(-1) as ReactElement<{ menu?: boolean }> | undefined;
+  return last?.props.menu ? [...actions.slice(0, -1), gear, last] : [...actions, gear];
+}
+
+/** The row at the top of every screen: a way back on the left, buttons and the way to Settings on the right. */
 export function Header({
   back,
   title,
   start,
   middle,
   quiet,
+  settings = true,
   children,
 }: {
   back?: { label: string; onPress: () => void };
@@ -30,13 +46,16 @@ export function Header({
   middle?: ReactNode;
   /** Leaves out "Detached" and "Offline", on a screen that says so itself. */
   quiet?: boolean;
+  /** Off on the screens of Settings itself. */
+  settings?: boolean;
   children?: ReactNode;
 }) {
   const colors = useColors();
   const { glass, material } = useLook();
+  const actions = useActions(children, settings, back !== undefined);
   const connection = useConnectionLabel();
   const label = quiet ? null : connection;
-  if (material) return <TopAppBar back={back} title={title} start={start} label={label}>{children}</TopAppBar>;
+  if (material) return <TopAppBar back={back} title={title} start={start} label={label}>{actions}</TopAppBar>;
   const name = title ? (
     <Text accessibilityRole="header" numberOfLines={1} style={[type.body, styles.name, { color: colors.ink }]}>
       {title}
@@ -62,7 +81,7 @@ export function Header({
             </View>
           ) : null}
           {/* With nothing on the right, the name still needs the back button's width there to stay in the middle. */}
-          {name && !children ? <View style={styles.balance} /> : <ToolbarButtons>{children}</ToolbarButtons>}
+          {name && actions.length === 0 ? <View style={styles.balance} /> : <ToolbarButtons>{actions}</ToolbarButtons>}
         </View>
       </GlassRow>
     );
@@ -82,7 +101,7 @@ export function Header({
           <ConnectionLabel label={label} />
         </View>
       ) : null}
-      <View style={styles.end}>{children}</View>
+      <View style={styles.end}>{actions}</View>
     </View>
   );
 }
@@ -246,7 +265,7 @@ const styles = StyleSheet.create({
   under: { position: "absolute", bottom: 0 },
   buttons: { flexDirection: "row", gap: space.small },
   // The gap a chevron needs is in its own drawing.
-  back: { gap: 2 },
+  back: { gap: 2, flexShrink: 1 },
   capsule: { flexDirection: "row", height: TOUCH, borderRadius: TOUCH / 2 },
   side: { width: 110, alignItems: "flex-start" },
   sideEnd: { alignItems: "flex-end" },

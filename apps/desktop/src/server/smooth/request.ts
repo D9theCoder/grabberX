@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { engineOptions, isLiveEngine, lsfgQuality } from "@grabberx/shared/lib/interpolation";
+import { engineOptions, lsfgQuality } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { madeWith } from "@grabberx/shared/lib/smooth-cache";
 import { etagOf, MediaPathError, mimeTypeOf, statMediaFile } from "@/server/media";
@@ -16,8 +16,6 @@ import { findFfmpeg } from "@/server/video-poster";
 function baseOf(account: string, path: string, version: string, plan: SmoothPlan, settings: InterpolationSettings): string {
   let engine: unknown[];
   if (settings.engine === "lsfg") engine = [dllStamp(settings.lsfgDll), lsfgQuality(settings)];
-  else if (settings.engine === "rife") engine = [settings.rifeModel, settings.rifeHalfMotion, settings.cut];
-  else if (settings.engine === "ema") engine = [settings.emaModel, settings.emaTwice, settings.cut];
   else {
     const options = engineOptions(settings, plan.source.num / plan.source.den, plan.output.num / plan.output.den);
     const { rate: _rate, ...smooth } = JSON.parse(options.smooth) as Record<string, unknown>;
@@ -59,8 +57,7 @@ export async function describeSmooth(account: string, path: string, screenFps: n
     if (needsLibs && dll === null) return { kind: "error", error: LSFG_MISSING, status: 501 };
     settings = { ...settings, lsfgDll: dll ?? "" };
   }
-  // An AI engine's video is made once, at the rate for 1×, and played at any speed.
-  const followsSpeed = isLiveEngine(settings.engine) && settings.matchSpeed;
+  const followsSpeed = settings.matchSpeed;
   const ready = await prepareSmooth(ffmpeg, file.full, settings, screenFps, followsSpeed ? speed : 1, asker?.maxFps);
   if (!ready) return { kind: "unneeded", settings, followsSpeed };
   const { plan, codec } = ready;

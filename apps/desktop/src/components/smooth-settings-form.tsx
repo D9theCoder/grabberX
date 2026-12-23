@@ -4,35 +4,27 @@ import { useEffect, useRef, useState } from "react";
 import {
   deleteSmoothCopyAction,
   lsfgStatusAction,
-  removeAiAction,
   saveSmoothCacheAction,
   saveSmoothSettingsAction,
-  setUpAiAction,
-  stopAiSetupAction,
   stopSmoothJobAction,
 } from "@/app/settings/smooth-actions";
 import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { SmoothVideos } from "@/components/smooth-videos";
 import { useSmoothLibrary } from "@/components/use-smooth-library";
-import { Alert } from "@/components/ui/alert";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { screenRate, watchScreenRate } from "@/components/screen-rate";
-import { formatBytes } from "@grabberx/shared/lib/format";
 import {
   ALGORITHMS,
   DEFAULT_INTERPOLATION,
   effectiveValues,
-  EMA_MODEL_LABELS,
-  EMA_MODELS,
   ENGINE_LABELS,
   ENGINES,
   INTERPOLATION_PRESETS,
   INTERPOLATION_TARGETS,
-  isLiveEngine,
   LSFG_FLOW_SCALES,
   lsfgQuality,
   MOTION_SOURCE_LABELS,
@@ -41,14 +33,11 @@ import {
   OPTION_GROUPS,
   PRESET_LABELS,
   PRESET_VALUES,
-  RIFE_MODEL_LABELS,
-  RIFE_MODELS,
   SIZE_LIMIT_LABELS,
   SIZE_LIMITS,
   TARGET_LABELS,
 } from "@grabberx/shared/lib/interpolation";
 import type {
-  EmaModel,
   Engine,
   InterpolationPreset,
   InterpolationSettings,
@@ -56,11 +45,10 @@ import type {
   MotionSource,
   OptionField,
   OptionValue,
-  RifeModel,
   SizeLimit,
 } from "@grabberx/shared/lib/interpolation";
 import { SMOOTH_LISTED, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
-import type { AiStatus, LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import type { LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 
 const NVOF_GROUP = "NVIDIA Optical Flow";
@@ -75,8 +63,6 @@ const EXTRA_FIELDS = [
 const ENGINE_HINTS: Record<Engine, string> = {
   svpflow: "Smooths a video while it plays.",
   lsfg: "The frame generator from your own copy of Lossless Scaling. Smooths a video while it plays.",
-  rife: "A neural network, better at bodies, hair and liquid. A video is processed before it plays smoothly.",
-  ema: "A heavier neural network, much slower than RIFE. A video is processed before it plays smoothly.",
 };
 
 const CACHE_DEFAULTS = smoothCacheSchema.parse({});
@@ -91,7 +77,6 @@ const numberField = (id: string, label: string, hint: string, min: number, max: 
   max,
   step,
 });
-const CUT_FIELD = numberField("cut", "Scene cut threshold", "How different two frames must be to count as a cut, from 0 to 1. Nothing is drawn across a cut. 0 is off.", 0, 1, 0.01);
 const DAYS_FIELD = numberField("days", "Delete after, days", "Counted from when you last watched it. 0 keeps videos until the space is needed.", 0, 3650, 1);
 
 function choiceText(field: OptionField, value: OptionValue): string {
@@ -135,14 +120,6 @@ function NumberOption({ field, value, preset, saved, onChange }: { field: Option
   );
 }
 
-function engineText(status: AiStatus | null): string {
-  if (!status) return "Checking…";
-  if (status.state === "absent") return "RIFE and EMA-VFI run on PyTorch with TensorRT. About 4 GB to download and 5 GB on disk.";
-  if (status.state === "ready") return `Ready, ${formatBytes(status.bytes)} in ${status.folder}`;
-  if (status.state === "installing") return `${status.note}${status.bytes > 0 ? `, ${formatBytes(status.bytes)} so far` : ""}`;
-  return status.note ?? "";
-}
-
 function isObject(text: string): boolean {
   try {
     const value: unknown = JSON.parse(text);
@@ -158,19 +135,15 @@ export function SmoothSettingsForm({
   initialLsfg,
   initialCache,
   initialLibrary,
-  aiInstalled,
 }: {
   initial: InterpolationSettings;
   available: boolean;
   initialLsfg: LsfgStatus;
   initialCache: SmoothCacheSettings;
   initialLibrary: SmoothLibrary;
-  /** Known before the page shows, so the AI engine's box has its place from the start. */
-  aiInstalled: boolean;
 }) {
   const [settings, setSettings] = useState(initial);
   const [cache, setCache] = useState(initialCache);
-  const [removing, setRemoving] = useState(false);
   const [saved, setSaved] = useSavedFlash<string>();
   const [failed, setFailed] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -180,7 +153,7 @@ export function SmoothSettingsForm({
   const [rate, setRate] = useState<number | null>(null);
   const [lsfg, setLsfg] = useState(initialLsfg);
   const root = useRef<HTMLDivElement>(null);
-  const { library, ai, reload } = useSmoothLibrary(initialLibrary, root);
+  const { library, reload } = useSmoothLibrary(initialLibrary, root);
   useEffect(() => {
     void screenRate().then(setRate);
     return watchScreenRate(setRate);
@@ -250,12 +223,8 @@ export function SmoothSettingsForm({
   const algorithm = Number(effective["smooth.algo"] ?? 13);
   const groups = OPTION_GROUPS.filter((group) => (nvof ? !SEARCH_GROUPS.has(group) : group !== NVOF_GROUP));
   const searching = settings.engine === "svpflow";
-  const live = isLiveEngine(settings.engine);
   const quality = lsfgQuality(settings);
   const unavailable = searching && !available ? "Smooth motion isn't part of this build." : settings.engine === "lsfg" && !lsfg.built ? "LSFG isn't part of this build." : null;
-  const showAi = !live || aiInstalled || (ai !== null && (ai.state === "ready" || ai.state === "installing" || ai.state === "failed"));
-  const aiAction = ai?.state === "absent" ? "Download" : ai?.state === "installing" ? "Stop" : ai?.state === "ready" ? "Remove" : ai?.state === "failed" ? "Try again" : null;
-
   function option(field: OptionField) {
     const value = settings.values[field.id];
     const fallback = preset.values[field.id];
@@ -280,19 +249,13 @@ export function SmoothSettingsForm({
 
   /** An on/off setting of this form; `checked` differs from the stored value where a preset fills it in. */
   const toggle = (
-    key: "matchSpeed" | "halfSearch" | "lsfgPerformance" | "rifeHalfMotion" | "emaTwice" | "tensorrt",
+    key: "matchSpeed" | "halfSearch" | "lsfgPerformance",
     label: string,
     hint: string,
     checked: boolean,
   ) => <SwitchRow label={label} hint={hint} saved={saved === key} checked={checked} onChange={(on) => patch(key, { [key]: on })} />;
 
   const matchSpeed = toggle("matchSpeed", "Match playback speed", "Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth.", settings.matchSpeed);
-
-  const modelRow = <T extends string>(key: "rifeModel" | "emaModel", value: T, values: readonly T[], labels: Record<T, string>) => (
-    <Row label="Model" saved={saved === key}>
-      <Select<T> label="Model" value={value} options={named(values, labels)} onChange={(next) => patch(key, { [key]: next })} />
-    </Row>
-  );
 
   return (
     <div ref={root} className="flex flex-col gap-5">
@@ -301,11 +264,7 @@ export function SmoothSettingsForm({
       <Group>
         <Row
           label="Engine"
-          info={
-            live
-              ? "Turn smooth motion on from a video's controls. A change here applies the next time a video starts."
-              : "Turn smooth motion on from a video's controls to process it. A change here applies to videos processed after it."
-          }
+          info="Turn smooth motion on from a video's controls. A change here applies the next time a video starts."
           hint={ENGINE_HINTS[settings.engine]}
           saved={saved === "engine"}
         >
@@ -328,8 +287,6 @@ export function SmoothSettingsForm({
             />
           </Row>
         ) : null}
-        {settings.engine === "rife" ? modelRow<RifeModel>("rifeModel", settings.rifeModel, RIFE_MODELS, RIFE_MODEL_LABELS) : null}
-        {settings.engine === "ema" ? modelRow<EmaModel>("emaModel", settings.emaModel, EMA_MODELS, EMA_MODEL_LABELS) : null}
         <Row
           label="Frame rate"
           hint={
@@ -348,7 +305,7 @@ export function SmoothSettingsForm({
         </Row>
         <Row
           label="Picture size"
-          hint={live ? "A bigger video is scaled down first. 4K is too much to smooth while it plays." : "A bigger video is scaled down first, which saves time and graphics memory."}
+          hint="A bigger video is scaled down first. 4K is too much to smooth while it plays."
           saved={saved === "size"}
         >
           <Select
@@ -379,7 +336,7 @@ export function SmoothSettingsForm({
             </Row>
             {nvof ? null : toggle("halfSearch", "Half-size motion search", "Faster, a little less exact.", settings.halfSearch ?? preset.halfSearch)}
           </>
-        ) : settings.engine === "lsfg" ? (
+        ) : (
           <>
             {matchSpeed}
             <Row label="Motion detail" hint="How much of the picture motion is measured on. Lower is faster." saved={saved === "lsfgFlowScale"}>
@@ -404,40 +361,8 @@ export function SmoothSettingsForm({
               }}
             />
           </>
-        ) : (
-          <>
-            {settings.engine === "rife"
-              ? toggle("rifeHalfMotion", "Half-size motion", "Faster, and better at very large movement.", settings.rifeHalfMotion)
-              : toggle("emaTwice", "Two passes", "Also reads each pair of frames turned upside down and averages the two. Twice the time.", settings.emaTwice)}
-            <NumberOption
-              field={CUT_FIELD}
-              value={settings.cut}
-              preset={DEFAULT_INTERPOLATION.cut}
-              saved={saved === "cut"}
-              onChange={(cut) => patch("cut", { cut: cut ?? DEFAULT_INTERPOLATION.cut })}
-            />
-            {toggle("tensorrt", "TensorRT", "NVIDIA's compiler, about twice as fast. It builds once for each video size, which takes a few minutes.", settings.tensorrt)}
-          </>
         )}
       </Group>
-
-      {showAi ? (
-        <Group title="AI engine">
-          <Row label="PyTorch and models" hint={engineText(ai)} hintTone={ai?.state === "failed" ? "danger" : "default"}>
-            {aiAction ? (
-              <Button
-                variant={ai?.state === "absent" ? "primary" : "secondary"}
-                onClick={() => {
-                  if (ai?.state === "ready") setRemoving(true);
-                  else void act(ai?.state === "installing" ? stopAiSetupAction : setUpAiAction);
-                }}
-              >
-                <SwapLabel others={["Download", "Stop", "Remove", "Try again"]}>{aiAction}</SwapLabel>
-              </Button>
-            ) : null}
-          </Row>
-        </Group>
-      ) : null}
 
       <SmoothVideos
         library={library}
@@ -449,7 +374,7 @@ export function SmoothSettingsForm({
       <Group title="Keeping processed videos">
         <SwitchRow
           label="Keep videos smoothed while playing"
-          hint="open-svpflow and LSFG: they play at once the next time. RIFE and EMA-VFI videos are always kept."
+          hint="They play at once the next time."
           saved={saved === "keep"}
           checked={cache.keep}
           onChange={(keep) => saveCache("keep", keep)}
@@ -518,18 +443,6 @@ export function SmoothSettingsForm({
         </>
       ) : null}
 
-      <Alert
-        open={removing}
-        title="Remove the AI engine?"
-        confirmLabel="Remove"
-        onCancel={() => setRemoving(false)}
-        onConfirm={() => {
-          setRemoving(false);
-          void act(removeAiAction);
-        }}
-      >
-        This frees {formatBytes(ai?.bytes ?? 0)}. RIFE and EMA-VFI stop working until you download it again.
-      </Alert>
     </div>
   );
 }

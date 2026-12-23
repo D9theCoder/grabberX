@@ -34,11 +34,11 @@ import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
 import { TextButton } from "../../../ui/controls";
-import { mayOpen, openScreen } from "../../../ui/go";
+import { mayOpen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
-import { GridIcon, ListIcon, MoreIcon, SettingsIcon } from "../../../ui/icons";
+import { GridIcon, ListIcon, MoreIcon } from "../../../ui/icons";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { tick } from "../../../ui/menu-finger";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
@@ -97,7 +97,6 @@ export default function LibraryScreen() {
   const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen)).map((card) => card.folder)), [cards, prefs.seen]);
   const files = listing?.files.length ?? 0;
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
-  const openSettings = () => openScreen("/settings");
   useDeletedFolderNotice(pc);
   // Away from the PC the phone updates accounts itself.
   const here = pc.away && phoneDownloadsAvailable;
@@ -259,7 +258,6 @@ export default function LibraryScreen() {
       header={
         <Header start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
           <UpdatesButton count={updatesCount} checking={check?.status === "checking"} />
-          <TextButton accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={openSettings} />
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
@@ -312,7 +310,7 @@ export default function LibraryScreen() {
           </GestureDetector>
         )}
       </View>
-      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onSettings={openSettings} />
+      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} />
       {list ? null : accountMenu.sheets}
     </Screen>
   );

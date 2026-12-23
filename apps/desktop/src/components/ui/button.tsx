@@ -1,7 +1,8 @@
+import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { InLook } from "@/components/look-provider";
-import { GlassKitButton } from "@/components/ui/glass";
-import { ShadcnButton } from "@/components/ui/shadcn";
+import { GlassKitButton, GlassKitLink } from "@/components/ui/glass";
+import { ShadcnButton, ShadcnLink } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -29,7 +30,8 @@ const SIZES = {
   sm: "h-control-sm rounded-sm px-2.5 text-small",
 } as const;
 
-export function buttonClass(variant: keyof typeof VARIANTS = "secondary", size: keyof typeof SIZES = "md"): string {
+// Not for use elsewhere: it is Classic's look alone. A link that looks like a button is `LinkButton`.
+function buttonClass(variant: keyof typeof VARIANTS, size: keyof typeof SIZES): string {
   return cn(
     "inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap select-none",
     "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97]",
@@ -45,6 +47,26 @@ export function Button(props: ButtonProps) {
   // Buttons that read as text aren't glass either.
   if (props.variant === "plain" || props.variant === "ghost" || props.variant === "danger") return <InLook classic={classic} shadcn={shadcn} />;
   return <InLook classic={classic} glass={<GlassKitButton {...props} classic={classic} />} shadcn={shadcn} />;
+}
+
+/** A link to another page of the app, drawn as a secondary button. */
+export function LinkButton({ href, children }: { href: string; children: string }) {
+  const classic = (
+    <Link href={href} data-button="secondary" className={buttonClass("secondary", "md")}>
+      {children}
+    </Link>
+  );
+  return (
+    <InLook
+      classic={classic}
+      glass={
+        <GlassKitLink href={href} classic={classic}>
+          {children}
+        </GlassKitLink>
+      }
+      shadcn={<ShadcnLink href={href}>{children}</ShadcnLink>}
+    />
+  );
 }
 
 function ClassicButton({

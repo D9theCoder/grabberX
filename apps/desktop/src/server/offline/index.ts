@@ -2,12 +2,13 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { offlineFileId } from "@grabberx/shared/lib/offline";
+import { offlineFileId, offlineRelPath } from "@grabberx/shared/lib/offline";
 import type {
   OfflineIndexAccount,
   OfflineIndexFile,
   OfflineIndexResponse,
 } from "@grabberx/shared/lib/offline";
+import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";
@@ -18,6 +19,7 @@ import { isMediaName, walkMedia } from "@/server/offline/walk";
 import type { MediaDir } from "@/server/offline/walk";
 import { resolveAccountDir } from "@/server/paths";
 import { mapLimit, remember } from "@/server/pool";
+import { singlesInfo } from "@/server/singles-list";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, getSettings, listRuns } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
@@ -139,9 +141,22 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
   for (const account of accounts) {
     hash.update(`A:${account.folder}:${account.layout}:${account.lastRunAt ?? ""}\n`);
     hash.update(`M:${account.site ?? ""}:${(account.favorites ?? []).join(",")}\n`);
+    if (account.websites) hash.update(`W:${JSON.stringify(account.websites)}\n`);
   }
   for (const file of files) hash.update(`F:${file.id}:${fileFingerprint(file)}\n`);
   return hash.digest("hex").slice(0, 24);
+}
+
+/** Where each file in Singles came from. None for a folder of that name that is an account's of its own. */
+async function websitesIn(folder: string, files: readonly OfflineIndexFile[]): Promise<Record<string, string> | undefined> {
+  if (!isSinglesFolder(folder)) return undefined;
+  const known = await singlesInfo();
+  const here = files.flatMap((file) => {
+    const path = offlineRelPath(file.folder, file.filename);
+    const info = known[path];
+    return info ? [[path, info.site] as const] : [];
+  });
+  return here.length > 0 ? Object.fromEntries(here) : undefined;
 }
 
 export async function getOfflineIndexSnapshot(): Promise<OfflineIndexSnapshot> {
@@ -166,6 +181,7 @@ export async function getOfflineIndexSnapshot(): Promise<OfflineIndexSnapshot> {
     await mtimeMsOrZero(mediaRoot),
     // Favorites live here.
     await mtimeMsOrZero(join(gatherHome(), "gallery.json")),
+    await mtimeMsOrZero(join(gatherHome(), "singles.json")),
     ...found.map(({ entry, dirSig }) => `${entry.folder}=${entry.lastRunAt ?? ""}|${dirSig}`),
   ].join("\n");
   if (state.current?.signature === signature) return state.current;
@@ -180,9 +196,11 @@ export async function getOfflineIndexSnapshot(): Promise<OfflineIndexSnapshot> {
     const site = marks.source?.site ?? enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
     const media = listed[index]!;
     for (const file of media) files.push(file);
+    const websites = await websitesIn(entry.folder, media);
     accounts.push({
       ...(site ? { site } : {}),
       ...(marks.favorites.length > 0 ? { favorites: marks.favorites } : {}),
+      ...(websites ? { websites } : {}),
       folder: entry.folder,
       layout: entry.layout,
       ...(entry.lastRunAt ? { lastRunAt: entry.lastRunAt } : {}),

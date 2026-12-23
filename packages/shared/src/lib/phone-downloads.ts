@@ -1,5 +1,5 @@
 import { buildCommand } from "./command";
-import { isPostLinkRun } from "./shared-link";
+import { isOnePostRun, isPostLinkRun } from "./shared-link";
 import { folderNameFor } from "./sites";
 import type { JobSpec, SiteId } from "./spec";
 
@@ -61,19 +61,24 @@ export interface PhoneRunBefore {
   synced: boolean;
 }
 
-const isWhole = ({ simulate, postId, dateFrom, dateTo, advanced, ...spec }: JobSpec) =>
-  !simulate && !postId && !dateFrom && !dateTo && advanced.range === undefined && !isPostLinkRun(spec);
+const isWhole = (spec: JobSpec) => !spec.simulate && !isOnePostRun(spec) && !spec.dateFrom && !spec.dateTo && spec.advanced.range === undefined;
 
 /** Whether the phone's archive has every post there was up to the last download that read the whole account. */
 function caughtUp(runs: readonly PhoneRunBefore[], target: JobSpec): boolean | null {
+  let finished: true | null = null;
   for (const run of runs) {
     if (run.spec.simulate) continue;
     const covers = run.spec.media === "all" || run.spec.media === target.media;
-    if (run.status === "done" && isWhole(run.spec) && covers) return true;
+    if (run.status === "done" && isWhole(run.spec) && covers) {
+      if (run.spec.advanced.abortAfterSkipped === undefined) return true;
+      // It stopped at files that were here, so what was missing under them still is.
+      finished = true;
+      continue;
+    }
     // It saved the newest posts and stopped before the ones under them: stopping at files already here would skip those.
     if (run.saved > 0) return false;
   }
-  return null;
+  return finished;
 }
 
 /** Whether an earlier download left posts out under the ones it saved, so "Stop when caught up" would never get to them. */
@@ -87,8 +92,10 @@ const CAUGHT_UP_AFTER = 20;
  * download's settings. Null when there is nothing to go by.
  */
 export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBefore[]): JobSpec | null {
-  const latest = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
-  const base = plan ?? latest;
+  const latest = runs.find((run) => !run.spec.simulate && !isOnePostRun(run.spec))?.spec;
+  // Where only posts by their id are on record, they still name the account.
+  const post = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
+  const base = plan ?? latest ?? (post && { ...post, media: "all" });
   if (!base) return null;
   const advanced = { ...base.advanced, noSkip: false };
   if (plan) {

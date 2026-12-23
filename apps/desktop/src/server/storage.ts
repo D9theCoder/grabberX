@@ -18,7 +18,6 @@ import { getCopyMaker } from "@/server/offline/copy-maker";
 import { getCopiesLimitMB, saveCopiesLimitMB } from "@/server/offline/settings";
 import { clearOfflineThumbs, OFFLINE_THUMBS_MB, offlineThumbDir } from "@/server/offline/thumbs";
 import { saveAndApplySettings } from "@/server/settings-commands";
-import { aiDir, aiEngineBytes } from "@/server/smooth/ai-runtime";
 import { clearCopies, getCacheSettings, saveCacheSettings, smoothCacheDir } from "@/server/smooth/cache";
 import { gatherHome, getSettings } from "@/server/store";
 import { clearThumbCache, pruneThumbCache, thumbCacheDir } from "@/server/thumbs";
@@ -40,14 +39,13 @@ export async function pcStorage(): Promise<PcStorage> {
   const home = gatherHome();
   const [settings, copiesLimitMB, drive, smooth] = await Promise.all([getSettings(), getCopiesLimitMB(), getDriveSettings(), getCacheSettings()]);
   const copies = getDerivativeCache();
-  const apart = new Set([thumbCacheDir(), offlineThumbDir(), smoothCacheDir(), driveCacheRoot(), aiDir(), phoneCopiesDir()]);
-  const [, driveUse, thumbs, smoothBytes, phoneThumbs, aiEngine, appData, homeFree] = await Promise.all([
+  const apart = new Set([thumbCacheDir(), offlineThumbDir(), smoothCacheDir(), driveCacheRoot(), phoneCopiesDir()]);
+  const [, driveUse, thumbs, smoothBytes, phoneThumbs, appData, homeFree] = await Promise.all([
     copies.load(),
     driveCacheUse(),
     folderBytes(thumbCacheDir()),
     folderBytes(smoothCacheDir()),
     folderBytes(offlineThumbDir()),
-    aiEngineBytes(),
     folderBytes(home, apart),
     freeGB(home),
   ]);
@@ -59,7 +57,6 @@ export async function pcStorage(): Promise<PcStorage> {
     { id: "thumbs", bytes: thumbs, limitMB: settings.thumbCacheMB, freeBytes },
     { id: "smooth", bytes: smoothBytes, limitMB: Math.round(smooth.limitGB * 1024), freeBytes },
     { id: "phoneThumbs", bytes: phoneThumbs, fixedMB: OFFLINE_THUMBS_MB, freeBytes },
-    { id: "aiEngine", bytes: aiEngine, freeBytes },
     { id: "appData", bytes: appData, freeBytes },
   ];
   return { items, freeBytes, offlineOn: false, smoothDays: smooth.days };

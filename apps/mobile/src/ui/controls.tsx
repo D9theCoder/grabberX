@@ -222,7 +222,10 @@ interface ButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** A button that lies on the page, painted in `fill`. `quiet` makes it glass on a page of Liquid Glass; a filled one keeps its colour. */
+/**
+ * A button that lies on the page, painted in `fill`. On a page of Liquid Glass it is glass, as the PC's are: `quiet`
+ * clear, any other glass of its own colour.
+ */
 function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, style, fill, ink, quiet }: ButtonProps & { fill: string; ink: string; quiet?: boolean }) {
   const shape = useShape();
   const button = useRef<ViewInstance>(null);
@@ -266,7 +269,7 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
       {label}
     </Text>
   );
-  if (quiet && ground !== null) {
+  if (ground !== null) {
     return (
       <Pressable
         ref={button}
@@ -277,7 +280,7 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
         onPress={press}
         style={style}
       >
-        <Glass control inert={off} dim={disabled ? OFF : 1} radius={shape.button} ground={ground} style={[styles.button, styles.filling]}>
+        <Glass control inert={off} dim={disabled ? OFF : 1} radius={shape.button} ground={ground} tint={quiet ? undefined : { color: fill, strength: 1 }} style={[styles.button, styles.filling]}>
           {face}
         </Glass>
       </Pressable>

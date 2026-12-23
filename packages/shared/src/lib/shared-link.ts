@@ -122,3 +122,6 @@ export function postFolderOf(link: SharedLink): string {
 export function isPostLinkRun(spec: Pick<JobSpec, "site" | "account">): boolean {
   return spec.site === "url" && readSharedLink(spec.account)?.post != null;
 }
+
+/** A run of one post, by its address or by its id. What it was asked for says nothing about how its account is updated. */
+export const isOnePostRun = (spec: Pick<JobSpec, "site" | "account" | "postId">): boolean => spec.postId !== undefined || isPostLinkRun(spec);

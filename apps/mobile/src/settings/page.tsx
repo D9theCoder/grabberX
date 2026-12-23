@@ -17,7 +17,7 @@ export function SettingsPage({ title, message, children }: { title: string; mess
   return (
     <Screen
       keyboard
-      header={<Header title={title} back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
+      header={<Header settings={false} title={title} back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
       floating={<ProblemNotice message={message} />}
     >
       <ScrollView

@@ -41,6 +41,8 @@ export default defineConfig({
   use: {
     baseURL,
     trace: "on-first-retry",
+    // Headless Chromium hides scrollbars, and with them the most common reason for a page to move sideways.
+    launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
   },
   // The specs assert state, not motion, so they run with reduced motion to stay fast and deterministic.
   projects: [

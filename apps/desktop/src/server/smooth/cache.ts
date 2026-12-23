@@ -5,6 +5,7 @@ import { GB, SMOOTH_ID, smoothCacheSchema } from "@grabberx/shared/lib/smooth-ca
 import type { SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import { MediaPathError, statMediaFile } from "@/server/media";
 import { globalSingleton } from "@/server/singleton";
+import { serial } from "@/server/pool";
 import { gatherHome, getSettings, readJson, writeAtomic, writeJson } from "@/server/store";
 
 const settingsFile = () => join(gatherHome(), "smooth-cache.json");
@@ -15,10 +16,14 @@ export async function getCacheSettings(): Promise<SmoothCacheSettings> {
   return saved.success ? saved.data : smoothCacheSchema.parse({});
 }
 
-/** Saves a change on top of what is saved: Motion and Storage each set a part of it. */
+/** Saves a change on top of what is saved, one at a time: Motion and Storage each set a part of it. */
 export async function saveCacheSettings(change: Partial<SmoothCacheSettings>): Promise<SmoothCacheSettings> {
-  const parsed = smoothCacheSchema.parse({ ...(await getCacheSettings()), ...change });
-  await writeJson(settingsFile(), parsed);
+  const writes = globalSingleton("smooth.cache-settings", serial);
+  const parsed = await writes(async () => {
+    const next = smoothCacheSchema.parse({ ...(await getCacheSettings()), ...change });
+    await writeJson(settingsFile(), next);
+    return next;
+  });
   await sweepCopies();
   return parsed;
 }
