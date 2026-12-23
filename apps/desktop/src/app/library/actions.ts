@@ -117,17 +117,17 @@ export async function startUpdateCheck(): Promise<UpdateCheckState> {
 }
 
 export async function updateCheckState(): Promise<UpdateCheckState> {
-  return updateChecker.snapshot();
+  return updateChecker.present();
 }
 
 export async function cancelUpdateCheck(): Promise<UpdateCheckState> {
   await updateChecker.cancel();
-  return updateChecker.snapshot();
+  return updateChecker.present();
 }
 
 /** Updates only the accounts the last check found new files for. */
 export async function updateStale(): Promise<ActionResult<UpdateAllResult>> {
-  const folders = staleResults(updateChecker.snapshot()).map((result) => result.folder);
+  const folders = staleResults(await updateChecker.present()).map((result) => result.folder);
   if (folders.length === 0) return { ok: false, error: "No account is waiting for an update. Check again." };
   return updateFolders(folders, { skipPaused: true });
 }

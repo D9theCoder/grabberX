@@ -1,8 +1,9 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { fetchDownloads } from "../core/api";
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../core/runs";
+import { useLibrary } from "./library-context";
 import { usePhone } from "./phone";
 import { usePc } from "./use-pc";
 
@@ -18,6 +19,7 @@ function sameRuns(a: ReadonlyMap<string, RunStatus>, b: ReadonlyMap<string, RunS
 export function useAccountRuns() {
   const downloads = usePc("downloads", fetchDownloads, (data) => (data && recentRuns(data.runs).active ? ACTIVE_POLL_MS : IDLE_POLL_MS));
   const jobs = usePhone().state?.jobs;
+  const { refresh } = useLibrary();
   const previous = useRef<ReadonlyMap<string, RunStatus>>(new Map());
   // Kept stable across idle polls when nothing is running, so lists don't redraw every few seconds.
   const runs = useMemo(() => {
@@ -27,5 +29,12 @@ export function useAccountRuns() {
     previous.current = next;
     return next;
   }, [downloads.data, jobs]);
+  // A run that ended brought files: the library is read again at once, without waiting for the heartbeat or a pull.
+  const before = useRef(runs);
+  useEffect(() => {
+    const ended = [...before.current.keys()].some((account) => !runs.has(account));
+    before.current = runs;
+    if (ended) void refresh();
+  }, [runs, refresh]);
   return { runs, reload: downloads.reload };
 }

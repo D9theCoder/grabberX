@@ -92,7 +92,7 @@ export function UpdatesMenu() {
   const setOpen = (next: boolean | ((open: boolean) => boolean)) =>
     setOpenOn((current) => ((typeof next === "function" ? next(current === pathname) : next) ? pathname : null));
   const tasks = useTasks();
-  const check = useUpdateCheck(tasks.length);
+  const check = useUpdateCheck(`${tasks.length} ${open}`);
   const [paused, setPaused] = usePausedAccounts(open);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "info" | "danger"; text: string } | null>(null);

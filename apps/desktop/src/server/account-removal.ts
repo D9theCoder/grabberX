@@ -16,6 +16,7 @@ import type { FolderRefusal } from "@/server/recycle";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
 import { getSettings, updatePausedAccounts } from "@/server/store";
+import { dropCheckResult } from "@/server/update-check-store";
 import { forgetInCheckHistory } from "@/server/update-priority";
 
 /**
@@ -124,6 +125,7 @@ async function remove(account: string, onlyWhenEmpty: boolean, always = false): 
     }
     await takeAccountState(folder).then((marks) => void (kept.marks = marks), warn("drop favorites"));
     await forgetInCheckHistory(folder);
+    dropCheckResult(folder);
     if (drive) {
       // What is on Google Drive stays there. It only stops being listed here, as with a deleted file.
       await hideDriveAccount(folder).then((paths) => void (kept.hiddenOnDrive = paths), warn("update the Google Drive catalog"));

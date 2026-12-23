@@ -140,6 +140,18 @@ export class UpdateChecker {
     return checkStore.state;
   }
 
+  /**
+   * The snapshot without accounts that have left the library since, deleted here or in Explorer. The results themselves
+   * stay: a drive that can't be read for a moment lists no accounts either, and they must be back when it is.
+   */
+  async present(): Promise<UpdateCheckState> {
+    const listed = await this.deps.listAccounts().catch(() => null);
+    const { state } = checkStore;
+    if (!listed || state.status === "idle") return state;
+    const here = new Set(listed.map((entry) => folderKey(entry.folder)));
+    return { ...state, results: state.results.filter((result) => here.has(folderKey(result.folder))) };
+  }
+
   start(): UpdateCheckState {
     return this.begin();
   }

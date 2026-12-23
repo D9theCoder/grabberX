@@ -506,7 +506,7 @@ async function accountStates() {
 const onAccount = read(async (url) => {
   // Without a name: every account, for the phone's list.
   // `check` is the PC's Check for updates, for the phone's Updates screen; older phones ignore it.
-  if (!url.searchParams.has("account")) return ok({ accounts: await accountStates(), check: updateChecker.snapshot() });
+  if (!url.searchParams.has("account")) return ok({ accounts: await accountStates(), check: await updateChecker.present() });
   const account = url.searchParams.get("account");
   if (!isGalleryAccount(account)) return refused(400, NO_SUCH_ACCOUNT);
   const { mediaRoot, pausedAccounts } = await getSettings();
