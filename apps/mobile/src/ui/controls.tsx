@@ -278,9 +278,9 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
         accessibilityState={{ disabled: off, busy }}
         disabled={off}
         onPress={press}
-        style={style}
+        style={[styles.glassTarget, style]}
       >
-        <Glass control inert={off} dim={disabled ? OFF : 1} radius={shape.button} ground={ground} tint={quiet ? undefined : { color: fill, strength: 1 }} style={[styles.button, styles.filling]}>
+        <Glass control inert={off} dim={disabled ? OFF : 1} radius={shape.button} ground={ground} tint={quiet ? undefined : { color: fill, strength: 1 }} style={[styles.button, styles.filling, styles.glassButton]}>
           {face}
         </Glass>
       </Pressable>
@@ -380,6 +380,9 @@ const styles = StyleSheet.create({
   capsule: { borderRadius: PILL_HEIGHT / 2 },
   edge: { borderWidth: StyleSheet.hairlineWidth },
   filling: { flexGrow: 1 },
+  // The native glass measures itself as tall as the row it sits in; a button keeps the height of the painted one.
+  glassButton: { height: 48, maxHeight: 48 },
+  glassTarget: { justifyContent: "center" },
   iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
   textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 6 },
   off: { opacity: OFF },
