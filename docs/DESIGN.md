@@ -826,7 +826,8 @@ look at touch sizes (§2) with iOS conventions: large titles, accent text button
 Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
 - **Pairing.** **Scan QR code**, or paste the link, from grabberX → Settings → Phones → **Pair a phone**.
-- **Settings** is in the bar at the top of every screen, before the ⋯ menu, and leaves back to the tab it was opened from.
+- **Settings** is in the bar at the top of every screen, before the ⋯ menu. It opens over the tabs, so leaving it
+  shows the same screen again, at the same place: an album, a run or a tab's first page. Its way back names the tab, or says **Back** over a deeper screen.
 - **The list view** has **Status** and **Website** above its rows: values with a menu in Liquid Glass, chips in Material, words in Classic. Its order is
   in the ⋯ menu, as the grid's is.
 - **Held glass on a page that scrolls:** a swipe scrolls the page; a finger that rests on a button for 160 ms pulls the glass and the page stays.
@@ -956,7 +957,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   detached mode` with **Try again** for 3 s, then leaves on its own. The notice comes back only when the PC is lost
   again after it answered; nothing stays on screen that has to be closed.
 - **When the phone has no connection.** The label says **Offline**, there is no notice, and **Offline** takes the place of
-  **Download** in the tab bar. The app opens that tab by itself, once nothing covers the screen, and goes back to the
+  **Download** in the tab bar. The app opens that tab by itself, once nothing covers the tabs (a video, or Settings), and goes back to the
   Library when the connection returns, if Offline is still in front. Offline lists only what opens without a connection:
   files the phone downloaded or keeps, and videos with a cached smoothed copy. Nothing tries Google Drive.
 - **While detached.** The library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC

@@ -1,39 +1,39 @@
-import { router, useNavigation } from "expo-router";
+import { router } from "expo-router";
 import { createContext, memo, startTransition, use, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
-import { canSmooth } from "../../../../modules/smooth-motion";
-import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../../core/library";
-import { LOOKS } from "../../../core/look";
-import { needsSecurePairing } from "../../../core/api";
-import { cookiesPatch, frequencyOfKind, sectionsNow } from "../../../core/settings";
-import { BROWSERS } from "../../../download/options";
-import { usePcSettings } from "../../../settings/pc-settings";
-import { PhoneDownloadsSettings } from "../../../settings/phone-downloads";
-import { PhoneServicesSettings } from "../../../settings/phone-services";
-import { ProcessedVideos } from "../../../settings/processed-videos";
-import { SmoothSettings } from "../../../settings/smooth-settings";
-import { StorageSettings } from "../../../settings/storage";
-import { SettingsTabs } from "../../../settings/tabs";
-import type { SettingsTab } from "../../../settings/tabs";
-import { useLibrary, useMedia } from "../../../state/library-context";
-import { useSettled } from "../../../ui/apple-stack";
-import { Notice, TextButton } from "../../../ui/controls";
-import { PhoneDriveGroup } from "../../../settings/phone-drive";
-import { DriveGroup } from "../../../ui/drive-group";
-import { GlassOptions } from "../../../ui/glass-options";
-import { openScreen, settingsOrigin } from "../../../ui/go";
-import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../../ui/group";
-import { Header } from "../../../ui/header";
-import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
-import { useLook } from "../../../ui/look";
-import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
-import { Screen, useTopSpace } from "../../../ui/screen";
-import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
-import { space, type, useColors } from "../../../ui/theme";
-import { Text } from "../../../ui/text";
+import { canSmooth } from "../../../modules/smooth-motion";
+import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../core/library";
+import { LOOKS } from "../../core/look";
+import { needsSecurePairing } from "../../core/api";
+import { cookiesPatch, frequencyOfKind, sectionsNow } from "../../core/settings";
+import { BROWSERS } from "../../download/options";
+import { usePcSettings } from "../../settings/pc-settings";
+import { PhoneDownloadsSettings } from "../../settings/phone-downloads";
+import { PhoneServicesSettings } from "../../settings/phone-services";
+import { ProcessedVideos } from "../../settings/processed-videos";
+import { SmoothSettings } from "../../settings/smooth-settings";
+import { StorageSettings } from "../../settings/storage";
+import { SettingsTabs } from "../../settings/tabs";
+import type { SettingsTab } from "../../settings/tabs";
+import { useLibrary, useMedia } from "../../state/library-context";
+import { useSettled } from "../../ui/apple-stack";
+import { Notice, TextButton } from "../../ui/controls";
+import { PhoneDriveGroup } from "../../settings/phone-drive";
+import { DriveGroup } from "../../ui/drive-group";
+import { GlassOptions } from "../../ui/glass-options";
+import { openScreen, settingsBackLabel } from "../../ui/go";
+import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../ui/group";
+import { Header } from "../../ui/header";
+import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../ui/icons";
+import { useLook } from "../../ui/look";
+import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../ui/bars";
+import { Screen, useTopSpace } from "../../ui/screen";
+import { useHideTabs, useTabSpace } from "../../ui/tab-space";
+import { space, type, useColors } from "../../ui/theme";
+import { Text } from "../../ui/text";
 
 type TabId = "general" | "downloads" | "motion" | "phone" | "storage" | "drive";
 
@@ -103,11 +103,6 @@ function ProcessedPanel() {
   return seen ? <ProcessedVideos limit={SMOOTH_LISTED} /> : null;
 }
 
-interface Leaving {
-  addListener: (event: "beforeRemove", listener: () => void) => () => void;
-  getParent: () => { navigate: (screen: string) => void } | undefined;
-}
-
 export default function SettingsScreen() {
   const [chosen, setChosen] = useState<TabId>(lastTab);
   const { away } = useMedia();
@@ -115,17 +110,7 @@ export default function SettingsScreen() {
   // The lens moves with the press. The section follows as soon as it is ready, without holding the lens up.
   const section = useDeferredValue(tab);
   const { message, say } = useMessage();
-  const [origin] = useState(settingsOrigin);
-  const navigation = useNavigation<Leaving>();
-  // Settings lies on the Library's screens. However it is left, a person who came from another tab lands back on it.
-  useEffect(
-    () =>
-      navigation.addListener("beforeRemove", () => {
-        const tabs = navigation.getParent();
-        if (origin.tab) setTimeout(() => tabs?.navigate(origin.tab!), 0);
-      }),
-    [navigation, origin],
-  );
+  const [backLabel] = useState(settingsBackLabel);
   // The sections are switched from the bottom, within a thumb's reach, where the app's tabs would be.
   useHideTabs(true);
 
@@ -139,7 +124,7 @@ export default function SettingsScreen() {
   return (
     <Screen
       keyboard
-      header={<Header settings={false} title="Settings" back={{ label: origin.label, onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
+      header={<Header settings={false} title="Settings" back={{ label: backLabel, onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
       floating={
         <>
           <Sections tabs={tabs} current={tab} onChange={choose} />

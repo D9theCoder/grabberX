@@ -1,7 +1,7 @@
 import { router } from "expo-router";
-import { useLibrary } from "../../../state/library-context";
-import { useHideTabs } from "../../../ui/tab-space";
-import { PairForm } from "../../pair";
+import { useLibrary } from "../../state/library-context";
+import { useHideTabs } from "../../ui/tab-space";
+import { PairForm } from "../pair";
 
 /**
  * For a phone paired before grabberX used HTTPS (ADR-18): a new code from the same PC moves it to a secure connection,

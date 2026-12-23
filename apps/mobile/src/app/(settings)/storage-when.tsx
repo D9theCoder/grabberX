@@ -1,5 +1,5 @@
-import { WhenSettings } from "../../../settings/offline-settings";
-import { SettingsPage } from "../../../settings/page";
+import { WhenSettings } from "../../settings/offline-settings";
+import { SettingsPage } from "../../settings/page";
 
 /** Settings → Storage → When to save. */
 export default function StorageWhenScreen() {

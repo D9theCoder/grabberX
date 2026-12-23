@@ -4,27 +4,27 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
-import { counted } from "../../../core/look";
-import { isPhoneOnly, phoneCopyOf } from "../../../core/phone-files";
-import { keptAccountOf } from "../../../core/keep";
-import { filesByAccount } from "../../../core/library";
-import { askKeep } from "../../../gallery/keep-sheet";
-import { accountsOnPhone, onPhoneSummary } from "../../../core/phone-storage";
-import type { AccountOnPhone } from "../../../core/phone-storage";
-import { deletePhoneFiles } from "../../../../modules/phone-downloads";
-import { useLibrary } from "../../../state/library-context";
-import { rememberAnchor } from "../../../ui/anchor";
-import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
-import { openScreen } from "../../../ui/go";
-import { Group, SwitchRow } from "../../../ui/group";
-import { Header, LargeTitle } from "../../../ui/header";
-import { ChevronIcon } from "../../../ui/icons";
-import { AlbumIcon, BinIcon, EraseIcon, KeepIcon } from "../../../ui/menu-icons";
-import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
-import { Screen, useTopSpace } from "../../../ui/screen";
-import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
-import { Text } from "../../../ui/text";
-import { space, type, useColors, useShape } from "../../../ui/theme";
+import { counted } from "../../core/look";
+import { isPhoneOnly, phoneCopyOf } from "../../core/phone-files";
+import { keptAccountOf } from "../../core/keep";
+import { filesByAccount } from "../../core/library";
+import { askKeep } from "../../gallery/keep-sheet";
+import { accountsOnPhone, onPhoneSummary } from "../../core/phone-storage";
+import type { AccountOnPhone } from "../../core/phone-storage";
+import { deletePhoneFiles } from "../../../modules/phone-downloads";
+import { useLibrary } from "../../state/library-context";
+import { openAlbumFrom } from "../../gallery/album-origin";
+import { rememberAnchor } from "../../ui/anchor";
+import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../ui/bars";
+import { Group, SwitchRow } from "../../ui/group";
+import { Header, LargeTitle } from "../../ui/header";
+import { ChevronIcon } from "../../ui/icons";
+import { AlbumIcon, BinIcon, EraseIcon, KeepIcon } from "../../ui/menu-icons";
+import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../ui/overlays";
+import { Screen, useTopSpace } from "../../ui/screen";
+import { useHideTabs, useTabSpace } from "../../ui/tab-space";
+import { Text } from "../../ui/text";
+import { space, type, useColors, useShape } from "../../ui/theme";
 
 const NO_SYNC = () => () => {};
 const NO_SNAPSHOT = () => null;
@@ -136,7 +136,7 @@ export default function PhoneStorageScreen() {
               <SheetRow
                 label="Open album"
                 icon={AlbumIcon}
-                onPress={choose(() => openScreen({ pathname: "/account/[name]", params: { name: entry.folder } }))}
+                onPress={choose(() => openAlbumFrom("settings", entry.folder))}
               />
             ) : null}
             {entry.backedUp.length > 0 ? (

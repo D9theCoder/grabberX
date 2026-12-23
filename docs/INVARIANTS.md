@@ -112,6 +112,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A smoothed copy kept on purpose is never removed, and the choice between copies settles | Proved: all 54 states by 3 choices | `phone.property` |
 | The list's distance and the grid's turn into each other, whatever the list guessed | Proved | `arithmetic.py`, `phone.property` |
 | A website chosen in Singles shows its own files and no others | Tried | `phone.property` |
+| Leaving Settings, by any way back and from any depth, finds every tab and every screen in it as it was | Tried, in expo-router's own reducers | `way-back.property` |
+| Something shared to the app opens Download in the same tabs, also over Settings | Tried, in expo-router's own reducers | `way-back.property` |
 | The app's start never waits longer than it said, and never fails | Tried | `phone.property` |
 
 ### The screen
@@ -228,6 +230,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 3374778b | A phone showed no picture for a video until the PC had opened it | Example: `mobile/hooks` (a thumbnail of any file a phone asks for) |
 | 84c10aab | An album's cover faded instead of flying | Example: `use-album-flight` |
 | 45540e62, 82453d03 | Settings half typed were lost; a notice couldn't be closed | None: screens. `AGENTS.md` has the rule |
+| after 1.2.18 | Leaving Settings on the phone always ended in the Library, never where it was opened | Rule: `way-back.property` |
 | f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
 | e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |
 | f3aa77d8, a6885d74, ae7efb36, 597f97f0 | Crashes and starts of smooth motion | None: native code on a phone's graphics card |

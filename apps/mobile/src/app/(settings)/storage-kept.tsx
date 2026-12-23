@@ -1,5 +1,5 @@
-import { KeptSettings } from "../../../settings/offline-settings";
-import { SettingsPage } from "../../../settings/page";
+import { KeptSettings } from "../../settings/offline-settings";
+import { SettingsPage } from "../../settings/page";
 
 /** Settings → Storage → Kept files. */
 export default function StorageKeptScreen() {

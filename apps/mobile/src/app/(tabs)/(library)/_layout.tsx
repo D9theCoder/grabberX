@@ -21,16 +21,9 @@ export default function LibraryStack() {
           return name && opensWithFlight(name) ? FADE_MOTION : {};
         }}
       />
-      <Stack.Screen name="settings" />
-      <Stack.Screen name="processed" />
-      <Stack.Screen name="phone-storage" />
-      <Stack.Screen name="offline-accounts" />
-      <Stack.Screen name="storage-kept" />
-      <Stack.Screen name="storage-when" />
       <Stack.Screen name="updates" />
       <Stack.Screen name="update-limits" />
       <Stack.Screen name="duplicates" />
-      <Stack.Screen name="pair-again" />
     </Stack>
   );
 }

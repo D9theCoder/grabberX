@@ -1,4 +1,4 @@
-import { router, usePathname } from "expo-router";
+import { router, useIsFocused, usePathname } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
@@ -7,12 +7,11 @@ import { FirstFileWatch } from "../../gallery/first-file-watch";
 import { useLibrary } from "../../state/library-context";
 import { useShare } from "../../state/share";
 import { useAppCovered } from "../../state/viewing";
-import { DetachedNotice } from "../../ui/detached";
 import { ClockIcon, DownloadCircleIcon, OfflineIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { tabScreen } from "../../ui/held-screens";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
-import { TabVisibility, useFloatingTabs, useTabsHidden } from "../../ui/tab-space";
+import { useFloatingTabs, useTabsHidden } from "../../ui/tab-space";
 import { useColors } from "../../ui/theme";
 
 const TABS: Record<string, { label: string; icon: (color: string) => ReactNode }> = {
@@ -67,7 +66,9 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
 function useOfflineTab() {
   const { offline } = useLibrary();
   const path = usePathname();
-  const covered = useAppCovered();
+  // Settings lies over the tabs. Moving them would close it, and leave the person somewhere else than they came from.
+  const front = useIsFocused();
+  const covered = useAppCovered() || !front;
   const was = useRef(false);
   useEffect(() => {
     if (covered) return;
@@ -79,14 +80,14 @@ function useOfflineTab() {
 
 export default function TabsLayout() {
   const colors = useColors();
-  // What another app shared goes to the Download form. These tabs exist only once the phone is paired.
+  // What another app shared goes to the Download form, and Settings over it closes. These tabs exist only once the phone is paired.
   const shared = useShare();
   useEffect(() => {
-    if (shared !== null) router.navigate("/download");
+    if (shared !== null) router.dismissTo("/download");
   }, [shared]);
   useOfflineTab();
   return (
-    <TabVisibility>
+    <>
       <FirstFileWatch />
       <Tabs tabBar={(props) => <Bar {...props} />} screenLayout={tabScreen} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
         <Tabs.Screen name="(library)" />
@@ -98,7 +99,6 @@ export default function TabsLayout() {
             It always opens on its field, not on an account found earlier. */}
         <Tabs.Screen name="search" options={{ popToTopOnBlur: true }} />
       </Tabs>
-      <DetachedNotice />
-    </TabVisibility>
+    </>
   );
 }

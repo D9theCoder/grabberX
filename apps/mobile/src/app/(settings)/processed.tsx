@@ -1,11 +1,11 @@
 import { router } from "expo-router";
 import { ScrollView, StyleSheet } from "react-native";
-import { ProcessedVideos } from "../../../settings/processed-videos";
-import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
-import { Header } from "../../../ui/header";
-import { Screen, useTopSpace } from "../../../ui/screen";
-import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
-import { space } from "../../../ui/theme";
+import { ProcessedVideos } from "../../settings/processed-videos";
+import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
+import { Header } from "../../ui/header";
+import { Screen, useTopSpace } from "../../ui/screen";
+import { useHideTabs, useTabSpace } from "../../ui/tab-space";
+import { space } from "../../ui/theme";
 
 /** Every processed video; Settings lists only the first few. */
 export default function ProcessedScreen() {

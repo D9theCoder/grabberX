@@ -20,6 +20,9 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   in that script (`apps/mobile/phone-python.test.mjs`).
 - Never read `navigation.getState()` or `canGoBack()` while rendering a screen: the stack may not hold the new screen yet.
   Read it in an effect or an event.
+- Settings and what opens from it (`apps/mobile/src/app/(settings)`) lie over the tabs, never in one: leaving it must find every tab as it was
+  (`way-back.property.test.mjs`). expo-router has no `beforeRemove`, and listening for it fails in silence. To leave Settings for a tab, use
+  `router.dismissTo`: `navigate` would open a second set of tabs.
 - Open a screen with `openScreen` (`apps/mobile/src/ui/go.ts`), never `router.push`: two quick taps opened it twice.
 - Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
   frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles, and

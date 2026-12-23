@@ -6,20 +6,20 @@ import type { ViewInstance } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
-import { keptAccountOf, ORIGINALS } from "../../../core/keep";
-import type { KeepAccount, KeepMedia } from "../../../core/keep";
-import { useLibrary } from "../../../state/library-context";
-import { rememberAnchor } from "../../../ui/anchor";
-import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
-import { TextButton } from "../../../ui/controls";
-import { Group, Segmented, SelectRow, StackedRow } from "../../../ui/group";
-import { Header, LargeTitle } from "../../../ui/header";
-import { ChevronIcon } from "../../../ui/icons";
-import { Sheet } from "../../../ui/overlays";
-import { Screen, useTopSpace } from "../../../ui/screen";
-import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
-import { Text } from "../../../ui/text";
-import { space, type, useColors, useShape } from "../../../ui/theme";
+import { keptAccountOf, ORIGINALS } from "../../core/keep";
+import type { KeepAccount, KeepMedia } from "../../core/keep";
+import { useLibrary } from "../../state/library-context";
+import { rememberAnchor } from "../../ui/anchor";
+import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
+import { TextButton } from "../../ui/controls";
+import { Group, Segmented, SelectRow, StackedRow } from "../../ui/group";
+import { Header, LargeTitle } from "../../ui/header";
+import { ChevronIcon } from "../../ui/icons";
+import { Sheet } from "../../ui/overlays";
+import { Screen, useTopSpace } from "../../ui/screen";
+import { useHideTabs, useTabSpace } from "../../ui/tab-space";
+import { Text } from "../../ui/text";
+import { space, type, useColors, useShape } from "../../ui/theme";
 
 const KEEP_CHOICES = [
   { value: "off", label: "No", hint: "Only what other choices keep." },

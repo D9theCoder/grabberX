@@ -1,7 +1,7 @@
-import { Stack } from "expo-router";
+import { Stack } from "expo-router/js-stack";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -11,10 +11,14 @@ import { markShown } from "../state/app-lock";
 import { usePhoneServices } from "../state/phone-services";
 import { watchShares } from "../state/share";
 import { AppLock } from "../ui/app-lock";
+import { appleStack } from "../ui/apple-stack";
+import { DetachedNotice } from "../ui/detached";
 import { ConfirmHost } from "../ui/overlays";
 import { FlightLayer } from "../ui/flight";
+import { stackScreen } from "../ui/held-screens";
 import { LookProvider } from "../ui/look";
 import { PortalHost } from "../ui/portal";
+import { TabVisibility } from "../ui/tab-space";
 import { useColors } from "../ui/theme";
 
 // The launch screen stays until the app has something to show in its place; nothing of the unstyled window shows.
@@ -49,6 +53,7 @@ export default function RootLayout() {
 function Screens() {
   const { booting, session } = useLibrary();
   const colors = useColors();
+  const options = useMemo(() => appleStack(colors.paper), [colors.paper]);
   usePhoneServices();
   const [laidOut, setLaidOut] = useState(false);
 
@@ -78,17 +83,28 @@ function Screens() {
           <ActivityIndicator accessibilityLabel="Opening grabberX" color={colors.accent} />
         </View>
       ) : (
-        <>
+        <TabVisibility>
           <StatusBar style="auto" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
+          <Stack screenOptions={options} screenLayout={stackScreen}>
             <Stack.Protected guard={session !== null}>
               <Stack.Screen name="(tabs)" />
+              {/* Over the tabs and not in one of them, so that leaving Settings finds every tab as it was. */}
+              <Stack.Screen name="(settings)/settings" />
+              <Stack.Screen name="(settings)/processed" />
+              <Stack.Screen name="(settings)/phone-storage" />
+              <Stack.Screen name="(settings)/offline-accounts" />
+              <Stack.Screen name="(settings)/storage-kept" />
+              <Stack.Screen name="(settings)/storage-when" />
+              <Stack.Screen name="(settings)/pair-again" />
+              <Stack.Screen name="(settings)/settings/account/[name]" />
+              <Stack.Screen name="(settings)/settings/update-limits" />
             </Stack.Protected>
             <Stack.Protected guard={session === null}>
               <Stack.Screen name="pair" options={{ animation: "none" }} />
             </Stack.Protected>
           </Stack>
-        </>
+          <DetachedNotice />
+        </TabVisibility>
       )}
     </View>
   );

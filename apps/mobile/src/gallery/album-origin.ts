@@ -3,20 +3,21 @@ import { useCallback } from "react";
 import { openScreen } from "../ui/go";
 
 /**
- * Where an album can be opened from besides the Library. Each of these tabs has a stack with an album screen of its own,
+ * Where an album can be opened from besides the Library. Each of these tabs, and Settings, has an album screen of its own,
  * so an album opens over the screen it was asked for on and goes back to it, and the Library is never passed through.
  */
 export const ALBUM_ORIGINS = {
   favorites: { label: "Favorites", path: "/favorites" },
   history: { label: "History", path: "/history" },
   search: { label: "Search", path: "/search" },
+  settings: { label: "Settings", path: "/settings" },
 } as const;
 
 export type AlbumOrigin = keyof typeof ALBUM_ORIGINS;
 
 export const isAlbumOrigin = (value: unknown): value is AlbumOrigin => typeof value === "string" && value in ALBUM_ORIGINS;
 
-/** Opens an album in the stack of the tab it was asked for on. */
+/** Opens an album over the screen it was asked for on. */
 export function openAlbumFrom(from: AlbumOrigin, name: string) {
   openScreen({ pathname: `${ALBUM_ORIGINS[from].path}/account/[name]`, params: { name, from } });
 }

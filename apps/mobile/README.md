@@ -166,9 +166,9 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 
 Paths are inside `apps/mobile/`.
 
-- `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library, one account and Settings;
+- `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library and one account;
   `(tabs)/favorites`, `(tabs)/download`, `(tabs)/offline`, `(tabs)/history` and `(tabs)/search` are the others; `pair` is
-  the pairing screen. Favorites, History and Search have an account screen of their own, so an album opened there is
+  the pairing screen. `(settings)` holds Settings and its pages, which lie over the tabs. Favorites, History and Search have an account screen of their own, so an album opened there is
   pushed over that tab and the Library never shows on the way.
 - `src/core/`: pure code: what the app asks the PC (`api`), the library
   listing, the engines that save thumbnails and kept files (they reach the disk and network only through small interfaces), drag

@@ -21,12 +21,15 @@ interface Navigation {
   getState(): { type?: string; index: number; routes: readonly { name: string }[] } | undefined;
 }
 
-/** The tabs Settings can be opened from, by the name of their route. It is one of the Library's own screens. */
-const TAB_NAMES: Record<string, string> = { favorites: "Favorites", download: "Download", offline: "Offline", history: "History", search: "Search" };
+/** The tabs Settings can be opened from, by the name of their route. */
+const TAB_NAMES: Record<string, string> = { "(library)": "Library", favorites: "Favorites", download: "Download", offline: "Offline", history: "History", search: "Search" };
 
-let settingsFrom: { tab: string | null; label: string } = { tab: null, label: "Library" };
+let settingsBack = "Back";
 
-/** Opens Settings, and remembers the tab in front, for leaving it. Only from an event: it reads where the app is. */
+/**
+ * Opens Settings over the tabs, which stay as they are under it: leaving it, by any way, shows the same screen again.
+ * Only from an event: it reads where the app is, to name the way back.
+ */
 export function openSettings(navigation: Navigation, deeper: boolean): void {
   if (!mayOpen()) return;
   let tab: string | null = null;
@@ -34,13 +37,13 @@ export function openSettings(navigation: Navigation, deeper: boolean): void {
     const state = at.getState();
     if (state?.type === "tab") tab = state.routes[state.index]?.name ?? null;
   }
-  const name = tab ? TAB_NAMES[tab] : undefined;
-  settingsFrom = name ? { tab, label: name } : { tab: null, label: deeper ? "Back" : "Library" };
-  // The Library may not have been open yet; its first screen goes under Settings.
-  router.push("/settings", { withAnchor: true });
+  // The name of the tab would promise its first screen.
+  settingsBack = (!deeper && tab && TAB_NAMES[tab]) || "Back";
+  router.push("/settings");
 }
 
-export const settingsOrigin = () => settingsFrom;
+/** What the way back out of Settings is called. */
+export const settingsBackLabel = () => settingsBack;
 
 /** `router.push`, but a second press before the first one's screen is there does nothing. */
 export function openScreen(...to: Parameters<typeof router.push>): void {
