@@ -166,7 +166,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - **Check for updates** (`apps/desktop/src/server/update-check.ts`) runs each account's update command with `--no-download`,
   which also records every new file in the archive. It must only ever see a throwaway copy of `archive.sqlite3`
   (`checkSteps`; its test guards this). `--simulate` cannot do the job: it marks new and held files the same.
-- A push to `main` publishes a **pre-release**, which CI promotes once every build passes; `[beta]` in the pushed
+- A push to `main` publishes a **pre-release**, which CI promotes once every build and check passes; `[beta]` in the pushed
   commit's message leaves it one, for grabberX Beta on the phone only (`docs/PACKAGING.md`, ADR-28). The two phone apps
   are one code base told apart by `GRABBERX_VARIANT` in `apps/mobile/app.config.js`. Never change either package id. CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
 - **A site gallery-dl doesn't know** has its page read (ADR-42): after "Unsupported URL" the same command runs again through

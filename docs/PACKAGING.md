@@ -97,12 +97,24 @@ Differences from the plan below:
   unsigned and SmartScreen warns on first run. Verified: empty values build fine and skip signing. Not
   verified: an actual signed build, because it needs a purchased code-signing certificate. A new
   certificate also starts with little SmartScreen reputation, so a warning can persist for a while.
-- **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs typecheck, lint, unit tests and the page tests,
-  builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`), uploads the installer and, on a
-  push to `main` or a `v*` tag, creates a GitHub **pre-release**. Beside it, the `mobile-check` job installs only
-  the phone app's workspace (`npm ci -w apps/mobile`) on Linux and runs its typecheck and tests.
+- **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs these jobs side by side. On a push to `main` or a `v*`
+  tag, a short first job (`prepare`) sets the version and creates the GitHub **pre-release** they upload to.
+  - `windows-checks`: typecheck, lint and unit tests.
+  - `windows-pages`: the page tests, against a finished build.
+  - `windows`: builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`) and uploads it.
+  - `mobile-check`: installs only the phone app's workspace (`npm ci -w apps/mobile`) on Linux and runs its typecheck and
+    tests.
+- **What CI keeps between runs** (GitHub's cache: 10 GB for the repository, and what a week goes by without using is
+  dropped). A pull request can read what `main` saved, but `main` can't read what a pull request saved.
+  - Downloads: npm's packages, Playwright's Chromium, FFmpeg, gallery-dl, and Gradle's packages and results.
+  - The programs and libraries of smooth motion and LSFG, for the PC and for the phone. They are built again when
+    `scripts/native`, `scripts/svpflow` or `scripts/lsfg`, Rust's version or the NDK changes. The build scripts check
+    their stamps too (`buildOnce`), so a damaged cache is built again.
+  - The phone app's compiled C++ (ccache).
+  - Next's build cache, for `windows-pages` only. The installer's job builds Next from nothing on purpose: what is
+    released must not depend on an older build.
 - **Android app:** once the release exists, the `android` job runs beside the Windows one, on Linux. From the
-  release's tag it builds the phone's native libraries, installs the phone's workspace (`npm ci -w apps/mobile`), runs
+  release's tag it builds the phone's native libraries (or takes them from the cache), installs the phone's workspace (`npm ci -w apps/mobile`), runs
   `expo prebuild` and Gradle in `apps/mobile` (not `npm run apk`, which is the script for building on a Windows PC),
   checks the APK's signing key and package id, and attaches it to the same release. It runs twice, for `grabberX.apk`
   and for `grabberX.beta.apk`, the app for pre-releases that installs beside the normal one (ADR-28).
@@ -111,8 +123,9 @@ Differences from the plan below:
   ADR-22).
 - **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. On a push to `main`,
   a last job (`promote`) makes the release the latest one once the installer and both APKs are on it and
-  `mobile-check` has passed, so every green build on `main` reaches installed apps and phones. If a build or the check
-  fails or is skipped, the release stays a pre-release. A `v*` tag pushed by hand also stays one; promote it with
+  `windows-checks`, `windows-pages` and `mobile-check` have passed, so every green build on `main` reaches installed apps
+  and phones. If a build or a check fails or is skipped, the release stays a pre-release, even with the installer and the
+  APKs on it. A `v*` tag pushed by hand also stays one; promote it with
   `gh release edit v<version> --prerelease=false --latest`.
 - **Start with Windows:** the switch in Settings writes the user's `Run` registry entry through Electron, with
   `--at-login`, which starts grabberX hidden. `scripts/installer.nsh` removes the entry on an uninstall, not on an update.
