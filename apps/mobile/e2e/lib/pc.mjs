@@ -1,11 +1,12 @@
 // A grabberX PC that exists only for one test run: a made-up library in a temporary folder, the app's own dev server
-// pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. Nothing here
+// pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. A phone talks only
+// HTTPS and trusts only the root in its pairing code (ADR-18), so the proxy has a certificate of that same root. Nothing here
 // touches the repo's .gather, its media folders or an installed grabberX.
 import { spawn, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
-import http from "node:http";
+import https from "node:https";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { pcCertificates } from "../load-app.mjs";
 import { sleep } from "./device.mjs";
 
 const run = promisify(execFile);
@@ -244,6 +246,12 @@ export class ThrowawayPc {
     await this.startProxy();
   }
 
+  /** The root the PC made when phone access was turned on. */
+  async #root() {
+    const { keyPem, certPem } = JSON.parse(await readFile(join(this.home, "mobile-ca.json"), "utf8"));
+    return { keyPem, certPem };
+  }
+
   async answering(url, timeout) {
     const end = Date.now() + timeout;
     for (;;) {
@@ -258,13 +266,15 @@ export class ThrowawayPc {
   }
 
   async startProxy() {
-    this.proxy = http.createServer((request, response) => {
+    const root = await this.#root();
+    const own = (await pcCertificates()).generateLeafCert(root, []);
+    this.proxy = https.createServer({ key: own.keyPem, cert: own.certPem }, (request, response) => {
       // A PC that is off doesn't answer.
       if (this.unplugged) return void request.socket.destroy();
       const entry = { method: request.method, url: request.url, status: 0, at: Date.now() };
       this.requests.push(entry);
-      const upstream = http.request(
-        { host: "127.0.0.1", port: this.gatewayPort, method: request.method, path: request.url, headers: request.headers },
+      const upstream = https.request(
+        { host: "127.0.0.1", port: this.gatewayPort, ca: root.certPem, method: request.method, path: request.url, headers: request.headers },
         (answer) => {
           entry.status = answer.statusCode;
           response.writeHead(answer.statusCode, answer.headers);
@@ -300,13 +310,13 @@ export class ThrowawayPc {
     }
   }
 
-  /** A pairing link from there, pointed at the proxy. */
+  /** A pairing link from there, pointed at the proxy. Its last part is the pin of the root. */
   pairingLink() {
     return this.#onPhonesPage(async (page) => {
       await page.getByRole("button", { name: "Pair a phone" }).click();
       await page.getByRole("button", { name: "Show code" }).click();
       const link = new URL((await page.getByTestId("pairing-link").textContent()).trim());
-      return `http://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
+      return `https://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
     });
   }
 

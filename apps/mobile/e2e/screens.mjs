@@ -30,8 +30,9 @@ const { makeSheets, writeReadme } = await import("./lib/pictures.mjs");
 
 let results = [];
 let error = null;
+let session = null;
 try {
-  const session = await openSession({ favorites: true });
+  session = await openSession({ favorites: true });
   results = await tour(session, ask);
   const { faults, log } = await session.device.faults();
   await writeFile(join(ARTIFACTS, "logcat.txt"), log);
@@ -39,6 +40,7 @@ try {
 } catch (cause) {
   error = cause;
   console.error(`\n${cause.stack}`);
+  await session?.device.screenshot(join(ARTIFACTS, "failed-stopped-here.png")).catch(() => {});
 } finally {
   await cleanUp();
 }
