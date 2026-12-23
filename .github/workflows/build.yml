@@ -135,12 +135,25 @@ jobs:
 
       - run: npm ci
 
+      # Every release writes its version into the lockfile, so a key made of the whole file is new each time and never finds
+      # what the last release saved.
+      - name: Hash the packages, without grabberX's own version
+        id: packages
+        shell: bash
+        run: |
+          node -e '
+            const lock = require("./package-lock.json");
+            delete lock.version;
+            delete lock.packages[""].version;
+            console.log("hash=" + require("node:crypto").createHash("sha256").update(JSON.stringify(lock)).digest("hex"));
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright Chromium
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/AppData/Local/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-playwright-${{ steps.packages.outputs.hash }}
 
       - name: Install Playwright Chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
@@ -152,8 +165,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apps/desktop/.next/cache
-          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/desktop/src/**', 'apps/desktop/*.ts', 'apps/desktop/*.json', 'packages/shared/src/**') }}
-          restore-keys: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+          key: ${{ runner.os }}-next-${{ steps.packages.outputs.hash }}-${{ hashFiles('apps/desktop/src/**', 'apps/desktop/*.ts', 'apps/desktop/*.json', 'packages/shared/src/**') }}
+          restore-keys: ${{ runner.os }}-next-${{ steps.packages.outputs.hash }}-
 
       - name: Page tests against a finished build
         run: npm run test:e2e
@@ -341,7 +354,8 @@ jobs:
           install() { sudo apt-get install -y -qq --no-install-recommends ccache; }
           install || { sudo apt-get update -qq && install; }
 
-      # All of that C++ comes from npm packages, and package.json holds their options. Both apps compile the same.
+      # Both apps compile the same. The lockfile holds the release's version, so every release goes on from the last one's
+      # cache and saves a fresh one.
       - name: Cache the compiled C++
         uses: actions/cache@v4
         with:
@@ -349,7 +363,7 @@ jobs:
           key: ${{ runner.os }}-ccache-${{ hashFiles('package-lock.json', 'apps/mobile/package.json') }}
           restore-keys: ${{ runner.os }}-ccache-
 
-      # The heap is the one build-apk.ps1 gives Gradle. With the template's 2 GB, R8 alone took 2 to 3.5 minutes. Kotlin's
+      # The heap is the one build-apk.ps1 gives Gradle, for R8, which is the longest step here. Kotlin's
       # own daemon would copy it, so that one is told to stay at 2 GB: the runner has 16 GB for everything.
       - name: Build the APK
         working-directory: apps/mobile
