@@ -79,6 +79,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | All that is kept of an account, also Drive's lists with Drive off and what a check found, goes along when its folder is renamed and comes back when a delete is undone | Tried | `state.property` |
 | An added file arrives whole, once, under a name the gallery shows, with a date a camera could have saved, and changes no archive | Tried | `own-files.property` |
 | Over a connection that comes and goes an added file arrives once and whole, and Stop, a refusal or a PC that stays away leaves no half of one | Tried | `own-files.property` (the PC, and the phone) |
+| A phone takes back only an empty folder that it made itself | One example of each case | `hooks.test` |
 | Away from the PC, with its switch off or with an older PC a phone adds nothing and says which it is | Tried | `own-files.property` (the phone) |
 | A new folder never takes the name of anything in the library, in whatever case | Tried | `own-files.property` |
 | An account is linked to one folder only, however it is written | Tried | `own-files.property` |

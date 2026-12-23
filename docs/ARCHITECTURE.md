@@ -1704,8 +1704,8 @@ which on many made-up inputs, with the bug each one would have caught.
   and renamed when whole. The hash is compared only with files of the same size. A folder with a download can't take files, because Stop deletes
   unfinished files. The last answer can get lost, so the PC remembers which transfers ended and says so again. The gateway doesn't forward the route.
 - **From a phone:** the gateway has a route of its own, `POST /m/api/own/file`, which takes the same parts behind the switch `canAddFiles` and calls the same
-  `receiveOwnFile`. The folder is made with the action `own.create` and taken back with `own.discard`, which refuses any folder a phone didn't make since the
-  app started. Both apps send with one loop (`packages/shared/src/lib/own-upload.ts`): after a cut it asks what the PC has and goes on from there.
+  `receiveOwnFile`. The folder is made with the action `own.create` and taken back with `own.discard`, which refuses any folder that
+  phone didn't make since the app started. Both apps send with one loop (`packages/shared/src/lib/own-upload.ts`): after a cut it asks what the PC has and goes on from there.
   The phone sends 2 MB at a time, so a slow line loses little, waits up to ten minutes for a PC that went away, and keeps nothing to send later.
 - **The phone's picker** is `expo-document-picker` (Android's file picker). Android's photo picker, and `expo-image-picker` with it, gives a made-up name and no
   date, and copies each video into the app first. It needs no permission. Parts are read through the file's `content://` address with

@@ -932,6 +932,14 @@ describe("a phone that adds its own files", () => {
     expect((await act(cookie, { action: "own.create", folder: "own_empty" })).status).toBe(200);
     expect((await act(cookie, { action: "own.discard", account: "own_empty" })).status).toBe(200);
     expect(await readdir(box.media)).not.toContain("own_empty");
+    // One that another phone made isn't its to take back either.
+    expect((await act(cookie, { action: "own.create", folder: "own_first" })).status).toBe(200);
+    const other = await pairPhone();
+    for (const { id } of listDevices()) await setDevicePermission(id, "canAddFiles", true);
+    expect((await act(other, { action: "own.discard", account: "own_first" })).status).toBe(409);
+    expect(await readdir(join(box.media, "own_first"))).toEqual(["archive.sqlite3"]);
+    expect((await act(cookie, { action: "own.discard", account: "own_first" })).status).toBe(200);
+    expect(await readdir(box.media)).not.toContain("own_first");
     // It deletes, renames and downloads nothing.
     expect((await act(cookie, { action: "files.delete", account: "own_phone", paths: ["Image/me.jpg"] })).status).toBe(403);
     expect((await act(cookie, { action: "account.delete", account: "own_phone" })).status).toBe(403);

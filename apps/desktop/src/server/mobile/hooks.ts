@@ -240,7 +240,7 @@ async function onFavoritesSet(res: ServerResponse, body: unknown) {
 }
 
 /** Carries out one checked phone action. The caller has already checked the phone's switch for it. */
-async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): Promise<{ status?: number; body: PhoneActionResult }> {
+async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsOnly: boolean): Promise<{ status?: number; body: PhoneActionResult }> {
   await runQueue.whenReady();
   switch (action.action) {
     case "run.stop": {
@@ -303,7 +303,7 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     case "own.create":
     case "own.discard":
     case "own.drop":
-      return ownFolderAction(action);
+      return ownFolderAction(action, token);
     // The phone reads how the check goes from `GET /m/api/account`, beside the accounts it lists.
     case "updates.check":
       return displayable(async () => {
@@ -396,7 +396,7 @@ async function onAct(res: ServerResponse, body: unknown, token: string) {
   const ownStopOnly = action.action === "run.stop" && !switches.canManageRuns && switches.canDownload;
   if (!switches[needed] && !ownStopOnly) return fail(res, 403, phoneForbiddenMessage(needed));
   try {
-    const { status = 200, body: result } = await runPhoneAction(action, ownStopOnly);
+    const { status = 200, body: result } = await runPhoneAction(action, token, ownStopOnly);
     sendJson(res, status, result);
   } catch (error) {
     console.error(`grabberX: a phone's ${action.action} failed.`, error);
@@ -771,19 +771,21 @@ const onOwnFile: Handler = async (req, res) => {
   })(req, res);
 };
 
-/** Folders made for a phone since the app started. Only these can it take back: any other empty folder isn't its to remove. */
-const madeForPhones = new Set<string>();
+const phoneKey = (token: string) => createHash("sha256").update(token).digest("hex");
 
-async function ownFolderAction(action: Extract<PhoneAction, { action: "own.create" | "own.discard" | "own.drop" }>): Promise<{ status?: number; body: PhoneActionResult }> {
+/** Folders made since the app started, and the phone each was made for. Only that phone can take it back. */
+const madeForPhones = new Map<string, string>();
+
+async function ownFolderAction(action: Extract<PhoneAction, { action: "own.create" | "own.discard" | "own.drop" }>, token: string): Promise<{ status?: number; body: PhoneActionResult }> {
   if (action.action === "own.create") {
     const made = await createOwnFolder({ folder: action.folder, ...(action.linked ? { linked: action.linked } : {}) });
     if (!made.ok) return { status: 409, body: made };
-    madeForPhones.add(folderKey(made.data.folder));
+    madeForPhones.set(folderKey(made.data.folder), phoneKey(token));
     return ok({ folder: made.data.folder });
   }
   if (action.action === "own.drop") await dropOwnFile(new URLSearchParams({ account: action.account, upload: action.upload }));
   else {
-    if (!madeForPhones.has(folderKey(action.account))) return refused(409, "That folder wasn't made from a phone just now.");
+    if (madeForPhones.get(folderKey(action.account)) !== phoneKey(token)) return refused(409, "That folder wasn't made from this phone just now.");
     await discardOwnFolder(action.account);
     madeForPhones.delete(folderKey(action.account));
   }
@@ -1039,7 +1041,7 @@ export function createMobileHooks(): GatewayHooks {
     onPhoneLease: guard(
       "That didn't work on the PC. Try again.",
       write(MAX_BODY_BYTES, async (res, body, token) => {
-        const result = await phoneLease(createHash("sha256").update(token).digest("hex"), body);
+        const result = await phoneLease(phoneKey(token), body);
         sendJson(res, result.status, result.body);
       }, canDeviceDownload, DOWNLOAD_FORBIDDEN),
     ),
