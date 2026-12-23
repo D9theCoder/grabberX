@@ -90,17 +90,14 @@ jobs:
       - run: npm test
         working-directory: apps/mobile
 
-  windows:
-    needs: prepare
-    if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
+  # The PC app has three jobs side by side: its checks, its page tests and its installer. In one job they took as long as
+  # all three together. Like mobile-check, the first two need no job first.
+  windows-checks:
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
     steps:
-      # On a pull request release_sha is empty, so this checks out the merge commit; on a push it is the bump commit.
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.release_sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -115,6 +112,20 @@ jobs:
       # page-reader.test.ts runs the real gallery-dl; without it those tests are skipped.
       - run: npm run fetch:gallery-dl
       - run: npm test
+
+  windows-pages:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
 
       - name: Cache Playwright Chromium
         id: playwright-cache
@@ -138,6 +149,28 @@ jobs:
           path: apps/desktop/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  # Builds and publishes the installer. It doesn't wait for the two jobs above, so a release can hold an installer whose
+  # tests failed: promote waits for all three, and until then installed apps are not offered it.
+  windows:
+    needs: prepare
+    if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      # On a pull request release_sha is empty, so this checks out the merge commit; on a push it is the bump commit.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm ci --prefix electron
 
       # scripts/fetch-ffmpeg.mjs skips the download when build/ffmpeg holds a verified ffmpeg.exe and .archive-sha256.
       - name: Cache bundled FFmpeg
@@ -283,16 +316,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ needs.prepare.outputs.release_tag }}" "apps/mobile/dist/${{ matrix.apk }}" --clobber
 
-  # Makes a main build's pre-release the latest release once the installer and both APKs are on it, so installed
-  # apps and phones update to every green build on main. A failed or skipped build or phone check leaves it a
-  # pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
+  # Makes a main build's pre-release the latest release once the installer and both APKs are on it and every
+  # check has passed, so installed apps and phones update to every green build on main. A failed or skipped build or check
+  # leaves it a pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
   # "[beta]" in the pushed commit's message also leaves it one: only grabberX Beta is offered it until it is promoted.
   promote:
-    needs: [prepare, mobile-check, windows, android]
+    needs: [prepare, mobile-check, windows-checks, windows-pages, windows, android]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       !contains(github.event.head_commit.message, '[beta]') &&
       needs.prepare.result == 'success' && needs.mobile-check.result == 'success' &&
+      needs.windows-checks.result == 'success' && needs.windows-pages.result == 'success' &&
       needs.windows.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     permissions:
