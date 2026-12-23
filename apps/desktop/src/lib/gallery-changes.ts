@@ -10,6 +10,8 @@ export interface AccountFacts {
   marks: AccountMarks;
   /** In Singles: the title and website of each file, by its path. */
   singles?: Record<string, SingleInfo>;
+  /** Only the user's own files are here, with no account to update (ADR-45). */
+  ownFiles?: boolean;
   lastRunAt?: string;
   runStatus?: RunStatus;
   /** What the last check found to download. */

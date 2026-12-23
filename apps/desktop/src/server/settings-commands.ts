@@ -2,7 +2,7 @@ import "server-only";
 import type { Settings } from "@grabberx/shared/lib/spec";
 import { runQueue } from "@/server/run-queue";
 import { refreshScheduler } from "@/server/scheduler";
-import { saveSettings, setAccountPaused } from "@/server/store";
+import { saveSettings, setAccountPaused, updatePausedAccounts } from "@/server/store";
 import { pruneThumbCache } from "@/server/thumbs";
 
 /**
@@ -10,7 +10,7 @@ import { pruneThumbCache } from "@/server/thumbs";
  * desktop actions do that around them.
  */
 
-export { setAccountPaused };
+export { setAccountPaused, updatePausedAccounts };
 
 /**
  * Saves a settings patch and applies it at once: a higher run limit starts queued runs, a new schedule is planned

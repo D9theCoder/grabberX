@@ -8,7 +8,7 @@ import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
 import { folderSource } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
-import { folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
+import { folderKey, groupRunsByFolder, holdsOwnFiles, runsForFolder } from "@/lib/update-spec";
 import { readArchiveEvidence } from "@/server/archive";
 import { peekAccountMarks, rememberSources } from "@/server/gallery-state";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
@@ -27,6 +27,8 @@ export interface FolderSiteInfo {
   primarySite?: SiteId;
   /** True when two or more distinct sites are present in this folder's runs or archive. */
   mixed: boolean;
+  /** Holds only the user's own files: a download goes in it only when they name it. */
+  ownOnly?: boolean;
 }
 
 /** What is known of a folder's account: `lib/folder-source.ts` decides, this gathers what it goes by. */
@@ -42,7 +44,9 @@ async function readFolderSource(mediaRoot: string, folder: string, runs: readonl
     remembered: marks.source,
     shown: marks.site,
   });
-  return marks.gap ? { ...source, gap: marks.gap } : source;
+  const known = marks.gap ? { ...source, gap: marks.gap } : source;
+  if (!marks.own) return known;
+  return known.guessed || known.source?.account === undefined ? { ...known, source: undefined, guessed: false, own: true } : { ...known, own: true };
 }
 
 const activeIn = (folder: string) =>
@@ -94,8 +98,9 @@ export async function detectFolderSites(
   }
   const active = activeIn(folder);
   if (!(await isDirectory(dir)) && active.length === 0) return nothing;
-  const { sites, source } = await readFolderSource(mediaRoot, folder, runs, active);
-  return { exists: true, sites, primarySite: sites[0], mixed: sites.length >= 2, ...(source ? { source } : {}) };
+  const from = await readFolderSource(mediaRoot, folder, runs, active);
+  const { sites, source } = from;
+  return { exists: true, sites, primarySite: sites[0], mixed: sites.length >= 2, ...(source ? { source } : {}), ...(holdsOwnFiles(from) ? { ownOnly: true } : {}) };
 }
 
 export type DownloadFolderResolution =
@@ -124,11 +129,10 @@ export async function resolveDownloadFolder(
   if (post && (explicit || !post.account)) return { ok: true, folder: baseFolder };
   const existing = await detectFolderSites(mediaRoot, baseFolder, runs);
 
-  if (!existing.exists || existing.sites.length === 0 || existing.sites.includes(targetSite)) {
-    return { ok: true, folder: baseFolder };
-  }
+  const fits = (folder: FolderSiteInfo) => !folder.exists || (!folder.ownOnly && (folder.sites.length === 0 || folder.sites.includes(targetSite)));
+  if (fits(existing) || (explicit && existing.ownOnly)) return { ok: true, folder: baseFolder };
 
-  const existingSite = existing.primarySite ?? existing.sites[0]!;
+  const existingSite = existing.primarySite ?? targetSite;
   if (explicit) {
     return {
       ok: false,
@@ -144,8 +148,8 @@ export async function resolveDownloadFolder(
       continue;
     }
     const check = await detectFolderSites(mediaRoot, candidate, runs);
-    if (!check.exists || check.sites.length === 0 || check.sites.includes(targetSite)) {
-      return { ok: true, folder: candidate, collidedWith: { folder: baseFolder, site: existingSite } };
+    if (fits(check)) {
+      return { ok: true, folder: candidate, ...(existing.ownOnly ? {} : { collidedWith: { folder: baseFolder, site: existingSite } }) };
     }
     taken.add(candidate);
   }

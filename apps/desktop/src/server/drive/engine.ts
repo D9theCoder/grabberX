@@ -5,6 +5,7 @@ import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import type { DriveAccountStatus, DriveFileEntry, DriveSettings, DriveStatus, DriveSyncState, DriveWorking } from "@grabberx/shared/lib/drive";
 import { isSealedItem, plainFacts } from "@grabberx/shared/lib/drive-remote";
 import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
+import { formatCount } from "@grabberx/shared/lib/format";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { cancelDriveSignIn, getDriveAuthPublic } from "@/server/drive/auth";
@@ -79,7 +80,7 @@ const SUBFOLDERS_LISTED_AT_ONCE = 3;
 /** A run of failures this long means Drive itself is in trouble, not one file. */
 const MAX_FAILURES_IN_A_ROW = 5;
 
-const countFiles = (count: number) => (count === 1 ? "1 file" : `${count.toLocaleString()} files`);
+const countFiles = (count: number) => (count === 1 ? "1 file" : `${formatCount(count)} files`);
 
 const isLarge = (file: MediaFile) => file.size > SINGLE_REQUEST_BYTES;
 

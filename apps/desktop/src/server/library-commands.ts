@@ -5,7 +5,7 @@ import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { activeSkipReason } from "@/lib/update-messages";
-import { buildUpdateSpec, folderKey, holdsSingles } from "@/lib/update-spec";
+import { buildUpdateSpec, folderKey, holdsNoAccount } from "@/lib/update-spec";
 import type { UpdateAccountData, UpdateAllResult, UpdateAssumed, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { movingFolders } from "@/server/folder-claims";
@@ -168,7 +168,7 @@ export async function updateAccountFolders(
       continue;
     }
     if (paused.has(folderKey(entry.folder))) continue;
-    if (!wanted && holdsSingles(entry.folder, sources.get(folderKey(entry.folder)))) continue;
+    if (!wanted && holdsNoAccount(entry.folder, sources.get(folderKey(entry.folder)))) continue;
     // Before the spec is built: a folder that is already running is a harmless skip, even when grabberX
     // could not rebuild its spec.
     const running = runQueue.findActive(entry.folder);

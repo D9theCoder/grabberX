@@ -1,6 +1,7 @@
 import "server-only";
 import { interestOf, opened, postingRate } from "@/lib/update-pace";
 import { folderKey } from "@/lib/update-spec";
+import { renamedResults } from "@/server/update-check-store";
 import { readPostTimes } from "@/server/archive";
 import { changeCheckHistory } from "@/server/check-history";
 import type { CheckHistory } from "@/server/check-history";
@@ -36,14 +37,16 @@ export function forgetInCheckHistory(folder: string): Promise<void> {
   return changeCheckHistory((history) => {
     delete history.accounts[folderKey(folder)];
     delete history.opens?.[folderKey(folder)];
+    if (history.last) history.last.results = history.last.results.filter((result) => folderKey(result.folder) !== folderKey(folder));
   });
 }
 
-/** A renamed account keeps when it was checked and how often it was opened. */
+/** A renamed account keeps when it was checked, what that found and how often it was opened. */
 export function renameInCheckHistory(from: string, to: string): Promise<void> {
   const [source, target] = [folderKey(from), folderKey(to)];
-  if (source === target) return Promise.resolve();
   return changeCheckHistory((history) => {
+    if (history.last) history.last.results = renamedResults(history.last.results, from, to);
+    if (source === target) return;
     for (const kept of [history.accounts, history.opens ?? {}] as Record<string, unknown>[]) {
       delete kept[target];
       if (source in kept) kept[target] = kept[source];

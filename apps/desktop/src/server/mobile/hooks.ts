@@ -1,6 +1,7 @@
 import "server-only";
 import { isPublicUrl } from "@/server/public-url";
 import { countOpen } from "@/server/update-priority";
+import { resultsOf } from "@/lib/update-check";
 import { updateChecker } from "@/server/update-check";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -298,6 +299,11 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
         await updateChecker.start();
         return { ok: true };
       });
+    case "updates.recheck": {
+      const folders = resultsOf(await updateChecker.present()).flatMap((result) => (result.state === "unknown" ? [result.folder] : []));
+      updateChecker.recheck(folders);
+      return ok();
+    }
     case "updates.stopCheck":
       return displayable(async () => {
         await updateChecker.cancel();

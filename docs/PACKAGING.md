@@ -252,7 +252,7 @@ Licence: gallery-dl is GPL-2.0. Include its `LICENSE` in the installer and link 
 
 ### 7. Tests and CI
 
-- Keep `npm test` and `npm run test:e2e` unchanged and green; they run against `next dev`.
+- Keep `npm test` and `npm run test:e2e` unchanged and green; the second runs against a finished build.
 - Add a packaged smoke test: install into a temp dir (or use the unpacked build), launch with a throwaway `GATHER_HOME`, assert the four pages load without `pageerror`, then quit and check no `gallery-dl` or `node` process remains.
 - Use the existing `fake-gallery-dl.mjs` fixture to test a run end to end inside the packaged app without network.
 - CI on `windows-latest`: `npm ci`, test, `build:standalone`, `electron-builder --win`, upload the installer as an artifact. Tag-triggered job publishes a GitHub Release.

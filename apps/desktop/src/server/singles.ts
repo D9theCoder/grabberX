@@ -56,7 +56,9 @@ async function singleIn(mediaRoot: string, folder: string, runs: readonly Run[])
   const own = runsForFolder(folder, runs).filter((run) => !run.spec.simulate);
   if (own.some((run) => !mayBeSingle(run.spec))) return null;
   // Its runs may be pruned: then what was settled about the folder still names the link.
-  const source = own.length > 0 ? null : (await peekAccountMarks(folder)).source;
+  const marks = await peekAccountMarks(folder);
+  if (marks.own) return null;
+  const source = own.length > 0 ? null : marks.source;
   const url = (own.find((run) => run.counts.saved > 0) ?? own[0])?.spec.account ?? (source?.account && mayBeSingle({ site: source.site, account: source.account, folder }) ? source.account : null);
   if (!url) return null;
   const files = await filesOf(resolveAccountDir(mediaRoot, folder));

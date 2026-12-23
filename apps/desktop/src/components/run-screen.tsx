@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import type { KeyboardEvent } from "react";
 import { accountHint, checkCookies, runAgain, startRun } from "@/app/actions";
 import type { LibraryRow } from "@/app/library/library-data";
@@ -23,13 +23,14 @@ import { Select } from "@/components/ui/select";
 import { useRunStream } from "@/components/use-run-stream";
 import { isTerminalStatus } from "@/components/run-stream-reducer";
 import { buildCommand, formatCommand, parallelBlock, workerCount } from "@grabberx/shared/lib/command";
+import { accountOfLink, DOWNLOAD_LINK_EVENT, typedAccount } from "@/lib/account-input";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { changedAdvancedKeys, DATE_OPTIONS, datePresetRange } from "@grabberx/shared/lib/form-helpers";
 import type { DatePreset } from "@grabberx/shared/lib/form-helpers";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
-import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
+import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Media, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT } from "@/lib/task-list";
@@ -77,6 +78,8 @@ interface RunScreenProps {
   initialRunId: string | null;
   /** Prefills the account field, e.g. from the Library's "Download with options". */
   initialAccount: string;
+  /** A link pasted or dropped on another page, to fill the form in with. */
+  initialLink?: string;
   rows: LibraryRow[];
   now: number;
 }
@@ -86,12 +89,14 @@ export function RunScreen({
   galleryDlFound,
   initialRunId,
   initialAccount,
+  initialLink,
   rows,
   now,
 }: RunScreenProps) {
+  const [fromLink] = useState(() => (initialLink ? accountOfLink(initialLink) : null));
   const glass = useGlass();
-  const [spec, setSpec] = useState<JobSpec>(() => createDefaultSpec(settings));
-  const [accountInput, setAccountInput] = useState(initialAccount);
+  const [spec, setSpec] = useState<JobSpec>(() => ({ ...createDefaultSpec(settings), ...(fromLink ? { site: fromLink.site } : {}) }));
+  const [accountInput, setAccountInput] = useState(fromLink?.account ?? initialAccount);
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
   const [folderOverride, setFolderOverride] = useState("");
   const [caughtUpChoice, setCaughtUpChoice] = useState<boolean | null>(null);
@@ -99,7 +104,7 @@ export function RunScreen({
   const [hintNonce, setHintNonce] = useState(0);
   const [runId, setRunId] = useState<string | null>(initialRunId);
   // A link that prefills the form wants the form, even while something else is downloading.
-  const [showRun, setShowRun] = useState(initialRunId !== null && !initialAccount);
+  const [showRun, setShowRun] = useState(initialRunId !== null && !initialAccount && !fromLink);
   const [moved, setMoved] = useState(false);
   const accounts = useLibraryAccounts(rows);
   const [queuedAhead, setQueuedAhead] = useState<number | null>(null);
@@ -245,16 +250,23 @@ export function RunScreen({
   }
 
   function onAccountInput(raw: string) {
-    // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
-    const followed = raw.length - accountInput.length > 1 ? followLink(spec.site, raw) : null;
-    if (followed) {
-      patchSpec({ site: followed.site });
-      setAccountInput(followed.account);
-      return;
-    }
-    const parsed = spec.site !== "url" && /[/.]/.test(raw) ? validateAccount(spec.site, raw) : null;
-    setAccountInput(parsed?.ok ? parsed.account : raw);
+    const typed = typedAccount(spec.site, accountInput, raw);
+    if (typed.site !== spec.site) patchSpec({ site: typed.site });
+    setAccountInput(typed.account);
   }
+
+  const onLink = useEffectEvent((url: string) => {
+    const linked = accountOfLink(url);
+    if (!linked) return;
+    onNew();
+    patchSpec({ site: linked.site });
+    setAccountInput(linked.account);
+  });
+  useEffect(() => {
+    const listen = (event: Event) => onLink((event as CustomEvent<string>).detail);
+    window.addEventListener(DOWNLOAD_LINK_EVENT, listen);
+    return () => window.removeEventListener(DOWNLOAD_LINK_EVENT, listen);
+  }, []);
 
   function onDatePreset(preset: DatePreset) {
     setDatePreset(preset);

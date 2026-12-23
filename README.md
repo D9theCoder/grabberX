@@ -56,7 +56,7 @@ these from the repo root.
 npm ci
 npm run dev            # http://127.0.0.1:3210 in a browser; set your gallery-dl.exe path in Settings
 npm test               # unit tests
-npm run test:e2e       # page tests (run `npx playwright install chromium` once)
+npm run test:e2e       # page tests on a finished build (run `npx playwright install chromium` once)
 npm run typecheck
 ```
 

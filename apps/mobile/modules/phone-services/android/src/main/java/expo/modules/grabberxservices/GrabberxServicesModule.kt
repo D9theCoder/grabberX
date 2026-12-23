@@ -57,7 +57,7 @@ class GrabberxServicesModule : Module() {
       val prefs = ServicePrefs(context)
       if (!prefs.setChoice(key, value)) return@Function false
       // The widget's choices take effect when the app writes new widget data, right after.
-      if (key == ServicePrefs.NOTIFY) RunWatch.schedule(context)
+      if (key == ServicePrefs.NOTIFY || key == ServicePrefs.NOTIFY_NEW) RunWatch.schedule(context)
       true
     }
 

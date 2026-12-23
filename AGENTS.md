@@ -75,7 +75,7 @@ Run these from the root:
 npm run dev        # next dev -H 127.0.0.1 -p 3210 apps/desktop
 npm run build; npm start   # production, same host and port
 npm test           # vitest: rules (*.property.test.ts) and examples, for apps/desktop, packages/shared and electron
-npm run test:e2e   # playwright: real pages in Chromium against a dev server
+npm run test:e2e   # playwright: builds the app, then real pages in Chromium
 npm run lint       # eslint (flat config, eslint-config-next); names its folders, never the media root
 npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's own errors (scripts/typecheck.mjs)
 ```
@@ -99,8 +99,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   from `apps/desktop`: `devRoot()` (`apps/desktop/src/server/dev-root.ts`) walks up to the `package.json` that has
   `workspaces`. Use it, never `process.cwd()`, for a path under the repo. It throws in the packaged app.
 - E2E tests live in `apps/desktop/e2e/` and drive the running app with Playwright (dev dependency). The config
-  (`apps/desktop/playwright.config.ts`) starts its own dev server on `127.0.0.1:3290` with empty temporary `GATHER_*`
-  folders (Next allows one dev server per app folder, so stop `npm run dev` first). First run on a
+  (`apps/desktop/playwright.config.ts`) builds the app (about 100 s) and starts it on `127.0.0.1:3290` with empty temporary `GATHER_*`
+  folders. The build replaces `apps/desktop/.next`, so stop `npm start` first. `$env:E2E_DEV=1` uses a dev server instead, to work on one spec
+  (stop `npm run dev` first: Next allows one per app folder); all specs at once fail there with timeouts. First run on a
   new machine needs `npx playwright install chromium` (browsers live outside the repo, in
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
 - A spec makes every account and setting it needs (`withAccount`): the library starts empty, and CI runs the specs in another order. After
@@ -173,7 +174,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   checks, the post count lookup and the X List. Anything new that asks a site must call `spend`, `limited` when the
   site says no, and `heldUntil` first unless the user is waiting for it.
 - Who is asked first and how soon is decided in one place (`apps/desktop/src/lib/update-pace.ts`, ADR-32), for scheduled
-  updates, **Check for updates** and opened accounts.
+  updates, **Check for updates** and opened accounts. What the last check found is kept in `update-checks.json` (`last`), so anything that
+  changes an account's name or takes it away must go through `renamedResults` and `dropCheckResult`.
 - **Account folders are read in one place** (`apps/desktop/src/server/media-tree.ts`, ADR-30). Don't walk an account
   with `readdir` elsewhere. An open account page gets changes from `/api/library/changes`, not a new render: what it
   shows besides its files goes in `AccountFacts` (`apps/desktop/src/lib/gallery-changes.ts`).
@@ -303,7 +305,10 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   reaches it through the gateway (see Mobile gallery). Whatever is kept of an account by its name, there or in another
   file, is renamed in `moveAccountRecords` (`server/library.ts`), and forgotten with a file in `forgetFile`.
 - A link that gave one file moves to the shared account `Singles` when its run ends (`server/singles.ts`, ADR-44; read it first). Which links may
-  is decided only by `mayBeSingle`. It has no account, so it is never updated: ask `holdsSingles`.
+  is decided only by `mayBeSingle`. It has no account, so it is never updated: ask `holdsNoAccount` (`apps/desktop/src/lib/update-spec.ts`), which also
+  knows the user's own folders.
+- **The user's own files** (`server/own-files.ts`, ADR-45; read it first) are never written to the archive, or an update could miss posts. A folder without an
+  account is marked `own` in `gallery.json`; compare accounts only with `accountIdentity`. `/api/library/files` is not for phones.
 - The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
   is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
   keeps the recorded layout.

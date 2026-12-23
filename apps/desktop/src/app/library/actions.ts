@@ -4,16 +4,20 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TidyItem } from "@grabberx/shared/lib/singles";
 import type { SplitPlan, SplitResult } from "@grabberx/shared/lib/site-split";
+import { siteDef } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { ActionResult, SiteId } from "@grabberx/shared/lib/spec";
 import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
-import { staleResults } from "@/lib/update-check";
+import type { JumpTarget } from "@/lib/quick-jump";
+import { resultsOf, staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { albumSummaries, peekAccountMarks } from "@/server/gallery-state";
+import { listAccounts } from "@/server/library";
 import { planTidy, tidySingles } from "@/server/singles";
 import { updateChecker } from "@/server/update-check";
 
@@ -56,6 +60,43 @@ export async function restoreAccount(folder: string): Promise<ActionResult<{ fol
   return result;
 }
 
+const foldersSchema = z.array(z.string().max(64)).max(100_000);
+
+/** Moves several folders to the Recycle Bin, one after another. One that can't go doesn't stop the others. */
+export async function deleteAccounts(folders: unknown): Promise<{ deleted: string[]; problems: string[] }> {
+  const deleted: string[] = [];
+  const problems: string[] = [];
+  for (const folder of foldersSchema.catch([]).parse(folders)) {
+    const result = await deleteAccountFolder(folder);
+    if (result.ok) deleted.push(result.data.folder);
+    else problems.push(result.error);
+  }
+  if (deleted.length > 0) revalidatePath("/library", "layout");
+  return { deleted, problems };
+}
+
+/** Undo for `deleteAccounts`. Answers the ones that came back. */
+export async function restoreAccounts(folders: unknown): Promise<string[]> {
+  const back: string[] = [];
+  for (const folder of foldersSchema.catch([]).parse(folders)) if ((await restoreAccountFolder(folder)).ok) back.push(folder);
+  if (back.length > 0) revalidatePath("/library", "layout");
+  return back;
+}
+
+/** Where Ctrl+K can go: every account, last opened first, and the user's albums. */
+export async function jumpTargets(): Promise<JumpTarget[]> {
+  const [accounts, albums] = await Promise.all([listAccounts(), albumSummaries({ save: false })]);
+  const known = await Promise.all(accounts.map(async ({ folder }) => ({ folder, marks: await peekAccountMarks(folder) })));
+  known.sort((a, b) => (b.marks.openedAt ?? 0) - (a.marks.openedAt ?? 0) || a.folder.localeCompare(b.folder));
+  return [
+    ...known.map(({ folder, marks }) => {
+      const site = marks.source?.site ?? marks.site;
+      return { name: folder, detail: site ? siteDef(site).label : "", href: `/library/${encodeURIComponent(folder)}` };
+    }),
+    ...albums.map(({ id, name }) => ({ name, detail: "Album", href: `/library?view=album&id=${id}` })),
+  ];
+}
+
 const splitTargetsSchema = z.partialRecord(z.enum(SITE_IDS), z.string().max(64)).optional();
 
 /** Dry-run breakdown of how a mixed-site folder would be separated. */
@@ -86,7 +127,7 @@ export async function previewTidy(): Promise<ActionResult<TidyItem[]>> {
 }
 
 export async function tidyUp(folders: unknown): Promise<ActionResult<{ moved: number; left: number }>> {
-  const parsed = z.array(z.string().max(64)).max(100_000).safeParse(folders);
+  const parsed = foldersSchema.safeParse(folders);
   if (!parsed.success) return { ok: false, error: "Those folders aren't valid." };
   try {
     const data = await tidySingles(parsed.data);
@@ -114,6 +155,16 @@ export async function updateSelected(folders: string[]): Promise<ActionResult<Up
 
 export async function startUpdateCheck(): Promise<UpdateCheckState> {
   return updateChecker.start();
+}
+
+/** Checks again the accounts the last check couldn't answer for, or the ones named. */
+export async function recheckUnknown(folders?: unknown): Promise<UpdateCheckState> {
+  const parsed = foldersSchema.optional().safeParse(folders);
+  const state = await updateChecker.present();
+  if (!parsed.success) return state;
+  const unknown = resultsOf(state).flatMap((result) => (result.state === "unknown" ? [result.folder] : []));
+  updateChecker.recheck(parsed.data ?? unknown);
+  return updateChecker.present();
 }
 
 export async function updateCheckState(): Promise<UpdateCheckState> {

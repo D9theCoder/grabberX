@@ -19,7 +19,17 @@ export function noteResult(result: CheckResult): void {
 export const waitingOf = (folder: string) => checkStore.waiting.get(folderKey(folder));
 
 /** Where `buildUpdateSpec` puts a folder's name when it says why there is no update. Any other word may equal a name. */
-const NAME_IN_REASON = /(^|which site |are saved in )([\w.-]+)(?= holds single files| came from\.|, so there is nothing)/;
+const NAME_IN_REASON = /(^|which site |are saved in )([\w.-]+)(?= holds single files| holds only your own files| came from\.|, so there is nothing)/;
+
+export function renamedResults(results: readonly CheckResult[], from: string, to: string): CheckResult[] {
+  const [source, target] = [folderKey(from), folderKey(to)];
+  return results.flatMap((result): CheckResult[] => {
+    const key = folderKey(result.folder);
+    if (key !== source) return key === target ? [] : [result];
+    if (result.state !== "unknown") return [{ ...result, folder: to }];
+    return [{ ...result, folder: to, reason: result.reason.replace(NAME_IN_REASON, (_, before: string) => before + to) }];
+  });
+}
 
 /** The files moved with the folder, so what was found for it is still true under its new name. */
 export function renameCheckResult(from: string, to: string): void {
@@ -32,13 +42,7 @@ export function renameCheckResult(from: string, to: string): void {
     checkStore.waiting.set(target, waiting);
   }
   const { state } = checkStore;
-  if (state.status === "idle") return;
-  const moved = (result: CheckResult): CheckResult => {
-    if (folderKey(result.folder) !== source) return result;
-    if (result.state !== "unknown") return { ...result, folder: to };
-    return { ...result, folder: to, reason: result.reason.replace(NAME_IN_REASON, (_, before: string) => before + to) };
-  };
-  checkStore.state = { ...state, results: state.results.map(moved) };
+  if (state.status !== "idle") checkStore.state = { ...state, results: renamedResults(state.results, from, to) };
 }
 
 /** A download for the folder makes its last answer old. */

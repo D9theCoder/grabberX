@@ -130,15 +130,21 @@ function isOwnOrigin(url, origin) {
 }
 
 /**
- * A message the server sends up from the utility process. Only the finished scheduled pass is used,
- * and anything else (a shutdown reply, a malformed payload) is ignored rather than shown.
+ * A message the server sends up from the utility process: a finished scheduled pass, how far the user's own downloads
+ * are, and that all of them ended. Anything else (a shutdown reply, a malformed payload) is ignored rather than shown.
  */
 function parseServerMessage(message) {
   if (!message || typeof message !== "object") return null;
-  if (message.kind !== "scheduled-pass") return null;
+  if (message.kind === "queue-progress") {
+    // Electron's own values: below 0 takes the bar away, and above 1 shows one that only moves.
+    if (message.value === null) return { kind: "queue-progress", value: 2 };
+    if (typeof message.value !== "number" || !Number.isFinite(message.value)) return null;
+    return { kind: "queue-progress", value: message.value < 0 ? -1 : Math.min(1, message.value) };
+  }
+  if (message.kind !== "scheduled-pass" && message.kind !== "queue-ended") return null;
   const body = typeof message.body === "string" ? message.body.trim() : "";
   if (!body) return null;
-  return { kind: "scheduled-pass", body: body.slice(0, 300) };
+  return { kind: message.kind, body: body.slice(0, 300) };
 }
 
 /** The server asks for a page to be read in a browser window, or to stop reading it. Only for an address on the web. */

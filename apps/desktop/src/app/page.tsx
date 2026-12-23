@@ -22,7 +22,7 @@ async function fileExists(path: string): Promise<boolean> {
 
 export default async function RunPage({ searchParams }: PageProps<"/">) {
   await requireSetup();
-  const { account } = await searchParams;
+  const { account, link } = await searchParams;
   // Taken before the library is read, so a change made while reading is picked up by the next check.
   const version = await pageVersion("library");
   const settingsPromise = getSettings();
@@ -41,6 +41,7 @@ export default async function RunPage({ searchParams }: PageProps<"/">) {
         galleryDlFound={galleryDlFound}
         initialRunId={activeRun?.id ?? null}
         initialAccount={typeof account === "string" ? account : ""}
+        initialLink={typeof link === "string" ? link : undefined}
         rows={rows}
         now={Date.now()}
       />

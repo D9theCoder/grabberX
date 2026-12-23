@@ -141,6 +141,10 @@ History, each with an accent icon; the current one has a `fill-2` background. At
 `Get the desktop app` (in a browser only), the theme switch and Settings. Below 768 px it is one row across the
 top of the window; below 480 px the names are hidden and the icons remain.
 
+**From any page.** `Ctrl+K` (also **Go to…** in the page's right-click menu) opens **Go to**: a field and up to 50 accounts and
+albums whose name has what was typed, those that start with it first. Arrows choose, Enter opens. A link pasted outside a
+field, or dropped on the window from another program, opens Download with its form filled in. It never starts by itself.
+
 ### 4.1 Refresh and auto sync
 
 - **Refresh**: the sidebar button, `F5`, or the page menu. It reads the library and history from disk again in
@@ -355,7 +359,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   accounts** (Last opened, Last updated, Most viewed, Name, Size) and **View as** Grid or List. Sort and view are remembered
   (`localStorage`, key `grabberx.library`). Updating every account and `Check for updates` live in the sidebar's
   **Updates** menu (§ Updates menu); the Library keeps `Update` only in each account's right-click and ⋯ menu and in
-  `Update selected`.
+  the bar for selected accounts.
 - Title `Library` with "38 accounts, 21,661 files, 31.1 GB".
 - **Most viewed** ranks accounts by how much they are opened, weighing how often against how lately. Each visit
   adds 1 to a score that halves every 21 days; visits less than 30 minutes after the one before are the same sitting
@@ -372,12 +376,16 @@ grabberX's job (§5.4); sorting and filtering are done here.
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. Right-click, or the ⋯ button
-  that appears on hover: Open, Update, Update with limits…, Open folder, Pause or Resume updates, Rename…, Download with options, Delete folder….
+  that appears on hover: Open, Update, Update with limits…, Open folder, Add files…, Pause or Resume updates, Rename…, Download with options, Select, Delete folder….
+- **Several accounts.** **Select** (Grid; List always has its check boxes), Ctrl+click on a cover or **Select** in its menu. A bar at
+  the bottom says how many and has Select all, Clear, `Update`, `Pause updates` (or `Resume updates` when all are paused),
+  `Delete` and Done; Escape leaves. Deleting asks once for all of them, and one Undo brings them all back. What can't be done
+  to some of them is said, and the others go on.
 - **Paused accounts** are left out of `Update all`, the check's update button and automatic updates. A paused cover
   carries a `Paused` mark (pause bars, `warn` on the page's surface) in its top left corner, and a list row's status
-  reads `Paused` in the same mark, so a paused account can't be missed now that updating lives in the Updates menu. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
+  reads `Paused` in the same mark, so a paused account can't be missed now that updating lives in the Updates menu. Updating one by hand, alone or with others selected, still works. A run or check that finds an account
   deleted, suspended or taken down, and gets no file at all, pauses it by itself (`apps/desktop/src/lib/account-gone.ts`).
-- **List**: checkbox (the kit's, as every checkbox in the app) · Account · Files · Size · Updates, with Status and Site filters, `Update selected`,
+- **List**: checkbox (the kit's, as every checkbox in the app) · Account · Files · Size · Updates, with Status and Site filters
   and ⋯ per row. The ⋯ menu is the same as the grid's.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
   cutoff at the newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at
@@ -399,9 +407,10 @@ grabberX's job (§5.4); sorting and filtering are done here.
   queued or running, when the folder is bigger than the Recycle Bin has room for, and on a drive without one; the
   reason shows in the question and nothing is deleted. Files on Google Drive stay there.
 - `Rename…` opens a small dialog. It refuses while a run is queued or running for either name, and when the target
-  exists; favorites and history follow the folder.
+  exists; favorites and history follow the folder. A bar offers Undo for 8 seconds, on the phone too.
+- **New folder** (in the Library's line of tools, and on the empty Library) is §6.2.2.
 - Accounts are top-level folders that contain `archive.sqlite3`, so app folders never appear.
-- Empty: "No accounts yet. Your first download will show up here." with **Start a download**.
+- Empty: "No accounts yet. Your first download will show up here." with **Start a download** and **New folder**.
 
 ### 6.2 One account (`/library/[account]`)
 
@@ -463,6 +472,22 @@ No folder browsing.
 One tile for every link that gave a single file (ADR-44). Inside, each file shows its title and website over its top edge, and with two or
 more websites **Website** narrows the page to one. The Library's line of tools has **Tidy up**: a dialog that lists the older folders with one file,
 says what happens to them, and moves nothing until **Move n files**.
+
+### 6.2.2 Your own files
+
+**New folder** opens a dialog with **Folder name**, **Linked to an account** (off), **Photos and videos**, **Cancel** and **Save**. With the
+switch on, the Download page's account field shows under it, with its choice of website. Files are chosen, chosen as a folder, or dropped; what
+isn't a photo or video is left out and counted. **Save** needs a name, at least one file and, with the switch on, an account.
+
+- An account that is in the library already, however it is written, is refused under its field: "@alice on X is already in your library, in
+  "alice". Add your files to that folder instead."
+- While files are added the dialog shows how many of them are done, with Stop in place of its buttons. What was added stays, and a new folder that
+  got none of its files isn't kept.
+- **Add files** (an account's header, and Add files… in its menus) takes the same files into any folder, Singles too. It has to wait for a
+  download in that folder.
+- Files are copied and keep their names. A file that is there already, under any name, isn't added again; one that only has the same name gets "(2)".
+  Its place in time is the date inside the file (a photo's EXIF, a video's own), else when it was last changed.
+- A folder without an account says "Your own files" where others name a website, and has no `Update`. A linked one is updated as any other.
 
 ### 6.3 Favorites (`/favorites`, in the sidebar)
 
@@ -622,7 +647,7 @@ Every path is resolved inside the account folder. `..`, absolute paths, reserved
 symlinks that leave the folder and non-media extensions are refused.
 
 A whole folder is only ever moved to the Recycle Bin, never deleted for good (ADR-35). It has to sit directly in the
-library and hold grabberX's archive, so a folder of the user's own can't be deleted from here.
+library and hold grabberX's archive, so a folder that grabberX didn't make can't be deleted from here.
 
 **Remove empty accounts** (Settings → General, off by default) moves an account's folder to the Recycle Bin with its last
 photo or video. The message says so, and Undo brings back the files and the folder. A folder with anything else in it,
@@ -699,8 +724,15 @@ holds everything about keeping accounts current: `Check for updates` (or `Stop c
 bar of accounts checked; **Updating** with each running or queued account, a bar for its progress (flat while queued,
 moving while the site gives no total) and Stop or Cancel; **New posts found** with how many files each has to
 download, `Update` per account and `Update all n`; **Paused** with the `Paused` mark, what a check found for it and
-`Resume`; a folded `Not checked` list with a reason per account; and a footer with `Open History` and `Update every
+`Resume`; a folded `Not checked` list; and a footer with `Open History` and `Update every
 account`. Esc, a click outside or going to another page closes it. The phone's Updates screen is the same (§ phone).
+**Not checked** groups the accounts by reason, each group with `Check again`, and `Check all n again` above them. Beside an account is what
+helps for its reason: `Open the page`, `Download…`, `Update` or `Delete…`. What the last check found stays after a restart, and its line says how
+old it is ("Checked 3 hours ago."). An account that got a download since is no longer in it.
+
+**Windows notice and taskbar** (desktop app). While downloads that the user started run, the taskbar button shows how far they are. When the last of
+them ends, one notice says what came of all ("3 downloads ended: 120 new files, 1 failed."), unless the window is in front or all were
+stopped. A click opens History. Automatic updates keep their own notice, and downloads a phone started are told on the phone.
 
 **Task bubble.** While any run is running or queued, a row at the bottom of the sidebar shows how many (a spinner
 while one runs, a clock while all wait), labelled "Tasks: 1 running, 2 queued". It disappears when the queue is
@@ -823,7 +855,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   accounts have new posts or are updating. The screen is the PC's Updates menu: `Check` (asks the PC to look, the
   phone follows the check's line and bar; `Stop` while it runs), **Updating now** with each run's progress (a tap opens
   it in History), **New posts found** with `Open` and `Update` per account and `Update all`, **Paused** with the mark and
-  `Resume`, a folded `Not checked`, and `Update every account`. Away from the PC the phone updates accounts itself and
+  `Resume`, a folded `Not checked` by reason with `Check again` ("Can start downloads"), and `Update every account`. Away from the PC the phone updates accounts itself and
   the check waits for the PC. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **Update with limits.** From an account's menu (a list row's ⋯, a held row or cover, or the account's own menu): a screen with **Get**

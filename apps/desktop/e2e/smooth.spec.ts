@@ -280,7 +280,8 @@ test("the player's motion menu can be read after a glass menu has been open else
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await page.getByRole("link", { name: "Library" }).first().click();
-  await page.getByRole("link", { name: new RegExp(account) }).first().click();
+  // By its cover: the page being left can still list a processed video, whose link opens the player.
+  await page.locator(`[data-album-id="${account}"]`).getByRole("link").first().click();
   await page.locator("button[data-index]").first().click();
 
   const dialog = dialogOf(page);

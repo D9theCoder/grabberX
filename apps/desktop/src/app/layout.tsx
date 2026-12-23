@@ -3,9 +3,11 @@ import { Inter } from "next/font/google";
 import { cookies } from "next/headers";
 import { ContextMenuRoot } from "@/components/context-menu";
 import { DesktopChrome } from "@/components/desktop-chrome";
-import { FolderUndo } from "@/components/library/delete-folder";
+import { FolderUndo } from "@/components/library/folder-undo";
+import { LinkCatcher } from "@/components/link-catcher";
 import { LookProvider } from "@/components/look-provider";
 import { PageFrame } from "@/components/page-frame";
+import { QuickJump } from "@/components/quick-jump";
 import { GLASS_COOKIE, parseGlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { LOOK_INIT_SCRIPT, THEME_INIT_SCRIPT } from "@/lib/appearance";
 import { LOOK_COOKIE, parseLook } from "@/lib/look-cookie";
@@ -44,6 +46,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <PageFrame>{children}</PageFrame>
             </div>
             <FolderUndo />
+            <QuickJump />
+            <LinkCatcher />
           </ContextMenuRoot>
         </LookProvider>
       </body>

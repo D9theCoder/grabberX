@@ -74,7 +74,7 @@ export function AccountView({
             <nav aria-label="Breadcrumb">
               <BackToLibrary className="h-control glass:h-10" />
             </nav>
-            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} removed={facts.removed} updates={!facts.singles} size={{ files: files.items.length, bytes }} />
+            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} removed={facts.removed} updates={!facts.singles && !facts.ownFiles} size={{ files: files.items.length, bytes }} />
           </div>
           <div>
             <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
@@ -82,8 +82,8 @@ export function AccountView({
               <span>
                 {formatCount(files.items.length)} {files.items.length === 1 ? "file" : "files"}, {formatBytes(bytes)}
               </span>
-              {facts.singles ? <span>Single files from different websites</span> : facts.site ? <span>{siteDef(facts.site).label}</span> : null}
-              {facts.waiting ? <span>{newFilesLabel(facts.waiting)}</span> : updated ? <span>Updated {updated}</span> : null}
+              {facts.singles ? <span>Single files from different websites</span> : facts.ownFiles ? <span>Your own files</span> : facts.site ? <span>{siteDef(facts.site).label}</span> : null}
+              {facts.waiting ? <span>{newFilesLabel(facts.waiting)}</span> : updated && !facts.ownFiles ? <span>Updated {updated}</span> : null}
             </p>
           </div>
           {showMixedWarning ? (

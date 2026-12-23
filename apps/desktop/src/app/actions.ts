@@ -17,7 +17,7 @@ import { pruneThumbCache } from "@/server/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { refreshScheduler } from "@/server/scheduler";
-import { setAccountPaused } from "@/server/settings-commands";
+import { setAccountPaused, updatePausedAccounts } from "@/server/settings-commands";
 import { clearFinishedRuns, deleteRun, getSettings, isValidRunId, saveSettings } from "@/server/store";
 
 const VERSION_TIMEOUT_MS = 8000;
@@ -304,6 +304,28 @@ const pauseInput = z.object({
   folder: z.string().trim().min(1, "That account isn't in the library."),
   paused: z.boolean(),
 });
+
+const pauseManyInput = z.strictObject({ folders: z.array(z.string().min(1).max(64)).max(100_000), paused: z.boolean() });
+
+/** The same for several accounts in one write. Returns the whole pause list. */
+export async function setAccountsPausedAction(input: unknown): Promise<ActionResult<string[]>> {
+  const parsed = pauseManyInput.safeParse(input);
+  if (!parsed.success) return refuse("Those accounts aren't in the library.");
+  const { folders, paused } = parsed.data;
+  const keys = new Set(folders.map((folder) => folder.toLowerCase()));
+  return attempt(
+    "The pause for those accounts couldn't be changed.",
+    async () => {
+      const list = await updatePausedAccounts((current) => {
+        const others = current.filter((name) => !keys.has(name.toLowerCase()));
+        return paused ? [...others, ...folders] : others;
+      });
+      revalidatePath("/library");
+      return succeed(list);
+    },
+    settingsError,
+  );
+}
 
 /** Pauses or resumes one account for automatic updates. Returns the whole pause list. */
 export async function setAccountPausedAction(input: unknown): Promise<ActionResult<string[]>> {

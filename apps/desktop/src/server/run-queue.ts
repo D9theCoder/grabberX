@@ -46,6 +46,7 @@ import {
 } from "@/server/store";
 import { probeTotal as defaultProbeTotal, totalCacheKey } from "@/server/total-probe";
 import type { ProbeOptions, ProbeTotal } from "@/server/total-probe";
+import { enqueuedRuns } from "@/server/run-signal";
 import { dropCheckResult } from "@/server/update-check-store";
 import { folderChanged } from "@/server/warm-signal";
 import { startWorkers, WORKER_STAGGER_MS } from "@/server/workers";
@@ -251,6 +252,7 @@ export class RunQueue {
     feed.order = order;
     feed.status = { t: "status", status: "queued", stepIndex: 0 };
     if (!spec.simulate) dropCheckResult(folderNameFor(spec));
+    enqueuedRuns.emit("enqueued", cloneRun(run));
     await this.pump();
     return cloneRun(run);
   }

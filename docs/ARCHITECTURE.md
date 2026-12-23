@@ -1207,6 +1207,10 @@ which on many made-up inputs, with the bug each one would have caught.
     are kept (300), and a new pairing or a newly turned-on choice first notes what's there without announcing it.
     Simulated runs never notify; a scheduled update that found nothing new doesn't either. A run that finished with
     files that couldn't be downloaded counts as failed.
+  - **New posts:** with **Tell me about new posts** on (off by default), the same job reads the PC's last check from `GET /m/api/account` and tells
+    once of each account that has new posts, until it was updated. It waits for a check to end, and the first look only notes. **Update all**
+    asks for an unlocked phone and sends `accounts.update` in a job of its own, since a receiver may not wait for the network.
+    It follows only a check made with **Check for updates**: scheduled updates download at once and have their own notice.
   - **The PC session** goes from the app to the module on every start. Its token is sealed with an AES key that stays
     in the Android Keystore, so a backup of the app's files can't replay it.
   - **App lock:** `BiometricPrompt` with a fingerprint, face or the screen lock (`BIOMETRIC_WEAK | DEVICE_CREDENTIAL`),
@@ -1670,3 +1674,27 @@ which on many made-up inputs, with the bug each one would have caught.
   (`movedToSingles`).
 - **On the phone** its tiles show the title, which is made of the file's name, and the website, which the PC sends with the library as `websites` of
   that one account (`OfflineIndexAccount`). It is kept with the list, so it is there away from the PC too. An older PC sends none, and the tiles look as before.
+
+### ADR-45: The user's own photos and videos in the library
+
+- **Context:** the library held only what grabberX downloaded. People have photos and videos of an account, or of their own, from elsewhere.
+- **Decision:** a folder the user makes is an ordinary account folder, with an empty `archive.sqlite3`, and is marked `own` in `gallery.json`. It may be
+  linked to an account, which is then its `FolderSource` as if a run had said so. Files can be added to any folder, Singles too
+  (`server/own-files.ts`).
+- **Nothing is written to the archive for an added file.** The archive says which posts were downloaded, and an update stops at the newest of them
+  (`stopPoint`): an entry for a file nobody knows the post of could hide posts. So an added file never starts, stops or shortens an update.
+  The price is that the first update of a linked folder reads the whole account and can save a picture a second time under its post's name.
+  Duplicates finds those.
+- **One folder for one account:** `accountIdentity` makes one name of `alice`, `@Alice` and any link to it, and `createOwnFolder` compares it with every
+  folder's settled source and with the downloads that wait.
+- **A folder without an account** (`holdsNoAccount`) is left out by Update all, the schedule and the check, as Singles is. A download never goes there by
+  itself: an account of the same name gets another folder. If the user names that folder for a download, that is their choice.
+- **Names:** a name is kept, but for what the gallery can't show (`%`) and Windows refuses. A camera's `20231104_153000.jpg` becomes `IMG_20231104_153000.jpg`,
+  since `<digits>_<number>` is how X's files are named and would give it a post and a date it doesn't have.
+- **Dates:** the gallery reads a file's date from its name or its modified time. A browser's copy has neither, so `server/media-date.ts` reads EXIF or
+  the video's `mvhd`, else takes the time the browser gives, and sets it as the file's modified time.
+- **Way in:** `POST /api/library/files` takes one file in parts of 8 MB (Next cuts a longer body at 10 MB), kept as `own-<id>.part` in the workers' part folder
+  and renamed when whole. The hash is compared only with files of the same size. A folder with a download can't take files, because Stop deletes
+  unfinished files. The gateway doesn't forward the route: a phone can't add files.
+- **Undone:** a folder that was made for files of which none arrived is taken back with `removeEmptiedFolder`.
+- **Revisit if:** a phone should add its own photos, or an added file should be matched to its post.

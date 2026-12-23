@@ -58,7 +58,7 @@ npm run test:e2e -- look.spec.ts pages.spec.ts shift.spec.ts viewer.spec.ts stor
 npm run test:e2e -- smooth.spec.ts --workers=1
 ```
 
-- Stop `npm run dev` first, and run these when nothing heavy (an Android build) uses the PC. On a busy PC they fail with
+- Stop `npm start` first, and run these when nothing heavy (an Android build) uses the PC. On a busy PC they fail with
   timeouts; run a failed test again alone before you look for a cause.
 - Look at the result as well. In the Liquid Glass look, take pictures of Settings with the standard glass and with another
   style and tint (Frosted and Pink): the preview, a slider and an open list must all follow. A temporary spec in

@@ -35,6 +35,8 @@ export interface FolderSource {
   guessed: boolean;
   /** Posts that runs no longer in the history left out. */
   gap?: HistoryGap;
+  /** The user made the folder for files of their own (ADR-45), so its name is never read as an account's. */
+  own?: boolean;
 }
 
 /** The named site of a source: a profile's page under "Other URL" still belongs to that site. */

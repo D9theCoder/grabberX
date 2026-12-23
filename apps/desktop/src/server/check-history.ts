@@ -2,6 +2,7 @@ import "server-only";
 import { join } from "node:path";
 import type { Run } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, runsForFolder } from "@/lib/update-spec";
+import { knownResults } from "@/lib/update-check";
 import type { CheckResult } from "@/lib/update-check";
 import type { Opens } from "@/lib/update-pace";
 import { serial } from "@/server/pool";
@@ -26,6 +27,19 @@ export interface PendingCheck {
   total: number;
   folders: string[];
   results: CheckResult[];
+  /** How many it had answered. Fewer than `results` when only some accounts were checked again. */
+  done?: number;
+  /** The user picked these accounts, so a paused one is asked too. */
+  chosen?: boolean;
+}
+
+/** What the last check found, so a restart doesn't empty the list. */
+export interface LastCheck {
+  at: number;
+  total: number;
+  checked: number;
+  cancelled: boolean;
+  results: CheckResult[];
 }
 
 export interface CheckHistory {
@@ -33,6 +47,7 @@ export interface CheckHistory {
   opens?: Record<string, Opens>;
   members?: { list: string; at: number; names: string[] };
   pending?: PendingCheck;
+  last?: LastCheck;
 }
 
 const state = () => globalSingleton("check-history", () => ({ write: serial() }));
@@ -42,12 +57,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export async function readCheckHistory(): Promise<CheckHistory> {
   const json = await readJson(file());
   if (!isRecord(json)) return { accounts: {} };
-  const { accounts, opens, members, pending } = json as unknown as CheckHistory;
+  const { accounts, opens, members, pending, last } = json as unknown as CheckHistory;
   return {
     accounts: isRecord(accounts) ? accounts : {},
     ...(isRecord(opens) ? { opens } : {}),
     ...(isRecord(members) && Array.isArray(members.names) ? { members } : {}),
     ...(isRecord(pending) && Array.isArray(pending.folders) && Array.isArray(pending.results) ? { pending } : {}),
+    ...(isRecord(last) && typeof last.at === "number" && Array.isArray(last.results) ? { last: { ...last, results: knownResults(last.results) } } : {}),
   };
 }
 

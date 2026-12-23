@@ -712,6 +712,18 @@ export function clearFinishedRuns(): Promise<number> {
   return removeFinished(0);
 }
 
+async function retireRuns(runs: readonly Run[], folder: string): Promise<void> {
+  const compare = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
+  const folderRetired = new Date().toISOString();
+  for (const run of runs.filter((entry) => !entry.folderRetired && compare(folderNameFor(entry.spec)) === compare(folder))) {
+    await saveRun({ ...run, folderRetired });
+    runCache.delete(runFile(run.id));
+  }
+}
+
+/** The runs under a name that a new folder takes belong to a folder that is gone. */
+export const retireFolderRuns = async (folder: string): Promise<void> => retireRuns(await listRuns(Number.MAX_SAFE_INTEGER), folder);
+
 /**
  * Updates stored run records after an account folder is moved/renamed so future updates keep the original
  * site, remote handle, preferences, and Up-to-date status under the new folder name.
@@ -722,11 +734,7 @@ export async function renameFolderInRuns(from: string, to: string): Promise<numb
   // Runs already filed under the new name belong to an account whose folder was deleted. Mixed in with the
   // moved folder's runs, the newest of them could make Update download that account into this folder.
   if (compare(from) !== compare(to)) {
-    const retiredAt = new Date().toISOString();
-    for (const run of runs.filter((entry) => !entry.folderRetired && compare(folderNameFor(entry.spec)) === compare(to))) {
-      await saveRun({ ...run, folderRetired: retiredAt });
-      runCache.delete(runFile(run.id));
-    }
+    await retireRuns(runs, to);
   }
   const moved = runs.filter((run) => !run.folderRetired && compare(folderNameFor(run.spec)) === compare(from));
   for (const run of moved) {

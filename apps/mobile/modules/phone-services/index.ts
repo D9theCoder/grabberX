@@ -4,6 +4,8 @@ import { requireOptionalNativeModule } from "expo";
 export interface ServiceChoices {
   /** Which ended downloads make a notification. */
   notify: "off" | "failed" | "all";
+  /** Whether accounts the PC found new posts for make one. */
+  notifyNew: "on" | "off";
   lock: "on" | "off";
   /** Seconds away before the lock comes back; "0" is right away. */
   lockAfter: string;
@@ -53,6 +55,7 @@ const native = requireOptionalNativeModule<Native>("GrabberxServices");
 
 export const DEFAULT_CHOICES: ServiceChoices = {
   notify: "off",
+  notifyNew: "off",
   lock: "off",
   lockAfter: "0",
   widgetMode: "random",
@@ -68,6 +71,7 @@ export function readChoices(): ServiceChoices {
     const raw = native.choices();
     return {
       notify: raw.notify === "failed" || raw.notify === "all" ? raw.notify : "off",
+      notifyNew: raw.notifyNew === "on" ? "on" : "off",
       lock: raw.lock === "on" ? "on" : "off",
       lockAfter: raw.lockAfter ?? "0",
       widgetMode: raw.widgetMode === "latest" ? "latest" : "random",

@@ -16,6 +16,10 @@ test("the Updates menu follows an account to its new name, and lets go of one th
     await menu.getByText(/^Not checked/).click();
     await expect(menu.getByRole("listitem").filter({ hasText: old })).toBeVisible();
     await expect(menu.getByRole("listitem").filter({ hasText: gone })).toBeVisible();
+    // Only these are asked again, and the rest of the panel stays.
+    await menu.getByRole("button", { name: /^Check (these|again|all \d+)/ }).first().click();
+    await expect(menu.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+    await expect(menu.getByRole("listitem").filter({ hasText: old })).toBeVisible();
 
     // Deleted in Explorer while the menu is open.
     await removeAccount(gone);

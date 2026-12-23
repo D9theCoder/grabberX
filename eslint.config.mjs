@@ -26,6 +26,13 @@ export default defineConfig([
       "react-hooks/immutability": "warn",
       "react-hooks/purity": "warn",
       "react-hooks/use-memo": "warn",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.property.name='toLocaleString'][arguments.length=0]",
+          message: "Server and browser can speak different languages, and the page then differs from what was sent. Use formatCount.",
+        },
+      ],
     },
   },
   // Import boundaries. `src/lib` is shared with the browser, so it reaches no layer above it.

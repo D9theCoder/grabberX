@@ -1,4 +1,4 @@
-import { describe } from "vitest";
+import { describe, expect } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { advanced, isoDay, jobSpec, profile, runStatus } from "@grabberx/shared/testing/arbitraries";
 import { healthOf } from "./account-health";
@@ -14,7 +14,7 @@ import { endMessage, isActiveStatus } from "./run-copy";
 import { siteDef } from "./sites";
 import type { ErrorKind, Run } from "./spec";
 import { jobSpecSchema } from "./spec-schema";
-import { NEW_FILES_CAP, staleResults, updateCheckStateSchema, updatesOverview } from "./update-check";
+import { NEW_FILES_CAP, staleResults, UNKNOWN_KINDS, unknownGroups, updateCheckStateSchema, updatesOverview } from "./update-check";
 import type { CheckResult } from "./update-check";
 import { applyUpdateLimit, describeUpdateLimit, updateLimitSchema } from "./update-limits";
 
@@ -157,6 +157,14 @@ describe("Check for updates", () => {
     const read = updateCheckStateSchema.safeParse({ status: "done", total: 1, checked: 1, cancelled: false, results });
     return read.success && read.data.status === "done" && read.data.results.length === results.filter(({ state }) => state !== "later").length && NEW_FILES_CAP > 0;
   });
+});
+
+holds("every account that couldn't be checked is in one group, and a reason this phone doesn't know is still shown", [fc.uniqueArray(fc.record({ folder: fc.stringMatching(/^[a-z]{1,6}$/), kind: fc.option(fc.constantFrom(...UNKNOWN_KINDS, "later"), { nil: undefined }) }), { selector: ({ folder }) => folder, maxLength: 12 })], (accounts) => {
+  const read = updateCheckStateSchema.parse({ status: "done", total: 1, checked: 1, cancelled: false, at: 5, results: accounts.map(({ folder, kind }) => ({ folder, state: "unknown", reason: "x", kind })) });
+  const groups = unknownGroups(read.status === "done" ? read.results.filter((result) => result.state === "unknown") : []);
+  const listed = groups.flatMap(({ kind, results }) => results.map(({ folder }) => [folder, kind]));
+  expect(listed.sort()).toEqual(accounts.map(({ folder, kind }) => [folder, kind === undefined || kind === "later" ? "other" : kind]).sort());
+  expect(groups.every(({ title, results }) => title !== "" && results.length > 0)).toBe(true);
 });
 
 describe("dates the form takes", () => {

@@ -7,7 +7,7 @@ import { router } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
-import { checkSummary, newFilesLabel } from "@grabberx/shared/lib/update-check";
+import { checkSummary, newFilesLabel, unknownGroups } from "@grabberx/shared/lib/update-check";
 import { act, fetchDownloads } from "../../../core/api";
 import { counted } from "../../../core/look";
 import { mergeRuns, phoneRuns } from "../../../core/phone-runs";
@@ -68,6 +68,12 @@ export default function UpdatesScreen() {
     void updates.reload();
   }
 
+  async function checkAgain() {
+    if (checkBlocked) return pc.say(checkBlocked, true);
+    await pc.perform("check", (session) => act(session, { action: "updates.recheck" }));
+    void updates.reload();
+  }
+
   async function stopCheck() {
     await pc.perform("check", (session) => act(session, { action: "updates.stopCheck" }));
     void updates.reload();
@@ -110,7 +116,7 @@ export default function UpdatesScreen() {
   const checkHint = oldPc
     ? OLD_PC
     : check && check.status !== "idle"
-      ? checkSummary(check)
+      ? checkSummary(check, now)
       : (checkBlocked ?? "Looks for new posts without downloading anything.");
   const fraction = check && check.status !== "idle" && check.total > 0 ? Math.min(1, check.checked / check.total) : null;
 
@@ -208,9 +214,15 @@ export default function UpdatesScreen() {
         {unknown.length > 0 ? (
           <Group>
             <Disclosure label="Not checked" summary={formatCount(unknown.length)}>
-              {unknown.map((result) => (
-                <Row key={result.folder} label={result.folder} hint={result.reason} />
-              ))}
+              {unknownGroups(unknown).flatMap((group) =>
+                group.results.map((result) => <Row key={result.folder} label={result.folder} hint={group.kind === "other" ? result.reason : group.title} />),
+              )}
+              {/* A PC from before the reasons had kinds can't check only some accounts. */}
+              {unknown.some((result) => result.kind !== undefined) ? (
+                <Row label="Only these accounts" hint={checkBlocked}>
+                  <SecondaryButton label="Check again" accessibilityLabel="Check these accounts again" busy={pc.busy === "check"} disabled={busy || checking || checkBlocked !== null} onPress={() => void checkAgain()} />
+                </Row>
+              ) : null}
             </Disclosure>
           </Group>
         ) : null}
