@@ -34,16 +34,17 @@ let session = null;
 try {
   session = await openSession({ favorites: true });
   results = await tour(session, ask);
-  const { faults, log } = await session.device.faults();
-  await writeFile(join(ARTIFACTS, "logcat.txt"), log);
-  results.push({ test: "No crashes or errors in the log", result: faults.length > 0 ? "FAIL" : "PASS", seconds: 0, detail: faults[0] ?? "" });
 } catch (cause) {
   error = cause;
   console.error(`\n${cause.stack}`);
   await session?.device.screenshot(join(ARTIFACTS, "failed-stopped-here.png")).catch(() => {});
-} finally {
-  await cleanUp();
 }
+if (session) {
+  const { faults, log } = await session.device.faults().catch((cause) => ({ faults: [cause.message], log: "" }));
+  await writeFile(join(ARTIFACTS, "logcat.txt"), log);
+  results.push({ test: "No crashes or errors in the log", result: faults.length > 0 ? "FAIL" : "PASS", seconds: 0, detail: faults[0] ?? "" });
+}
+await cleanUp();
 await writeFile(join(ARTIFACTS, "report.json"), JSON.stringify({ asked, results, ...(error ? { error: error.message } : {}) }, null, 2));
 await writeReadme(ARTIFACTS, { asked, sheets: await makeSheets(ARTIFACTS) });
 const failed = results.filter((r) => r.result === "FAIL");
