@@ -10,6 +10,7 @@
     "screens": "node e2e/screens.mjs",
     "screens:github": "node e2e/on-github.mjs",
     "screens:get": "node e2e/on-github.mjs --get",
+    "glass": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/glass/render.mjs",
     "bench": "node e2e/bench.mjs",
     "frames": "node e2e/glass-frames.mjs",
     "apk": "pwsh -NoProfile -File scripts/build-apk.ps1",
@@ -59,6 +60,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "canvaskit-wasm": "^0.42.0",
     "fast-check": "^5.0.1",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"

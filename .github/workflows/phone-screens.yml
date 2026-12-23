@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           made="$(git ls-files -s apps/mobile packages/shared scripts/extractors electron/page package.json package-lock.json .github/workflows/phone-screens.yml \
-            | grep -vE '	apps/mobile/(e2e|glass)/|\.test\.|\.md$' | sha256sum | cut -c1-32)"
+            | grep -vE '	apps/mobile/(e2e|scripts)/|\.test\.|\.md$' | sha256sum | cut -c1-32)"
           echo "hash=$made" >> "$GITHUB_OUTPUT"
 
       - name: Look for this app from an earlier run
@@ -150,6 +150,7 @@ jobs:
     timeout-minutes: 60
     env:
       IMAGE: system-images;android-35;google_apis;x86_64
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - uses: actions/checkout@v4
 
@@ -190,10 +191,10 @@ jobs:
         run: |
           set -euo pipefail
           until [ -f "$RUNNER_TEMP/sdk.done" ]; do sleep 1; done
-          tail -n 3 "$RUNNER_TEMP/sdk.txt"
-          [ "$(cat "$RUNNER_TEMP/sdk.done")" = 0 ]
+          if [ "$(cat "$RUNNER_TEMP/sdk.done")" != 0 ]; then tr '\r' '\n' < "$RUNNER_TEMP/sdk.txt" | tail -n 20; exit 1; fi
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name gx --package "$IMAGE" --device pixel_7
-          printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "${ANDROID_AVD_HOME:-$HOME/.android/avd}/gx.avd/config.ini"
+          printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/gx.avd/config.ini"
 
       - name: Take the pictures
         env:

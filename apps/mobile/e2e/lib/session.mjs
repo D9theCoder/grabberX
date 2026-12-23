@@ -1,12 +1,15 @@
 // What both the tests (android.mjs) and the pictures (screens.mjs) start from: the emulator with the app on it, and a
 // throwaway PC it can reach.
 import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findOrStartDevice, PACKAGE, sleep } from "./device.mjs";
 import { ACCOUNTS, ThrowawayPc } from "./pc.mjs";
 
 export const ARTIFACTS = fileURLToPath(new URL("../.artifacts/", import.meta.url));
+/** Folders there that a run here leaves alone: the pictures of on-github.mjs and of scripts/glass. */
+const OTHERS = ["github", "glass"];
 const apk = process.env.E2E_APK ?? fileURLToPath(new URL("../../dist/grabberX-x86_64.apk", import.meta.url));
 
 /** An account's card in the Library. */
@@ -25,8 +28,8 @@ export async function cleanUp() {
 process.once("SIGINT", () => void cleanUp().then(() => process.exit(130)));
 
 export async function openSession({ favorites = false } = {}) {
-  await rm(ARTIFACTS, { recursive: true, force: true });
   await mkdir(ARTIFACTS, { recursive: true });
+  for (const name of await readdir(ARTIFACTS)) if (!OTHERS.includes(name)) await rm(join(ARTIFACTS, name), { recursive: true, force: true });
 
   const device = await findOrStartDevice(log);
   if (device.started) {
