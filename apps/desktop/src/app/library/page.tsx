@@ -8,7 +8,7 @@ import { AlbumGallery } from "@/components/gallery/album-gallery";
 import { DuplicatesView } from "@/components/duplicates-view";
 import { StorageView } from "@/components/storage-view";
 import { PostSearchView } from "@/components/gallery/post-search-view";
-import { NewFolderLink } from "@/components/library/own-files-dialogs";
+import { NewFolderHost, NewFolderLink } from "@/components/library/own-files-dialogs";
 import { LibraryView } from "@/components/library-view";
 import { currentDuplicates } from "@/server/duplicates";
 import { searchPosts } from "@/server/post-search";
@@ -87,27 +87,26 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
 
   const [rows, albums] = await Promise.all([loadLibraryRows(), albumSummaries()]);
 
-  // An empty library only needs its two ways forward: a download, or files of the user's own.
-  if (rows.length === 0) {
-    return (
-      <main className={PAGE}>
-        <AutoSync scope="library" version={version} />
-        <h1 className="m-0 text-display">Library</h1>
-        <div className="text-body text-ink-2">
-          No accounts yet. Your first download will show up here.{" "}
-          <Link href="/" className="text-link hover:underline">
-            Start a download
-          </Link>{" "}
-          or <NewFolderLink>add your own photos and videos</NewFolderLink>.
-        </div>
-      </main>
-    );
-  }
-
   return (
     <main className={PAGE}>
       <AutoSync scope="library" version={version} />
-      <LibraryView rows={rows} albums={albums} now={Date.now()} initialCheck={await updateCheckState()} />
+      <NewFolderHost>
+        {rows.length > 0 ? (
+          <LibraryView rows={rows} albums={albums} now={Date.now()} initialCheck={await updateCheckState()} />
+        ) : (
+          // An empty library only needs its two ways forward: a download, or files of the user's own.
+          <>
+            <h1 className="m-0 text-display">Library</h1>
+            <div className="text-body text-ink-2">
+              No accounts yet. Your first download will show up here.{" "}
+              <Link href="/" className="text-link hover:underline">
+                Start a download
+              </Link>{" "}
+              or <NewFolderLink>add your own photos and videos</NewFolderLink>.
+            </div>
+          </>
+        )}
+      </NewFolderHost>
     </main>
   );
 }

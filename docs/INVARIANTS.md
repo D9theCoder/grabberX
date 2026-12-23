@@ -127,6 +127,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Every Glass setting reaches every piece: solid at 0, clear at 100 | Tried | `look.property` |
 | Each full row of tiles fills the width, and the tile under a finger is the tile drawn there | Tried | `grid.property` |
 | Every page draws without a crash and never scrolls sideways, in every look | In a real browser | `pages.spec` |
+| New folder, and the copy it makes, stays while accounts come and go, the first and the last too | Tried | `page.property` |
 | A page moves nothing unless the user moved it | In a real browser | `shift.spec`, `drive.spec`, `storage.spec` |
 
 ## What the rules found
@@ -255,6 +256,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | b886728a | Uneven frames of glass on 75 to 165 Hz screens | Rule: `lib.property` (frame cap), `arithmetic.py` |
 | 2bfe93bc | Storage's errors couldn't be closed | Browser: `storage.spec` |
 | (after 1.2.15) | "Show in Library" was a Classic button in every look | The compiler: `buttonClass` can't be used outside `button.tsx`, and `LinkButton` has all three looks |
+| after 1.2.18 | In an empty library New folder closed while its files were copied, as the page became another one | Rule: `page.property` |
 | 2f06c3a6, d6fa0a5f | An emptied path was saved; the check's answer went away | None: small forms, not worth a browser test each |
 | 0956d034, d92317bf, b0531c13, 9853cef8 | Colours, wrapping and sizes | None: looks |
 

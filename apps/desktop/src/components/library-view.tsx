@@ -9,7 +9,7 @@ import { AccountSelectionBar, DeleteAccountsDialog } from "@/components/library/
 import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
-import { AddFilesDialog, NewFolderDialog } from "@/components/library/own-files-dialogs";
+import { AddFilesDialog, useNewFolder } from "@/components/library/own-files-dialogs";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
 import { TidyDialog } from "@/components/library/tidy-dialog";
@@ -132,7 +132,8 @@ export function LibraryView({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [deletingMany, setDeletingMany] = useState<string[] | null>(null);
-  const [making, setMaking] = useState(false);
+  const newFolder = useNewFolder();
+  const notice = message ?? newFolder.said;
   const check = useUpdateCheck(rows, initialCheck);
   const actions = useAccountActions({
     busy,
@@ -297,16 +298,22 @@ export function LibraryView({
             <Link href="/library?view=storage" className="hover:text-ink hover:underline">
               Storage
             </Link>
-            <button type="button" onClick={() => setMaking(true)} className="hover:text-ink hover:underline">
+            <button type="button" onClick={newFolder.open} className="hover:text-ink hover:underline">
               New folder
             </button>
             <button type="button" onClick={() => setTidying(true)} className="hover:text-ink hover:underline">
               Tidy up
             </button>
           </nav>
-          {message ? (
-            <Notice tone={message.tone} onClose={() => setMessage(null)}>
-              {message.text}
+          {notice ? (
+            <Notice
+              tone={notice.tone}
+              onClose={() => {
+                setMessage(null);
+                newFolder.dismiss();
+              }}
+            >
+              {notice.text}
             </Notice>
           ) : null}
         </div>
@@ -388,7 +395,6 @@ export function LibraryView({
           router.refresh();
         }}
       />
-      <NewFolderDialog open={making} onClose={() => setMaking(false)} onMessage={setMessage} />
       <AddFilesDialog folder={actions.adding} onClose={() => actions.addFiles(null)} onMessage={setMessage} />
       <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} />
       <UpdateLimitDialog folder={actions.limiting} onClose={() => actions.limit(null)} onMessage={setMessage} />

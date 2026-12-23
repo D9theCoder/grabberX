@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { discardFolder, makeFolder } from "@/app/library/own-actions";
 import { AccountField } from "@/components/download/account-field";
@@ -146,7 +146,7 @@ function NewFolderForm({ onBusy, onClose, onDone }: { onBusy: (busy: boolean) =>
 }
 
 /** Makes a folder for photos and videos of the user's own, with or without an account it gets updates from. */
-export function NewFolderDialog({ open, onClose, onMessage }: { open: boolean; onClose: () => void; onMessage: (message: Said) => void }) {
+function NewFolderDialog({ open, onClose, onMessage }: { open: boolean; onClose: () => void; onMessage: (message: Said) => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
@@ -208,17 +208,42 @@ export function AddFilesDialog({ folder, onClose, onMessage }: { folder: string 
   );
 }
 
-/** For a library that is still empty, where the Library's own tools aren't shown. */
-export function NewFolderLink({ children }: { children: string }) {
+const NewFolder = createContext<{ open: () => void; said: Said | null; dismiss: () => void } | null>(null);
+
+/**
+ * Holds New folder around all of the Library. The first folder turns the empty page into the full one while its files
+ * are still being copied, and a dialog that belonged to either page would go with it, and the copy too.
+ */
+export function NewFolderHost({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
+  const show = () => {
+    setSaid(null);
+    setOpen(true);
+  };
+  return (
+    <NewFolder value={{ open: show, said, dismiss: () => setSaid(null) }}>
+      {children}
+      <NewFolderDialog open={open} onClose={() => setOpen(false)} onMessage={setSaid} />
+    </NewFolder>
+  );
+}
+
+export function useNewFolder() {
+  const host = use(NewFolder);
+  if (!host) throw new Error("New folder needs its host around the page.");
+  return host;
+}
+
+/** For a library that is still empty, where the Library's own tools aren't shown. */
+export function NewFolderLink({ children }: { children: string }) {
+  const { open, said } = useNewFolder();
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="text-link hover:underline">
+      <button type="button" onClick={open} className="text-link hover:underline">
         {children}
       </button>
       {said?.tone === "danger" ? <Problem>{said.text}</Problem> : null}
-      <NewFolderDialog open={open} onClose={() => setOpen(false)} onMessage={setSaid} />
     </>
   );
 }
