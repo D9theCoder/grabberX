@@ -32,12 +32,12 @@ function request(asked) {
   const message = `test: take pictures of the phone app [screens${asked ? `: ${asked}` : ""}]`;
   // A commit of what is changed but not committed, or nothing when there is none.
   const changed = git(["stash", "create"]);
-  const untracked = git(["ls-files", "--others", "--exclude-standard", "--", git(["rev-parse", "--show-toplevel"])]);
-  if (changed) console.log("Your uncommitted changes are in it, so they are pushed to GitHub too, on a side branch.");
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "--full-name", "--", git(["rev-parse", "--show-toplevel"])]);
   if (untracked) console.log(`New files git doesn't know yet are NOT in it (git add them first):\n${untracked}`);
   const commit = git(["commit-tree", `${changed || "HEAD"}^{tree}`, "-p", "HEAD", "-m", message]);
   try {
     git(["push", "--force", "origin", `${commit}:refs/heads/${BRANCH}`]);
+    if (changed) console.log("Your uncommitted changes are in it, so they are on GitHub too now, on a side branch.");
     return { commit, branch: BRANCH };
   } catch (error) {
     // A cloud session may be allowed to push to its own branch only.
@@ -45,9 +45,10 @@ function request(asked) {
     if (!own || own === "main") throw error;
     console.log(`Can't push to ${BRANCH} (${error.stderr?.trim().split("\n").at(-1) ?? error.message}).\nAsking on ${own} instead, with an empty commit. Its first run builds the whole app.`);
     if (changed) console.log("Only what is committed is in it.");
-    git(["commit", "--allow-empty", "-m", message]);
-    git(["push", "origin", `HEAD:refs/heads/${own}`]);
-    return { commit: git(["rev-parse", "HEAD"]), branch: own };
+    const empty = git(["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", message]);
+    git(["push", "origin", `${empty}:refs/heads/${own}`]);
+    git(["merge", "--ff-only", "--quiet", empty]);
+    return { commit: empty, branch: own };
   }
 }
 
