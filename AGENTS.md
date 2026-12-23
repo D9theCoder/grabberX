@@ -103,6 +103,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   folders (Next allows one dev server per app folder, so stop `npm run dev` first). First run on a
   new machine needs `npx playwright install chromium` (browsers live outside the repo, in
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
+- A spec makes every account and setting it needs (`withAccount`): the library starts empty, and CI runs the specs in another order. After
+  adding, merging or deleting specs, run each spec file by itself.
 - Playwright exists because a page can render correct HTML on the server and still crash in the
   browser: `apps/desktop/e2e/pages.spec.ts` asserts no `pageerror` and no Next `global-error` fallback ("This page
   couldn't load") on every page in every look. Add a page to `PAGES` there, and a case whenever a component starts

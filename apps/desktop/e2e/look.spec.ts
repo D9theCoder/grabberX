@@ -46,10 +46,13 @@ test("the server's first answer already has the look's controls", async ({ page,
     await context.addCookies([{ name: "gather-look", value: look, url: baseURL! }]);
     return (await page.request.get("/library")).text();
   };
-  expect(await answer("glass")).toContain("data-glass-host");
-  const shadcn = await answer("shadcn");
-  expect(shadcn).toContain('data-slot="button"');
-  expect(shadcn).not.toContain("data-glass-host");
+  // An empty library has no controls to look for.
+  await withAccount("e2e_first_answer", { "Image/1800000000000000100_1.png": solidPng() }, async () => {
+    expect(await answer("glass")).toContain("data-glass-host");
+    const shadcn = await answer("shadcn");
+    expect(shadcn).toContain('data-slot="button"');
+    expect(shadcn).not.toContain("data-glass-host");
+  });
 });
 
 for (const look of ["glass", "shadcn"] as const) {
