@@ -34,7 +34,7 @@ describe("what the PC stores", () => {
   it("gives each item its own size, and counts nothing of the library", async () => {
     const storage = await pcStorage();
     const bytes = Object.fromEntries(storage.items.map((item) => [item.id, item.bytes]));
-    expect(bytes).toMatchObject({ thumbs: 100, phoneThumbs: 200, driveCache: 300, driveKept: 0, phoneCopies: 500, aiEngine: 0 });
+    expect(bytes).toMatchObject({ thumbs: 100, phoneThumbs: 200, driveCache: 300, driveKept: 0, phoneCopies: 500 });
     expect(bytes.smooth).toBeGreaterThan(400);
     expect(bytes.appData).toBeGreaterThan(0);
     expect(bytes.appData).toBeLessThan(50_000);
@@ -55,7 +55,7 @@ describe("what the PC stores", () => {
 });
 
 describe("limits", () => {
-  it("are saved where each always was, and apply at once", async () => {
+  it("are saved where each always was, apply at once, and are refused outside the allowed sizes", async () => {
     await setStorageLimit("phoneCopies", 3072);
     await setStorageLimit("driveCache", 5120);
     await setStorageLimit("thumbs", 2048);
@@ -65,9 +65,7 @@ describe("limits", () => {
     expect((await getSettings()).thumbCacheMB).toBe(2048);
     expect(await getCacheSettings()).toMatchObject({ limitGB: 1.5, days: 7 });
     expect((await pcStorage()).items.filter((item) => item.limitMB).map((item) => item.limitMB)).toEqual([3072, 5120, 2048, 1536]);
-  });
 
-  it("outside the allowed sizes are refused", async () => {
     await expect(setStorageLimit("thumbs", 1)).rejects.toThrow("Use 256 MB to 20 GB.");
     await expect(setStorageLimit("smooth", 1.5)).rejects.toThrow();
   });

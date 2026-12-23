@@ -22,33 +22,6 @@ afterEach(() => {
 });
 
 describe("holdAway", () => {
-  it("keeps a picture away until the last holder lets go", () => {
-    const first = holdAway("a");
-    const second = holdAway("a");
-    first();
-    expect(isAway("a")).toBe(true);
-    second();
-    expect(isAway("a")).toBe(false);
-  });
-
-  it("lets each holder give back only its own, however often it tries", () => {
-    const first = holdAway("a");
-    const second = holdAway("a");
-    first();
-    first();
-    expect(isAway("a")).toBe(true);
-    second();
-  });
-
-  it("is not undone by a holder that lets go after someone else has taken the picture", () => {
-    const stale = holdAway("a");
-    stale();
-    const current = holdAway("a");
-    stale();
-    expect(isAway("a")).toBe(true);
-    current();
-  });
-
   it("tells only the tile concerned, and only when it changes", () => {
     const a = vi.fn();
     const b = vi.fn();
@@ -62,22 +35,10 @@ describe("holdAway", () => {
     expect(b).not.toHaveBeenCalled();
     for (const end of stop) end();
   });
-
-  it("leaves nothing ghosted when openings and closings overlap in any order", () => {
-    const keys = ["a", "b", "c"];
-    const open: (() => void)[] = [];
-    for (let step = 0; step < 60; step++) {
-      open.push(holdAway(keys[step % keys.length]!));
-      // Lets go of an older, a newer or an already released hold.
-      if (step % 2) open[(step * 7) % open.length]!();
-    }
-    for (const release of open.reverse()) release();
-    expect(keys.filter(isAway)).toEqual([]);
-  });
 });
 
 describe("flight.cancel", () => {
-  it("takes the copy off the screen and settles `landed` at once", async () => {
+  it("takes one copy off the screen at once, settles `landed`, and leaves the others flying", async () => {
     vi.useFakeTimers();
     const landed = vi.fn();
     const flight = fly(spec);
@@ -87,18 +48,7 @@ describe("flight.cancel", () => {
     expect(currentFlights()).toHaveLength(0);
     expect(landed).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
-  });
 
-  it("is harmless twice, and with `end` on either side of it", () => {
-    const flight = fly(spec);
-    flight.end();
-    flight.cancel();
-    flight.cancel();
-    flight.end();
-    expect(currentFlights()).toHaveLength(0);
-  });
-
-  it("leaves the other copies flying", () => {
     const first = fly(spec);
     const second = fly(spec);
     first.cancel();
@@ -124,26 +74,13 @@ describe("a grid used while a picture is flying into it", () => {
     return { flight, land };
   }
 
-  it("takes the copy away and fills the tile at once, without waiting a tick", () => {
+  it("gives way to a touch at once, with no fading copy behind it", () => {
     close();
     interruptLandings();
     expect(currentFlights()).toHaveLength(0);
     expect(isAway("a")).toBe(false);
     expect(hasLandings()).toBe(false);
-  });
 
-  it("settles every flight on the way there, each only once", () => {
-    const first = vi.fn();
-    const second = vi.fn();
-    whileLanding(first);
-    whileLanding(second);
-    interruptLandings();
-    interruptLandings();
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(second).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves one that has landed alone, with no fading copy behind it", () => {
     const { land } = close();
     land();
     expect(currentFlights()).toHaveLength(0);

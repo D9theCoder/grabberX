@@ -188,7 +188,12 @@ export class FakeDriveServer {
       const session = this.sessions.get(sessionId);
       if (!session) return fail(404, "Upload session not found");
       this.sending.mostChunks = Math.max(this.sending.mostChunks, ++this.sending.chunks);
-      const chunk = await body().finally(() => void (this.sending.chunks -= 1));
+      const chunk = await body()
+        .then(async (data) => {
+          if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+          return data;
+        })
+        .finally(() => void (this.sending.chunks -= 1));
       const range = req.headers["content-range"] ?? "";
       if (range.startsWith("bytes */")) {
         const kept = session.chunks.reduce((sum, part) => sum + part.length, 0);
@@ -281,24 +286,31 @@ export function clearDriveSingletons(): void {
 
 const DRIVE_ENV = { GATHER_DRIVE_API_BASE: "", GATHER_DRIVE_AUTH_BASE: "", GATHER_DRIVE_TOKEN_URL: "/token" };
 
-/** A new fake Drive and fresh `GATHER_*` folders for every test in the file. */
-export function driveSandbox(): Sandbox & { drive: FakeDriveServer } {
-  const box = {} as Sandbox & { drive: FakeDriveServer };
-  beforeEach(async () => {
-    const drive = new FakeDriveServer();
-    await drive.start();
-    Object.assign(box, await makeSandbox(), { drive });
-    for (const [name, path] of Object.entries(DRIVE_ENV)) process.env[name] = `${drive.baseUrl}${path}`;
-    clearDriveSingletons();
-    await saveSettings({ mediaRoot: box.media });
-  });
-  afterEach(async () => {
+type DriveBox = Sandbox & { drive: FakeDriveServer };
+
+/** A new fake Drive with `GATHER_*` folders of its own. `remove` ends it all. */
+export async function openDriveBox(): Promise<DriveBox> {
+  const drive = new FakeDriveServer();
+  await drive.start();
+  const own = await makeSandbox();
+  for (const [name, path] of Object.entries(DRIVE_ENV)) process.env[name] = `${drive.baseUrl}${path}`;
+  clearDriveSingletons();
+  await saveSettings({ mediaRoot: own.media });
+  const remove = async () => {
     await stopDriveEngine();
     cancelDriveSignIn();
-    await box.drive.stop();
+    await drive.stop();
     for (const name of Object.keys(DRIVE_ENV)) delete process.env[name];
-    await box.remove();
-  });
+    await own.remove();
+  };
+  return { ...own, drive, remove };
+}
+
+/** A new box for every test in the file. */
+export function driveSandbox(): DriveBox {
+  const box = {} as DriveBox;
+  beforeEach(async () => void Object.assign(box, await openDriveBox()));
+  afterEach(() => box.remove());
   return box;
 }
 

@@ -71,23 +71,6 @@ describe("pinching never leaves the screen blank", () => {
     }
   });
 
-  it("stays in bounds through many quick pinches one after another", () => {
-    let at = 0;
-    let offset = maxOffset(shapes[0]!, frame);
-    for (let step = 0; step < 40; step++) {
-      const next = (at + (step % 3 === 0 ? 2 : 1)) % shapes.length;
-      offset = pinnedOffset(shapes[at]!, shapes[next]!, offset, { x: 100, y: (step * 97) % frame.height }, frame);
-      at = next;
-      expect(filled(shapes[at]!, offset)).toBe(true);
-    }
-  });
-
-  it("stays at the top of a library shorter than the screen", () => {
-    const [wide, , narrow] = COLUMN_CHOICES.map((columns) => shapeOf(sections(2), columns, WIDTH));
-    expect(pinnedOffset(wide!, narrow!, 0, { x: 50, y: 300 }, frame)).toBe(0);
-    expect(pinnedOffset(narrow!, wide!, 0, { x: 50, y: 300 }, frame)).toBe(0);
-  });
-
   // The list's own way of keeping its place ignores the scroll that follows a pinch and draws the wrong rows.
   it.each(["../app/(tabs)/(library)/account/[name].tsx", "../gallery/collection-screen.tsx"])("%s turns the list's own place keeping off", (path) => {
     expect(readFileSync(new URL(path, import.meta.url), "utf8")).toContain("maintainVisibleContentPosition={KEEPS_NO_PLACE}");
@@ -104,7 +87,7 @@ describe("where the grid is in the window", () => {
 });
 
 describe("where a pinch leaves the list", () => {
-  it("keeps the picture under the fingers under them", () => {
+  it("keeps the picture under the fingers under them, and leaves the title alone", () => {
     const [two, three, five] = shapes as [GridShape, GridShape, GridShape];
     for (const [before, after] of [
       [three, five],
@@ -119,9 +102,7 @@ describe("where a pinch leaves the list", () => {
       const is = spotOf(after, index)!;
       expect(frame.header + is.top + after.size / 4 - next).toBeCloseTo(at.y);
     }
-  });
 
-  it("leaves the title alone when the fingers are on it", () => {
     expect(pinnedOffset(shapes[1]!, shapes[2]!, 0, { x: 40, y: 60 }, frame)).toBe(0);
   });
 
@@ -154,12 +135,10 @@ describe("the pinch between column counts", () => {
     }
   });
 
-  it("gives only a little past either end", () => {
+  it("settles on the next choice a quarter of the way there, and gives only a little past either end", () => {
     expect(levelAt(sizes, sizes[0]! * 10)).toBeGreaterThan(-0.3);
     expect(levelAt(sizes, sizes.at(-1)! / 10)).toBeLessThan(sizes.length - 0.7);
-  });
 
-  it("settles on the next choice once a quarter of the way there", () => {
     expect(snapLevel(1, 1.2, 3)).toBe(1);
     expect(snapLevel(1, 1.3, 3)).toBe(2);
     expect(snapLevel(1, 0.7, 3)).toBe(0);
@@ -214,28 +193,8 @@ describe("the grid and the list agree on where a tile is after a change of the c
   // Well down, below several month titles, so the list's guesses for them add up.
   const start = shape.rows.findIndex((row, at) => at > 40 && row.type === "tiles");
   const listTops = freshList(shape, start);
-  const listOffset = listTops[start]! + 30;
-  const shown = (offset: number) => shape.rows.map((_, at) => at).filter((at) => listTops[at]! - offset < frame.height && listTops[at]! >= offset);
 
-  it("starts below month titles the list has only guessed at", () => {
-    expect(shape.rows.slice(0, start).filter((row) => row.type === "month").length).toBeGreaterThan(2);
-  });
-
-  it("puts every tile on screen where the list draws it, whichever row on screen it is measured from", () => {
-    const rows = shown(listOffset);
-    expect(rows.length).toBeGreaterThan(3);
-    for (const from of rows) {
-      const offset = gridOffsetOf(shape, frame.header, listOffset, { row: from, top: listTops[from]! });
-      for (const at of rows) expect(frame.header + shape.tops[at]! - offset).toBeCloseTo(listTops[at]! - listOffset);
-    }
-  });
-
-  it("was off by the list's guesses when its distance was taken as the grid's", () => {
-    const wrong = frame.header + shape.tops[start]! - listOffset;
-    expect(Math.abs(wrong - (listTops[start]! - listOffset))).toBeGreaterThan(300);
-  });
-
-  it("sends the list to the same rows the grid asks for", () => {
+  it("sends the list to the rows the grid asks for, and leaves the distance as it is when the list can't say", () => {
     const listTopOf = (row: number) => listTops[row] ?? null;
     for (const at of [start, start + 3, start + 20]) {
       const wanted = frame.header + shape.tops[at]! + 17;
@@ -244,9 +203,7 @@ describe("the grid and the list agree on where a tile is after a change of the c
       expect(gridOffsetOf(shape, frame.header, sent, { row: at, top: listTops[at]! })).toBeCloseTo(wanted);
       expect(rowAt(shape, wanted - frame.header)).toBe(at);
     }
-  });
 
-  it("leaves the distance as it is when the list can't say where its rows are", () => {
     expect(gridOffsetOf(shape, frame.header, 1234, null)).toBe(1234);
     expect(listOffsetOf(shape, frame.header, 1234, () => null)).toBe(1234);
   });

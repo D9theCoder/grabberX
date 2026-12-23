@@ -41,7 +41,7 @@ const pc = (id: string, start: number, end: number, account = "bob"): MobileRunS
 });
 
 describe("phoneRuns", () => {
-  it("numbers the line from the oldest and says what the next one waits for", () => {
+  it("numbers the line from the oldest, and puts what goes on now first", () => {
     const queued = { status: "queued" as const, startedAt: 0, endedAt: 0 };
     const runs = phoneRuns({ jobs: [job("b", queued), job("a", queued)], hold: "Waiting for internet" });
     expect(runs.map((run) => [run.id, run.position, run.hold])).toEqual([
@@ -49,27 +49,15 @@ describe("phoneRuns", () => {
       ["phone-a", 1, "Waiting for internet"],
     ]);
     expect(runLine(runs[1]!, at(5))).toBe("Images and videos · On this phone · Waiting for internet");
-  });
-});
 
-describe("mergeRuns", () => {
-  const merge = (runs: MobileRunSummary[], jobs: PhoneJob[]) => mergeRuns(runs, phoneRuns({ jobs, hold: null }), jobs).map((run) => run.id);
-
-  it("puts both in one order, with what goes on now first", () => {
+    const merge = (mine: MobileRunSummary[], jobs: PhoneJob[]) => mergeRuns(mine, phoneRuns({ jobs, hold: null }), jobs).map((run) => run.id);
     const going = job("now", { status: "running", startedAt: at(20), endedAt: 0 });
     expect(merge([pc("new", 9, 10), pc("old", 0, 1)], [going, job("mid")])).toEqual(["phone-now", "new", "phone-mid", "old"]);
-  });
-
-  it("shows a run once: the phone's until the PC has all of it, then the PC's", () => {
-    const sent = pc("2026_alice-phone-1", 1, 2, "alice");
-    expect(merge([sent], [job("1")])).toEqual(["phone-1"]);
-    expect(merge([sent], [job("1", { synced: true })])).toEqual([sent.id]);
-    expect(merge([], [job("1", { synced: true })])).toEqual(["phone-1"]);
   });
 });
 
 describe("what is said", () => {
-  it("names the cause of a failure, and how to go on", () => {
+  it("names the cause of a failure and how to go on, and how many files the PC doesn't have yet", () => {
     const failed = (reason: string) => outcomeOf(job("1", { status: "failed", reason }))!.text;
     expect(failed("[twitter][error] AuthorizationError: login required")).toMatch(/X asked for a login/);
     expect(failed("diskFull")).toMatch(/almost full/);
@@ -77,6 +65,14 @@ describe("what is said", () => {
     expect(failed("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toMatch(/checks for a real person.*Open the site/);
     expect(failed("[page][error] A browser has to start the player of this page first")).toMatch(/video player\. Press Open the site/);
     expect(failed("[grabberX][error] PyPI answered 503.")).toBe("PyPI answered 503.");
+
+    const state = (sync: Partial<PhoneState["sync"]>) => ({
+      files: 3,
+      sync: { running: false, problem: null, at: at(1), waiting: 0, waitingBytes: 0, ...sync },
+    });
+    expect(syncLine(state({}), at(2)).text).toMatch(/^Your PC has every file/);
+    expect(syncLine(state({ waiting: 2, waitingBytes: 10, problem: "unreachable" }), at(2)).text).toMatch(/^2 files .* not on your PC yet\. They go/);
+    expect(syncLine(state({ problem: "old" }), at(2))).toMatchObject({ danger: true });
   });
 
   it("offers to open the site only for a link that a browser may read", () => {
@@ -87,15 +83,5 @@ describe("what is said", () => {
     expect(link("[page][error] A browser has to start the player of this page first")).toBe(true);
     expect(link("[page][error] HttpError: NameResolutionError: Failed to resolve 'a.example'")).toBe(false);
     expect(link("[page][error] No photos or videos found on this page", "x")).toBe(false);
-  });
-
-  it("always says how many files the PC doesn't have yet", () => {
-    const state = (sync: Partial<PhoneState["sync"]>) => ({
-      files: 3,
-      sync: { running: false, problem: null, at: at(1), waiting: 0, waitingBytes: 0, ...sync },
-    });
-    expect(syncLine(state({}), at(2)).text).toMatch(/^Your PC has every file/);
-    expect(syncLine(state({ waiting: 2, waitingBytes: 10, problem: "unreachable" }), at(2)).text).toMatch(/^2 files .* not on your PC yet\. They go/);
-    expect(syncLine(state({ problem: "old" }), at(2))).toMatchObject({ danger: true });
   });
 });

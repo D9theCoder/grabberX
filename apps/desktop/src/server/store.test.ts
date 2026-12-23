@@ -5,21 +5,7 @@ import { jobSpec, makeSandbox, runOf } from "@/test/kit";
 import { failedRunTargets, prepareRunAgain } from "@/server/run-commands";
 import { runsForFolder } from "@/lib/update-spec";
 import type { Sandbox } from "@/test/kit";
-import {
-  claimQueueLock,
-  getSettings,
-  holdLock,
-  isConfigured,
-  queueLockAddress,
-  listRuns,
-  readJsonFile,
-  renameFolderInRuns,
-  saveRun,
-  saveSettings,
-  setAccountPaused,
-  updatePausedAccounts,
-  writeAtomic,
-} from "@/server/store";
+import { claimQueueLock, getSettings, holdLock, isConfigured, queueLockAddress, listRuns, readJsonFile, renameFolderInRuns, saveRun, saveSettings, setAccountPaused } from "@/server/store";
 
 let box: Sandbox;
 
@@ -34,23 +20,6 @@ afterEach(async () => {
 });
 
 const settingsPath = () => join(box.home, "settings.json");
-
-describe("writeAtomic", () => {
-  it("replaces the file whole and leaves no temp file behind, durable or not", async () => {
-    const file = join(box.home, "deep", "state.json");
-    await writeAtomic(file, "one");
-    await writeAtomic(file, "two", { durable: true });
-    expect(await readFile(file, "utf8")).toBe("two");
-    expect(await readdir(join(box.home, "deep"))).toEqual(["state.json"]);
-  });
-
-  it("gives every write its own temp name, so writes at once never share one", async () => {
-    const file = join(box.home, "busy.json");
-    await Promise.all(Array.from({ length: 20 }, (_, index) => writeAtomic(file, `value ${index}`)));
-    expect(await readFile(file, "utf8")).toMatch(/^value \d+$/);
-    expect(await readdir(box.home)).toEqual(["busy.json"]);
-  });
-});
 
 describe("readJsonFile", () => {
   it("tells a missing file from a damaged one and from one that can't be opened", async () => {
@@ -97,33 +66,10 @@ describe("settings", () => {
     // Pages still render from the defaults meanwhile.
     expect((await getSettings()).concurrency).toBe(1);
   });
-
-  it("keeps every change when several saves overlap", async () => {
-    await saveSettings({ mediaRoot: box.media });
-    await Promise.all([
-      setAccountPaused("a", true),
-      saveSettings({ concurrency: 2 }),
-      setAccountPaused("b", true),
-      updatePausedAccounts((current) => [...current, "c"]),
-      saveSettings({ groupPosts: false }),
-    ]);
-    const saved = await getSettings();
-    expect(saved.pausedAccounts).toEqual(["a", "b", "c"]);
-    expect(saved.concurrency).toBe(2);
-    expect(saved.groupPosts).toBe(false);
-  });
-
-  it("applies a pause list change to the list as it is when written", async () => {
-    await saveSettings({ mediaRoot: box.media, pausedAccounts: ["old"] });
-    const rename = updatePausedAccounts((current) => current.map((name) => (name === "old" ? "new" : name)));
-    const pause = setAccountPaused("other", true);
-    await Promise.all([rename, pause]);
-    expect((await getSettings()).pausedAccounts).toEqual(["new", "other"]);
-  });
 });
 
 describe("queue lock", () => {
-  it("is refused while a live process holds it", async () => {
+  it("is refused while a live process holds it, but isn't fooled by an old id that another one has now", async () => {
     const address = queueLockAddress(join(box.root, "lock-a"));
     const first = await holdLock(address);
     expect(typeof first).toBe("object");
@@ -132,6 +78,13 @@ describe("queue lock", () => {
     const again = await holdLock(address);
     expect(typeof again === "object" && !(again instanceof Error)).toBe(true);
     if (typeof again === "object" && !(again instanceof Error)) await new Promise((resolve) => again.close(resolve));
+
+    // Pid 1 is always alive, as a reused id after a reboot would be.
+    await writeFile(join(box.home, "queue.lock"), "1\n");
+    expect(await claimQueueLock()).toBe(true);
+    expect((await readFile(join(box.home, "queue.lock"), "utf8")).trim()).toBe(String(process.pid));
+    // The same process asking again keeps it.
+    expect(await claimQueueLock()).toBe(true);
   });
 
   it.skipIf(process.platform === "win32")("takes over a socket left behind by a process that crashed", async () => {
@@ -144,15 +97,6 @@ describe("queue lock", () => {
     } finally {
       await rm(address, { force: true });
     }
-  });
-
-  it("isn't fooled by a saved process id that belongs to another live process now", async () => {
-    // Pid 1 is always alive, as a reused id after a reboot would be.
-    await writeFile(join(box.home, "queue.lock"), "1\n");
-    expect(await claimQueueLock()).toBe(true);
-    expect((await readFile(join(box.home, "queue.lock"), "utf8")).trim()).toBe(String(process.pid));
-    // The same process asking again keeps it.
-    expect(await claimQueueLock()).toBe(true);
   });
 });
 

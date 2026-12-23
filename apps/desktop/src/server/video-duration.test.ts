@@ -67,33 +67,33 @@ function minimalWebm(durationMs: number, timestampScale = 1_000_000, useFloat64 
 }
 
 describe("readVideoDuration", () => {
-  it("reads duration from MP4 mvhd v0 with moov before or after mdat", async () => {
-    const ftyp = box32("ftyp", Buffer.from("isom\0\0\x02\0isom"));
-    const mdat = box32("mdat", Buffer.alloc(256));
-    const moov = box32("moov", mvhdV0(1000, 15400));
+  it("reads the duration of MP4 and WebM in every form, and nothing from other files", async () => {
+    {
+      const ftyp = box32("ftyp", Buffer.from("isom\0\0\x02\0isom"));
+      const mdat = box32("mdat", Buffer.alloc(256));
+      const moov = box32("moov", mvhdV0(1000, 15400));
 
-    const fastStart = join(box.media, "fast.mp4");
-    const tailMoov = join(box.media, "tail.mp4");
-    await writeFile(fastStart, Buffer.concat([ftyp, moov, mdat]));
-    await writeFile(tailMoov, Buffer.concat([ftyp, mdat, moov]));
+      const fastStart = join(box.media, "fast.mp4");
+      const tailMoov = join(box.media, "tail.mp4");
+      await writeFile(fastStart, Buffer.concat([ftyp, moov, mdat]));
+      await writeFile(tailMoov, Buffer.concat([ftyp, mdat, moov]));
 
-    expect(await readVideoDuration(fastStart)).toBe(15.4);
-    expect(await readVideoDuration(tailMoov)).toBe(15.4);
-  });
+      expect(await readVideoDuration(fastStart)).toBe(15.4);
+      expect(await readVideoDuration(tailMoov)).toBe(15.4);
+    }
 
-  it("reads duration from MP4 mvhd v1 and fragmented MP4 mehd", async () => {
-    const ftyp = box32("ftyp", Buffer.from("mp42\0\0\0\0mp42"));
-    const v1File = join(box.media, "v1.m4v");
-    await writeFile(v1File, Buffer.concat([ftyp, box32("moov", mvhdV1(1000, 0, 92_300))]));
-    expect(await readVideoDuration(v1File)).toBe(92.3);
+    {
+      const ftyp = box32("ftyp", Buffer.from("mp42\0\0\0\0mp42"));
+      const v1File = join(box.media, "v1.m4v");
+      await writeFile(v1File, Buffer.concat([ftyp, box32("moov", mvhdV1(1000, 0, 92_300))]));
+      expect(await readVideoDuration(v1File)).toBe(92.3);
 
-    const fragFile = join(box.media, "frag.mp4");
-    const fragMoov = box32("moov", Buffer.concat([mvhdV0(1000, 0), box32("mvex", mehdV0(42_500))]));
-    await writeFile(fragFile, Buffer.concat([ftyp, fragMoov]));
-    expect(await readVideoDuration(fragFile)).toBe(42.5);
-  });
+      const fragFile = join(box.media, "frag.mp4");
+      const fragMoov = box32("moov", Buffer.concat([mvhdV0(1000, 0), box32("mvex", mehdV0(42_500))]));
+      await writeFile(fragFile, Buffer.concat([ftyp, fragMoov]));
+      expect(await readVideoDuration(fragFile)).toBe(42.5);
+    }
 
-  it("reads duration from WebM Info (float32, float64, custom TimestampScale, and SeekHead)", async () => {
     const webm32 = join(box.media, "a.webm");
     await writeFile(webm32, minimalWebm(12340, 1_000_000, false));
     expect(await readVideoDuration(webm32)).toBe(12.3);
@@ -124,9 +124,7 @@ describe("readVideoDuration", () => {
     const tailWebm = join(box.media, "tail.webm");
     await writeFile(tailWebm, Buffer.concat([ebml, seg]));
     expect(await readVideoDuration(tailWebm)).toBe(8.7);
-  });
 
-  it("returns null for non-video or corrupt files", async () => {
     const bad = join(box.media, "corrupt.mp4");
     await writeFile(bad, Buffer.from("not a video at all"));
     expect(await readVideoDuration(bad)).toBeNull();

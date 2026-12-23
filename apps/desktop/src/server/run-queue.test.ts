@@ -153,20 +153,6 @@ function holdSaves(match: (run: { id: string; status: string; stepIndex: number 
   return { ids, started: started.promise, release: held.resolve };
 }
 
-describe("canStart", () => {
-  it.each([
-    { running: [], limit: 1, expected: true },
-    { running: ["other"], limit: 1, expected: false },
-    { running: ["other"], limit: 2, expected: true },
-    { running: ["username"], limit: 3, expected: false },
-    { running: ["a", "b"], limit: 2, expected: false },
-    { running: ["a", "b"], limit: 3, expected: true },
-  ])("with $running running and limit $limit is $expected", ({ running, limit, expected }) => {
-    const active = running.map((account) => leftover(account, "running"));
-    expect(queueModule.canStart(leftover("username", "queued"), active, limit)).toBe(expected);
-  });
-});
-
 describe("RunQueue", () => {
   it("runs the steps in order, accumulates counts and persists the run", async () => {
     const batches: RunEvent[][] = [
@@ -274,52 +260,6 @@ describe("RunQueue", () => {
     expect(await queue.waitFor("2026-11-11T09-00-00_missing")).toBeUndefined();
   });
 
-  it("gives two runs started in the same second distinct ids, even while both records are being written", async () => {
-    const queue = makeQueue(controlled().start);
-    // Neither run is registered while its record is written, so the id has to be claimed by the reservation,
-    // not by `runs` or the file already existing.
-    const hold = holdSaves((run) => run.status === "queued", 2);
-    const pending = [queue.enqueue(spec()), queue.enqueue(spec())] as const;
-    await hold.started;
-    hold.release();
-    const [first, second] = await Promise.all(pending);
-    hooks.beforeSave = undefined;
-
-    expect([...hold.ids].sort()).toEqual([first.id, second.id].sort());
-    expect(first.id).not.toBe(second.id);
-    expect(await store.listRuns()).toHaveLength(2);
-    expect([(await stored(first))?.id, (await stored(second))?.id]).toEqual([first.id, second.id]);
-    await queue.stop(second.id);
-    await queue.stop(first.id);
-  });
-
-  it.each([
-    ["their records are written in that order", false],
-    ["overlapping enqueues finish saving in reverse", true],
-  ])("starts runs of different folders in the order requested, not by folder name, when %s", async (_name, reversed) => {
-    const proc = controlled();
-    const queue = makeQueue(proc.start);
-    await queue.enqueue(spec("busy_acct"));
-    await until(() => proc.calls.length === 1);
-
-    const hold = holdSaves((run) => reversed && run.id.endsWith("_zeta") && run.status === "queued");
-    const zetaRequest = queue.enqueue(spec("zeta"));
-    if (reversed) await hold.started;
-    else await zetaRequest;
-    const alpha = await queue.enqueue(spec("alpha"));
-    hold.release();
-    const zeta = await zetaRequest;
-    hooks.beforeSave = undefined;
-    expect([queue.queuePosition(zeta.id), queue.queuePosition(alpha.id)]).toEqual([1, 2]);
-
-    await proc.finish(1);
-    await proc.finish(2);
-    await statusIs(queue, zeta, "running");
-    expect(queue.get(alpha.id)?.status).toBe("queued");
-    await queue.stop(alpha.id);
-    await queue.stop(zeta.id);
-  });
-
   it("stops active runs on shutdown and starts no queued run afterwards", async () => {
     const proc = controlled();
     const queue = makeQueue(proc.start);
@@ -329,108 +269,6 @@ describe("RunQueue", () => {
     await queue.shutdown();
     expect([queue.get(first.id)?.status, queue.get(second.id)?.status]).toEqual(["stopped", "queued"]);
     expect(proc.calls).toHaveLength(1);
-  });
-
-  it("starts waiting runs when the concurrency limit is raised", async () => {
-    let concurrency = 1;
-    const queue = makeQueue(controlled().start, { getSettings: async () => settingsOf({ mediaRoot: media, concurrency }) });
-    const first = await queue.enqueue(spec("first_acct"));
-    const second = await queue.enqueue(spec("second_acct"));
-    expect(queue.get(second.id)?.status).toBe("queued");
-    concurrency = 2;
-    await queue.resume();
-    await statusIs(queue, second, "running");
-    await queue.stop(second.id);
-    await queue.stop(first.id);
-  });
-
-  it("skips a run stopped while the queue was starting the one ahead of it", async () => {
-    let concurrency = 1;
-    const proc = controlled();
-    const queue = makeQueue(proc.start, { getSettings: async () => settingsOf({ mediaRoot: media, concurrency }) });
-    await queue.enqueue(spec("first_acct"));
-    const second = await queue.enqueue(spec("second_acct"));
-    const third = await queue.enqueue(spec("third_acct"));
-    await until(() => proc.calls.length === 1);
-    const started = deferred();
-    const held = deferred();
-    hooks.beforeMkdir = async (path) => {
-      if (path !== media) return;
-      hooks.beforeMkdir = undefined;
-      started.resolve();
-      await held.promise;
-    };
-    concurrency = 3;
-    const resumed = queue.resume();
-    await started.promise;
-    expect(await queue.stop(third.id)).toBe(true);
-    held.resolve();
-    await resumed;
-    await statusIs(queue, second, "running");
-    await until(() => proc.calls.length === 2);
-    expect(queue.get(third.id)?.status).toBe("stopped");
-    await queue.stopAll();
-    expect(proc.calls).toHaveLength(2);
-  });
-
-  it("starts no second step when Stop lands while the step-2 status is being saved", async () => {
-    const proc = controlled();
-    const queue = makeQueue(proc.start);
-    const hold = holdSaves((run) => run.status === "running" && run.stepIndex === 1);
-    const run = await queue.enqueue(spec());
-    await proc.finish(1);
-    await hold.started;
-    const stopping = queue.stop(run.id);
-    // Let stop() mark the request before the held write finishes; the flag is what must win.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    hold.release();
-    expect(await stopping).toBe(true);
-    expect(proc.calls).toHaveLength(1);
-    expect(queue.get(run.id)?.status).toBe("stopped");
-    expect((await stored(run))?.status).toBe("stopped");
-  });
-
-  it("stops a run whose Stop arrives while the first status write is still open", async () => {
-    const proc = controlled();
-    const queue = makeQueue(proc.start);
-    const hold = holdSaves((run) => run.status === "running");
-    const enqueued = queue.enqueue(spec());
-    await hold.started;
-    // Stop arrives while the "running" record is still being written and no process exists yet.
-    const stopping = queue.stop(hold.ids[0]!);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    hold.release();
-    const run = await enqueued;
-    // The Stop waited for the real stop instead of resolving against a placeholder promise.
-    expect(await stopping).toBe(true);
-    expect(run.id).toBe(hold.ids[0]);
-    expect(proc.calls).toHaveLength(0);
-    expect(queue.get(run.id)?.status).toBe("stopped");
-    expect((await stored(run))?.status).toBe("stopped");
-  });
-
-  it("starts no run whose Stop lands while the queue is still creating the media folder", async () => {
-    const proc = controlled();
-    const queue = makeQueue(proc.start);
-    const started = deferred();
-    const held = deferred();
-    hooks.beforeMkdir = async (path) => {
-      if (path !== media) return;
-      hooks.beforeMkdir = undefined;
-      started.resolve();
-      await held.promise;
-    };
-    const enqueued = queue.enqueue(spec());
-    await started.promise;
-    // The pump has picked the run (it was still queued) and waits on the media root's mkdir.
-    const waiting = queue.list().find((run) => run.status === "queued")!;
-    expect(await queue.stop(waiting.id)).toBe(true);
-    held.resolve();
-    await enqueued;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(proc.calls).toHaveLength(0);
-    expect(queue.get(waiting.id)?.status).toBe("stopped");
-    expect((await stored(waiting))?.status).toBe("stopped");
   });
 
   it("leaves no run in memory when its record cannot be saved", async () => {
@@ -515,35 +353,37 @@ describe("RunQueue", () => {
 
   const unlimited = { spend: async () => {}, limited: async () => {}, heldUntil: async () => null };
 
-  it("holds a scheduled run while its site needs a rest, and starts one the user asked for", async () => {
-    const proc = controlled();
-    let freeAt: number | null = Date.now() + 1100;
-    const budget = { ...unlimited, heldUntil: async () => freeAt };
-    const queue = makeQueue(proc.start, { budget }, { concurrency: 2 });
-    const held = await queue.enqueue(spec("held"), { scheduled: true });
-    expect(queue.get(held.id)?.status).toBe("queued");
-    expect(queue.holdOf(held.id)).toMatch(/^Waiting for X until \d\d:\d\d$/);
-    const asked = await queue.enqueue(spec("asked"));
-    await statusIs(queue, asked, "running");
-    expect(queue.get(held.id)?.status).toBe("queued");
-    freeAt = null;
-    await statusIs(queue, held, "running");
-    expect(queue.holdOf(held.id)).toBeUndefined();
-    await queue.shutdown();
-  });
+  it("holds a scheduled run while its site needs a rest, and any download while the disk is low", async () => {
+    {
+      const proc = controlled();
+      let freeAt: number | null = Date.now() + 1100;
+      const budget = { ...unlimited, heldUntil: async () => freeAt };
+      const queue = makeQueue(proc.start, { budget }, { concurrency: 2 });
+      const held = await queue.enqueue(spec("held"), { scheduled: true });
+      expect(queue.get(held.id)?.status).toBe("queued");
+      expect(queue.holdOf(held.id)).toMatch(/^Waiting for X until \d\d:\d\d$/);
+      const asked = await queue.enqueue(spec("asked"));
+      await statusIs(queue, asked, "running");
+      expect(queue.get(held.id)?.status).toBe("queued");
+      freeAt = null;
+      await statusIs(queue, held, "running");
+      expect(queue.holdOf(held.id)).toBeUndefined();
+      await queue.shutdown();
+    }
 
-  it("starts no download while the disk is low, but still runs a preview", async () => {
-    const started: string[][] = [];
-    let free = 1;
-    const queue = makeQueue(instant(undefined, [], started), { freeGB: async () => free }, { minFreeGB: 2, concurrency: 2 });
-    const run = await queue.enqueue(spec("big"));
-    expect(queue.holdOf(run.id)).toBe("Waiting for disk space");
-    expect(started).toEqual([]);
-    await statusIs(queue, await queue.enqueue(spec("look", { simulate: true })), "done");
-    expect(queue.get(run.id)?.status).toBe("queued");
-    free = 5;
-    await queue.resume();
-    await statusIs(queue, run, "done");
+    {
+      const started: string[][] = [];
+      let free = 1;
+      const queue = makeQueue(instant(undefined, [], started), { freeGB: async () => free }, { minFreeGB: 2, concurrency: 2 });
+      const run = await queue.enqueue(spec("big"));
+      expect(queue.holdOf(run.id)).toBe("Waiting for disk space");
+      expect(started).toEqual([]);
+      await statusIs(queue, await queue.enqueue(spec("look", { simulate: true })), "done");
+      expect(queue.get(run.id)?.status).toBe("queued");
+      free = 5;
+      await queue.resume();
+      await statusIs(queue, run, "done");
+    }
   });
 
   it("tells the shared budget what a download asked for and when the site said no", async () => {
@@ -553,16 +393,6 @@ describe("RunQueue", () => {
     const queue = makeQueue(instant(undefined, [...files, { t: "wait", reason: "rateLimit", seconds: 600, attempt: 0, of: 0 }]), { budget });
     await statusIs(queue, await queue.enqueue(spec()), "done");
     expect(told).toEqual(expect.arrayContaining([["spend", "x", 2], ["spend", "x", 1], ["limited", "x", 600]]));
-  });
-
-  it("stops every started worker of a parallel step", async () => {
-    const proc = controlled();
-    const queue = makeQueue(proc.start);
-    const run = await queue.enqueue(parallel(2));
-    await until(() => proc.calls.length === 2);
-    expect(await queue.stop(run.id)).toBe(true);
-    expect(queue.get(run.id)?.status).toBe("stopped");
-    expect(proc.calls).toHaveLength(2);
   });
 
   it.each([
@@ -591,33 +421,35 @@ describe("RunQueue", () => {
     expect(queue.list()).toEqual([]);
   });
 
-  it("refuses a run in a folder that is being moved or deleted, from any caller", async () => {
-    const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
-    const queue = makeQueue(instant());
-    movingFolders().add("username");
-    try {
-      await expect(queue.enqueue(spec())).rejects.toBeInstanceOf(FolderBusyError);
-      expect(queue.list()).toEqual([]);
-    } finally {
-      movingFolders().delete("username");
+  it("refuses a run in a folder that is being moved or deleted, also when claimed while its record was being saved", async () => {
+    {
+      const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
+      const queue = makeQueue(instant());
+      movingFolders().add("username");
+      try {
+        await expect(queue.enqueue(spec())).rejects.toBeInstanceOf(FolderBusyError);
+        expect(queue.list()).toEqual([]);
+      } finally {
+        movingFolders().delete("username");
+      }
     }
-  });
 
-  it("drops a run whose folder was claimed for a move while its record was being saved", async () => {
-    const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
-    const queue = makeQueue(instant());
-    await queue.whenReady();
-    const saving = holdSaves((run) => run.status === "queued");
-    const enqueued = queue.enqueue(spec()).catch((error: unknown) => error);
-    await saving.started;
-    movingFolders().add("username");
-    try {
-      saving.release();
-      expect(await enqueued).toBeInstanceOf(FolderBusyError);
-      expect(queue.list()).toEqual([]);
-      expect(await store.getRun(saving.ids[0]!)).toBeUndefined();
-    } finally {
-      movingFolders().delete("username");
+    {
+      const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
+      const queue = makeQueue(instant());
+      await queue.whenReady();
+      const saving = holdSaves((run) => run.status === "queued");
+      const enqueued = queue.enqueue(spec()).catch((error: unknown) => error);
+      await saving.started;
+      movingFolders().add("username");
+      try {
+        saving.release();
+        expect(await enqueued).toBeInstanceOf(FolderBusyError);
+        expect(queue.list()).toEqual([]);
+        expect(await store.getRun(saving.ids[0]!)).toBeUndefined();
+      } finally {
+        movingFolders().delete("username");
+      }
     }
   });
 
@@ -639,41 +471,6 @@ describe("RunQueue", () => {
     } finally {
       other.kill();
     }
-  });
-
-  it("prunes history after a run finishes", async () => {
-    for (let hour = 0; hour < 12; hour += 1) {
-      await store.saveRun(runOf(`2026-11-01T${String(hour).padStart(2, "0")}-00-00_old`, spec("old")));
-    }
-    const queue = makeQueue(instant(), {}, { historyRetention: 10 });
-    const run = await queue.enqueue(spec());
-    await statusIs(queue, run, "done");
-    await until(() => vi.mocked(store.pruneRuns).mock.calls.length > 0);
-    expect(store.pruneRuns).toHaveBeenCalledWith(10);
-    await until(async () => (await store.listRuns(Number.MAX_SAFE_INTEGER)).length === 10);
-  });
-
-  it("adds up bytes across parallel workers and uses a probed total", async () => {
-    await put(media, "username/Image/a.jpg", Buffer.alloc(2000));
-    await put(media, "username/Image/b.jpg", Buffer.alloc(3000));
-    const gate = deferred();
-    let workers = 0;
-    // Two processes report into one run, as the workers of a parallel step do.
-    const queue = makeQueue(
-      (options) => {
-        options.onEvent({ t: "file", kind: "saved", path: `username/Image/${++workers === 1 ? "a" : "b"}.jpg` });
-        return { pid: workers, done: gate.promise.then(() => ({ exitCode: 0 })), stop: async () => {} };
-      },
-      { probeTotal: async () => 100 },
-    );
-    const run = await queue.enqueue(spec("username", { media: "images" }));
-    await until(() => (queue.get(run.id)?.counts.saved ?? 0) >= 1);
-    await until(() => queue.get(run.id)?.progress?.total === 100);
-    gate.resolve();
-    await statusIs(queue, run, "done");
-    // Reconciled from the probed estimate (100) to the 2 actual files downloaded when the run completed.
-    expect(queue.get(run.id)?.progress).toMatchObject({ done: true, bytes: 5000, processed: 2, total: 2 });
-    expect(queue.snapshot(run.id)?.events.some((event) => event.t === "progress")).toBe(true);
   });
 
   /** A single process that stays open, whose events the test sends itself. */

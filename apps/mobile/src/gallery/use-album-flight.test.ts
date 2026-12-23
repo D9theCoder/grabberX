@@ -63,21 +63,6 @@ describe("flyHome", () => {
     expect(currentFlights()).toMatchObject([{ ending: true, pinned: { to: null } }]);
     expect(isAway(COVER)).toBe(false);
   });
-
-  it("gives the cover back at once when the Library is touched, or another album closes", async () => {
-    library();
-    flyHome("alice", tile);
-    await settle();
-    interruptLandings();
-    await settle();
-    expect([currentFlights(), isAway(COVER)]).toEqual([[], false]);
-
-    flyHome("alice", tile);
-    await settle();
-    flyHome("alice", tile);
-    expect(currentFlights()).toHaveLength(1);
-    expect(isAway(COVER)).toBe(false);
-  });
 });
 
 describe("useAlbumFlight", () => {

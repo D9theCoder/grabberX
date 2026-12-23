@@ -32,23 +32,25 @@ const want = (item: OfflineIndexFile, reason: KeepReason) => ({ file: item, reas
 describe("the mark for a file on this phone", () => {
   afterEach(() => setKeepEngine(null));
 
-  it("tells a file kept for good from one only cached because it was opened", () => {
-    const [opened, pinned, favorite, account, none] = [1, 2, 3, 4, 5].map(file) as [OfflineIndexFile, OfflineIndexFile, OfflineIndexFile, OfflineIndexFile, OfflineIndexFile];
-    const engine = engineWith([opened, pinned, favorite, account]);
-    engine.setWanted([want(opened, "opened"), want(pinned, "pinned"), want(favorite, "favorite"), want(account, "account"), want(none, "opened")]);
-    expect([opened, pinned, favorite, account, none].map(onPhoneAs)).toEqual(["cached", "kept", "kept", "kept", null]);
-  });
+  it("tells a file kept for good from one only cached, and changes as soon as a cached one is kept", async () => {
+    {
+      const [opened, pinned, favorite, account, none] = [1, 2, 3, 4, 5].map(file) as [OfflineIndexFile, OfflineIndexFile, OfflineIndexFile, OfflineIndexFile, OfflineIndexFile];
+      const engine = engineWith([opened, pinned, favorite, account]);
+      engine.setWanted([want(opened, "opened"), want(pinned, "pinned"), want(favorite, "favorite"), want(account, "account"), want(none, "opened")]);
+      expect([opened, pinned, favorite, account, none].map(onPhoneAs)).toEqual(["cached", "kept", "kept", "kept", null]);
+    }
 
-  it("changes as soon as a cached file is kept, though nothing is fetched or deleted", async () => {
-    const opened = file(1);
-    const engine = engineWith([opened]);
-    engine.setWanted([want(opened, "opened")]);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    const heard = vi.fn();
-    const unsubscribe = subscribeKept(heard);
-    engine.setWanted([want(opened, "favorite")]);
-    expect(onPhoneAs(opened)).toBe("kept");
-    expect(heard).toHaveBeenCalled();
-    unsubscribe();
+    {
+      const opened = file(1);
+      const engine = engineWith([opened]);
+      engine.setWanted([want(opened, "opened")]);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const heard = vi.fn();
+      const unsubscribe = subscribeKept(heard);
+      engine.setWanted([want(opened, "favorite")]);
+      expect(onPhoneAs(opened)).toBe("kept");
+      expect(heard).toHaveBeenCalled();
+      unsubscribe();
+    }
   });
 });

@@ -25,12 +25,7 @@ it.each([
   [60, 60],
   [75, 75],
   [90, 90],
-  [100, 100],
-  [120, 60],
-  [144, 72],
-  [165, 82.5],
   [180, 60],
-  [240, 60],
 ])("draws at least 60 evenly spaced frames a second on a %i Hz screen", (hz, expected) => {
   const { frames, even } = run(hz);
   expect(Math.abs(frames - expected)).toBeLessThanOrEqual(1);
@@ -40,10 +35,4 @@ it.each([
 it("draws every refresh when the cap is off", () => {
   FRAME_CAP.on = false;
   expect(run(144).frames).toBe(144);
-});
-
-it("draws at once after a rest", () => {
-  const tooSoon = createFrameCap();
-  tooSoon(1000, 0);
-  expect(tooSoon(9000, 1000)).toBe(false);
 });

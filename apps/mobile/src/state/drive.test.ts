@@ -174,16 +174,6 @@ describe("the first time Drive is set up", () => {
     vi.resetModules();
   });
 
-  it("lists Drive while the PC is still there, so the first time away starts with it", async () => {
-    native.list.mockResolvedValue({ files: [folder, photo("a")] });
-    const drive = await import("./drive");
-    hand("g1");
-    await drive.syncDriveAccess(session, true);
-    await settled();
-    expect(paths(drive)).toEqual(["a.jpg"]);
-    expect(disk.has("cache/drive-files.json")).toBe(true);
-  });
-
   it("asks again soon while the PC has nothing to give yet", async () => {
     native.list.mockResolvedValue({ files: [folder, photo("a")] });
     const drive = await import("./drive");

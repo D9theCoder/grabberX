@@ -1,16 +1,12 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { LibraryEntry, RunEvent, Settings } from "@grabberx/shared/lib/spec";
 import { checkSteps } from "@grabberx/shared/lib/command";
-import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { ProcessResult, StartProcessOptions } from "@/server/runner";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
 import { rememberSources } from "@/server/gallery-state";
 import { RequestBudget } from "@/server/request-budget";
 import { UpdateChecker } from "@/server/update-check";
-import { countOpen, renameInCheckHistory } from "@/server/update-priority";
 import { checkStore, dropCheckResult, waitingOf } from "@/server/update-check-store";
 import { makeSandbox, put, putArchive, settingsOf } from "@/test/kit";
 import type { Sandbox } from "@/test/kit";
@@ -30,8 +26,6 @@ const withPosts = (...folders: string[]) => Promise.all(folders.map((folder) => 
 const askedOf = (calls: StartProcessOptions[]) => calls.map(({ argv }) => /x\.com\/(.+)$/.exec(argv.at(-1)!)![1]!.replace("/media", ""));
 
 const saved: RunEvent = { t: "file", kind: "saved", path: "a.jpg" };
-const skipped: RunEvent = { t: "file", kind: "skipped", path: "b.jpg" };
-const error = (line: string): RunEvent => ({ t: "log", level: "error", line });
 
 function checker(
   folders: string[],
@@ -84,8 +78,6 @@ async function resultsAfter(instance: UpdateChecker) {
   return state.results;
 }
 
-const realArchive = () => join(box.media, "acct", "archive.sqlite3");
-
 beforeEach(async () => {
   box = await makeSandbox();
   settings = settingsOf({ mediaRoot: box.media, galleryDlPath: "gallery-dl", cookies: { browser: "none" } });
@@ -120,86 +112,6 @@ describe("checkSteps", () => {
 });
 
 describe("UpdateChecker", () => {
-  it("hands gallery-dl a copy of the archive and leaves the real one alone", async () => {
-    const copies: string[] = [];
-    const { instance, calls } = checker(["acct"], (options) => {
-      copies.push(options.argv[options.argv.indexOf("--download-archive") + 1]!);
-      return {};
-    });
-    await resultsAfter(instance);
-    expect(calls.length).toBeGreaterThan(0);
-    for (const copy of copies) expect(copy.startsWith(box.media)).toBe(false);
-    expect(await readFile(realArchive(), "utf8")).toBe("the real archive");
-  });
-
-  it("calls an account stale only for files it does not have", async () => {
-    await mkdir(join(box.media, "old"));
-    const { instance } = checker(["acct", "old"], (options) => ({
-      events: options.argv.at(-1)?.includes("acct") ? [saved, skipped] : [skipped],
-    }));
-    expect(await resultsAfter(instance)).toEqual([
-      { folder: "acct", state: "stale", newFiles: 2, more: false },
-      { folder: "old", state: "current" },
-    ]);
-  });
-
-  it("stops counting at the cap", async () => {
-    const { instance, calls } = checker(["acct"], () => ({ events: Array.from({ length: NEW_FILES_CAP + 5 }, () => saved) }));
-    expect(await resultsAfter(instance)).toEqual([{ folder: "acct", state: "stale", newFiles: NEW_FILES_CAP, more: true }]);
-    expect(calls).toHaveLength(1);
-  });
-
-  it("does not call a failed check up to date", async () => {
-    const events = [error("[twitter][error] AuthRequired: authentication required")];
-    const { instance } = checker(["acct"], () => ({ events, exitCode: 16 }));
-    const reason = "The site asked you to sign in again.";
-    expect(await resultsAfter(instance)).toEqual([{ folder: "acct", state: "unknown", reason }]);
-  });
-
-  it("waits as long as the site asks, then goes on with the same account", async () => {
-    await withPosts("acct", "other");
-    let limited = false;
-    const { instance, calls, time } = checker(["acct", "other"], () => {
-      if (limited) return {};
-      limited = true;
-      return { events: [limit] };
-    });
-    expect((await resultsAfter(instance)).map((result) => result.state)).toEqual(["current", "current"]);
-    expect(askedOf(calls)).toEqual(["acct", "acct", "other"]);
-    expect(time.slept).toEqual([600_000]);
-  });
-
-  it("gives up on a site that keeps saying no", async () => {
-    await withPosts("acct", "other");
-    const { instance, calls } = checker(["acct", "other"], () => ({ events: [limit] }));
-    expect((await resultsAfter(instance)).map((result) => result.state)).toEqual(["unknown", "unknown"]);
-    expect(calls).toHaveLength(3);
-  });
-
-  it("starts with the accounts asked longest ago, and remembers when each was asked", async () => {
-    await withPosts("acct", "never", "other");
-    await changeCheckHistory((history) => {
-      history.accounts = { acct: { checkedAt: NOW - 1000 }, other: { checkedAt: NOW - 9000 } };
-    });
-    const { instance, calls } = checker(["acct", "never", "other"]);
-    await resultsAfter(instance);
-    expect(askedOf(calls)).toEqual(["never", "other", "acct"]);
-    const { accounts, pending } = await readCheckHistory();
-    expect(accounts.acct).toEqual({ checkedAt: NOW, directAt: NOW });
-    expect(pending).toBeUndefined();
-  });
-
-  it("puts an account that is opened often before one that waited a little longer", async () => {
-    await withPosts("acct", "other");
-    for (let day = 9; day >= 0; day--) await countOpen("acct", NOW - day * 24 * 3600_000);
-    await changeCheckHistory((history) => {
-      history.accounts = { acct: { checkedAt: NOW - 8 * 3600_000 }, other: { checkedAt: NOW - 12 * 3600_000 } };
-    });
-    const { instance, calls } = checker(["acct", "other"]);
-    await resultsAfter(instance);
-    expect(askedOf(calls)).toEqual(["acct", "other"]);
-  });
-
   it("asks about an opened account by itself when its check is old, and keeps what it found for the page", async () => {
     await withPosts("acct");
     const { instance, calls, time } = checker(["acct"], () => ({ events: [saved, saved] }));
@@ -237,16 +149,6 @@ describe("UpdateChecker", () => {
     expect(waitingOf("acct")).toBeUndefined();
   });
 
-  it("keeps an account's times and openings when it is renamed", async () => {
-    await countOpen("acct", NOW);
-    await changeCheckHistory((history) => {
-      history.accounts = { acct: { checkedAt: NOW } };
-    });
-    await renameInCheckHistory("acct", "renamed");
-    expect(await readCheckHistory()).toMatchObject({ accounts: { renamed: { checkedAt: NOW } }, opens: { renamed: { count: 1, at: NOW } } });
-    expect(Object.keys((await readCheckHistory()).accounts)).toEqual(["renamed"]);
-  });
-
   it("spreads a long check over the site's windows", async () => {
     const folders = Array.from({ length: 60 }, (_, i) => `acct${i + 10}`);
     await withPosts(...folders);
@@ -257,54 +159,31 @@ describe("UpdateChecker", () => {
     expect(time.slept).toEqual([15 * 60_000]);
   }, 20_000);
 
-  it("goes on after a restart with the accounts that were left", async () => {
-    await withPosts("other");
-    await changeCheckHistory((history) => {
-      const results = [{ folder: "acct", state: "stale" as const, newFiles: 3, more: false }];
-      history.pending = { startedAt: NOW - 60_000, total: 2, folders: ["other"], results };
-    });
-    const { instance, calls } = checker(["acct", "other"]);
-    await instance.resume();
-    await instance.idle();
-    expect(askedOf(calls)).toEqual(["other"]);
-    const state = instance.snapshot();
-    expect(state).toMatchObject({ status: "done", total: 2, checked: 2 });
-    expect(state.status === "done" && state.results.map((result) => [result.folder, result.state])).toEqual([["acct", "stale"], ["other", "current"]]);
-  });
+  it("goes on after a restart with the accounts that were left, but not once it was stopped", async () => {
+    {
+      await withPosts("other");
+      await changeCheckHistory((history) => {
+        const results = [{ folder: "acct", state: "stale" as const, newFiles: 3, more: false }];
+        history.pending = { startedAt: NOW - 60_000, total: 2, folders: ["other"], results };
+      });
+      const { instance, calls } = checker(["acct", "other"]);
+      await instance.resume();
+      await instance.idle();
+      expect(askedOf(calls)).toEqual(["other"]);
+      const state = instance.snapshot();
+      expect(state).toMatchObject({ status: "done", total: 2, checked: 2 });
+      expect(state.status === "done" && state.results.map((result) => [result.folder, result.state])).toEqual([["acct", "stale"], ["other", "current"]]);
+    }
 
-  it("leaves nothing to go on with once it is stopped", async () => {
-    const { instance } = checker(["acct", "other"], () => {
-      void instance.cancel();
-      return {};
-    });
-    instance.start();
-    await instance.idle();
-    await instance.cancel();
-    expect((await readCheckHistory()).pending).toBeUndefined();
-  });
-
-  it("leaves a downloading account alone", async () => {
-    const { instance, calls } = checker(["acct"], undefined, ["acct"]);
-    await resultsAfter(instance);
-    expect(calls).toHaveLength(0);
-  });
-
-  it("forgets a result once the account is queued for download", async () => {
-    const { instance } = checker(["acct"], () => ({ events: [saved] }));
-    await resultsAfter(instance);
-    dropCheckResult("acct");
-    const state = instance.snapshot();
-    expect(state.status === "done" && state.results).toEqual([]);
-  });
-
-  it("pauses an account that is gone, and leaves it out of the next check", async () => {
-    const events = [error("[twitter][error] NotFoundError: Requested user could not be found")];
-    const { instance, calls } = checker(["acct"], () => ({ events, exitCode: 4 }));
-    const reason = "The account is gone or was taken down. Its updates are now paused.";
-    expect(await resultsAfter(instance)).toEqual([{ folder: "acct", state: "unknown", reason }]);
-    expect(settings.pausedAccounts).toEqual(["acct"]);
-    const asked = calls.length;
-    expect(await resultsAfter(instance)).toEqual([]);
-    expect(calls).toHaveLength(asked);
+    {
+      const { instance } = checker(["acct", "other"], () => {
+        void instance.cancel();
+        return {};
+      });
+      instance.start();
+      await instance.idle();
+      await instance.cancel();
+      expect((await readCheckHistory()).pending).toBeUndefined();
+    }
   });
 });

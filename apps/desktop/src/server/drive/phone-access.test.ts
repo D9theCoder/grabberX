@@ -53,22 +53,24 @@ async function ready() {
 }
 
 describe("parsePhoneKey", () => {
-  it("takes a P-256 key and nothing else", () => {
-    const { publicKey, key } = phone();
-    expect(phoneKeyText(key)).toBe(publicKey);
-    const other = (curve: string) => generateKeyPairSync("ec", { namedCurve: curve }).publicKey.export({ format: "der", type: "spki" }).toString("base64");
-    for (const bad of [other("secp384r1"), other("secp256k1"), "", "bm90IGEga2V5", null, 5, "A".repeat(5000)]) expect(parsePhoneKey(bad)).toBeNull();
-  });
+  it("takes a P-256 key and nothing else, in one spelling", () => {
+    {
+      const { publicKey, key } = phone();
+      expect(phoneKeyText(key)).toBe(publicKey);
+      const other = (curve: string) => generateKeyPairSync("ec", { namedCurve: curve }).publicKey.export({ format: "der", type: "spki" }).toString("base64");
+      for (const bad of [other("secp384r1"), other("secp256k1"), "", "bm90IGEga2V5", null, 5, "A".repeat(5000)]) expect(parsePhoneKey(bad)).toBeNull();
+    }
 
-  it("has one spelling for a key written in another base64", () => {
-    const { publicKey } = phone();
-    const respelled = publicKey.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-    expect(phoneKeyText(parsePhoneKey(respelled)!)).toBe(publicKey);
+    {
+      const { publicKey } = phone();
+      const respelled = publicKey.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+      expect(phoneKeyText(parsePhoneKey(respelled)!)).toBe(publicKey);
+    }
   });
 });
 
 describe("driveGrantFor", () => {
-  it("has nothing to give while sync is off, before the first upload, and when signed out or expired", async () => {
+  it("has nothing to give before Drive is ready, and fails on a damaged key file rather than say there are no keys", async () => {
     const { key } = phone();
     const nothing = { ok: true, id: null };
     expect(await driveGrantFor(key, null)).toEqual(nothing);
@@ -84,6 +86,11 @@ describe("driveGrantFor", () => {
     await signIn();
     await saveDriveSettings({ enabled: false });
     expect(await driveGrantFor(key, null)).toEqual(nothing);
+
+    await ready();
+    await writeFile(join(home, "drive-key.json"), "{not json");
+    await expect(driveGrantFor(phone().key, null)).rejects.toBeInstanceOf(DriveKeysDamagedError);
+    expect(await readFile(join(home, "drive-key.json"), "utf8")).toBe("{not json");
   });
 
   it("seals the sign-in, the keys and the hidden files to this phone, with nothing readable on the way", async () => {
@@ -119,13 +126,6 @@ describe("driveGrantFor", () => {
     expect(second.id).not.toBe(first.id);
     expect(second.sealed).toBeDefined();
   });
-
-  it("fails on a damaged key file rather than telling the phone there are no keys", async () => {
-    await ready();
-    await writeFile(join(home, "drive-key.json"), "{not json");
-    await expect(driveGrantFor(phone().key, null)).rejects.toBeInstanceOf(DriveKeysDamagedError);
-    expect(await readFile(join(home, "drive-key.json"), "utf8")).toBe("{not json");
-  });
 });
 
 /** The phone's own tests read the same file (`FormatTest.kt`), so neither side can drift from the other. */
@@ -133,7 +133,7 @@ describe("the format the phone reads", () => {
   const load = async () =>
     JSON.parse(await readFile(new URL("../../../../mobile/modules/drive-viewer/fixtures/format-v1.json", import.meta.url), "utf8"));
 
-  it("is still the one this PC reads and writes", async () => {
+  it("is still the format this PC reads and writes, with the access sealed to the test phone", async () => {
     const { key: named, file, folder } = await load();
     const key = driveKeyOf(b64(named.secret));
     expect(key.id).toBe(named.id);
@@ -147,9 +147,7 @@ describe("the format the phone reads", () => {
     expect(cipher.sealBlock(1, plain.subarray(1024, 2048)).equals(sealed.subarray(cipher.blockStart(1), cipher.blockStart(2)))).toBe(true);
     expect(openRecord(key, salt, "file", Buffer.from(file.sealedRecord, "base64url"))).toEqual(file.record);
     expect(openRecord(key, Buffer.from(folder.salt, "base64url"), "folder", Buffer.from(folder.sealedRecord, "base64url"))).toEqual(folder.record);
-  });
 
-  it("opens the access sealed to the test phone", async () => {
     const { grant } = await load();
     expect(openGrant(grant.privateKey, grant.publicKey, grant.sealed)).toEqual(grant.payload);
   });

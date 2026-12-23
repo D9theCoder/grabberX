@@ -3,11 +3,11 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { chooseGlass, expect, makeAccount, mediaPath, removeAccount, stored, test } from "./helpers";
+import { chooseLook, expect, makeAccount, mediaPath, removeAccount, stored, test } from "./helpers";
 
 // Playwright's own Chromium can't play H.264; Edge ships with Windows and decodes it as the desktop app does.
 test.use({ channel: "msedge" });
-// One graphics card, and both tests share the account.
+// One graphics card, one account and one settings file.
 test.describe.configure({ mode: "serial" });
 
 const account = "example_smooth_e2e";
@@ -105,37 +105,8 @@ const motionPanel = async (page: Page) => {
   return page.locator("#panel-motion");
 };
 
-test("smooth motion plays twice the frames, survives a seek and turns off again", async ({ page }) => {
-  await open(page);
-  await play(page);
-  await time(page).toBeGreaterThan(1);
-  const button = smoothButton(page);
-  const before = await button.boundingBox();
-  await button.click();
-  await src(page).toMatch(/^blob:/);
-  // Turning it on moves nothing (docs/DESIGN.md §4.2).
-  expect(await button.boundingBox()).toEqual(before);
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  await playing(page);
-  await time(page).toBeGreaterThan(2);
-  expect((await state(page)).duration).toBeCloseTo(40, 0);
-  expect(await framesPerSecond(page)).toBeGreaterThan(45);
-
-  // Far past what has been made yet, so a new stream has to start there.
-  await seek(page, 33);
-  await time(page).toBeGreaterThan(34);
-  await seek(page, 3);
-  await time(page).toBeGreaterThan(4);
-  await time(page).toBeLessThan(20);
-
-  await button.click();
-  await src(page).toContain("/api/media");
-  await time(page).toBeGreaterThan(3);
-  await playing(page);
-  await expect(dialogOf(page).getByText("Couldn't load this file.")).toHaveCount(0);
-});
-
-test("the frame rate follows the screen the window is on", async ({ page }) => {
+test("smooth motion plays more frames, follows the screen's rate, survives a seek and turns off again", async ({ page }) => {
+  test.slow();
   const asked = watchStreams(page);
   const screen = () => asked.at(-1)?.searchParams.get("screen");
   // Stands in for the desktop shell, on a window that can be moved to another screen.
@@ -156,26 +127,51 @@ test("the frame rate follows the screen the window is on", async ({ page }) => {
       },
     });
   });
-
   const panel = await motionPanel(page);
-  await panel.getByRole("combobox", { name: "Frame rate" }).click();
-  await page.getByRole("option", { name: "VSync (screen rate)" }).click();
+  const frameRate = async (option: string) => {
+    await panel.getByRole("combobox", { name: "Frame rate" }).click();
+    await page.getByRole("option", { name: option }).click();
+  };
+  await frameRate("VSync (screen rate)");
   await expect(panel.getByText("Matches the screen the window is on: 90 Hz.")).toBeVisible();
 
   await open(page);
   await play(page);
-  await turnOn(page);
+  await time(page).toBeGreaterThan(1);
+  const button = smoothButton(page);
+  const before = await button.boundingBox();
+  await button.click();
   await src(page).toMatch(/^blob:/);
+  // Turning it on moves nothing (docs/DESIGN.md §4.2).
+  expect(await button.boundingBox()).toEqual(before);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await playing(page);
   await time(page).toBeGreaterThan(2);
+  expect((await state(page)).duration).toBeCloseTo(40, 0);
+  expect(await framesPerSecond(page)).toBeGreaterThan(45);
   expect(screen()).toBe("90");
 
-  const before = await state(page);
+  const there = (await state(page)).time;
   await page.evaluate(() => (window as unknown as { moveToScreen: (rate: number) => void }).moveToScreen(120));
   await expect.poll(screen, { timeout: 30_000 }).toBe("120");
   await src(page).toMatch(/^blob:/);
-  await time(page).toBeGreaterThan(before.time + 1);
+  await time(page).toBeGreaterThan(there + 1);
+  await playing(page);
+
+  // Far past what has been made yet, so a new stream has to start there.
+  await seek(page, 33);
+  await time(page).toBeGreaterThan(34);
+  await seek(page, 3);
+  await time(page).toBeGreaterThan(4);
+  await time(page).toBeLessThan(20);
+
+  await button.click();
+  await src(page).toContain("/api/media");
+  await time(page).toBeGreaterThan(3);
   await playing(page);
   await expect(dialogOf(page).getByText("Couldn't load this file.")).toHaveCount(0);
+  await motionPanel(page);
+  await frameRate("60 fps");
 });
 
 test("a smoothed video is kept, plays from the saved copy, downloads and deletes", async ({ page }) => {
@@ -266,15 +262,7 @@ test("slow motion asks for more frames, and the player's motion menu changes how
   await expect(picker).toHaveCount(0);
   await expect(dialog.locator("video")).toBeVisible();
 
-  // An AI engine that isn't there: the original plays, under a notice.
   await settings.click();
-  await row(/^Algorithm/).click();
-  await choice(/^RIFE/).click();
-  await expect(dialog.getByText("The AI engine isn't set up")).toBeVisible({ timeout: 30_000 });
-  await src(page).toContain("/api/media");
-  await choice(/^Block search/).click();
-  await src(page).toMatch(/^blob:/);
-  await row(/^Back/).click();
   await row(/^Method/).click();
   await choice(/^23 · Fewest halos/).click();
   await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
@@ -285,7 +273,7 @@ test("slow motion asks for more frames, and the player's motion menu changes how
 test("the player's motion menu can be read after a glass menu has been open elsewhere", async ({ page }) => {
   // The library lists an account that has a download record.
   await writeFile(mediaPath(account, "archive.sqlite3"), "");
-  await chooseGlass(page);
+  await chooseLook(page, "glass");
   await page.goto("/settings?tab=motion");
   await page.getByRole("button", { name: "Frame rate", exact: true }).click();
   await expect(page.getByRole("menu")).toBeVisible();
@@ -309,27 +297,24 @@ test("the player's motion menu can be read after a glass menu has been open else
   expect(await list.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
 });
 
-test("an AI engine that isn't set up says so instead of playing", async ({ page }) => {
+test("the Motion settings open what a retired engine saved, and keep a choice and the cache's limits", async ({ page }) => {
+  await writeFile(join(process.env.GATHER_HOME!, "interpolation.json"), JSON.stringify({ engine: "rife", rifeModel: "4.25", target: "120" }));
   const panel = await motionPanel(page);
-  await panel.getByRole("radio", { name: "RIFE" }).click();
-  await expect(panel.getByRole("heading", { name: "AI engine" })).toBeVisible();
-  await expect(panel.getByRole("combobox", { name: "Model" })).toBeVisible();
-  const engine = async () => (await stored("interpolation.json"))?.engine;
-  await expect.poll(engine).toBe("rife");
+  await expect(panel.getByRole("radio", { name: "open-svpflow" })).toBeChecked();
+  await expect(panel.getByRole("radio")).toHaveCount(5);
+  await expect(panel.getByRole("combobox", { name: "Frame rate" })).toContainText("120 fps");
 
-  await open(page);
-  await turnOn(page);
-  await expect(dialogOf(page).getByText("The AI engine isn't set up")).toBeVisible({ timeout: 30_000 });
-  // The original goes on playing underneath.
-  expect((await state(page)).src).toContain("/api/media");
-  await dialogOf(page).getByRole("link", { name: "Set up" }).click();
-  await expect(page).toHaveURL(/\/settings\?tab=motion/);
-  await panel.getByRole("radio", { name: "open-svpflow" }).click();
-  await expect.poll(engine).toBe("svpflow");
-});
+  const show = panel.getByRole("button", { name: "Show", exact: true });
+  const method = panel.getByRole("combobox", { name: "Method", exact: true });
+  const cover = panel.getByLabel("Cover mask strength");
+  await show.click();
+  await panel.getByRole("radio", { name: "Fast" }).click();
+  await method.click();
+  await page.getByRole("option", { name: /^23 · Fewest halos/ }).click();
+  await cover.fill("80");
+  await cover.blur();
+  await expect.poll(async () => (await stored("interpolation.json"))?.values?.["smooth.mask.cover"]).toBe(80);
 
-test("the cache limits are kept", async ({ page }) => {
-  const panel = await motionPanel(page);
   const days = panel.getByLabel("Delete after, days");
   await expect(days).toHaveValue("7");
   await panel.getByRole("link", { name: "Limit and Clear" }).click();
@@ -342,24 +327,9 @@ test("the cache limits are kept", async ({ page }) => {
   await days.fill("3");
   await days.blur();
   await expect.poll(() => stored("smooth-cache.json")).toEqual({ keep: true, keepSpeeds: false, limitGB: 2.5, days: 3 });
+
   await page.reload();
   await expect(panel.getByText("of 2.5 GB used")).toBeVisible();
-});
-
-test("the settings keep a choice", async ({ page }) => {
-  const panel = await motionPanel(page);
-  const show = panel.getByRole("button", { name: "Show", exact: true });
-  const method = panel.getByRole("combobox", { name: "Method", exact: true });
-  const cover = panel.getByLabel("Cover mask strength");
-  await show.click();
-  await panel.getByRole("radio", { name: "Fast" }).click();
-  await method.click();
-  await page.getByRole("option", { name: /^23 · Fewest halos/ }).click();
-  await cover.fill("80");
-  await cover.blur();
-  await expect.poll(async () => (await stored("interpolation.json"))?.values?.["smooth.mask.cover"]).toBe(80);
-
-  await page.reload();
   await expect(panel.getByRole("radio", { name: "Fast" })).toBeChecked();
   await expect(method).toContainText("23");
   await show.click();

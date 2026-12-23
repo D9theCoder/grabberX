@@ -29,19 +29,15 @@ describe("accountsOnPhone", () => {
     kept: (f) => kept.get(f.id) ?? null,
   });
 
-  it("lists only accounts with something here, the largest first", () => {
+  it("lists the accounts with something here, the largest first, with what only this phone has", () => {
     expect(accounts.map((account) => account.folder)).toEqual(["b", "a"]);
-  });
 
-  it("splits originals the PC also has from ones only this phone has", () => {
     const a = accounts.find((account) => account.folder === "a")!;
     expect(a.backedUp.map((f) => f.id)).toEqual(["a/1.jpg"]);
     expect(a.only.map((f) => f.id)).toEqual(["a/2.jpg"]);
     expect(a.kept.map((f) => f.id)).toEqual(["a/3.jpg"]);
     expect(a).toMatchObject({ backedUpBytes: 500, onlyBytes: 700, keptBytes: 100, files: 3, bytes: 1300 });
-  });
 
-  it("says what an account keeps in one line", () => {
     expect(onPhoneSummary(accounts.find((account) => account.folder === "a")!)).toBe("2 files downloaded here, 1 kept");
     expect(onPhoneSummary(accounts.find((account) => account.folder === "b")!)).toBe("1 kept");
   });

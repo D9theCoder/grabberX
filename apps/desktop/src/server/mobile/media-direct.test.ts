@@ -59,22 +59,22 @@ describe("the gateway's own /api/media", () => {
     expect(Buffer.from(await phone.arrayBuffer()).equals(Buffer.from(await app.arrayBuffer()))).toBe(true);
   });
 
-  it("answers HEAD with the headers and no body", async () => {
-    const res = await fetch(url(VIDEO), { method: "HEAD", headers: COOKIE });
-    expect([res.status, res.headers.get("content-length")]).toEqual([200, "300000"]);
-    expect((await res.arrayBuffer()).byteLength).toBe(0);
-  });
+  it("answers HEAD without a body, needs a session, and survives a phone that hangs up", async () => {
+    {
+      const res = await fetch(url(VIDEO), { method: "HEAD", headers: COOKIE });
+      expect([res.status, res.headers.get("content-length")]).toEqual([200, "300000"]);
+      expect((await res.arrayBuffer()).byteLength).toBe(0);
+    }
 
-  it("still needs a session", async () => {
     expect((await fetch(url(PHOTO))).status).toBe(401);
     expect((await fetch(url(PHOTO), { headers: { cookie: "gather_m=bad" } })).status).toBe(401);
-  });
 
-  it("survives a phone that hangs up in the middle of a file", async () => {
-    const abort = new AbortController();
-    const res = await fetch(url(VIDEO), { headers: COOKIE, signal: abort.signal });
-    await res.body!.getReader().read();
-    abort.abort();
-    expect((await fetch(url(PHOTO), { headers: COOKIE })).status).toBe(200);
+    {
+      const abort = new AbortController();
+      const res = await fetch(url(VIDEO), { headers: COOKIE, signal: abort.signal });
+      await res.body!.getReader().read();
+      abort.abort();
+      expect((await fetch(url(PHOTO), { headers: COOKIE })).status).toBe(200);
+    }
   });
 });

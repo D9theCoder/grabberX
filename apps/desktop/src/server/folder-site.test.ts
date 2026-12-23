@@ -51,7 +51,7 @@ async function update(folder: string) {
 }
 
 describe("whose account a folder is", () => {
-  it("stays Instagram's when its runs have left the history", async () => {
+  it("stays Instagram's when its runs were deleted by hand or have left the history", async () => {
     await account("ana", [IG]);
     await saveRun(runOf("a1", "instagram", "ana", 1));
     await saveRun(runOf("b1", "x", "someone", 2));
@@ -62,6 +62,11 @@ describe("whose account a folder is", () => {
       data: { spec: { site: "instagram", account: "ana", advanced: { sincePostId: "3400000000000000001" } } },
     });
     expect((await phoneAccounts()).find(({ folder }) => folder === "ana")?.spec).toMatchObject({ site: "instagram", account: "ana" });
+
+    await account("lone", [IG]);
+    await saveRun(runOf("l1", "instagram", "lone.wolf", 1, { folder: "lone" }));
+    expect(await deleteRun("l1")).toBe(true);
+    expect((await getAccountMarks("lone")).source).toEqual({ site: "instagram", account: "lone.wolf" });
   });
 
   it("remembers an account its folder isn't named after, through a rename and a cleared history", async () => {
@@ -74,19 +79,10 @@ describe("whose account a folder is", () => {
     expect(await update("pictures")).toMatchObject({ ok: true, data: { spec: { site: "instagram", account: "real.handle", folder: "pictures" } } });
   });
 
-  it("keeps it when the last run is deleted by hand", async () => {
-    await account("lone", [IG]);
-    await saveRun(runOf("l1", "instagram", "lone.wolf", 1, { folder: "lone" }));
-    expect(await deleteRun("l1")).toBe(true);
-    expect((await getAccountMarks("lone")).source).toEqual({ site: "instagram", account: "lone.wolf" });
-  });
-
-  it("reads it off the archive where nothing was remembered, and says it assumed the name", async () => {
+  it("reads it off the archive, and asks rather than guess where that doesn't settle it", async () => {
     await account("old", [IG]);
     expect(await update("old")).toMatchObject({ ok: true, data: { assumedSite: "instagram", spec: { site: "instagram", account: "old" } } });
-  });
 
-  it("asks rather than guess where the folder's name isn't the account's", async () => {
     for (const folder of ["eve_instagram", "instagram.com_eve", "instagram_posts"]) {
       await account(folder, [IG]);
       expect(await update(folder), folder).toMatchObject({ ok: false });
@@ -94,23 +90,19 @@ describe("whose account a folder is", () => {
     // Files of a site the archive can't name are no sign of X.
     await account("artist", ["danbooru123"]);
     expect(await update("artist")).toMatchObject({ ok: false });
-  });
 
-  it("asks rather than take a folder for X when its archive is gone or can't be read", async () => {
     await mkdir(join(box.media, "bare"), { recursive: true });
     await put(box.media, "torn/archive.sqlite3", "not a database");
     for (const folder of ["bare", "torn"]) expect(await update(folder), folder).toMatchObject({ ok: false });
   });
 
-  it("leaves an X account alone whose first run on record met files it had", async () => {
+  it("leaves an X account alone, and goes back to Instagram after an update took the folder for X", async () => {
     await account("rex", [IG, X]);
     const first = guess("r1", "rex", 1);
     await saveRun({ ...first, counts: { ...first.counts, skipped: 20 } });
     await saveRun(runOf("r2", "instagram", "rex", 2));
     expect(await update("rex")).toMatchObject({ ok: true, data: { spec: { site: "x", account: "rex" } } });
-  });
 
-  it("goes back to Instagram after an update took the folder for X", async () => {
     await account("mia", [IG]);
     await accountSite("mia", "x");
     // The guess found nobody, or an X account with nothing to save.
@@ -136,7 +128,7 @@ describe("whose account a folder is", () => {
     expect(await update("mia_x")).toMatchObject({ ok: true, data: { spec: { site: "x", account: "mia", folder: "mia_x" } } });
   });
 
-  it("goes by the first site of a folder the user filled from two, whichever ran last, and stays with it", async () => {
+  it("goes by the first site of a folder filled from two, and forgets it once another account's files are there instead", async () => {
     await account("two", [IG, X]);
     await saveRun(runOf("t1", "x", "two", 1));
     await saveRun(runOf("t2", "instagram", "two", 2));
@@ -144,9 +136,7 @@ describe("whose account a folder is", () => {
     // X's own runs leave the history, Instagram's stay.
     await deleteRun("t1");
     expect(await update("two")).toMatchObject({ ok: true, data: { spec: { site: "x", account: "two" } } });
-  });
 
-  it("forgets it once another account's files are in the folder instead", async () => {
     await account("swap", [IG]);
     await saveRun(runOf("s1", "instagram", "swap", 1));
     await update("swap");

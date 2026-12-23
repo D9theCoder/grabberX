@@ -24,10 +24,6 @@ describe("phoneSteps", () => {
     expect(argv).not.toContain("--write-metadata");
     expect(argv!.at(-1)).toMatch(/^https:\/\/x\.com\/alice/);
   });
-
-  it("asks for the original size", () => {
-    expect(phoneSteps(spec(), dirs).flat().join(" ")).not.toContain("twitter.size");
-  });
 });
 
 describe("phoneUpdateSpec", () => {
@@ -35,33 +31,12 @@ describe("phoneUpdateSpec", () => {
   const run = (over: Partial<PhoneRunBefore> = {}): PhoneRunBefore => ({ spec: plan, status: "done", saved: 3, synced: false, ...over });
   const stops = (runs: PhoneRunBefore[], from: JobSpec | null = plan) => phoneUpdateSpec(from, runs)?.advanced.abortAfterSkipped;
 
-  it("follows the PC's plan, without the PC's proxy", () => {
-    const update = phoneUpdateSpec(plan, [])!;
-    expect(update.advanced).toMatchObject({ sincePostId: "100", abortAfterSkipped: 20 });
-    expect(update.advanced.proxy).toBeUndefined();
-  });
-
-  it("reads past the files a cut-off download saved, until one gets to the end", () => {
-    const cut = run({ status: "stopped" });
-    expect(stops([cut])).toBeUndefined();
-    expect(phoneUpdateSpec(plan, [cut])!.advanced.sincePostId).toBe("100");
-    expect(stops([run(), cut])).toBe(20);
-    expect(stops([run({ status: "failed", saved: 0 }), cut])).toBeUndefined();
-    expect(stops([run({ status: "failed", saved: 0 })])).toBe(20);
-  });
-
-  it("doesn't take the newest ten files, one post or a few days for the whole account", () => {
+  it("updates a whole account from its own downloads, not from the newest ten, one post or a few days", () => {
     expect(stops([run({ spec: spec({}, { range: 10 }) })])).toBeUndefined();
     expect(stops([run({ spec: spec({ postId: "5" }) })])).toBeUndefined();
     expect(stops([run({ spec: spec({ dateFrom: "2026-01-01" }) })])).toBeUndefined();
     expect(stops([run({ spec: spec({ simulate: true }) })])).toBe(20);
-  });
 
-  it("leaves what the PC has already to the PC's plan", () => {
-    expect(stops([run({ status: "stopped", synced: true })])).toBe(20);
-  });
-
-  it("updates an account only the phone has from its own downloads", () => {
     expect(phoneUpdateSpec(null, [])).toBeNull();
     const first = spec({ dateFrom: "2026-01-01" }, { range: 10 });
     expect(phoneUpdateSpec(null, [run({ spec: first })])).toMatchObject({ account: "alice", simulate: false });

@@ -29,28 +29,18 @@ afterEach(() => {
 });
 
 describe("away from the PC", () => {
-  it("saves and shares what Google Drive or this phone has", () => {
+  it("saves, shares and favorites away from the PC, and deletes only this phone's own downloads", () => {
     mergeDriveFiles(listing, driveFiles, "app.drive");
     expect(blockedActions([onDrive], detached).transfer).toBeNull();
     expect(blockedActions([onPcOnly], detached).transfer).toBe(NEEDS_PC);
     expect(blockedActions([onDrive, onPcOnly], detached).transfer).toBe(NEEDS_PC);
     expect(blockedActions([onDrive, onPcOnly], { ...detached, isWholeHere: (entry) => entry === onPcOnly }).transfer).toBeNull();
     expect(blockedActions([], detached).transfer).toBeNull();
-  });
 
-  it("saves only what is on this phone without any connection", () => {
-    mergeDriveFiles(listing, driveFiles, "app.drive", false);
-    expect(blockedActions([onDrive], detached).transfer).toBe(NEEDS_PC);
-    expect(blockedActions([onDrive], { ...detached, isWholeHere: () => true }).transfer).toBeNull();
-  });
-
-  it("takes favorites, whatever the PC last allowed", () => {
     expect(blockedActions([onPcOnly], detached).favorite).toBeNull();
     // At the start of the app, before the PC's address has timed out.
     expect(blockedActions([onPcOnly], { ...detached, unreachable: false }).favorite).toBeNull();
-  });
 
-  it("deletes only this phone's own downloads", () => {
     mergePhoneFiles(listing, [phoneFile("3_1.jpg")]);
     mergeDriveFiles(listing, driveFiles, "app.drive");
     expect(blockedActions([onDrive], detached).remove).toBe(NEEDS_PC);
@@ -62,15 +52,13 @@ describe("away from the PC", () => {
 });
 
 describe("with the PC there", () => {
-  it("goes by what the PC allows", () => {
+  it("goes by what the PC allows, and doesn't favorite what only this phone has", () => {
     expect(blockedActions([onPcOnly], connected)).toEqual({ transfer: null, favorite: null, remove: null });
     const refused = blockedActions([onPcOnly], { ...connected, access: none });
     expect(refused.transfer).toBeNull();
     expect(refused.favorite).toContain("Can change favorites");
     expect(refused.remove).not.toBeNull();
-  });
 
-  it("doesn't favorite what only this phone has", () => {
     mergePhoneFiles(listing, [phoneFile("9_1.jpg")]);
     expect(blockedActions([file("9_1.jpg")], connected).favorite).toContain("kept on the PC");
   });

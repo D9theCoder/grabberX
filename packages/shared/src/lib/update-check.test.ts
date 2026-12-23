@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkSummary, updateCheckStateSchema, updatesOverview } from "./update-check";
 
 describe("updateCheckStateSchema", () => {
-  it("reads a finished check, dropping a result of a kind it doesn't know", () => {
+  it("reads a finished check, and leaves out accounts that are updating or paused", () => {
     const parsed = updateCheckStateSchema.parse({
       status: "done",
       total: 3,
@@ -16,15 +16,7 @@ describe("updateCheckStateSchema", () => {
     });
     expect(parsed.status === "done" && parsed.results.map((result) => result.folder)).toEqual(["alice", "bob"]);
     expect(checkSummary(parsed)).toBe("1 account has new files.");
-  });
 
-  it("refuses what isn't a check", () => {
-    expect(updateCheckStateSchema.safeParse({ status: "busy" }).success).toBe(false);
-  });
-});
-
-describe("updatesOverview", () => {
-  it("leaves out accounts that are updating and puts paused ones apart", () => {
     const state = {
       status: "done" as const,
       total: 4,

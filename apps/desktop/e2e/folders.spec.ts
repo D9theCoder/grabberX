@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { chooseGlass, chooseShadcn, expect, makeAccount, mediaPath, removeAccount, solidPng, test, visit } from "./helpers";
+import { LOOKS, chooseLook, expect, makeAccount, mediaPath, removeAccount, solidPng, test, visit } from "./helpers";
 
 /** Deleting an account's whole folder, and with its last file. Every test has accounts of its own. */
 const exists = (...parts: string[]) => access(mediaPath(...parts)).then(() => true, () => false);
@@ -17,12 +17,11 @@ async function withAccounts(names: string[], files: Record<string, Buffer>, run:
 
 const album = (page: Page, name: string) => page.locator(`[data-album-id="${name}"]`);
 
-const LOOKS = { Classic: async () => {}, "Liquid Glass": chooseGlass, shadcn: chooseShadcn };
-for (const [look, choose] of Object.entries(LOOKS)) {
-  const id = `e2e_del_${look.split(" ")[0]!.toLowerCase()}`;
+for (const look of LOOKS) {
+  const id = `e2e_del_${look}`;
   test(`deletes a folder from the Library only when confirmed, and brings it back, in ${look}`, async ({ page }) => {
     await withAccounts([id, `${id}_next`], two, async () => {
-      await choose(page);
+      await chooseLook(page, look);
       await visit(page, "/library");
       const ask = async () => {
         await album(page, id).click({ button: "right" });
@@ -53,8 +52,14 @@ for (const [look, choose] of Object.entries(LOOKS)) {
   });
 }
 
-test("deleting from the account's page goes back to the Library", async ({ page }) => {
-  await withAccounts(["e2e_del_page"], two, async () => {
+test("a folder goes from its own page, and with its last file only when the setting is on", async ({ page }) => {
+  const deleteFirst = async () => {
+    await page.locator("[data-index='0']").focus();
+    await page.keyboard.press("Delete");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  };
+  await withAccounts(["e2e_del_page", "e2e_last_off", "e2e_last_on"], two, async () => {
     await visit(page, "/library/e2e_del_page");
     await page.getByRole("button", { name: "Delete folder" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete folder" }).click();
@@ -62,17 +67,7 @@ test("deleting from the account's page goes back to the Library", async ({ page 
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await expect(album(page, "e2e_del_page")).toHaveCount(0);
     expect(await exists("e2e_del_page")).toBe(false);
-  });
-});
 
-test("the folder goes with its last file only when the setting is on", async ({ page }) => {
-  const deleteFirst = async () => {
-    await page.locator("[data-index='0']").focus();
-    await page.keyboard.press("Delete");
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  };
-  await withAccounts(["e2e_last_off", "e2e_last_on"], two, async () => {
     await visit(page, "/library/e2e_last_off");
     await deleteFirst();
     await expect(page.locator("[data-index]")).toHaveCount(1);

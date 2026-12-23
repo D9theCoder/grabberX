@@ -80,12 +80,33 @@ afterEach(async () => {
 });
 
 describe("saving thumbnails", () => {
-  it("saves nothing until it is asked to", async () => {
-    const { engine, asked } = world();
-    engine.setFiles(files(3));
-    await settle();
-    expect(asked).toEqual([]);
-    expect(engine.snapshot()).toMatchObject({ done: 0, total: 3, working: false, waiting: null });
+  it("starts only when asked and on the screen, and never takes an empty list for a library that is gone", async () => {
+    {
+      const { engine, asked } = world();
+      engine.setFiles(files(3));
+      await settle();
+      expect(asked).toEqual([]);
+      expect(engine.snapshot()).toMatchObject({ done: 0, total: 3, working: false, waiting: null });
+    }
+
+    {
+      const { engine, asked } = world();
+      engine.setForeground(false);
+      engine.setFiles(files(2));
+      engine.setWants(ONCE);
+      await settle();
+      expect(asked).toEqual([]);
+      engine.setForeground(true);
+      await settle();
+      expect(asked).toHaveLength(2);
+    }
+
+    {
+      const { engine, disk } = world({ disk: [fileKey(file(1))] });
+      engine.setFiles([]);
+      await settle();
+      expect(disk.size).toBe(1);
+    }
   });
 
   it("saves all of them once, skips those already here, and says when it is done", async () => {
@@ -114,13 +135,6 @@ describe("saving thumbnails", () => {
     expect([...disk].sort()).toEqual(names(file(2, "v2"), file(3)));
     engine.forget([file(3)]);
     expect([...disk]).toEqual(names(file(2, "v2")));
-  });
-
-  it("never takes an empty list for a library that is gone", async () => {
-    const { engine, disk } = world({ disk: [fileKey(file(1))] });
-    engine.setFiles([]);
-    await settle();
-    expect(disk.size).toBe(1);
   });
 
   it("goes on by itself where it stopped once the PC is back", async () => {
@@ -176,18 +190,6 @@ describe("saving thumbnails", () => {
     expect(asked).toHaveLength(3);
   });
 
-  it("does nothing in the background, whoever asked", async () => {
-    const { engine, asked } = world();
-    engine.setForeground(false);
-    engine.setFiles(files(2));
-    engine.setWants(ONCE);
-    await settle();
-    expect(asked).toEqual([]);
-    engine.setForeground(true);
-    await settle();
-    expect(asked).toHaveLength(2);
-  });
-
   it("leaves a file the PC has no thumbnail of for a while, and finishes without it", async () => {
     const { engine, pc, asked, told } = world({ statuses: { "2.jpg": 404 } });
     engine.setFiles(files(3));
@@ -220,12 +222,10 @@ describe("saving thumbnails", () => {
 });
 
 describe("what the buttons mean", () => {
-  it("turns on keeping up with the first tap only", () => {
+  it("keeps up from the first tap only, and says so on two lines", () => {
     expect(saveAllThumbs(NO_THUMBS)).toEqual({ keepUp: true, saving: true });
     expect(saveAllThumbs(STOPPED_THUMBS)).toEqual({ keepUp: false, saving: true });
-  });
 
-  it("is said on two lines, always", () => {
     const base = { done: 2, total: 3, failed: 0, working: false, waiting: null };
     expect(thumbsLine(base, false, "16 KB", true)).toBe("2 of 3, 16 KB\nThe rest load as you scroll.");
     expect(thumbsLine({ ...base, waiting: "pc" }, true, "16 KB", true)).toBe("2 of 3, 16 KB\nGoes on once the PC can be reached.");

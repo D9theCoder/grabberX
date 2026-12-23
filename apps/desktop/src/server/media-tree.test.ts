@@ -4,7 +4,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetWalks, listAccountMedia } from "@/server/gallery-media";
-import { getAccountStats, moveAccountFolder } from "@/server/library";
+import { getAccountHint, moveAccountFolder } from "@/server/library";
 import { completeMeta, knownMeta } from "@/server/media-index";
 import { forgetTrees, readTree } from "@/server/media-tree";
 import { saveSettings } from "@/server/store";
@@ -22,6 +22,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 const box = fileSandbox();
+const countsOf = async (account: string) => {
+  const hint = await getAccountHint({ site: "x", account });
+  return hint.kind === "exists" ? [hint.files, hint.bytes] : null;
+};
 const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
 const names = (tree: Awaited<ReturnType<typeof readTree>>) => tree.folders.flatMap(({ prefix, files }) => files.map((file) => `${prefix}${file.name}`)).sort();
 const picture = (color: string) => sharp({ create: { width: 64, height: 48, channels: 3, background: color } }).png().toBuffer();
@@ -29,7 +33,7 @@ const picture = (color: string) => sharp({ create: { width: 64, height: 48, chan
 beforeEach(() => void (asked.length = 0));
 
 describe("readTree", () => {
-  it("asks only new files for their size, and hands back the same tree while nothing changed", async () => {
+  it("asks only new files for their size, gives the same tree while nothing changed, and one to everyone who asks", async () => {
     const root = join(box.media, "acct");
     for (const name of ["Image/1_1.jpg", "Image/2025/2_1.png", "Video/3_1.mp4", "Image/1_1.jpg.json", ".hidden/x.jpg"]) await put(box.media, `acct/${name}`);
     await settle();
@@ -50,51 +54,51 @@ describe("readTree", () => {
     await fs.rm(join(root, "Image", "2025"), { recursive: true });
     await fs.rm(join(root, "Video", "3_1.mp4"));
     expect(names(await readTree(root))).toEqual(["Image/1_1.jpg", "Image/4_1.jpg"]);
-  });
 
-  it("sees a change made while it was reading", async () => {
-    const root = join(box.media, "race");
-    await put(box.media, "race/1_1.jpg");
-    const early = readTree(root);
-    await put(box.media, "race/2_1.jpg");
-    expect(names(await readTree(root))).toEqual(["1_1.jpg", "2_1.jpg"]);
-    await early;
-  });
-
-  it("reads a replaced file's size again after a refresh", async () => {
-    const root = join(box.media, "edited");
-    await put(box.media, "edited/1_1.jpg", "12");
-    await settle();
-    await readTree(root);
-    await put(box.media, "edited/1_1.jpg", "12345");
-    forgetTrees();
-    expect((await readTree(root)).folders[0]!.files[0]!.size).toBe(5);
-  });
-
-  it("reads it again also when the refresh comes in the same millisecond as the last look", async () => {
-    const root = join(box.media, "quick");
-    await put(box.media, "quick/1_1.jpg", "12");
-    await settle();
-    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now());
-    try {
-      await readTree(root);
-      await put(box.media, "quick/1_1.jpg", "12345");
-      forgetTrees();
-      expect((await readTree(root)).folders[0]!.files[0]!.size).toBe(5);
-    } finally {
-      now.mockRestore();
-    }
-  });
-
-  it("gives the gallery and the counts the same files", async () => {
     await put(box.media, "same/Image/1_1.jpg", "123");
     await put(box.media, "same/Video/2_1.mp4", "12345");
-    expect(await getAccountStats("same")).toEqual({ images: 1, videos: 1, bytes: 8 });
+    expect(await countsOf("same")).toEqual([2, 8]);
     expect((await listAccountMedia("same")).map((item) => item.path).sort()).toEqual(["Image/1_1.jpg", "Video/2_1.mp4"]);
     await fs.rm(join(box.media, "same/Image/1_1.jpg"));
     forgetWalks();
     expect((await listAccountMedia("same")).map((item) => item.path)).toEqual(["Video/2_1.mp4"]);
-    expect(await getAccountStats("same")).toEqual({ images: 0, videos: 1, bytes: 5 });
+    expect(await countsOf("same")).toEqual([1, 5]);
+  });
+
+  it("sees a change made while it was reading, and a replaced file after a refresh, even in the same millisecond", async () => {
+    {
+      const root = join(box.media, "race");
+      await put(box.media, "race/1_1.jpg");
+      const early = readTree(root);
+      await put(box.media, "race/2_1.jpg");
+      expect(names(await readTree(root))).toEqual(["1_1.jpg", "2_1.jpg"]);
+      await early;
+    }
+
+    {
+      const root = join(box.media, "edited");
+      await put(box.media, "edited/1_1.jpg", "12");
+      await settle();
+      await readTree(root);
+      await put(box.media, "edited/1_1.jpg", "12345");
+      forgetTrees();
+      expect((await readTree(root)).folders[0]!.files[0]!.size).toBe(5);
+    }
+
+    {
+      const root = join(box.media, "quick");
+      await put(box.media, "quick/1_1.jpg", "12");
+      await settle();
+      const now = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+      try {
+        await readTree(root);
+        await put(box.media, "quick/1_1.jpg", "12345");
+        forgetTrees();
+        expect((await readTree(root)).folders[0]!.files[0]!.size).toBe(5);
+      } finally {
+        now.mockRestore();
+      }
+    }
   });
 });
 
@@ -123,16 +127,14 @@ describe("a renamed account", () => {
 });
 
 describe("the thumbnail cache", () => {
-  it("takes over a thumbnail named the way 1.1.19 did", async () => {
+  it("takes over an older version's thumbnail, and drops what was used longest ago once it is full", async () => {
     const full = join(box.media, "old", "9_1.png");
     const file = { size: 10, mtimeMs: 1000 };
     const old = createHash("sha1").update(`${full}|480|10|1000`).digest("hex");
     await put(box.home, `thumbs/${old}.webp`, "made before");
     expect(await hasThumbnail(full, 480, file)).toBe(true);
     expect((await cachedThumbnail(full, 480, file))?.toString()).toBe("made before");
-  });
 
-  it("drops what was used longest ago, and lets the warmer fill only part of it", async () => {
     await fs.rm(thumbCacheDir(), { recursive: true, force: true });
     const day = (n: number) => Date.parse("2026-01-01T00:00:00Z") + n * 86_400_000;
     const files = await Promise.all(
@@ -149,9 +151,7 @@ describe("the thumbnail cache", () => {
     expect(held.slice(-3)).toEqual([true, true, true]);
     expect(held.slice(0, 4)).toEqual([false, false, false, false]);
     expect(await cachedThumbnail(files[0]!.full, 240, files[0]!.info)).not.toBeNull();
-  });
 
-  it("has room to warm until it is nearly full", async () => {
     await saveSettings({ thumbCacheMB: 256 });
     expect(await roomToWarm()).toBe(true);
     await put(box.home, "thumbs/big.webp", Buffer.alloc(230 * 1024 * 1024));

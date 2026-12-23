@@ -27,39 +27,41 @@ async function makeArchive(folder: string, entries: string[]): Promise<string> {
 }
 
 describe("readArchiveTip", { timeout: 30_000 }, () => {
-  it("reads Twitter, Instagram, Fapello, and Pixiv tips numerically without modifying the archive", async () => {
-    const file = await makeArchive("mixed", [
-      "twitter999_0_1",
-      "twitter2120165612320411775_0_2",
-      "twitter2120165612320411776_0_1",
-      "twitter1900000000000000000_2120165612320411799_1",
-      "instagram999",
-      "instagram4033139353696657192",
-      "fapellophoto_takomayuyi_999",
-      "fapellovideo_takomayuyi_2466",
-      "pixiv123456789_p0.jpg",
-    ]);
-    const before = await stat(file);
-    expect(await readArchiveTip(box.media, "mixed")).toEqual({
-      tweetId: "2120165612320411776",
-      timelineId: "2120165612320411799",
-      instagramId: "4033139353696657192",
-      fapelloId: "2466",
-      pixivId: "123456789",
-    });
-    expect((await stat(file)).mtimeMs).toBe(before.mtimeMs);
-  });
+  it("reads each site's newest id without changing the archive, and again once gallery-dl has written to it", async () => {
+    {
+      const file = await makeArchive("mixed", [
+        "twitter999_0_1",
+        "twitter2120165612320411775_0_2",
+        "twitter2120165612320411776_0_1",
+        "twitter1900000000000000000_2120165612320411799_1",
+        "instagram999",
+        "instagram4033139353696657192",
+        "fapellophoto_takomayuyi_999",
+        "fapellovideo_takomayuyi_2466",
+        "pixiv123456789_p0.jpg",
+      ]);
+      const before = await stat(file);
+      expect(await readArchiveTip(box.media, "mixed")).toEqual({
+        tweetId: "2120165612320411776",
+        timelineId: "2120165612320411799",
+        instagramId: "4033139353696657192",
+        fapelloId: "2466",
+        pixivId: "123456789",
+      });
+      expect((await stat(file)).mtimeMs).toBe(before.mtimeMs);
+    }
 
-  it("reads the archive again once gallery-dl has written to it", async () => {
-    const file = await makeArchive("growing", ["twitter100_0_1"]);
-    expect((await readArchiveTip(box.media, "growing"))?.tweetId).toBe("100");
-    // Unchanged: the remembered tip is still right.
-    expect((await readArchiveTip(box.media, "growing"))?.tweetId).toBe("100");
-    await write(file, ["twitter200_0_1"]);
-    // Same-millisecond writes are possible on a fast disk, so make the change visible the way a later write would.
-    const later = new Date(Date.now() + 5_000);
-    await utimes(file, later, later);
-    expect((await readArchiveTip(box.media, "growing"))?.tweetId).toBe("200");
+    {
+      const file = await makeArchive("growing", ["twitter100_0_1"]);
+      expect((await readArchiveTip(box.media, "growing"))?.tweetId).toBe("100");
+      // Unchanged: the remembered tip is still right.
+      expect((await readArchiveTip(box.media, "growing"))?.tweetId).toBe("100");
+      await write(file, ["twitter200_0_1"]);
+      // Same-millisecond writes are possible on a fast disk, so make the change visible the way a later write would.
+      const later = new Date(Date.now() + 5_000);
+      await utimes(file, later, later);
+      expect((await readArchiveTip(box.media, "growing"))?.tweetId).toBe("200");
+    }
   });
 
   it("returns undefined for an archive that is unrecognized, empty, missing, corrupt, or outside the root", async () => {

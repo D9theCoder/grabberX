@@ -89,27 +89,45 @@ function fakeGalleryDl(events: RunEvent[] = [], exitCode = 0) {
 describe("a site gallery-dl doesn't know", () => {
   const url = "https://niche.example/gallery?id=1&login=2";
 
-  it("has its page read instead, and the refusal is not a failed file", async () => {
-    const { calls, start } = fakeGalleryDl([{ t: "file", kind: "saved", path: "a.jpg" }]);
-    const run = await finished(queueWith(start), pageSpec(url));
-    expect(run).toMatchObject({ status: "done", exitCode: 0, counts: { saved: 1, skipped: 0, failed: 0 } });
-    expect(calls).toHaveLength(2);
-    expect(calls[1]!.slice(0, 2)).toEqual(["-X", extractors]);
-    expect(calls[1]).toContain("extractor.page.ffmpeg=C:\\ffmpeg.exe");
-    expect(calls[1]!.at(-1)).toBe(`page:${url}`);
-    expect(run.steps.map((step) => step.argv)).toEqual([calls[1]]);
+  it("has its page read instead, once for all workers, and says so when the page has nothing either", async () => {
+    {
+      const { calls, start } = fakeGalleryDl([{ t: "file", kind: "saved", path: "a.jpg" }]);
+      const run = await finished(queueWith(start), pageSpec(url));
+      expect(run).toMatchObject({ status: "done", exitCode: 0, counts: { saved: 1, skipped: 0, failed: 0 } });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]!.slice(0, 2)).toEqual(["-X", extractors]);
+      expect(calls[1]).toContain("extractor.page.ffmpeg=C:\\ffmpeg.exe");
+      expect(calls[1]!.at(-1)).toBe(`page:${url}`);
+      expect(run.steps.map((step) => step.argv)).toEqual([calls[1]]);
+    }
+
+    {
+      const { calls, start } = fakeGalleryDl();
+      const run = await finished(queueWith(start), pageSpec(url, {}, { parallel: 4, range: 8 }));
+      expect(run).toMatchObject({ status: "done", counts: { failed: 0 } });
+      expect(calls.slice(0, 4).every((argv) => argv.at(-1) === url)).toBe(true);
+      expect(calls.slice(4).map((argv) => argv.at(-1))).toEqual([`page:${url}`, `page:${url}`]);
+    }
+
+    {
+      const nothing = { t: "log", level: "error", line: "[page][error] No photos or videos found on this page" } as const;
+      const { start } = fakeGalleryDl([nothing], 4);
+      for (const queue of [queueWith(start), queueWith(start, {}, async () => null)]) {
+        const run = await finished(queue, pageSpec(url));
+        expect(run).toMatchObject({ status: "failed", errorKind: "unsupported", counts: { failed: 1 } });
+        expect(endMessage(run, "")?.text).toContain("No photos or videos were found on this page.");
+      }
+    }
   });
 
-  it("goes by the name of the Firefox whose cookies it takes, and only then", async () => {
+  it("reads with the name of the Firefox whose cookies it takes, the profile used last", async () => {
     const firefox = { name: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0", profile: "C:\\p" };
     for (const browser of ["firefox", "chrome", "none"] as const) {
       const { calls, start } = fakeGalleryDl([{ t: "file", kind: "saved", path: "a.jpg" }]);
       await finished(queueWith(start, {}, async () => ({ ...reader, firefox })), pageSpec(url, {}, { cookies: { browser } }));
       expect(calls[1]!.includes(`extractor.page.user-agent=${firefox.name}`)).toBe(browser === "firefox");
     }
-  });
 
-  it("takes that from the Firefox profile used last", async () => {
     const profiles = join(box.home, "Profiles");
     expect(await findFirefox(profiles)).toBeUndefined();
     for (const [name, version, day] of [["old", "140.0.2", 1], ["new", "160.0", 2], ["empty", null, 3]] as const) {
@@ -120,42 +138,6 @@ describe("a site gallery-dl doesn't know", () => {
       await utimes(join(profiles, name, "cookies.sqlite"), day, day);
     }
     expect(await findFirefox(profiles)).toEqual({ name: expect.stringContaining("Firefox/160.0"), profile: join(profiles, "new") });
-  });
-
-  it("reads the page once for a parallel download and for both of its steps", async () => {
-    const { calls, start } = fakeGalleryDl();
-    const run = await finished(queueWith(start), pageSpec(url, {}, { parallel: 4, range: 8 }));
-    expect(run).toMatchObject({ status: "done", counts: { failed: 0 } });
-    expect(calls.slice(0, 4).every((argv) => argv.at(-1) === url)).toBe(true);
-    expect(calls.slice(4).map((argv) => argv.at(-1))).toEqual([`page:${url}`, `page:${url}`]);
-  });
-
-  it("stays stopped when Stop lands before the page is read", async () => {
-    const { calls, start } = fakeGalleryDl();
-    const looking = deferred();
-    const found = deferred();
-    const queue = queueWith(start, {}, async () => {
-      looking.resolve();
-      await found.promise;
-      return reader;
-    });
-    const { id } = await queue.enqueue(pageSpec(url));
-    await looking.promise;
-    const stopped = queue.stop(id);
-    found.resolve();
-    await stopped;
-    expect(queue.get(id)?.status).toBe("stopped");
-    expect(calls).toHaveLength(1);
-  });
-
-  it("says so when the page has nothing either, or there is no page reader", async () => {
-    const nothing = { t: "log", level: "error", line: "[page][error] No photos or videos found on this page" } as const;
-    const { start } = fakeGalleryDl([nothing], 4);
-    for (const queue of [queueWith(start), queueWith(start, {}, async () => null)]) {
-      const run = await finished(queue, pageSpec(url));
-      expect(run).toMatchObject({ status: "failed", errorKind: "unsupported", counts: { failed: 1 } });
-      expect(endMessage(run, "")?.text).toContain("No photos or videos were found on this page.");
-    }
   });
 });
 
@@ -223,18 +205,6 @@ describe("a page that needs a browser", () => {
       expect(run).toMatchObject({ status: "failed", errorKind: "browserCheck", counts: { failed: 1 } });
       expect([opened, calls.length]).toEqual([1, starts]);
     }
-  });
-
-  it("stops waiting for the person on Stop", async () => {
-    const waiting = deferred();
-    const queue = queueOf(checked().start, async () => "check", (_url, _cookies, signal) => new Promise((resolve) => {
-      signal.addEventListener("abort", () => resolve("waited"));
-      waiting.resolve();
-    }));
-    const { id } = await queue.enqueue(pageSpec(url));
-    await waiting.promise;
-    await queue.stop(id);
-    expect(queue.get(id)?.status).toBe("stopped");
   });
 
   it("says nothing of a check the hidden window met after files were saved", async () => {
@@ -439,37 +409,39 @@ describe.skipIf(!exe)("the page reader in the real gallery-dl", { timeout: 60_00
       .toEqual([1, 0, 0, 1, 1, 3]);
   });
 
-  it("has the cookies an open Firefox made last, for this site only", async () => {
-    const profile = join(box.home, "profile");
-    await mkdir(profile);
-    // Open, as while Firefox runs: what is new stays in cookies.sqlite-wal.
-    const firefox = new DatabaseSync(join(profile, "cookies.sqlite"));
-    try {
-      firefox.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE moz_cookies (name, value, host, path, originAttributes, creationTime)");
-      const add = firefox.prepare("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, ?)");
-      add.run("cf_clearance", "old", "127.0.0.1", "", 1);
-      add.run("cf_clearance", "new", "127.0.0.1", "^partitionKey=%28http%2C127.0.0.1%29", 2);
-      add.run("other", "x", "elsewhere.example", "", 3);
-      add.run("container", "x", "127.0.0.1", "^userContextId=2", 4);
-      await promisify(execFile)(exe!, ["--config-ignore", "-X", extractors, "-o", `extractor.page.firefox=${profile}`, "-d", box.media, `page:${origin}/gallery`]);
-    } finally {
-      firefox.close();
+  it("has the cookies of an open Firefox for this site only, and takes a video behind a check passed there", async () => {
+    {
+      const profile = join(box.home, "profile");
+      await mkdir(profile);
+      // Open, as while Firefox runs: what is new stays in cookies.sqlite-wal.
+      const firefox = new DatabaseSync(join(profile, "cookies.sqlite"));
+      try {
+        firefox.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE moz_cookies (name, value, host, path, originAttributes, creationTime)");
+        const add = firefox.prepare("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, ?)");
+        add.run("cf_clearance", "old", "127.0.0.1", "", 1);
+        add.run("cf_clearance", "new", "127.0.0.1", "^partitionKey=%28http%2C127.0.0.1%29", 2);
+        add.run("other", "x", "elsewhere.example", "", 3);
+        add.run("container", "x", "127.0.0.1", "^userContextId=2", 4);
+        await promisify(execFile)(exe!, ["--config-ignore", "-X", extractors, "-o", `extractor.page.firefox=${profile}`, "-d", box.media, `page:${origin}/gallery`]);
+      } finally {
+        firefox.close();
+      }
+      expect(sent.get("/img/one.jpg")?.cookie).toBe("cf_clearance=new");
     }
-    expect(sent.get("/img/one.jpg")?.cookie).toBe("cf_clearance=new");
-  });
 
-  it("finds and takes a video behind a check that was passed in Firefox", async () => {
-    const profile = join(box.home, "passed");
-    await mkdir(profile);
-    const firefox = new DatabaseSync(join(profile, "cookies.sqlite"));
-    try {
-      firefox.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE moz_cookies (name, value, host, path, originAttributes, creationTime)");
-      firefox.exec("INSERT INTO moz_cookies VALUES ('cf_clearance', 'new', '127.0.0.1', '/', '', 1)");
-      await promisify(execFile)(exe!, ["--config-ignore", "-X", extractors, "-o", `extractor.page.firefox=${profile}`, "-o", "extractor.page.user-agent=The person's Firefox", "-o", 'directory=["acct","Video"]', "-d", box.media, `page:${origin}/guarded`]);
-    } finally {
-      firefox.close();
+    {
+      const profile = join(box.home, "passed");
+      await mkdir(profile);
+      const firefox = new DatabaseSync(join(profile, "cookies.sqlite"));
+      try {
+        firefox.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE moz_cookies (name, value, host, path, originAttributes, creationTime)");
+        firefox.exec("INSERT INTO moz_cookies VALUES ('cf_clearance', 'new', '127.0.0.1', '/', '', 1)");
+        await promisify(execFile)(exe!, ["--config-ignore", "-X", extractors, "-o", `extractor.page.firefox=${profile}`, "-o", "extractor.page.user-agent=The person's Firefox", "-o", 'directory=["acct","Video"]', "-d", box.media, `page:${origin}/guarded`]);
+      } finally {
+        firefox.close();
+      }
+      expect(await saved("Video")).toEqual([expect.stringMatching(/^A guarded clip.*\.mp4$/)]);
     }
-    expect(await saved("Video")).toEqual([expect.stringMatching(/^A guarded clip.*\.mp4$/)]);
   });
 
   it("takes the video of a page that has one, under a name the library can show", async () => {

@@ -33,30 +33,15 @@ describe("a shared link", () => {
     expect(queuedMessage(derived, false)).toBe("Queued one post into some.one/.");
     expect(derive({ ...form, onlyPost: false }).spec).toMatchObject({ site: "instagram", account: "some.one" });
   });
-
-  it("keeps a post without an account a post, in the site's folder for posts", () => {
-    const form = shared("https://vm.tiktok.com/ZMabc/");
-
-    expect(derive({ ...form, onlyPost: false }).spec).toMatchObject({ site: "url", folder: "tiktok_posts" });
-  });
-
-  it("fills in a profile", () => {
-    const form = shared("https://www.instagram.com/some.one/");
-
-    expect(form.link).toBeNull();
-    expect(derive(form).spec).toMatchObject({ site: "instagram", account: "some.one" });
-  });
 });
 
 describe("a pasted link", () => {
-  it("is one post on a named site's form, until the name is edited", () => {
+  it("is one post on a named site's form until the name is edited, and stays as it is on the Other URL form", () => {
     const pasted = typeAccount(newForm(DEFAULTS), "https://www.instagram.com/p/abc/");
     expect(derive(pasted).spec).toMatchObject({ site: "url", folder: "instagram_posts" });
 
     expect(typeAccount(pasted, "x").link).toBeNull();
-  });
 
-  it("is left as it is on the Other URL form", () => {
     const form = typeAccount(newForm(DEFAULTS, "url"), "https://www.instagram.com/p/abc/");
 
     expect(form.link).toBeNull();

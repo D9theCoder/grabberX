@@ -22,46 +22,48 @@ describe("smooth stream planning", () => {
     expect(rateOf(fps)).toEqual({ num, den });
   });
 
-  it("makes even sizes and doubles the rate on request", () => {
+  it("makes even sizes at the rate asked for or the screen's, and starts a seek a few source frames early", () => {
     expect(planOf(probe, settings())).toMatchObject({ width: 720, height: 480, output: { num: 60, den: 1 } });
     expect(planOf(probe, settings({ target: "x2" }))).toMatchObject({ output: { num: 60000, den: 1001 } });
     expect(planOf({ ...probe, fps: 60 }, settings())).toBeNull();
     expect(planOf({ ...probe, fps: null }, settings())).toBeNull();
+
+    {
+      const screen = settings({ target: "screen" });
+      const plan = planOf(probe, screen, 165)!;
+      expect(plan.output).toEqual({ num: 165, den: 1 });
+      const args = helperArgs("libs", plan, spanOf(plan, 0), screen);
+      expect(JSON.parse(args[args.indexOf("--smooth") + 1]!).rate).toEqual({ num: 165, den: 1, abs: true });
+      expect(planOf({ ...probe, fps: 144 }, screen, 144)).toBeNull();
+    }
+
+    {
+      const plan = planOf({ ...probe, fps: 30 }, settings())!;
+      expect(spanOf(plan, 0)).toEqual({ start: 0, startOutput: 0, firstInput: 0, frames: 300 });
+      expect(spanOf(plan, 5)).toEqual({ start: 5, startOutput: 300, firstInput: 147, frames: 300 });
+      expect(spanOf(plan, 99).start).toBeLessThan(10);
+    }
   });
 
-  it("makes the screen's rate, and hands it to the program", () => {
-    const screen = settings({ target: "screen" });
-    const plan = planOf(probe, screen, 165)!;
-    expect(plan.output).toEqual({ num: 165, den: 1 });
-    const args = helperArgs("libs", plan, spanOf(plan, 0), screen);
-    expect(JSON.parse(args[args.indexOf("--smooth") + 1]!).rate).toEqual({ num: 165, den: 1, abs: true });
-    expect(planOf({ ...probe, fps: 144 }, screen, 144)).toBeNull();
-  });
+  it("gives each program what it needs: motion source and search, or the DLL, rates and quality", () => {
+    {
+      const plan = planOf({ ...probe, fps: 30 }, settings())!;
+      const span = spanOf(plan, 0);
+      expect(helperArgs("libs", plan, span, settings({ preset: "fast" }))).toContain("--half");
+      expect(helperArgs("libs", plan, span, settings({ motion: "nvof" }))).toContain("--nvof");
+      expect(decodeArgs("a.mp4", plan, span)).not.toContain("-ss");
+    }
 
-  it("starts a seek a few source frames early and names the output frame", () => {
-    const plan = planOf({ ...probe, fps: 30 }, settings())!;
-    expect(spanOf(plan, 0)).toEqual({ start: 0, startOutput: 0, firstInput: 0, frames: 300 });
-    expect(spanOf(plan, 5)).toEqual({ start: 5, startOutput: 300, firstInput: 147, frames: 300 });
-    expect(spanOf(plan, 99).start).toBeLessThan(10);
-  });
-
-  it("passes the motion source and half search to the program", () => {
-    const plan = planOf({ ...probe, fps: 30 }, settings())!;
-    const span = spanOf(plan, 0);
-    expect(helperArgs("libs", plan, span, settings({ preset: "fast" }))).toContain("--half");
-    expect(helperArgs("libs", plan, span, settings({ motion: "nvof" }))).toContain("--nvof");
-    expect(decodeArgs("a.mp4", plan, span)).not.toContain("-ss");
-  });
-
-  it("gives LSFG's program the DLL, the rates and the quality", () => {
-    const lsfg = settings({ engine: "lsfg", lsfgDll: "C:\\Lossless.dll", lsfgFlowScale: 0.5, lsfgPerformance: true });
-    const plan = planOf({ ...probe, fps: 30 }, lsfg)!;
-    const args = helperArgs("libs", plan, spanOf(plan, 0), lsfg);
-    const after = (flag: string) => args[args.indexOf(flag) + 1];
-    expect(after("--dll")).toBe("C:\\Lossless.dll");
-    expect([after("--fps"), after("--out-fps"), after("--flow-scale"), after("--matrix")]).toEqual(["30/1", "60/1", "0.5", "smpte170m"]);
-    expect(args).toContain("--performance");
-    expect(args).not.toContain("--libs");
+    {
+      const lsfg = settings({ engine: "lsfg", lsfgDll: "C:\\Lossless.dll", lsfgFlowScale: 0.5, lsfgPerformance: true });
+      const plan = planOf({ ...probe, fps: 30 }, lsfg)!;
+      const args = helperArgs("libs", plan, spanOf(plan, 0), lsfg);
+      const after = (flag: string) => args[args.indexOf(flag) + 1];
+      expect(after("--dll")).toBe("C:\\Lossless.dll");
+      expect([after("--fps"), after("--out-fps"), after("--flow-scale"), after("--matrix")]).toEqual(["30/1", "60/1", "0.5", "smpte170m"]);
+      expect(args).toContain("--performance");
+      expect(args).not.toContain("--libs");
+    }
   });
 });
 
@@ -86,22 +88,24 @@ describe.skipIf(libs === null || !hasFfmpeg())("open-svpflow on this PC", () => 
     return { ...(await inspect(stream.body)), errors: stream.errors() };
   }
 
-  it("scales a video down to the size limit on the way", async () => {
-    const large = join(dir, "large.mp4");
-    makeClip(large, { seconds: 1, size: "2560x1440" });
-    const result = await smooth({}, 0, large);
-    expect(result.report, result.errors).toContain("1920x1080");
+  it("starts part way in, and scales a video down to the size limit on the way", async () => {
+    {
+      const large = join(dir, "large.mp4");
+      makeClip(large, { seconds: 1, size: "2560x1440" });
+      const result = await smooth({}, 0, large);
+      expect(result.report, result.errors).toContain("1920x1080");
+    }
+
+    {
+      const result = await smooth({}, 1);
+      expect(result.frames, result.errors).toBeGreaterThanOrEqual(58);
+      expect(result.frames).toBeLessThanOrEqual(61);
+    }
   }, 30_000);
 
   it.each([1, 2, 11, 13, 21, 22, 23])("renders method %i at twice the frames", async (algo) => {
     const result = await smooth({ values: { "smooth.algo": algo } });
     expect(result.frames, result.errors).toBeGreaterThanOrEqual(118);
-  }, 30_000);
-
-  it("starts part way in", async () => {
-    const result = await smooth({}, 1);
-    expect(result.frames, result.errors).toBeGreaterThanOrEqual(58);
-    expect(result.frames).toBeLessThanOrEqual(61);
   }, 30_000);
 
   // Every option at every choice, or both ends of its range. Slow, so only on request: SMOOTH_FULL=1.

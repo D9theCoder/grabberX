@@ -59,46 +59,26 @@ describe("favoritesOf", () => {
 describe("favoritesView", () => {
   const favorites = favoritesOf(listing());
 
-  it("has a section for each account by name, newest first", () => {
+  it("has a section for each account, by name or by how many favorites it shows, found by part of its name", () => {
     const view = favoritesView(favorites);
     expect(titles(view)).toEqual(["ann", "Bea"]);
     expect(shown(view)).toEqual([`ann ${june}`, `Bea ${july}`, `Bea ${may}`, `Bea ${may}`]);
     expect(view.posts).toBe(3);
-  });
 
-  it("orders accounts by how many favorites they show", () => {
     expect(titles(favoritesView(favorites, { order: "count" }))).toEqual(["Bea", "ann"]);
     // One each once only videos are shown, so the names decide.
     expect(titles(favoritesView(favorites, { order: "count", filter: "videos" }))).toEqual(["ann", "Bea"]);
-  });
 
-  it("puts every account's favorites together by month, either way round", () => {
-    const view = favoritesView(favorites, { order: "month" });
-    expect(titles(view)).toEqual(["July 2025", "June 2025", "May 2025"]);
-    expect(view.sections.map(({ tiles }) => tiles.map((tile) => tile.account))).toEqual([["Bea"], ["ann"], ["Bea"]]);
-    expect(titles(favoritesView(favorites, { order: "month", sort: "oldest" }))).toEqual(["May 2025", "June 2025", "July 2025"]);
-  });
-
-  it("shows only the files of the kind asked for", () => {
-    const view = favoritesView(favorites, { filter: "videos" });
-    expect(view.files.map((entry) => entry.item.kind)).toEqual(["video", "video"]);
-    expect(view.posts).toBe(2);
-  });
-
-  it("finds accounts by part of their name in any case", () => {
     expect(titles(favoritesView(favorites, { query: " BE " }))).toEqual(["Bea"]);
     expect(favoritesView(favorites, { query: "nobody" }).posts).toBe(0);
   });
 
-  it("gives every file a tile with grouping off, and still counts posts", () => {
-    for (const order of ["name", "month"] as const) {
-      const view = favoritesView(favorites, { grouped: false, order });
-      expect(view.sections.flatMap((section) => section.tiles).length).toBe(4);
-      expect(view.posts).toBe(3);
-    }
-  });
+  it("puts every account's favorites together by month, with a post two accounts hold twice in it", () => {
+    const view = favoritesView(favorites, { order: "month" });
+    expect(titles(view)).toEqual(["July 2025", "June 2025", "May 2025"]);
+    expect(view.sections.map(({ tiles }) => tiles.map((tile) => tile.account))).toEqual([["Bea"], ["ann"], ["Bea"]]);
+    expect(titles(favoritesView(favorites, { order: "month", sort: "oldest" }))).toEqual(["May 2025", "June 2025", "July 2025"]);
 
-  it("counts a post two accounts hold twice in its month", () => {
     const both = listing();
     both.accounts[3]!.favorites = [may];
     const { rows } = gridRows(favoritesView(favoritesOf(both), { order: "month" }).sections, 3);

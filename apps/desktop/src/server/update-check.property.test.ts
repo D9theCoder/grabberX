@@ -1,0 +1,124 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect } from "vitest";
+import { fc, holds } from "@grabberx/shared/testing/property";
+import type { LibraryEntry, RunEvent, Settings } from "@grabberx/shared/lib/spec";
+import { NEW_FILES_CAP } from "@/lib/update-check";
+import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
+import { rememberSources } from "@/server/gallery-state";
+import { RequestBudget } from "@/server/request-budget";
+import type { ProcessResult } from "@/server/runner";
+import { UpdateChecker } from "@/server/update-check";
+import { checkStore, dropCheckResult } from "@/server/update-check-store";
+import { makeSandbox, putArchive, settingsOf } from "@/test/kit";
+
+const NOW = Date.parse("2026-12-16T12:00:00Z");
+const anAccount = fc.record({
+  /** What the site would show: so many new files, or why it shows none. */
+  truth: fc.oneof({ weight: 5, arbitrary: fc.constantFrom(0, 0, 1, 7, NEW_FILES_CAP - 1, NEW_FILES_CAP, NEW_FILES_CAP + 5) }, { weight: 1, arbitrary: fc.constant("gone" as const) }, { weight: 1, arbitrary: fc.constant("asks to sign in" as const) }),
+  is: fc.constantFrom("here", "here", "here", "here", "paused", "downloading"),
+  checkedHoursAgo: fc.constantFrom(null, 1, 30, 900),
+});
+const FAILS = { gone: ["[twitter][error] NotFoundError: Requested user could not be found", 4], "asks to sign in": ["[twitter][error] AuthRequired: authentication required", 16] } as const;
+
+/** The site refuses the calls numbered in `refused` and asks for ten minutes each time. */
+holds("a check says of every account what is true of it, or that it could not tell, and asks only what it may", [fc.array(anAccount, { minLength: 1, maxLength: 6 }), fc.uniqueArray(fc.nat(7), { maxLength: 4 })], async (accounts, refused) => {
+  const box = await makeSandbox();
+  let time = NOW;
+  const budget = new RequestBudget(() => time, () => 0);
+  try {
+    checkStore.state = { status: "idle" };
+    checkStore.waiting.clear();
+    const byFolder = new Map(accounts.map((account, n) => [`acct${n}`, account]));
+    const folders = [...byFolder.keys()];
+    const those = (is: string) => folders.filter((folder) => byFolder.get(folder)!.is === is);
+    let settings: Settings = settingsOf({ mediaRoot: box.media, galleryDlPath: "gallery-dl", cookies: { browser: "none" }, pausedAccounts: those("paused") });
+    for (const folder of folders) await putArchive(box.media, folder, ["twitter2120165612320411776_0_1"]);
+    const archives = () => Promise.all(folders.map((folder) => readFile(join(box.media, folder, "archive.sqlite3"), "base64")));
+    const before = await archives();
+    await changeCheckHistory((history) => {
+      for (const [folder, { checkedHoursAgo }] of byFolder) if (checkedHoursAgo !== null) history.accounts[folder] = { checkedAt: NOW - checkedHoursAgo * 3600_000 };
+    });
+
+    const calls: string[] = [];
+    const problems: string[] = [];
+    let refusals = 0;
+    let restUntil = 0;
+    const checker = new UpdateChecker({
+      startProcess: ({ argv, onEvent }) => {
+        const folder = /x\.com\/([^/]+)/.exec(argv.at(-1)!)![1]!;
+        // Noted and not thrown: the checker would take it for a check that failed.
+        if (time < restUntil) problems.push("asked while the site wanted a rest");
+        if (refusals >= 3) problems.push("asked a site that kept saying no");
+        if (!argv.includes("--no-download")) problems.push("would download");
+        if (argv.some((token) => token.replaceAll("\\", "/").includes(`${folder}/archive.sqlite3`))) problems.push("was given the account's own archive");
+        const { truth } = byFolder.get(folder)!;
+        const events: RunEvent[] = [];
+        let exitCode = 0;
+        if (refused.includes(calls.push(folder) - 1)) {
+          refusals += 1;
+          restUntil = time + 600_000;
+          events.push({ t: "wait", reason: "rateLimit", seconds: 600, attempt: 0, of: 0 });
+        } else if (typeof truth === "number") {
+          for (let n = 0; n < truth; n += 1) events.push({ t: "file", kind: "saved", path: `${n}.jpg` });
+          // One that is here already.
+          events.push({ t: "file", kind: "skipped", path: "old.jpg" });
+        } else {
+          events.push({ t: "log", level: "error", line: FAILS[truth][0] });
+          exitCode = FAILS[truth][1];
+        }
+        const done = new Promise<ProcessResult>((resolve) => {
+          setImmediate(() => {
+            for (const event of events) onEvent(event);
+            resolve({ exitCode });
+          });
+        });
+        return { pid: 1, done, stop: async () => {} };
+      },
+      listAccounts: async () => {
+        await rememberSources(folders.map((folder) => ({ folder, source: { site: "x", account: folder } })));
+        return folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry);
+      },
+      listRuns: async () => [],
+      getSettings: async () => settings,
+      isActive: (folder) => those("downloading").includes(folder),
+      pauseAccount: async (folder) => {
+        settings = { ...settings, pausedAccounts: [...settings.pausedAccounts, folder] };
+      },
+      now: () => time,
+      budget,
+      sleep: async (ms) => void (time += ms),
+    });
+    checker.start();
+    await checker.idle();
+
+    expect(problems).toEqual([]);
+    const state = checker.snapshot();
+    if (state.status !== "done") throw new Error("the check did not finish");
+    const results = new Map(state.results.map((result) => [result.folder, result]));
+    expect([...results.keys()].sort()).toEqual(those("here"));
+    expect(state.results).toHaveLength(results.size);
+    for (const [folder, result] of results) {
+      const { truth } = byFolder.get(folder)!;
+      const givenUp = result.state === "unknown" && result.reason === "The site is limiting requests. Check again later.";
+      if (givenUp) expect(refusals).toBe(3);
+      else if (truth === 0) expect(result).toEqual({ folder, state: "current" });
+      else if (typeof truth === "number") expect(result).toEqual({ folder, state: "stale", newFiles: Math.min(truth, NEW_FILES_CAP), more: truth >= NEW_FILES_CAP });
+      else expect(result).toMatchObject({ state: "unknown", reason: truth === "gone" ? expect.stringMatching(/now paused/) : expect.stringMatching(/sign in again/) });
+      expect(settings.pausedAccounts.includes(folder), "paused").toBe(!givenUp && truth === "gone");
+    }
+    // Once each, and once more for each time the site said no.
+    const answered = [...results.values()].filter((result) => !(result.state === "unknown" && /limiting/.test(result.reason))).length;
+    expect(calls).toHaveLength(answered + refusals);
+    const never = calls.findLastIndex((folder) => byFolder.get(folder)!.checkedHoursAgo === null);
+    if (refusals === 0 && never >= 0) expect(calls.slice(0, never).every((folder) => byFolder.get(folder)!.checkedHoursAgo === null), "the ones never asked go first").toBe(true);
+    expect(await archives(), "the real archives").toEqual(before);
+    expect((await readCheckHistory()).pending).toBeUndefined();
+    for (const folder of results.keys()) dropCheckResult(folder);
+    const after = checker.snapshot();
+    expect(after.status === "done" && after.results).toEqual([]);
+  } finally {
+    await budget.flush();
+    await box.remove();
+  }
+}, { runs: 50, timeout: 60_000 });

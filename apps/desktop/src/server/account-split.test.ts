@@ -5,7 +5,7 @@ import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
 import { buildUpdateSpec, enrichLibraryEntry } from "@/lib/update-spec";
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
-import { readAllArchiveEntries, readArchiveSites, writeArchiveFile } from "@/server/archive";
+import { readAllArchiveEntries, readArchiveEvidence, writeArchiveFile } from "@/server/archive";
 import { listDriveAccountFiles, replaceDriveAccountFiles } from "@/server/drive/catalog";
 import { detectFolderSites } from "@/server/folder-site";
 import { accountSite, changeAlbumPosts, createAlbum, getAccountMarks, getAlbum, saveResume, setFavorites } from "@/server/gallery-state";
@@ -99,7 +99,7 @@ describe("mixed-site folder detection and splitting", () => {
       "instagram3400000000000000001",
     ]);
 
-    expect(await readArchiveSites(box.media, "bob")).toEqual(["x", "instagram"]);
+    expect((await readArchiveEvidence(box.media, "bob")).sites).toEqual(["x", "instagram"]);
     const info = await detectFolderSites(box.media, "bob", []);
     expect(info.mixed).toBe(true);
     expect(info.sites).toEqual(["x", "instagram"]);

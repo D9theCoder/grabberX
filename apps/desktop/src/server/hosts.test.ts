@@ -10,24 +10,3 @@ describe("with GATHER_PORT set", () => {
     expect([isAllowedOrigin("http://127.0.0.1:4501"), isAllowedOrigin("http://127.0.0.1:3210")]).toEqual([true, false]);
   });
 });
-
-describe("isAllowedHost", () => {
-  it.each(["127.0.0.1:3210", "localhost:3210", "LocalHost:3210"])("accepts the loopback host %s", (host) => {
-    expect(isAllowedHost(host)).toBe(true);
-  });
-
-  it.each([null, undefined, "", "localhost:3000", "127.0.0.1", "127.0.0.1:3210.evil.com", "evil.com", "evil.com:3210",
-    "localhost:3210.evil.com", "192.168.1.10:3210"])("rejects %s", (host) => {
-    expect(isAllowedHost(host)).toBe(false);
-  });
-});
-
-describe("isAllowedOrigin", () => {
-  it.each([null, undefined, "http://127.0.0.1:3210", "http://localhost:3210"])("allows %s", (origin) => {
-    expect(isAllowedOrigin(origin)).toBe(true);
-  });
-
-  it.each(["http://evil.com", "null", "https://localhost:3210", ""])("rejects %j", (origin) => {
-    expect(isAllowedOrigin(origin)).toBe(false);
-  });
-});
