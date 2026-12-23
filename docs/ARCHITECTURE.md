@@ -865,11 +865,17 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ## 10. Testing
 
-| Layer | What | How |
-|---|---|---|
-| `command.ts`, `parse-line.ts`, `spec.ts` | Pure functions, which hold most of the logic | Vitest unit tests with fixtures from real gallery-dl output |
-| Runner | Spawn, stream, stop, `.part` cleanup | Integration test with a fake exe (a small Node script that prints fixture lines and sleeps) |
-| UI | Form → preview → run panel states | Manual check against the DESIGN.md state tables. One Playwright happy path later if wanted. |
+What must always hold is written as rules, and `docs/INVARIANTS.md` lists them: which are proved, which are tried on every short history, and
+which on many made-up inputs, with the bug each one would have caught.
+
+| Layer | How |
+|---|---|
+| Logic of `packages/shared`, `apps/desktop/src/lib` and `apps/mobile/src/core` | Rules for every input (`*.property.test.ts`), and examples for what a rule can't say: real gallery-dl output, exact words, clock changes |
+| Things that go on for long: the queue, updates of an account, what a phone keeps | A model that plays any order of events and says after each what must be true |
+| The queue and the arithmetic | Proofs: `scripts/proofs/queue.py` goes through every state of a small queue, `scripts/proofs/arithmetic.py` asks an SMT solver |
+| Server | Temporary folders, the real gallery-dl against a small site of its own, a stand-in for Google Drive |
+| Pages | Playwright in a real browser (`apps/desktop/e2e`), in all three looks |
+| The phone's native code | Kotlin tests of the Drive format, `check-apk.mjs` for the release build, and a real phone |
 
 ## 11. What to revisit as it grows
 
@@ -1083,10 +1089,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Revisit if:** open-svpflow moves (the patches fail loudly), or phones struggle: the read-back to memory is the
   first cost to remove.
 
-### ADR-24: Smoothed videos are kept, and RIFE and EMA-VFI process them first (PC only)
+### ADR-24: Smoothed videos are kept (RIFE and EMA-VFI retired December 2026)
 
-- **Context:** a video watched twice should not be smoothed twice, and the user wants the heavier neural engines,
-  which are too slow to run while a video plays.
+- **Context:** a video watched twice should not be smoothed twice.
 - **Saved copies** (`apps/desktop/src/server/smooth/cache.ts`): a finished MP4 with sound in `smooth-cache/` in the state folder,
   one per video version, settings and frame rate, with a JSON file beside it. `smooth-cache.json` holds the limits: 1 GB
   and 7 days since last watched unless changed (0 days means no time limit). Past the limit the longest unwatched goes;
@@ -1096,29 +1101,20 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - open-svpflow's live stream is written to the cache as it is read, then given an index. A stream left after 5 s is
     made again in the background once nothing plays. Streams made for a playback speed other than 1× are not kept by
     default (`keepSpeeds: false` in `smooth-cache.json`).
-- **RIFE and EMA-VFI** (`scripts/ai-interp/worker.py`): RIFE 4.26, 4.25, 4.25 lite and 4.26 heavy with vs-rife's
-  network and weights; EMA-VFI's arbitrary-time models (`ours_small_t`, `ours_t`). The player shows the original until
-  the copy is made, one video at a time (`jobs.ts`). The worker runs both ffmpegs itself and converts colours on the
-  card, so no raw frame passes through the server.
-- **The AI engine is downloaded, not shipped** (`ai-runtime.ts`): Python 3.12, PyTorch 2.14 (CUDA 13.0), TensorRT 11.1,
-  Torch-TensorRT and the weights, about 5.6 GB on disk in `ai/` in the state folder. Packages are pinned by hash in
-  `requirements.lock`, everything else by SHA-256 in `manifest.json`. Files are fetched with Windows' `curl`, not
-  `fetch`: Next's `fetch` kept a whole 250 MB model in memory and the server ran out.
-- **TensorRT** builds an engine once per video size and card, kept in `ai/engines`. EMA-VFI's is built in a process of
-  its own: its network has to be patched, and building needs the graphics memory the network would hold. If it fails,
-  PyTorch runs the model.
-- **Measured** (RTX 4060 Laptop 8 GB, 1080p): RIFE 4.26 takes 21 to 27 ms per new frame. EMA-VFI small takes 117 ms for
-  one new frame between two (296 ms without TensorRT), and full 319 ms (861 ms).
+- **RIFE and EMA-VFI are gone.** They processed a whole video before it played, for minutes to hours, needed an NVIDIA card and a 5.6 GB
+  download, and LSFG gives a better picture while the video plays. What is left of them: settings saved with either read as
+  open-svpflow; `phoneSmoothSchema` still takes `rife` and `ema` from an older phone app and answers with the block search
+  (`ai: null` in `/m/api/smooth/info`, and `/m/api/smooth/make` still answers); copies made with them stay in the cache, play and
+  can be deleted; and `retired-engine.ts` frees the engine's own folder (`ai/` in the state folder) once.
 - **Phone:** lists the copies and jobs (`GET /m/api/smooth`, session only), plays a finished one over the network
   (`GET /m/api/smooth/file`, in byte ranges, with an `ETag` of its size and time so a copy made again under the same key
   is told apart), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
   `smooth.clear` on `/m/api/act`).
 - **For a phone:** with **Made on: Your PC** the phone plays what the PC makes. It names the algorithm (block search,
-  NVIDIA optical flow, RIFE, EMA-VFI), the frame rate and speed matching, capped at its screen and at its slow motion
+  NVIDIA optical flow, LSFG), the frame rate and speed matching, capped at its screen and at its slow motion
   limit (`limit`, in frames a second of video; 240 from a phone app that sends none); the rest is the PC's Motion
   settings, so the two share copies. `GET /m/api/smooth/info` says what to play: a
-  saved copy, else a stream (`/m/api/smooth/stream`), else, for the AI engines, the original while the phone asks for a
-  copy (`POST /m/api/smooth/make`) and follows it. A stream is the PC player's fragmented MP4, so the phone cannot move
+  saved copy, else a stream (`/m/api/smooth/stream`). A stream is the PC player's fragmented MP4, so the phone cannot move
   in it or learn its length: every seek asks for a new one from there, and the phone keeps its own timeline. At 1× a
   copy is always kept, even with `keep` off; at any other speed nothing is, whatever `keepSpeeds` says. No phone switch
   guards it: it adds to a size-limited cache and changes nothing in the library.
@@ -1135,8 +1131,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   refused. The phone notes what each is of in `smooth-copies.json` (`state/smooth-copies.ts`), which is checked against
   the store: it is in Android's cache folder, which the system may empty when space is short. **Save to Photos** is apart
   from it: a copy for other apps, joined from the cached pieces when they are all here, else downloaded.
-- **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone does not run
-  these engines itself. A PC too old for these routes leaves the phone playing the original, and says so.
+- **Consequences:** the queue is not kept when the app quits. A PC too old for these routes leaves the phone playing the original, and says so.
 - **Revisit if:** people want the queue to survive a restart.
 
 ### ADR-25: LSFG runs from the user's own Lossless Scaling, on the PC and the phone
@@ -1654,3 +1649,24 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   new run takes the file (`Store.browsedOf`), which is deleted when that run ends. It is always on the screen, never opened by itself, and
   keeps Android's own user agent. Android doesn't tell a cookie's domain, so the site's cookies go to its host and what is under it.
   A site can still refuse the pictures to gallery-dl, whose requests don't look like that window's; nothing is done against that.
+
+### ADR-44: Single files from links share one folder, Singles
+
+- **Context:** a link to a website without profiles makes a folder of its own, so one video took an account's place in the Library.
+- **Decision:** a link that gives **exactly one file** goes to the account folder `Singles`. Two or more keep their own folder. A post of X,
+  Instagram, TikTok, Pixiv, Reddit or Bluesky always goes to its account's folder, even when it is the first file of it, and so does anything in a
+  folder the user named (`mayBeSingle` in `packages/shared/src/lib/singles.ts`).
+- **After the download, not before:** nobody knows how many files a link gives until it has given them. The run saves into its own folder as ever;
+  when it ends well, and before that is told (`moveSingle` in `run-queue.ts`), `settleSingle` (`server/singles.ts`) moves the file, its notes, its archive
+  entries, favorites, resume point, albums and run records, and the empty folder goes to the Recycle Bin through `account-removal.ts`.
+  The archive is written first: an entry too many does no harm while the file is still in its old folder. One move at a time (`line`).
+- **The same link again** is sent to Singles from the start (`isKnownSingle` in `resolveDownloadFolder`), whose archive knows the file. Which link gave
+  which file is in `singles.json` in the state folder, as run records are pruned. The titles and websites shown come from it too.
+- **Singles has no account:** `readFolderSource` says so, `buildUpdateSpec` refuses it (`holdsSingles`), and Update all, the schedule and the check for updates leave it
+  out. It can't be renamed. If a folder of that name was an account's before, nothing is ever moved there.
+- **Tidy up** (Library) does the same for folders from before. It shows the list and moves nothing until that is agreed to. Copies on Google
+  Drive stay where they are; the moved file is uploaded again if Singles is synced.
+- **From a phone:** its run is settled the same way once the PC has all of its files (`recordPhoneRun`), and the phone moves its own copy after it
+  (`movedToSingles`).
+- **On the phone** its tiles show the title, which is made of the file's name, and the website, which the PC sends with the library as `websites` of
+  that one account (`OfflineIndexAccount`). It is kept with the list, so it is there away from the PC too. An older PC sends none, and the tiles look as before.
