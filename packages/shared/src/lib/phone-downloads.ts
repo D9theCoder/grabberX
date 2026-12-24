@@ -135,7 +135,10 @@ export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBef
   const spec: JobSpec = { ...base, simulate: false, advanced };
   if (!plan && id !== undefined) spec.accountId = id;
   delete spec.postId;
-  delete spec.dateFrom;
-  delete spec.dateTo;
+  // Dates in the PC's plan are the limit set for the account.
+  if (!plan) {
+    delete spec.dateFrom;
+    delete spec.dateTo;
+  }
   return spec;
 }

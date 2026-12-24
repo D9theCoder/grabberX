@@ -8,7 +8,7 @@ import { StackIcon } from "@/components/icons";
 import { GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { GlassPane, PlainDialog } from "@/components/ui/glass";
+import { GlassPane, PaneDialog } from "@/components/ui/glass";
 import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/cn";
@@ -32,10 +32,10 @@ function DialogShell({ open, title, onClose, children }: { open: boolean; title:
   }
   if (glass) {
     return (
-      <PlainDialog open={open} onClose={onClose}>
+      <PaneDialog open={open} onClose={onClose}>
         <GlassDialogTitle className="break-words">{title}</GlassDialogTitle>
         <GlassPane>{children}</GlassPane>
-      </PlainDialog>
+      </PaneDialog>
     );
   }
   return (

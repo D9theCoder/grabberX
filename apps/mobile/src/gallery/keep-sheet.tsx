@@ -119,7 +119,7 @@ export function KeepHost() {
     };
   }, []);
   return (
-    <Sheet solid open={open} onClose={() => setOpen(false)}>
+    <Sheet open={open} onClose={() => setOpen(false)}>
       {open && request ? <Contents request={request} onClose={() => setOpen(false)} /> : null}
     </Sheet>
   );

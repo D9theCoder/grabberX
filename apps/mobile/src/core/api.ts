@@ -25,6 +25,7 @@ import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
 import { CONTENT, SITE_IDS, STORY_UPDATES } from "@grabberx/shared/lib/spec";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import { MEDIA } from "@grabberx/shared/lib/update-take";
 import type { AccountTake } from "@grabberx/shared/lib/update-take";
 import { driveCopyOf } from "./drive-files";
@@ -620,7 +621,7 @@ export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fe
   return parsed.success ? parsed.data : null;
 }
 
-const takesSchema = z.array(z.object({ folder: z.string(), site: z.enum(SITE_IDS), content: z.array(z.enum(CONTENT)), media: z.enum(MEDIA) }));
+const takesSchema = z.array(z.object({ folder: z.string(), site: z.enum(SITE_IDS), content: z.array(z.enum(CONTENT)), media: z.enum(MEDIA), limit: updateLimitSchema.optional() }));
 
 /** What the updates of these accounts get now. Null from a PC too old to change it for one account. */
 export async function fetchTakes(session: Session, folders: readonly string[], fetchImpl: Fetch = fetch): Promise<AccountTake[] | null> {

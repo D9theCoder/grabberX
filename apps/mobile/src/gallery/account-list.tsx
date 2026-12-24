@@ -447,7 +447,7 @@ function Tool({
 const NO_LAYOUT = () => {};
 
 /**
- * What to do with the chosen accounts, in the tab bar's place: the way out, how many, an update with limits and the update. Liquid Glass
+ * What to do with the chosen accounts, in the tab bar's place: the way out, how many, their update settings and the update. Liquid Glass
  * floats the three over the list, Classic lays them on a toolbar, and Material on its bottom app bar.
  */
 function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number; busy: boolean; onUpdate: () => void; onLimits: () => void; onClear: () => void }) {
@@ -470,7 +470,7 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
           <View style={styles.chosen}>
             <IconButton label="Clear selection" icon={(color) => <CloseIcon color={color} />} onPress={onClear} />
             <View style={styles.fill}>{words}</View>
-            <IconButton label="Update with limits" icon={(color) => <CalendarIcon color={color} />} disabled={busy} onPress={onLimits} />
+            <IconButton label="Update settings" icon={(color) => <CalendarIcon color={color} />} disabled={busy} onPress={onLimits} />
             <PrimaryButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
           </View>
         ) : glass ? (
@@ -483,7 +483,7 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
                 {words}
               </Glass>
               <Capsule>
-                <TextButton accessibilityLabel="Update with limits" icon={<CalendarIcon color={colors.ink} />} disabled={busy} onPress={onLimits} />
+                <TextButton accessibilityLabel="Update settings" icon={<CalendarIcon color={colors.ink} />} disabled={busy} onPress={onLimits} />
                 <TextButton label={label} accessibilityLabel={spoken} icon={<ReloadIcon color={colors.ink} />} disabled={busy} onPress={onUpdate} />
               </Capsule>
             </View>
@@ -493,7 +493,7 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
             <TextButton label="Clear" accessibilityLabel="Clear selection" onPress={onClear} />
             {words}
             <View style={styles.chosenActions}>
-              <TextButton accessibilityLabel="Update with limits" icon={<CalendarIcon color={busy ? colors.ink3 : colors.accent} />} disabled={busy} onPress={onLimits} />
+              <TextButton accessibilityLabel="Update settings" icon={<CalendarIcon color={busy ? colors.ink3 : colors.accent} />} disabled={busy} onPress={onLimits} />
               <TextButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
             </View>
           </View>

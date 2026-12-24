@@ -1,7 +1,8 @@
 import "server-only";
 import { stat } from "node:fs/promises";
 import { removeIfEmpty, restoreRemovedAccount } from "@/server/account-removal";
-import { hideDriveFile, unhideDriveFile } from "@/server/drive/catalog";
+import { findDriveFile, removeDriveFiles, unhideDriveFile } from "@/server/drive/catalog";
+import { removeFromDriveSoon } from "@/server/drive/removals";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { forgetFile, rememberFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
@@ -31,7 +32,6 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
   for (const path of missing) {
     deleted.push(path);
     await forgetFile(account, path).catch(() => {});
-    if (driveEnabled) await hideDriveFile(account, path).catch(() => {});
   }
   const sent = await sendToRecycleBin(found.map((file) => file.full));
   for (const [index, file] of found.entries()) {
@@ -42,7 +42,10 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
     }
     deleted.push(file.path);
     await forgetFile(account, file.path).catch(() => {});
-    if (driveEnabled) await hideDriveFile(account, file.path).catch(() => {});
+  }
+  if (driveEnabled && deleted.length > 0) {
+    await removeDriveFiles(account, deleted).catch((error: unknown) => console.warn("grabberX: could not note deleted files for Google Drive.", error));
+    removeFromDriveSoon();
   }
   if (deleted.length > 0) invalidateAccountStats(account);
   const folderRemoved = deleted.length > 0 && (await removeIfEmpty(account));
@@ -71,7 +74,9 @@ export async function restoreAccountFiles(account: string, paths: readonly strin
   const driveEnabled = await isDriveEnabled();
   for (const [index, file] of found.entries()) {
     if (!back[index]) {
-      failed.push(file.path);
+      // One that was only on Google Drive, or whose place in the bin is lost: its copy there shows again.
+      if (driveEnabled) await unhideDriveFile(account, file.path).catch(() => {});
+      (driveEnabled && (await findDriveFile(account, file.path).catch(() => null)) ? restored : failed).push(file.path);
       continue;
     }
     restored.push(file.path);

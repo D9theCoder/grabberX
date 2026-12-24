@@ -29,7 +29,7 @@ export function CheckList({
   }
   return (
     // Six whole rows, held clear of the box's corners: the scrollbar says there are more.
-    <ul data-check-list className="m-0 my-1 flex max-h-60 list-none flex-col overflow-y-auto overscroll-contain p-0">
+    <ul data-check-list className="relative m-0 my-1 flex max-h-60 list-none flex-col overflow-y-auto overscroll-contain p-0">
       {items.map((item) => {
         const text = note?.(item);
         return (

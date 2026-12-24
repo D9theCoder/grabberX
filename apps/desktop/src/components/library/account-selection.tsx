@@ -63,7 +63,7 @@ export function AccountSelectionBar({
             <GlassButtonGroupItem aria-label="Update" title="Update" disabled={!canUpdate || busy} onClick={onUpdate}>
               <ReloadIcon />
             </GlassButtonGroupItem>
-            <GlassButtonGroupItem aria-label="Update with limits" title="Update with limits" disabled={!canUpdate || busy} onClick={onLimits}>
+            <GlassButtonGroupItem aria-label="Update settings" title="Update settings" disabled={!canUpdate || busy} onClick={onLimits}>
               <ClockIcon />
             </GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label={pause} title={pause} disabled={none || busy} onClick={onPause}>
@@ -98,7 +98,7 @@ export function AccountSelectionBar({
           Update
         </Button>
         <Button size="sm" icon={<ClockIcon />} disabled={!canUpdate || busy} onClick={onLimits}>
-          Update with limits
+          Update settings
         </Button>
         <Button size="sm" icon={allPaused && !none ? <PlayIcon /> : <PauseIcon />} disabled={none || busy} onClick={onPause}>
           {pause}

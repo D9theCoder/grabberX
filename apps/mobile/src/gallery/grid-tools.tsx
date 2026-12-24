@@ -1,20 +1,26 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import type { LayoutChangeEvent } from "react-native";
+import type { LayoutChangeEvent, ViewInstance } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { STORY_VIEWS } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { SORTS } from "../core/library";
+import { rememberAnchor } from "../ui/anchor";
 import { TextButton } from "../ui/controls";
-import { Segmented } from "../ui/group";
+import { Segmented, SelectPill } from "../ui/group";
 import type { SegmentOption } from "../ui/group";
 import { Capsule } from "../ui/header";
-import { CheckIcon } from "../ui/icons";
+import { CheckIcon, DropDownIcon, UpDownIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { IconButton, ripple } from "../ui/material";
-import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon } from "../ui/menu-icons";
+import { AllFilesIcon, FavoriteIcon, FilmIcon, FilterIcon, NewestIcon, OldestIcon, PhotoIcon } from "../ui/menu-icons";
+import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { materialType, space, useColors, useMaterial } from "../ui/theme";
+import { materialType, space, TOUCH, type, useColors, useMaterial } from "../ui/theme";
+import type { useGrid } from "./use-grid";
 
 const ICON = 20;
 const FILTER_ICONS: Record<GalleryFilter, (color: string) => ReactNode> = {
@@ -23,6 +29,7 @@ const FILTER_ICONS: Record<GalleryFilter, (color: string) => ReactNode> = {
   videos: (color) => <FilmIcon color={color} size={ICON} />,
   favorites: (color) => <FavoriteIcon color={color} size={ICON} />,
 };
+const ROW_ICONS = { all: AllFilesIcon, photos: PhotoIcon, videos: FilmIcon, favorites: FavoriteIcon };
 const sortIcon = (sort: GallerySort, color: string) => (sort === "newest" ? <NewestIcon color={color} size={ICON} /> : <OldestIcon color={color} size={ICON} />);
 const sortName = (sort: GallerySort) => SORTS.find((option) => option.value === sort)!.label;
 const other = (sort: GallerySort): GallerySort => (sort === "newest" ? "oldest" : "newest");
@@ -37,17 +44,137 @@ interface Props<T extends GalleryFilter> {
   onSort: (sort: GallerySort) => void;
 }
 
-/** What a grid shows and in which order, on one line under its title, with an album's posts or stories on one above it. It scrolls away with the title. */
-export function GridTools<T extends GalleryFilter>({ stories, ...props }: Props<T>) {
+/**
+ * What a grid shows and in which order, on one line under its title. An album with stories has its posts or stories first,
+ * as one button with a menu, and the rest as icons. It scrolls away with the title; `useGridFilter` stands in for it then.
+ */
+export function GridTools<T extends GalleryFilter>(props: Props<T>) {
   const { material } = useLook();
+  return material ? <MaterialTools {...props} /> : <SegmentedTools {...props} />;
+}
+
+const storyName = (view: StoryView) => STORY_VIEWS.find((option) => option.value === view)!.label;
+
+function StoryRows({ view, onView, choose = (run) => run }: NonNullable<Props<GalleryFilter>["stories"]> & { choose?: (run: () => void) => () => void }) {
+  return STORY_VIEWS.map(({ value, label }) => <SheetRow key={value} label={value === "all" ? "Posts and stories" : label} checked={value === view} onPress={choose(() => onView(value))} />);
+}
+
+/** Posts, stories, or both: a word that opens the three, in the look's own shape. */
+function StoryPicker({ view, onView }: NonNullable<Props<GalleryFilter>["stories"]>) {
+  const { glass, material } = useLook();
+  const colors = useColors();
+  const m = useMaterial();
+  const button = useRef<ViewInstance>(null);
+  const [open, setOpen] = useState(false);
+  const spoken = `Posts and stories, ${storyName(view)}`;
+  const show = () => {
+    rememberAnchor(button.current);
+    setOpen(true);
+  };
+  const ink = material ? m.onSurfaceVariant : colors.ink;
   return (
     <>
-      {stories ? (
-        <View style={[styles.inset, styles.stories]}>
-          <Segmented<StoryView> label="Posts and stories" value={stories.view} options={STORY_VIEWS} onChange={stories.onView} stretch />
-        </View>
-      ) : null}
-      {material ? <MaterialTools {...props} /> : <SegmentedTools {...props} />}
+      {glass ? (
+        <SelectPill value={storyName(view)} accessibilityLabel={spoken} onPress={() => setOpen(true)} />
+      ) : (
+        <Pressable
+          ref={button}
+          accessibilityRole="button"
+          accessibilityLabel={spoken}
+          hitSlop={8}
+          android_ripple={material ? ripple(ink) : undefined}
+          onPress={show}
+          style={material ? [styles.chip, styles.menuChip, { borderColor: m.outlineVariant }] : [styles.pill, { backgroundColor: colors.fill }]}
+        >
+          <Text numberOfLines={1} style={[material ? materialType.labelLarge : type.label, { color: ink }]}>
+            {storyName(view)}
+          </Text>
+          {material ? <DropDownIcon filled color={ink} size={18} /> : <UpDownIcon color={ink} size={16} />}
+        </Pressable>
+      )}
+      <Menu open={open} onClose={() => setOpen(false)}>
+        <StoryRows view={view} onView={onView} choose={afterClosing(() => setOpen(false))} />
+      </Menu>
+    </>
+  );
+}
+
+/** The bottom of the tools' line is this far under the screen's top bar when the button takes over. */
+const TAKES_OVER = 8;
+
+/**
+ * The same choices once their line has scrolled away: one round button above the tab bar, by the thumb, so nothing is added
+ * at the top. It keeps its own state, so coming and going redraws no grid. `follow` is for every scroll.
+ */
+export function useGridFilter<T extends GalleryFilter>(grid: ReturnType<typeof useGrid>, topInset: number, props: Props<T>, away: boolean) {
+  const [store] = useState(() => {
+    let past = false;
+    const listeners = new Set<() => void>();
+    return {
+      get: () => past,
+      set(next: boolean) {
+        if (next === past) return;
+        past = next;
+        for (const listener of listeners) listener();
+      },
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    };
+  });
+  const { scroll, rows } = grid;
+  const follow = useCallback(() => {
+    const { offset, header } = scroll.current;
+    store.set(header > 0 && offset > header - topInset - TAKES_OVER);
+  }, [store, scroll, topInset]);
+  // Another filter can leave a shorter grid, which is then at its top without a scroll.
+  useEffect(follow, [follow, rows]);
+  return { follow, button: away ? null : <FilterButton store={store} {...props} /> };
+}
+
+function FilterButton<T extends GalleryFilter>({ store, stories, filters, filter, onFilter, sort, onSort }: Props<T> & { store: { get: () => boolean; subscribe: (listener: () => void) => () => void } }) {
+  const past = useSyncExternalStore(store.subscribe, store.get);
+  const [open, setOpen] = useState(false);
+  const { glass, material } = useLook();
+  const colors = useColors();
+  const m = useMaterial();
+  const tabs = useTabSpace();
+  if (!past && !open) return null;
+  const choose = afterClosing(() => setOpen(false));
+  const on = filter !== "all";
+  const name = filters.find((option) => option.value === filter)?.label ?? "All";
+  const color = on ? colors.accent : material ? m.onSurfaceVariant : colors.ink;
+  const button = (
+    <TextButton
+      menu
+      on={on}
+      accessibilityLabel={`Filter and sort. ${[stories && storyName(stories.view), name, `${sortName(sort)} first`].filter(Boolean).join(", ")}`}
+      icon={on ? FILTER_ICONS[filter](color) : <FilterIcon color={color} size={ICON} />}
+      onPress={() => setOpen(true)}
+    />
+  );
+  return (
+    <>
+      <Animated.View entering={FadeIn.duration(DURATION.base)} exiting={FadeOut.duration(DURATION.fast)} style={[styles.floating, { bottom: tabs + space.medium }]}>
+        {glass ? (
+          <Capsule>{button}</Capsule>
+        ) : (
+          <View style={[styles.round, material ? { borderRadius: 12, backgroundColor: m.surfaceContainerHigh } : { backgroundColor: colors.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}>{button}</View>
+        )}
+      </Animated.View>
+      <Menu open={open} onClose={() => setOpen(false)}>
+        {stories ? <SheetHeading>Posts and stories</SheetHeading> : null}
+        {stories ? <StoryRows {...stories} choose={choose} /> : null}
+        <SheetHeading>Show</SheetHeading>
+        {filters.map(({ value, label }) => (
+          <SheetRow key={value} label={label} icon={ROW_ICONS[value]} checked={value === filter} onPress={choose(() => onFilter(value))} />
+        ))}
+        <SheetHeading>Sort by</SheetHeading>
+        {SORTS.map(({ value, label }) => (
+          <SheetRow key={value} label={`${label} first`} icon={value === "newest" ? NewestIcon : OldestIcon} checked={value === sort} onPress={choose(() => onSort(value))} />
+        ))}
+      </Menu>
     </>
   );
 }
@@ -63,7 +190,7 @@ const SORT_ICONS: SegmentOption<GallerySort>[] = SORTS.map((option) => ({
  * Apple's segmented controls. In Liquid Glass the filter has the lens that slides to the chosen one, and the order is one
  * round button of glass that turns it over.
  */
-function SegmentedTools<T extends GalleryFilter>({ filters, filter, onFilter, sort, onSort }: Props<T>) {
+function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort }: Props<T>) {
   const { glass } = useLook();
   const colors = useColors();
   // The filter keeps its words while they fit beside the sort; past that it turns to icons too.
@@ -72,10 +199,12 @@ function SegmentedTools<T extends GalleryFilter>({ filters, filter, onFilter, so
     const value = Math.ceil(event.nativeEvent.layout.width);
     setFit((current) => (current[key] === value ? current : { ...current, [key]: value }));
   };
-  const icons = fit.row > 0 && fit.words > 0 && fit.words + space.small + fit.sort > fit.row;
+  // Beside Posts and stories the words never fit, and Liquid Glass has icons always.
+  const icons = glass || stories !== undefined || (fit.row > 0 && fit.words > 0 && fit.words + space.small + fit.sort > fit.row);
   const options: readonly SegmentOption<T>[] = icons ? filters.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] })) : filters;
   return (
     <View style={[styles.row, styles.inset]} onLayout={measure("row")}>
+      {stories ? <View style={styles.shrink}><StoryPicker {...stories} /></View> : null}
       {/* Measured in words only, so the width they need is still known while icons stand in for them. */}
       <View onLayout={icons ? undefined : measure("words")}>
         <Segmented<T> label="Show" value={filter} options={options} onChange={onFilter} dense={icons} />
@@ -85,6 +214,8 @@ function SegmentedTools<T extends GalleryFilter>({ filters, filter, onFilter, so
           <Capsule flat>
             <TextButton accessibilityLabel={`${sortName(sort)} first`} icon={sortIcon(sort, colors.ink)} onPress={() => onSort(other(sort))} />
           </Capsule>
+        ) : stories ? (
+          <TextButton accessibilityLabel={`${sortName(sort)} first`} icon={sortIcon(sort, colors.ink)} onPress={() => onSort(other(sort))} />
         ) : (
           <Segmented<GallerySort> label="Sort by" value={sort} options={SORT_ICONS} onChange={onSort} dense />
         )}
@@ -94,7 +225,7 @@ function SegmentedTools<T extends GalleryFilter>({ filters, filter, onFilter, so
 }
 
 /** Material: filter chips, which scroll sideways where they don't fit, and an icon button for the order. */
-function MaterialTools<T extends GalleryFilter>({ filters, filter, onFilter, sort, onSort }: Props<T>) {
+function MaterialTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort }: Props<T>) {
   const m = useMaterial();
   return (
     <View style={styles.row}>
@@ -107,6 +238,7 @@ function MaterialTools<T extends GalleryFilter>({ filters, filter, onFilter, sor
         style={styles.fill}
         contentContainerStyle={styles.chips}
       >
+        {stories ? <StoryPicker {...stories} /> : null}
         {filters.map(({ value, label }) => {
           const on = value === filter;
           const ink = on ? m.onSecondaryContainer : m.onSurfaceVariant;
@@ -137,7 +269,11 @@ function MaterialTools<T extends GalleryFilter>({ filters, filter, onFilter, sor
 const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.medium, gap: space.small },
   inset: { marginHorizontal: space.screen },
-  stories: { marginBottom: space.small },
+  shrink: { flexShrink: 1 },
+  pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: 20 },
+  menuChip: { paddingRight: 8 },
+  floating: { position: "absolute", right: space.screen },
+  round: { borderRadius: TOUCH / 2, boxShadow: "0 4px 14px rgba(0,0,0,0.18)" },
   fill: { flex: 1 },
   chips: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },
   chip: { height: 32, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.screen, borderWidth: 1, borderRadius: 8, overflow: "hidden" },

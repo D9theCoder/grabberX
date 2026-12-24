@@ -33,7 +33,7 @@ import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors } from "../ui/theme";
 import { FindField } from "./find-field";
 import { GridCell, GridMorph, GridReflow, GridRows } from "./grid-morph";
-import { GridTools } from "./grid-tools";
+import { GridTools, useGridFilter } from "./grid-tools";
 import { HoldPreview } from "./hold-preview";
 import { keepAction } from "./keep-sheet";
 import { useMonthPill } from "./month-pill";
@@ -114,7 +114,16 @@ export function CollectionScreen({
   const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
   const section = useMonthPill(grid, top, ownTab);
-  const { follow } = section;
+  const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
+  const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
+  const tools = { filters: KINDS, filter: filter, onFilter: setFilter, sort: sort, onSort: setSort };
+  const floatingFilter = useGridFilter<FavoritesFilter>(grid, top, tools, selecting);
+  const { follow: followMonth } = section;
+  const { follow: followFilter } = floatingFilter;
+  const follow = useCallback(() => {
+    followMonth();
+    followFilter();
+  }, [followMonth, followFilter]);
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       tabScrolled(event, gridScrolled(event));
@@ -122,8 +131,6 @@ export function CollectionScreen({
     },
     [gridScrolled, tabScrolled, follow],
   );
-  const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
-  const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
   const pullToRefresh = usePullRefresh(refresh, !selecting);
 
   // Tiles are memoized, so what they call must not change from one render to the next.
@@ -231,7 +238,7 @@ export function CollectionScreen({
       {collection && total > 0 ? (
         <>
           {collection.accounts.length > 1 ? <FindField label="Find an account" value={query} onChange={setQuery} /> : null}
-          <GridTools<FavoritesFilter> filters={KINDS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+          <GridTools<FavoritesFilter> {...tools} />
         </>
       ) : null}
     </View>
@@ -299,6 +306,7 @@ export function CollectionScreen({
                 />
               </SelectionBar>
             ) : null}
+            {floatingFilter.button}
             <ProblemNotice message={actions.message} above={selecting ? barHeight : undefined} />
           </>
         }

@@ -6,8 +6,9 @@ import { offerUndo } from "@/components/library/folder-undo";
 import { Alert } from "@/components/ui/alert";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 
-function bodyOf(size: { files: number; bytes: number } | null): string {
+function bodyOf(size: { files: number; bytes: number } | null, driveOnly: boolean): string {
   const what = size ? `All ${formatCount(size.files)} ${size.files === 1 ? "file" : "files"} (${formatBytes(size.bytes)})` : "Everything in the folder";
+  if (driveOnly) return "It is only on Google Drive. Its files move to the trash there, which Google empties after 30 days.";
   return `${what} and the download history in it move to the Recycle Bin. If you download this account again, it starts from the beginning.`;
 }
 
@@ -15,11 +16,14 @@ function bodyOf(size: { files: number; bytes: number } | null): string {
 export function DeleteFolderDialog({
   folder,
   size,
+  driveOnly = false,
   onClose,
   onDeleted,
 }: {
   folder: string | null;
   size: { files: number; bytes: number } | null;
+  /** Nothing of it is on this PC. */
+  driveOnly?: boolean;
   onClose: () => void;
   onDeleted?: () => void;
 }) {
@@ -45,7 +49,7 @@ export function DeleteFolderDialog({
       const result = await deleteAccount(folder);
       if (!result.ok) return setError(result.error);
       const { onDrive } = result.data;
-      const kept = onDrive > 0 ? `. ${formatCount(onDrive)} ${onDrive === 1 ? "file stays" : "files stay"} on Google Drive` : "";
+      const kept = onDrive > 0 && !driveOnly ? `. ${onDrive === 1 ? "Its copy" : `Its ${formatCount(onDrive)} copies`} on Google Drive ${onDrive === 1 ? "goes" : "go"} too, unless a phone has the files` : "";
       offerUndo(`Deleted ${folder}${kept}`, async () => {
         const back = await restoreAccount(folder).catch(() => null);
         if (back?.ok) return `Brought back ${folder}`;
@@ -62,7 +66,7 @@ export function DeleteFolderDialog({
 
   return (
     <Alert open={folder !== null} title={`Delete ${asked.folder ?? ""}?`} confirmLabel="Delete folder" busy={busy} onCancel={close} onConfirm={() => void confirm()}>
-      {bodyOf(folder === null ? asked.size : size)}
+      {bodyOf(folder === null ? asked.size : size, driveOnly)}
       {error ? (
         <span role="alert" className="mt-2 block text-danger">
           {error}

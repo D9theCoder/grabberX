@@ -10,9 +10,9 @@ import { titleCase, placeMenu } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import type { MaterialScheme } from "../core/material-color";
 import type { Rect } from "../core/look";
-import { lastAnchor } from "./anchor";
+import { isSameAnchor, lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
-import { Glass, MorphGlass } from "./glass";
+import { MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
@@ -53,6 +53,19 @@ function usePresence(open: boolean, children: ReactNode) {
   return { present, shown: shown.current, gone: () => setPresent(wanted.current) };
 }
 
+/**
+ * Counts the controls a menu has grown out of. One that is opened from another control while it still goes back to the
+ * first is a new menu: kept, it would go on hanging from the first with the rows of the second.
+ */
+function useOpening(open: boolean): number {
+  const [opening, setOpening] = useState({ open, anchor: lastAnchor(), count: 0 });
+  if (open !== opening.open) {
+    const anchor = open ? lastAnchor() : opening.anchor;
+    setOpening({ open, anchor, count: opening.count + (isSameAnchor(anchor, opening.anchor) ? 0 : 1) });
+  }
+  return opening.count;
+}
+
 interface SheetProps {
   open: boolean;
   onClose: () => void;
@@ -65,8 +78,6 @@ interface SheetProps {
   inline?: boolean;
   /** A solid dark panel in both looks, as the PC's viewer shows its details. */
   onStage?: boolean;
-  /** Liquid Glass floats the same panel, but painted rather than seen through. */
-  solid?: boolean;
   /** Something in it is under way: a tap beside it, Back and a drag leave it where it is. */
   held?: boolean;
 }
@@ -86,7 +97,7 @@ export function Sheet({ open, children, ...props }: SheetProps) {
   return props.inline ? panel : <Portal>{panel}</Portal>;
 }
 
-function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, onStage, solid, held = false, children }: SheetProps & { onGone: () => void }) {
+function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, onStage, held = false, children }: SheetProps & { onGone: () => void }) {
   const colors = useColors();
   const safe = useSafeAreaInsets();
   const insets = inline ? { ...safe, bottom: 0 } : safe;
@@ -187,18 +198,11 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, o
             <View style={[sheetStyles.panel, sheetStyles.stage]}>
               <OnStage value>{content}</OnStage>
             </View>
-          ) : glass && solid ? (
-            // Nothing is clipped to the corners: Android clips without smoothing their edges.
-            <View style={[sheetStyles.floating, sheetStyles.painted, { backgroundColor: colors.paper, marginBottom: FLOAT_GAP + insets.bottom }]}>
+          ) : glass ? (
+            // Solid, as the page showed through the words. Nothing is clipped to the corners: Android clips without smoothing their edges.
+            <View style={[sheetStyles.floating, sheetStyles.painted, { backgroundColor: colors.paper, outlineColor: colors.line, marginBottom: FLOAT_GAP + insets.bottom }]}>
               {content}
             </View>
-          ) : glass ? (
-            <Glass panel radius={SHEET_RADIUS} style={[sheetStyles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
-              {/* Clips what scrolls, not the glass's shadow. */}
-              <View style={sheetStyles.clipped}>
-                {content}
-              </View>
-            </Glass>
           ) : (
             <View style={[sheetStyles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
           )}
@@ -560,8 +564,8 @@ const sheetStyles = StyleSheet.create({
   },
   stage: { backgroundColor: STAGE, borderColor: STAGE_LINE },
   floating: { flexShrink: 1, marginHorizontal: FLOAT_GAP },
-  painted: { borderRadius: SHEET_RADIUS, boxShadow: "0 10px 30px rgba(0,0,0,0.18)" },
-  clipped: { flexShrink: 1, borderRadius: SHEET_RADIUS, overflow: "hidden" },
+  // The line is what parts it from a dark page, where the shadow can't be seen.
+  painted: { borderRadius: SHEET_RADIUS, boxShadow: "0 10px 30px rgba(0,0,0,0.18)", outlineWidth: 1, outlineStyle: "solid" },
   handle: { paddingVertical: 10, alignItems: "center" },
   grabber: { width: 36, height: 5, borderRadius: 3 },
   scroll: { flexGrow: 0 },
@@ -615,10 +619,11 @@ interface PopoverProps {
 /** A glass panel the control that opened it turns into, and back. */
 export function Popover({ open, children, onClose, onStage }: PopoverProps) {
   const { present, shown, gone } = usePresence(open, children);
+  const opening = useOpening(open);
   if (!present) return null;
   return (
     <Portal>
-      <Bubble open={open} onClose={onClose} onStage={onStage} onGone={gone}>
+      <Bubble key={opening} open={open} onClose={onClose} onStage={onStage} onGone={gone}>
         {shown}
       </Bubble>
     </Portal>
@@ -1061,6 +1066,7 @@ const DIALOG_OUT = { duration: 150, easing: Easing.bezier(0.23, 1, 0.32, 1), red
 const DIALOG_WIDTH = 320;
 
 function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClose: () => void; onGone: () => void; children: ReactNode }) {
+  const colors = useColors();
   const { material } = useLook();
   const m = useOverlayScheme();
   const scale = useSharedValue(0.92);
@@ -1114,9 +1120,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
       <Animated.View accessibilityViewIsModal style={[dialogStyles.pane, pane]}>
-        <Glass panel radius={SHEET_RADIUS}>
-          <View style={dialogStyles.inside}>{children}</View>
-        </Glass>
+        <View style={[sheetStyles.painted, dialogStyles.inside, { backgroundColor: colors.surface, outlineColor: colors.line }]}>{children}</View>
       </Animated.View>
     </View>
   );
@@ -1143,10 +1147,11 @@ const MATERIAL_MENU_SHADOW = "0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,
  */
 function MaterialMenu({ open, onClose, onStage, children }: PopoverProps) {
   const { present, shown, gone } = usePresence(open, children);
+  const opening = useOpening(open);
   if (!present) return null;
   return (
     <Portal>
-      <MaterialPopup open={open} onClose={onClose} onStage={onStage} onGone={gone}>
+      <MaterialPopup key={opening} open={open} onClose={onClose} onStage={onStage} onGone={gone}>
         {shown}
       </MaterialPopup>
     </Portal>

@@ -10,6 +10,7 @@ import type { SiteId } from "@grabberx/shared/lib/spec";
 import { ACCOUNT_ID } from "@grabberx/shared/lib/account-id";
 import { modernSource } from "@grabberx/shared/lib/tiktok";
 import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
+import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import { isSameTake, MEDIA } from "@grabberx/shared/lib/update-take";
 import type { SavedTake } from "@grabberx/shared/lib/update-take";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
@@ -107,7 +108,8 @@ function parseTake(value: unknown): SavedTake | undefined {
   const { content: said, at } = value as { content: unknown[]; at: number };
   const content = CONTENT.filter((kind) => said.includes(kind));
   const media = MEDIA.find((kind) => kind === value.media);
-  return content.length > 0 && media ? { content, media, at } : undefined;
+  const limit = updateLimitSchema.safeParse(value.limit);
+  return content.length > 0 && media ? { content, media, at, ...(limit.success ? { limit: limit.data } : {}) } : undefined;
 }
 
 function parseGap(value: unknown): HistoryGap | undefined {

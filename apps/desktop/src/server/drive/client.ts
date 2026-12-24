@@ -159,7 +159,7 @@ export async function createDriveFolder(
   return (await driveJson<{ id: string }>(listUrl({ fields: "id" }), jsonRequest("POST", folder, signal))).id;
 }
 
-/** Metadata only: nothing here can delete or rewrite a file's content. */
+/** Metadata only: nothing here can rewrite a file's content, or delete it for good. */
 async function patchDriveFile(fileId: string, patch: object, signal?: AbortSignal): Promise<void> {
   await driveJson(fileUrl(fileId, "fields=id,name"), jsonRequest("PATCH", patch, signal));
 }
@@ -172,6 +172,15 @@ export function renameDriveFolder(folderId: string, newName: string, signal?: Ab
 /** Sets custom properties; Drive removes the ones given as null. */
 export function setDriveProperties(fileId: string, appProperties: Record<string, string | null>, signal?: AbortSignal): Promise<void> {
   return patchDriveFile(fileId, { appProperties }, signal);
+}
+
+/** Moves a file to Drive's trash, where Google keeps it for 30 days. One that is gone already counts as done. */
+export async function trashDriveFile(fileId: string, signal?: AbortSignal): Promise<void> {
+  try {
+    await patchDriveFile(fileId, { trashed: true }, signal);
+  } catch (error) {
+    if (!(error instanceof DriveApiError && error.status === 404)) throw error;
+  }
 }
 
 /** Verifies a remembered folder ID still exists and is not trashed. */

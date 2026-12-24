@@ -67,7 +67,8 @@ function Picker({ accounts, selected, note, onSave, onClose, albums }: PickerPro
       <ul
         data-check-list
         aria-label="Accounts"
-        className="m-0 -mx-3 grid max-h-[min(56dvh,30rem)] list-none auto-rows-max grid-cols-3 gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-1 pb-2"
+        // Without `relative` the checkboxes' hidden inputs would escape this list and make the dialog around it scroll too.
+        className="relative m-0 -mx-3 grid min-h-0 max-h-[30rem] list-none auto-rows-max grid-cols-3 gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-1 pb-2"
       >
         {accounts.map((account) => {
           const on = chosen.has(account.toLowerCase());
@@ -143,7 +144,7 @@ export function DriveAccountPicker({ open, ...props }: PickerProps & { open: boo
   }, [open]);
 
   return (
-    <LookDialog wide open={open} title="Accounts to sync" onClose={props.onClose}>
+    <LookDialog wide listScrolls open={open} title="Accounts to sync" onClose={props.onClose}>
       <Picker key={opened} {...props} albums={albums} />
     </LookDialog>
   );

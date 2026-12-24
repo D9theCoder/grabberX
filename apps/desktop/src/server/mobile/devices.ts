@@ -220,6 +220,7 @@ export function authorizeSession(token: string | null, ip?: string, secure = fal
 
 export const canDeviceDownload = (token: string | null): boolean => deviceOf(token)?.canDownload === true;
 export const canDeviceFavorite = (token: string | null): boolean => deviceOf(token)?.canFavorite === true;
+export const deviceIdOf = (token: string | null): string | null => deviceOf(token)?.id ?? null;
 /** Every permission of the phone holding `token`; all false for an unknown or missing session. */
 export const deviceAccess = (token: string | null): DeviceAccess => accessOf(deviceOf(token));
 

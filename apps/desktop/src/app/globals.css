@@ -285,6 +285,19 @@ body {
   background: var(--color-line-strong) padding-box;
 }
 
+/* The part of a glass dialog that scrolls: the same thumb, clear of the pane's rounder corners. */
+[data-pane-scroll]::-webkit-scrollbar {
+  width: 14px;
+}
+[data-pane-scroll]::-webkit-scrollbar-track {
+  margin-block: 24px;
+}
+[data-pane-scroll]::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: var(--color-line-strong) padding-box;
+}
+
 /* In the base layer so `outline-none` works on a field whose box draws the ring. */
 @layer base {
   /* Number fields are typed into; the browser's spin arrows only crowd a box sized to its value. */

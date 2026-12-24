@@ -14,7 +14,7 @@ import { accountView, albumStories, fileOfTile } from "../../../../core/library"
 import type { GridRow } from "../../../../core/library";
 import { counted } from "../../../../core/look";
 import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
-import { GridTools } from "../../../../gallery/grid-tools";
+import { GridTools, useGridFilter } from "../../../../gallery/grid-tools";
 import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
@@ -77,7 +77,16 @@ export default function OfflineAccountScreen() {
   const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top, true);
-  const { follow } = month;
+  const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
+  const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
+  const tools = { stories: stories.offered ? { view: stories.view, onView: setStoryView } : undefined, filters: GALLERY_FILTERS, filter: filter, onFilter: setFilter, sort: sort, onSort: setSort };
+  const floatingFilter = useGridFilter<GalleryFilter>(grid, top, tools, selecting);
+  const { follow: followMonth } = month;
+  const { follow: followFilter } = floatingFilter;
+  const follow = useCallback(() => {
+    followMonth();
+    followFilter();
+  }, [followMonth, followFilter]);
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       tabScrolled(event, gridScrolled(event));
@@ -86,8 +95,6 @@ export default function OfflineAccountScreen() {
     [gridScrolled, tabScrolled, follow],
   );
 
-  const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
-  const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const navigation = useNavigation<StackNavigation>();
   useAlbumFlight(name, view, grid, navigation, top, prefs.albumTransition === "flight", "offline");
@@ -165,7 +172,7 @@ export default function OfflineAccountScreen() {
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
       {totalFiles > 0 ? (
-        <GridTools<GalleryFilter> stories={stories.offered ? { view: stories.view, onView: setStoryView } : undefined} filters={GALLERY_FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+        <GridTools<GalleryFilter> {...tools} />
       ) : null}
     </View>
   );
@@ -236,6 +243,7 @@ export default function OfflineAccountScreen() {
                 />
               </SelectionBar>
             ) : null}
+            {floatingFilter.button}
             <ProblemNotice message={actions.message} above={selecting ? barHeight : undefined} />
           </>
         }

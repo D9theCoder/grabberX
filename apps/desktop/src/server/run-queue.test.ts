@@ -145,6 +145,11 @@ function makeQueue(start: StartProcess, deps: Deps = {}, extra: Partial<Settings
 
 const statusIs = (queue: RunQueue, run: Run, status: RunStatus) => until(() => queue.get(run.id)?.status === status, 10_000);
 const stored = async (run: Run) => store.getRun(run.id);
+/** A run is over in memory a moment before its record is. */
+const storedAs = async (run: Run, status: RunStatus) => {
+  await until(async () => (await stored(run))?.status === status, 10_000);
+  return stored(run);
+};
 const log = async (run: Run) => (await store.readLogTail(run.id)).text;
 
 /** Holds the first `count` record writes that match; `started` resolves once they are all being written. */
@@ -721,7 +726,7 @@ describe("RunQueue", () => {
     const run = await queue.enqueue(spec("old", { site: "instagram", accountId: "42", content: ["stories", "posts"] }));
     await statusIs(queue, run, "done");
     expect(seen).toEqual([["stories", "old"], ["stories", "id:42"], ["all", "id:42"]]);
-    expect(await stored(run)).toMatchObject({ spec: { account: "newname", accountId: "42", folder: "old" }, counts: { saved: 2, failed: 0 } });
+    expect(await storedAs(run, "done")).toMatchObject({ spec: { account: "newname", accountId: "42", folder: "old" }, counts: { saved: 2, failed: 0 } });
     expect((await stored(run))?.storyError).toBeUndefined();
     expect(paused).toEqual([]);
   });
@@ -732,7 +737,7 @@ describe("RunQueue", () => {
     const queue = makeQueue(instant({ exitCode: 4 }, [TAKEN]), deps);
     const run = await queue.enqueue(spec("old", { site: "tiktok", accountId: "42" }));
     await statusIs(queue, run, "failed");
-    expect(await stored(run)).toMatchObject({ spec: { account: "old", accountId: "42" }, errorKind: "otherAccount", accountProblem: "reused" });
+    expect(await storedAs(run, "failed")).toMatchObject({ spec: { account: "old", accountId: "42" }, errorKind: "otherAccount", accountProblem: "reused" });
     expect(paused).toEqual([]);
 
     const seen: string[][] = [];
@@ -747,6 +752,6 @@ describe("RunQueue", () => {
     const queue = makeQueue(instant({ exitCode: 0 }, [said("[grabberX][info] Account 9 is @friend"), said("[grabberX][info] Account 42 is @Alice")]));
     const run = await queue.enqueue(spec("alice"));
     await statusIs(queue, run, "done");
-    expect((await stored(run))?.spec).toMatchObject({ account: "alice", accountId: "42" });
+    expect((await storedAs(run, "done"))?.spec).toMatchObject({ account: "alice", accountId: "42" });
   });
 });

@@ -10,7 +10,7 @@ export const THEMES = ["light", "dark"];
  */
 export const SCREENS = {
   library: ["library", "library-menu", "library-list", "library-selected", "set-account"],
-  album: ["album", "album-scrolled", "album-menu", "album-select", "album-stories", "update-limits"],
+  album: ["album", "album-scrolled", "album-filter", "album-menu", "album-select", "album-stories", "album-stories-menu", "update-limits"],
   photo: ["photo", "photo-menu"],
   video: ["video", "video-speed", "video-fullscreen"],
   favorites: ["favorites", "favorites-scrolled"],

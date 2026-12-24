@@ -61,6 +61,9 @@ interface Prefs {
   columns: LibraryColumns;
 }
 
+/** Kept while the app is open, so coming back from an album finds the same search. */
+let lastQuery = "";
+
 const DEFAULT_PREFS: Prefs = { sort: "opened", view: "covers", columns: "auto" };
 
 function readPrefs(): Prefs {
@@ -130,7 +133,11 @@ export function LibraryView({
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQueryNow] = useState(lastQuery);
+  const setQuery = (next: string) => {
+    lastQuery = next;
+    setQueryNow(next);
+  };
   const [dismissedMixed, setDismissedMixed] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -194,7 +201,6 @@ export function LibraryView({
   const chosen = rows.filter((row) => selected.has(row.entry.folder)).map((row) => row.entry);
   const chosenFolders = chosen.map((entry) => entry.folder);
   const updatable = chosen.filter((entry) => !entry.remote && !entry.ownFiles && !entry.needsAccount).map((entry) => entry.folder);
-  const local = chosen.filter((entry) => !entry.remote).map((entry) => entry.folder);
   const showBar = view === "covers" ? selecting : chosen.length > 0;
 
   function endSelection() {
@@ -379,13 +385,13 @@ export function LibraryView({
           allPaused={chosenFolders.every(actions.isPaused)}
           busy={busy !== null}
           canUpdate={updatable.length > 0}
-          canDelete={local.length > 0}
+          canDelete={chosen.length > 0}
           onSelectAll={() => setSelected(new Set([...selected, ...shown.map((row) => row.entry.folder)]))}
           onClear={() => setSelected(new Set())}
           onUpdate={() => actions.updateMany(updatable, "selected", endSelection)}
           onLimits={() => actions.limit(updatable)}
           onPause={() => actions.pauseMany(chosenFolders, !chosenFolders.every(actions.isPaused))}
-          onDelete={() => setDeletingMany(local)}
+          onDelete={() => setDeletingMany(chosenFolders)}
           onDone={endSelection}
         />
       ) : null}
@@ -431,6 +437,7 @@ export function LibraryView({
       />
       <DeleteFolderDialog
         folder={actions.deleting}
+        driveOnly={rows.some((row) => row.entry.folder === actions.deleting && row.entry.remote === true)}
         size={actions.deleting === null ? null : sizeOf(cards[actions.deleting])}
         onClose={() => actions.askDelete(null)}
       />

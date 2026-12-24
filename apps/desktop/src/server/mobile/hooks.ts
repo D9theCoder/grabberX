@@ -41,6 +41,8 @@ import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
 import { clearHistory, deleteFromHistory, getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint, listAccounts } from "@/server/library";
+import { isDriveEnabled } from "@/server/drive/settings";
+import { askPhone, removeFromDriveSoon } from "@/server/drive/removals";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { accountTakes, changeTakes, renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { etagOf, MediaPathError, parseRange, resolveMediaPath, statMediaFile } from "@/server/media";
@@ -51,6 +53,7 @@ import {
   canDeviceFavorite,
   createDevice,
   deviceAccess,
+  deviceIdOf,
   DeviceLimitError,
   driveKeyMatch,
   revokeSession,
@@ -366,6 +369,13 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
     case "drive.clearCache":
       await clearDriveCache();
       return ok();
+    case "drive.removals": {
+      const phone = deviceIdOf(token);
+      if (phone === null || !(await isDriveEnabled())) return ok({ removals: { stamp: "", ids: [] } });
+      const removals = await askPhone(phone, action.stamp, action.held);
+      if (removals.ids.length === 0 && action.stamp !== undefined) removeFromDriveSoon(5_000);
+      return ok({ removals });
+    }
     case "smooth.stop":
       cancelJob(action.id);
       return ok();

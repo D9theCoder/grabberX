@@ -4,7 +4,8 @@ import { basename, dirname, join } from "node:path";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { folderKey } from "@/lib/update-spec";
-import { hideDriveAccount, listDriveAccountFiles, unhideDriveFiles } from "@/server/drive/catalog";
+import { listDriveAccountFiles, removeDriveAccount, unhideDriveFiles } from "@/server/drive/catalog";
+import { removeFromDriveSoon } from "@/server/drive/removals";
 import { isDriveEnabled, setDriveAccountSelected } from "@/server/drive/settings";
 import { returnAccountState, takeAccountState } from "@/server/gallery-state";
 import type { TakenAccount } from "@/server/gallery-state";
@@ -28,7 +29,8 @@ import { forgetInCheckHistory } from "@/server/update-priority";
 /** What went with the folder, kept for Undo. */
 interface Removed {
   folder: string;
-  dir: string;
+  /** Null for an account that was only on Google Drive. */
+  dir: string | null;
   at: number;
   paused: boolean;
   marks: TakenAccount;
@@ -105,21 +107,25 @@ async function remove(account: string, onlyWhenEmpty: boolean, always = false): 
     if (runQueue.findActive(folder)) return { ok: false, error: `A download for ${folder} is queued or running. Stop it first.` };
     const settings = await getSettings();
     const dir = await removableDir(settings.mediaRoot, folder);
-    if (!dir) return missing;
     const drive = await isDriveEnabled();
+    // Its files are only on Google Drive: there is no folder to move, just the copies there.
+    const driveOnly = !dir && drive && !onlyWhenEmpty && !(await lstat(resolveAccountDir(settings.mediaRoot, folder)).catch(() => null)) && (await listDriveAccountFiles(folder)).length > 0;
+    if (!dir && !driveOnly) return missing;
     if (onlyWhenEmpty) {
       if (!always && !settings.removeEmptyAccounts) return { ok: false, error: "That is turned off." };
-      if (!(await holdsOnlyRecords(dir)) || (drive && (await listDriveAccountFiles(folder)).length > 0)) return { ok: false, error: `${folder} isn't empty.` };
+      if (!dir || !(await holdsOnlyRecords(dir)) || (drive && (await listDriveAccountFiles(folder)).length > 0)) return { ok: false, error: `${folder} isn't empty.` };
     }
-    const sent = await sendFolderToRecycleBin(dir);
-    if (!sent.ok) return { ok: false, error: REFUSALS[sent.reason](folder) };
+    if (dir) {
+      const sent = await sendFolderToRecycleBin(dir);
+      if (!sent.ok) return { ok: false, error: REFUSALS[sent.reason](folder) };
+    }
 
     // The folder has gone, so each of these is best effort.
     const key = folderKey(folder);
     const paused = settings.pausedAccounts.some((name) => folderKey(name) === key);
     const kept: Removed = { folder, dir, at: Date.now(), paused, marks: { albums: [] }, hiddenOnDrive: [], syncedToDrive: false };
     removed().set(key, kept);
-    await forgetAccountDir(folder, dir);
+    if (dir) await forgetAccountDir(folder, dir);
     if (paused) {
       await updatePausedAccounts((current) => current.filter((name) => folderKey(name) !== key)).catch(warn("update paused accounts"));
     }
@@ -127,9 +133,10 @@ async function remove(account: string, onlyWhenEmpty: boolean, always = false): 
     await forgetInCheckHistory(folder);
     dropCheckResult(folder);
     if (drive) {
-      // What is on Google Drive stays there. It only stops being listed here, as with a deleted file.
-      await hideDriveAccount(folder).then((paths) => void (kept.hiddenOnDrive = paths), warn("update the Google Drive catalog"));
+      // It stops being listed here now, and goes from Google Drive once no phone has the files either.
+      await removeDriveAccount(folder).then((paths) => void (kept.hiddenOnDrive = paths), warn("update the Google Drive catalog"));
       await setDriveAccountSelected(folder, false).then((changed) => void (kept.syncedToDrive = changed), warn("update Google Drive settings"));
+      removeFromDriveSoon();
     }
     return { ok: true, data: { folder, onDrive: kept.hiddenOnDrive.length } };
   } catch (error) {
@@ -164,11 +171,11 @@ export async function restoreAccountFolder(account: string): Promise<ActionResul
   const release = claimFolders(folder);
   if (!release) return { ok: false, error: `${folder} is busy. Try again in a moment.` };
   try {
-    if (!(await restoreFolderFromRecycleBin(dir))) {
+    if (dir && !(await restoreFolderFromRecycleBin(dir))) {
       return { ok: false, error: `${folder} couldn't be brought back. Restore it from the Recycle Bin.` };
     }
     removed().delete(folderKey(folder));
-    await forgetAccountDir(folder, dir);
+    if (dir) await forgetAccountDir(folder, dir);
     if (kept.paused) {
       await updatePausedAccounts((current) => [...current, folder]).catch(warn("update paused accounts"));
     }

@@ -49,7 +49,7 @@ export function useSplitFolder(pc: ReturnType<typeof useAct>, onSplit: () => voi
       else setAsked({ folder, open: true });
     },
     sheet: (
-      <Sheet solid open={asked?.open ?? false} onClose={close}>
+      <Sheet open={asked?.open ?? false} onClose={close}>
         {asked ? <Contents key={asked.folder} folder={asked.folder} onClose={close} onSplit={(targets) => void split(asked.folder, targets)} /> : null}
       </Sheet>
     ),

@@ -6,8 +6,9 @@ import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
 import { newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import type { AccountHint, AccountStats, DetectedLayout, Layout, LibraryEntry, SiteId } from "@grabberx/shared/lib/spec";
 import { resolveLayout } from "@/lib/update-spec";
-import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
+import { listDriveAccountFiles, listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
 import { getDriveEngine } from "@/server/drive/engine";
+import { removeFromDriveSoon } from "@/server/drive/removals";
 import { isDriveEnabled, renameDriveAccountSetting } from "@/server/drive/settings";
 import { resolveDownloadFolder } from "@/server/folder-site";
 import { retryTransient } from "@/server/fs-retry";
@@ -228,7 +229,18 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
   for (const folder of [source, target]) {
     if (runQueue.findActive(folder)) throw new Error(`An update for ${folder} is queued or running. Wait for it to finish, then move again.`);
   }
-  if (!(await isDirectory(sourceDir))) throw new Error(`"${source}" isn't a folder in the library anymore. Refresh and try again.`);
+  if (!(await isDirectory(sourceDir))) {
+    const onDrive = async (folder: string) => (await isDriveEnabled()) && (await listDriveAccountFiles(folder, { includeHidden: true })).length > 0;
+    if (!(await onDrive(source))) throw new Error(`"${source}" isn't a folder in the library anymore. Refresh and try again.`);
+    if (source.toLowerCase() !== target.toLowerCase() && ((await isDirectory(targetDir)) || (await onDrive(target)))) {
+      throw new Error(`"${target}" already exists. Choose a different folder name.`);
+    }
+    // Only on Google Drive: its folder there takes the new name in the next sync.
+    await moveAccountRecords(source, target, settings.pausedAccounts);
+    forgetAccountList();
+    removeFromDriveSoon(1_000);
+    return;
+  }
   // A case-only rename would trip the existence check on Windows, where asking for the target
   // finds the source. The file system treats it as a rename regardless.
   if (source.toLowerCase() !== target.toLowerCase() && (await isDirectory(targetDir))) {

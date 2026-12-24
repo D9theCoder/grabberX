@@ -9,11 +9,12 @@ import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 
 /** What happens to deleted files; the archive keeps them either way. */
-export function deleteBody(count: number, recycle: boolean): string {
+export function deleteBody(count: number, recycle: boolean, onDrive = 0): string {
   const one = count === 1;
+  if (onDrive === count) return `${one ? "It is" : "They are"} only on Google Drive. ${one ? "It moves" : "They move"} to the trash there, which Google empties after 30 days.`;
   const them = one ? "it" : "them";
   const fate = recycle ? (one ? "It moves to the Recycle Bin." : "They move to the Recycle Bin.") : one ? "It is deleted for good." : "They are deleted for good.";
-  return `${fate} grabberX still remembers ${them} in the archive, so a later update will not download ${them} again.`;
+  return `${fate} grabberX still remembers ${them} in the archive, so a later update will not download ${them} again.${onDrive > 0 ? ` ${onDrive} of them ${onDrive === 1 ? "is" : "are"} only on Google Drive and ${onDrive === 1 ? "goes" : "go"} to the trash there.` : ""}`;
 }
 
 const TONES = {

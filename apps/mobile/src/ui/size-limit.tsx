@@ -33,7 +33,7 @@ export interface SizeLimit {
 /** Shows `limit` while it is set. Nothing is saved until the last button. */
 export function SizeSheet({ limit, onClose }: { limit: SizeLimit | null; onClose: () => void }) {
   return (
-    <Sheet solid open={limit !== null} onClose={onClose}>
+    <Sheet open={limit !== null} onClose={onClose}>
       {limit ? <SizeForm {...limit} onClose={onClose} /> : null}
     </Sheet>
   );

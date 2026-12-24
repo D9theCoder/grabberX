@@ -138,8 +138,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
   one (`dom-snapshot.ts`, ADR-33). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
-  The video player's buttons draw no glass on purpose; its sliders keep the glass thumb. Dialogs are plain on purpose: build them on
-  `PlainDialog` (`components/ui/glass.tsx`), never the kit's `GlassDialogContent`.
+  The video player's buttons draw no glass on purpose; its sliders keep the glass thumb. Build a dialog on
+  `PaneDialog` (`components/ui/glass.tsx`), the kit's pane on solid ground with a part inside that scrolls, never on `GlassDialogContent` itself.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
   style, in `apps/desktop/src/components/shadcn`, used through `apps/desktop/src/components/ui/shadcn.tsx`. Its colours
   are in `apps/desktop/src/app/shadcn.css`. Use a component as it is: `className` is for layout only, colours come from
@@ -247,7 +247,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   by default (`drive.json`, `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live in
   `GATHER_HOME/drive-auth.json` and leave the PC only as the next bullet but one says, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
   `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
-  journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
+  journals, `.part`, and dotfiles), never delete local files, and pause during active `gallery-dl` runs.
+  A copy leaves Drive only through `server/drive/removals.ts`, to Drive's trash: deleted in grabberX, gone from the PC, and every paired phone that
+  downloads said it has none (`drive.removals`). A file that is merely missing here is never a reason.
   Uploads run side by side (`uploadConcurrency`, at most two large files); anything new in `uploadAccount` must
   survive several files at once, and whatever ends a pass must go through its `uploads` controller.
   `paused` in the settings is the user's; the engine's state `paused` means a download holds the uploads. The words and figures of

@@ -715,7 +715,7 @@ export function Lightbox({
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       go(1, event.repeat);
-    } else if (event.key === "Delete" && file && !file.remote) {
+    } else if (event.key === "Delete" && file) {
       event.preventDefault();
       setSlideshow(false);
       setConfirming(true);
@@ -928,11 +928,11 @@ export function Lightbox({
                     <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
                       <CopyIcon />
                     </ToolbarButton>
-                    <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-                      <TrashIcon />
-                    </ToolbarButton>
                   </>
                 )}
+                <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+                  <TrashIcon />
+                </ToolbarButton>
                 <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
                   <ExpandIcon />
                 </ToolbarButton>
@@ -970,12 +970,8 @@ export function Lightbox({
             menu.open(event, file.name, [
               ...(menuEntries?.(current) ?? []),
               ...smoothedItem,
-              ...(file.remote
-                ? []
-                : [
-                    "separator" as const,
-                    { label: "Delete", icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirming(true) },
-                  ]),
+              "separator" as const,
+              { label: "Delete", icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirming(true) },
             ]);
           }}
           style={{ touchAction: "none" }}
@@ -1198,7 +1194,7 @@ export function Lightbox({
         <ConfirmDelete
           open={confirming}
           title={`Delete ${file.name}?`}
-          body={deleteBody(1, recycle)}
+          body={deleteBody(1, recycle, file.remote ? 1 : 0)}
           busy={busy}
           tone="viewer"
           onCancel={() => setConfirming(false)}

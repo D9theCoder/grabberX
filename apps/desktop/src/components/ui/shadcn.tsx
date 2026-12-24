@@ -177,7 +177,7 @@ export function ShadcnAlert({ open, onCancel, title, children, confirmLabel, onC
 }
 
 /** A dialog whose content brings its own buttons, or, with `done`, one to leave it. */
-export function ShadcnDialog({ open, title, wide, onClose, done = false, children }: { open: boolean; title: ReactNode; wide?: boolean; onClose: () => void; done?: boolean; children: ReactNode }) {
+export function ShadcnDialog({ open, title, wide, listScrolls = false, onClose, done = false, children }: { open: boolean; title: ReactNode; wide?: boolean; listScrolls?: boolean; onClose: () => void; done?: boolean; children: ReactNode }) {
   return (
     <Dialog
       open={open}
@@ -185,7 +185,7 @@ export function ShadcnDialog({ open, title, wide, onClose, done = false, childre
         if (!next) onClose();
       }}
     >
-      <DialogContent className={wide ? "sm:max-w-lg" : undefined}>
+      <DialogContent className={cn(wide && "sm:max-w-lg", listScrolls && "flex max-h-[calc(100dvh-2rem)] flex-col")}>
         <DialogHeader>
           <DialogTitle className="pr-8 break-words">{title}</DialogTitle>
         </DialogHeader>

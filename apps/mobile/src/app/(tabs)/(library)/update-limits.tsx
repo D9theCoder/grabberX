@@ -1,6 +1,6 @@
 /**
- * Update with limits, for one account or the chosen ones (`name`, with commas between them): what their updates get, from
- * now on or this once, and how far back this one goes. "Ask me after the first file" then asks to stop there or keep going.
+ * Update settings, for one account or the chosen ones (`name`, with commas between them): what their updates get and how far
+ * back they go, saved for later updates, used for one update now, or both. "Ask me after the first file" then asks to stop there or keep going.
  * The PC builds the update as usual and changes it; away from the PC this phone does the same with its own update.
  */
 import { router, useLocalSearchParams } from "expo-router";
@@ -9,9 +9,9 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { Media } from "@grabberx/shared/lib/spec";
 import { CONTENT_LABELS, contentChoices } from "@grabberx/shared/lib/stories";
-import { describeUpdateLimit, NEWEST_FILE_CHOICES, updateLimitSchema } from "@grabberx/shared/lib/update-limits";
+import { NEWEST_FILE_CHOICES, updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
-import { contentOffered, isSameTake, MEDIA, MEDIA_LABELS, NOTHING_TAKEN, patchedTake, sharedTake, TAKE_HINTS } from "@grabberx/shared/lib/update-take";
+import { contentOffered, isSameLimit, isSameTake, MEDIA, MEDIA_LABELS, NOTHING_TAKEN, patchedTake, sharedTake, TAKE_HINTS } from "@grabberx/shared/lib/update-take";
 import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { act, ApiError, fetchTakes } from "../../../core/api";
 import { updatedAllMessage, updatedHereMessage, whyNot } from "../../../core/runs";
@@ -29,8 +29,8 @@ import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
-/** "all" is no limit: everything new, for who came to change what updates get. */
-type Kind = UpdateLimit["kind"] | "all";
+/** "all" is no limit: everything new. "now" leaves accounts with different limits as they are. */
+type Kind = UpdateLimit["kind"] | "all" | "now";
 type Count = `${(typeof NEWEST_FILE_CHOICES)[number]}` | "other";
 
 interface Draft {
@@ -54,8 +54,18 @@ const COUNTS: ReadonlyArray<{ value: Count; label: string }> = [
   { value: "other", label: "Other" },
 ];
 
-/** The last limits used, so the screen opens on them next time. */
-let last: Draft = { kind: "all", count: "10", other: "", from: "", to: "", ask: true };
+const START: Draft = { kind: "all", count: "10", other: "", from: "", to: "", ask: true };
+
+/** Opens on the limit the updates have now. */
+function draftOf(limit: UpdateLimit | null | undefined): Draft {
+  if (limit === undefined) return { ...START, kind: "now" };
+  if (limit === null) return START;
+  if (limit.kind === "newest") {
+    const listed = COUNTS.find(({ value }) => value === String(limit.files));
+    return { ...START, kind: "newest", count: listed?.value ?? "other", other: listed ? "" : String(limit.files) };
+  }
+  return { ...START, kind: limit.kind, from: limit.from ?? "", to: limit.kind === "between" ? (limit.to ?? "") : "" };
+}
 
 function toLimit(draft: Draft): unknown {
   if (draft.kind === "newest") return { kind: "newest", files: Number(draft.count === "other" ? draft.other : draft.count) };
@@ -66,7 +76,7 @@ function toLimit(draft: Draft): unknown {
 }
 
 /** Asking after the first file means nothing when only one file is asked for. */
-const canAsk = (draft: Draft) => draft.kind !== "all" && !(draft.kind === "newest" && (draft.count === "1" || (draft.count === "other" && draft.other.trim() === "1")));
+const canAsk = (draft: Draft) => draft.kind !== "all" && draft.kind !== "now" && !(draft.kind === "newest" && (draft.count === "1" || (draft.count === "other" && draft.other.trim() === "1")));
 
 const MEDIA_OPTIONS = MEDIA.map((value) => ({ value, label: MEDIA_LABELS[value] }));
 
@@ -119,10 +129,8 @@ export default function UpdateLimitsScreen() {
   const onScroll = useTabScroll();
   const pc = useAct();
   const { access } = useLibrary();
-  const [draft, setDraft] = useState<Draft>(last);
+  const [edited, setDraft] = useState<Draft | null>(null);
   const [take, setTake] = useState<TakePatch>({});
-  const [once, setOnce] = useState(false);
-  const patch = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
   const here = pc.away && phoneDownloadsAvailable;
   const blocked = here ? null : whyNot(pc.away, access, "canDownload");
@@ -138,24 +146,34 @@ export default function UpdateLimitsScreen() {
     };
   }, [here, names]);
   const takes = here ? onPhone : (onPc.data ?? []);
-  const patched = takes.map((now) => ({ now, next: patchedTake(now.site, now, take) }));
+  const saved = sharedTake(takes).limit;
+  const draft = edited ?? (takes.length > 0 ? draftOf(saved) : START);
+  const patch = (next: Partial<Draft>) => setDraft((current) => ({ ...(current ?? draft), ...next }));
+  const all = draft.kind === "all" || draft.kind === "now";
+  const parsed = updateLimitSchema.safeParse(toLimit(draft));
+  const limit = !all && parsed.success ? parsed.data : undefined;
+  // An older PC refuses a limit among what is saved, so it is only named where it changes.
+  const newLimit = draft.kind !== "now" && (all || limit) && takes.some((now) => !isSameLimit(now.limit, limit));
+  const wanted: TakePatch = { ...take, ...(newLimit ? { limit: limit ?? null } : {}) };
+  const patched = takes.map((now) => ({ now, next: patchedTake(now.site, now, wanted) }));
   const empty = patched.some(({ next }) => next === null);
   const changed = patched.some(({ now, next }) => next !== null && !isSameTake(now, next));
-
-  const all = draft.kind === "all";
-  const parsed = updateLimitSchema.safeParse(toLimit(draft));
   const ready = (all || parsed.success) && !empty;
   // Say what's wrong only once there's something to check.
   const typed = all ? false : draft.kind === "newest" ? draft.count !== "other" || draft.other.trim() !== "" : draft.from.trim() !== "" || draft.to.trim() !== "";
   const problem = !parsed.success && typed ? (parsed.error.issues[0]?.message ?? "Check the limits.") : undefined;
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
-  async function start() {
+  /** `once`: later updates stay as they were. */
+  async function start(once: boolean) {
     if (blocked) return pc.say(blocked, true);
     if (!ready || names.length === 0) return;
+    // For one update the limit is named by itself, which an older PC understands too.
+    const { limit: _limit, ...rest } = wanted;
+    const own: TakePatch = once && limit ? rest : wanted;
     const asked = {
-      ...(!all && parsed.success ? { limit: parsed.data } : {}),
-      ...(changed ? { take: { ...take, ...(once ? { once } : {}) } } : {}),
+      ...(limit ? { limit } : {}),
+      ...(changed && Object.keys(own).length > 0 ? { take: { ...own, ...(once ? { once } : {}) } } : {}),
     };
     const ask = one !== null && draft.ask && canAsk(draft);
     const answer = await pc.perform<{ runId: string | null; started?: number; skipped?: number }>("update", async (session) => {
@@ -176,7 +194,6 @@ export default function UpdateLimitsScreen() {
     if (one === null) {
       if ((answer.started ?? 0) === 0) return pc.say((here ? updatedHereMessage : updatedAllMessage)(answer.started, answer.skipped));
     } else if (answer.runId === null) return pc.say(`This phone is updating ${one} already.`);
-    last = draft;
     if (ask && answer.runId !== null) addFirstFileAsk(answer.runId, one, here);
     back();
   }
@@ -184,7 +201,16 @@ export default function UpdateLimitsScreen() {
   /** Keeps the choice for later updates and starts none. Only the PC can: a phone keeps it with its download. */
   async function keepOnly() {
     if (blocked) return pc.say(blocked, true);
-    if (await pc.perform("take", (session) => act(session, { action: "accounts.take", accounts: names, take }))) back();
+    if (!ready) return;
+    const done = await pc.perform("take", async (session) => {
+      try {
+        return await act(session, { action: "accounts.take", accounts: names, take: wanted });
+      } catch (error) {
+        if (error instanceof ApiError && /unrecognized/i.test(error.message)) throw new Error(OLD_PC);
+        throw error;
+      }
+    });
+    if (done) back();
   }
 
   return (
@@ -195,23 +221,12 @@ export default function UpdateLimitsScreen() {
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
-        <LargeTitle title="Update with limits" subtitle={whom} inset={false} />
+        <LargeTitle title="Update settings" subtitle={whom} inset={false} />
 
         {takes.length > 0 ? <TakeGroup takes={takes} patch={take} onPatch={setTake} /> : null}
-        {changed ? (
-          <Group>
-            <SwitchRow
-              label="Only this time"
-              hint={once ? "Later updates get what they got before." : "Later updates get the same, automatic ones too."}
-              value={once}
-              onChange={setOnce}
-            />
-          </Group>
-        ) : null}
-
         <Group title="How far back">
           <StackedRow label="Get">
-            <Segmented label="Get" value={draft.kind} options={KINDS} dense stretch onChange={(kind) => patch({ kind })} />
+            <Segmented label="Get" value={draft.kind} options={saved === undefined && takes.length > 1 ? [{ value: "now", label: "As now" }, ...KINDS] : KINDS} dense stretch onChange={(kind) => patch({ kind })} />
           </StackedRow>
           {all ? null : draft.kind === "newest" ? (
             <>
@@ -244,7 +259,9 @@ export default function UpdateLimitsScreen() {
 
         <Text style={[type.small, styles.note, { color: colors.ink2 }]}>
           {all
-            ? "Everything new since the last update, as Update gets it."
+            ? draft.kind === "now"
+              ? "These accounts differ. Each keeps what it has."
+              : "Everything new since the last update."
             : draft.kind === "newest"
             ? "Counts the newest files on the account, including ones already here. Photos and videos are fetched in separate steps, so each step can take this many."
             : draft.kind === "since"
@@ -253,15 +270,16 @@ export default function UpdateLimitsScreen() {
         </Text>
 
         <View style={styles.actions}>
-          <PrimaryButton
-            label={all || !parsed.success ? "Update" : `Update ${describeUpdateLimit(parsed.data)}`}
-            busy={pc.busy === "update"}
-            disabled={!ready || pc.busy !== null || blocked !== null}
-            onPress={() => void start()}
-          />
-          {changed && !once && !here ? <SecondaryButton label="Save for later updates only" busy={pc.busy === "take"} disabled={pc.busy !== null || blocked !== null || empty} onPress={() => void keepOnly()} /> : null}
+          {here ? null : (
+            <View style={styles.pair}>
+              <SecondaryButton label="Update once" disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(true)} style={styles.half} />
+              <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || blocked !== null} onPress={() => void keepOnly()} style={styles.half} />
+            </View>
+          )}
+          <PrimaryButton label={here ? "Update" : "Save and update"} busy={pc.busy === "update"} disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(false)} />
+          {here ? null : <Text style={[type.small, { color: colors.ink2 }]}>Save sets this for later updates, automatic ones too. Update once uses it now and leaves later updates as they were.</Text>}
           {empty ? <Text style={[type.small, { color: colors.danger }]}>{NOTHING_TAKEN}</Text> : null}
-          {blocked ? <Text style={[type.small, { color: colors.ink2 }]}>{blocked}</Text> : here ? <Text style={[type.small, { color: colors.ink2 }]}>On this phone, as your PC can't be reached.</Text> : null}
+          {blocked ? <Text style={[type.small, { color: colors.ink2 }]}>{blocked}</Text> : here ? <Text style={[type.small, { color: colors.ink2 }]}>On this phone, as your PC can't be reached. How far back is for this update only.</Text> : null}
         </View>
       </ScrollView>
     </Screen>
@@ -271,5 +289,7 @@ export default function UpdateLimitsScreen() {
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.section },
   note: { paddingHorizontal: space.tight },
-  actions: { gap: space.tight },
+  actions: { gap: space.small },
+  pair: { flexDirection: "row", gap: space.small },
+  half: { flex: 1 },
 });

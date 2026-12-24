@@ -46,7 +46,7 @@ export function Button(props: ButtonProps) {
   const shadcn = <ShadcnButton {...props} />;
   // Buttons that read as text aren't glass either.
   if (props.variant === "plain" || props.variant === "ghost" || props.variant === "danger") return <InLook classic={classic} shadcn={shadcn} />;
-  return <InLook classic={classic} glass={<GlassKitButton {...props} classic={classic} />} shadcn={shadcn} />;
+  return <InLook classic={classic} glass={<GlassKitButton {...props} />} shadcn={shadcn} />;
 }
 
 /** A link to another page of the app, drawn as a secondary button. */
@@ -60,7 +60,7 @@ export function LinkButton({ href, children }: { href: string; children: string 
     <InLook
       classic={classic}
       glass={
-        <GlassKitLink href={href} classic={classic}>
+        <GlassKitLink href={href}>
           {children}
         </GlassKitLink>
       }

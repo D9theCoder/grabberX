@@ -1,8 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { AlertDialogBackdrop, AlertDialogContent } from "@ui-sdk/react/alert-dialog";
-import { DialogBackdrop, DialogContent } from "@ui-sdk/react/dialog";
 import { createContext, useContext } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { UpDownIcon } from "@/components/icons";
@@ -10,7 +8,8 @@ import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { Switch as KitSwitch } from "@/components/liquid-glass/controls/Switch";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
-import { GlassDialog, GlassDialogClose, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- `PaneDialog` below is where it is wrapped.
+import { GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { GlassMenu, GlassMenuContent, GlassMenuRadioGroup, GlassMenuRadioItem, GlassMenuTrigger } from "@/components/liquid-glass/glass-menu";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import type { AlertProps } from "@/components/ui/alert";
@@ -26,7 +25,7 @@ import { cn } from "@/lib/cn";
  * The kit's files are never edited; what differs from its defaults is passed in here.
  */
 
-/** A bar floats over content and its controls are 40px of clear glass. A pane is a dialog, whose buttons are plain. */
+/** A bar floats over content and its controls are 40px of clear glass. A pane is a dialog, whose buttons keep their words. */
 type Place = "page" | "bar" | "pane";
 
 const PlaceContext = createContext<Place>("page");
@@ -38,12 +37,12 @@ export function GlassBar({ children }: { children: ReactNode }) {
 /** On a flat page clear glass reads as a grey smudge, so it takes a colour there. */
 const SOFT = "bg-white text-ink dark:bg-[#48484c]";
 
-export function GlassKitButton({ variant = "secondary", size = "md", loading = false, icon, children, className, disabled, classic, ...rest }: ButtonProps & { classic: ReactNode }) {
+export function GlassKitButton({ variant = "secondary", size = "md", loading = false, icon, children, className, disabled, ...rest }: ButtonProps) {
   const place = useContext(PlaceContext);
-  if (place === "pane") return classic;
+  const pane = place === "pane";
   const bar = place === "bar";
   const height = size === "lg" ? "lg" : bar ? "md" : "sm";
-  const word = icon && typeof children === "string" ? children : undefined;
+  const word = !pane && icon && typeof children === "string" ? children : undefined;
   const primary = variant === "primary";
   return (
     <GlassButton
@@ -51,7 +50,7 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
       {...(rest as Partial<ComponentProps<typeof GlassButton>>)}
       size={height}
       material={primary || !bar ? "tinted" : "clear"}
-      icon={word && !loading ? icon : undefined}
+      icon={(word || pane) && !loading ? icon : undefined}
       aria-label={word ?? rest["aria-label"]}
       title={rest.title ?? word}
       aria-busy={loading || undefined}
@@ -71,10 +70,8 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
   );
 }
 
-export function GlassKitLink({ href, children, classic }: { href: string; children: string; classic: ReactNode }) {
-  const place = useContext(PlaceContext);
-  if (place === "pane") return classic;
-  const bar = place === "bar";
+export function GlassKitLink({ href, children }: { href: string; children: string }) {
+  const bar = useContext(PlaceContext) === "bar";
   return (
     <GlassButton asChild size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} className={bar ? undefined : SOFT}>
       <Link href={href}>{children}</Link>
@@ -93,7 +90,7 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
       className={cn("max-w-full flex-none", !className?.includes("w-full") && "w-fit", className)}
       options={options.map((option) => ({
         value: option.value,
-        icon: option.icon,
+        icon: option.icon ? <span title={option.label}>{option.icon}</span> : undefined,
         "aria-label": option.icon ? option.label : undefined,
         label: option.icon ? undefined : (
           <span title={option.title}>
@@ -144,74 +141,65 @@ export function GlassSwitch({ label, checked, onChange, disabled }: { label: str
   );
 }
 
-/** The kit's own way in and out (`MOTION` in its glass-dialog.tsx). */
-const DIALOG_MOTION =
-  "[transition:opacity_.2s_ease-out,scale_.6s_linear(0,0.094,0.303,0.54,0.752,0.914,1.02,1.076,1.094,1.089,1.07,1.048,1.027,1.011,1,0.993,0.991,0.991,0.993,0.995,1)] data-[starting-style]:scale-[0.92] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[ending-style]:[transition:opacity_.15s_cubic-bezier(0.23,1,0.32,1),scale_.15s_cubic-bezier(0.23,1,0.32,1)] motion-reduce:scale-100!";
-const DIALOG_WIDTH = { alert: "w-[min(20rem,calc(100%-2rem))]", form: "w-[min(28rem,calc(100%-2rem))]", wide: "w-[min(32rem,calc(100%-2rem))]" };
-
 /**
- * A dialog of the kit, in its shape and with its motion, on the plain surface of the right-click menu, where the kit's
- * GlassDialogContent is see-through glass. It hangs from the body, as that menu does: in the viewer it would take the
- * viewer's light words onto a white panel. It isn't left out of what glass pictures, so a picker's menu that opens over
- * it shows this surface and not the page beneath.
+ * A dialog of the kit, with its edge, buttons and motion, on solid ground: it holds text to read, so nothing of the page
+ * shows through, whatever Settings → Glass says. It hangs from the body: in the
+ * viewer it would take the viewer's light words. The pane never scrolls, or its glass would go with it: what is in it does,
+ * clipped so that the shadows round its glass buttons don't count as something to scroll to;
+ * or with `listScrolls` only the list in it, which then gives way in a low window.
  */
-export function PlainDialog({ open, onClose, width = "form", children }: { open: boolean; onClose: () => void; width?: keyof typeof DIALOG_WIDTH; children: ReactNode }) {
-  const alert = width === "alert";
-  const [Backdrop, Content] = alert ? [AlertDialogBackdrop, AlertDialogContent] : [DialogBackdrop, DialogContent];
+export function PaneDialog({ open, onClose, width = "form", listScrolls = false, children }: { open: boolean; onClose: () => void; width?: "alert" | "form" | "wide"; listScrolls?: boolean; children: ReactNode }) {
   return (
     <GlassDialog
-      alert={alert}
+      alert={width === "alert"}
       container={typeof document === "undefined" ? undefined : document.body}
       open={open}
       onOpenChange={(next: boolean) => {
         if (!next) onClose();
       }}
     >
-      <Backdrop
-        data-glass-skip=""
-        className="fixed inset-0 m-0 size-auto border-0 bg-black/30 p-0 transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[ending-style]:duration-150 data-[starting-style]:opacity-0"
-      />
-      <Content
-        className={cn(
-          "fixed inset-0 z-[56] m-auto flex h-fit max-h-[calc(100dvh-2rem)] flex-col gap-4 overflow-y-auto rounded-[38px] border-0 bg-surface px-[22px] pt-[23px] pb-3.5 text-[15px] text-ink shadow-float outline-none",
-          DIALOG_WIDTH[width],
-          DIALOG_MOTION,
-        )}
-      >
-        {children}
-      </Content>
+      <GlassDialogContent tint={1} className={cn("z-[56] text-ink", width === "wide" && "w-[min(32rem,calc(100%-2rem))]!")}>
+        <span data-pane-ground aria-hidden className="pointer-events-none absolute inset-px -z-1 rounded-[inherit] bg-surface" />
+        <div data-pane-scroll className={cn("relative -mx-[22px] flex min-h-0 flex-col gap-4 px-[22px]", listScrolls ? "-my-1.5 py-1.5" : "-my-3.5", listScrolls ? "" : "overflow-x-hidden overflow-y-auto")}>
+          {listScrolls ? children : <div className="-mx-[22px] flex flex-none flex-col gap-4 overflow-clip px-[22px] py-3.5">{children}</div>}
+        </div>
+      </GlassDialogContent>
     </GlassDialog>
   );
 }
 
 export function GlassAlert({ open, onCancel, title, children, confirmLabel, onConfirm, busy = false }: AlertProps) {
   return (
-    <PlainDialog width="alert" open={open} onClose={() => !busy && onCancel()}>
+    <PaneDialog width="alert" open={open} onClose={() => !busy && onCancel()}>
       <GlassDialogTitle className="break-words">{title}</GlassDialogTitle>
       {children ? <GlassDialogDescription className="break-words">{children}</GlassDialogDescription> : null}
-      <GlassDialogFooter>
-        <GlassDialogClose disabled={busy}>Cancel</GlassDialogClose>
-        {/* A submit button with no form: it keeps the dialog open while the work runs; the caller closes it. */}
-        <GlassDialogClose variant="solid" type="submit" disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>
-          {busy ? <Spinner /> : null}
-          {confirmLabel}
-        </GlassDialogClose>
-      </GlassDialogFooter>
-    </PlainDialog>
+      <GlassPane>
+        <div className="flex justify-end gap-2">
+          <GlassKitButton disabled={busy} onClick={onCancel}>
+            Cancel
+          </GlassKitButton>
+          <GlassKitButton variant="primary" loading={busy} onClick={onConfirm}>
+            {confirmLabel}
+          </GlassKitButton>
+        </div>
+      </GlassPane>
+    </PaneDialog>
   );
 }
 
 export function GlassSheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   return (
-    <PlainDialog open={open} onClose={onClose}>
+    <PaneDialog open={open} onClose={onClose}>
       <GlassDialogTitle>{title}</GlassDialogTitle>
       <PlaceContext.Provider value="pane">
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">{children}</div>
+        {children}
+        <div className="flex justify-end">
+          <GlassKitButton variant="primary" onClick={onClose}>
+            Done
+          </GlassKitButton>
+        </div>
       </PlaceContext.Provider>
-      <GlassDialogFooter>
-        <GlassDialogClose variant="solid">Done</GlassDialogClose>
-      </GlassDialogFooter>
-    </PlainDialog>
+    </PaneDialog>
   );
 }
 
@@ -224,7 +212,7 @@ export function GlassSlider({ label, value, min = 0, max, step = 1, onChange, cl
   );
 }
 
-/** Content of a dialog the caller builds itself, so its buttons are plain too. */
+/** Content of a dialog the caller builds itself. */
 export function GlassPane({ children }: { children: ReactNode }) {
   return <PlaceContext.Provider value="pane">{children}</PlaceContext.Provider>;
 }

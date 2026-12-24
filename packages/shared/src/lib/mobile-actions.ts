@@ -139,6 +139,9 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("drive.save"), patch: driveSettingsPatchSchema.strict() }),
   z.strictObject({ action: z.literal("drive.sync") }),
   z.strictObject({ action: z.literal("drive.clearCache") }),
+  // Which files deleted on the PC this phone still has of its own, so Google Drive keeps those. `held`: places in the list
+  // that came with `stamp`. An older PC refuses it.
+  z.strictObject({ action: z.literal("drive.removals"), stamp: z.string().max(64).optional(), held: z.array(z.number().int().min(0).max(1000)).max(1000).optional() }),
   // The PC's smoothed videos: copies it can make again, never the originals.
   z.strictObject({ action: z.literal("smooth.stop"), id: smoothId }),
   z.strictObject({ action: z.literal("smooth.delete"), id: smoothId }),
@@ -184,6 +187,8 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "drive.save": "canChangeSettings",
   "drive.sync": "canChangeSettings",
   "drive.clearCache": "canChangeSettings",
+  // Only a phone that downloads has files of its own.
+  "drive.removals": "canDownload",
   "smooth.stop": "canChangeSettings",
   "smooth.delete": "canChangeSettings",
   "smooth.clear": "canChangeSettings",
@@ -214,6 +219,8 @@ export type PhoneActionResult =
       /** `files.restore`: the paths that came back from the Recycle Bin. */
       restored?: string[];
       failed?: string[];
+      /** `drive.removals`: the next files to look for on the phone, none when it has said all. */
+      removals?: { stamp: string; ids: string[] };
       /** `own.create`: the new folder. `account.rename`: the folder's new name. `account.delete` and `account.restore`: the folder. */
       folder?: string;
       /** `account.set`: the account, and whether the next update reads all of it. */

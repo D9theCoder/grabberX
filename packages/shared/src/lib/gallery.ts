@@ -37,8 +37,8 @@ export const GALLERY_FILTERS: { value: GalleryFilter; label: string }[] = [
 /** Whether an album shows its posts, its stories (highlights are stories too), or both, on top of the filter. */
 export type StoryView = "posts" | "all" | "stories";
 export const STORY_VIEWS: { value: StoryView; label: string }[] = [
-  { value: "posts", label: "Posts" },
   { value: "all", label: "All" },
+  { value: "posts", label: "Posts" },
   { value: "stories", label: "Stories" },
 ];
 

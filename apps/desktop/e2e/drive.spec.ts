@@ -108,6 +108,19 @@ test("a key is made, a wrong one is refused, and accounts to sync are only marke
       expect(horizontal.overflowX, `overflow-x in ${look}`).toBe("hidden");
       expect(horizontal.scrollWidth, `no horizontal overflow in ${look}`).toBeLessThanOrEqual(horizontal.clientWidth);
       expect(horizontal.scrollLeft, `cannot scroll sideways in ${look}`).toBe(0);
+      // One scrollbar, the list's, and Save in sight however low the window is.
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: size.width, height: 420 });
+      const scrollers = await list.evaluate((el) => {
+        const found: string[] = [];
+        for (let at: Element | null = el; at && at !== document.body; at = at.parentElement) {
+          if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) found.push(at.hasAttribute("data-check-list") ? "list" : at.className);
+        }
+        return found;
+      });
+      expect(scrollers, `what scrolls in ${look}`).toEqual(["list"]);
+      await expect(dialog.getByRole("button", { name: "Save" })).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize(size);
       if (process.env.PW_SHOTS) await page.screenshot({ path: `${process.env.PW_SHOTS}/picker-${look}.png` });
       if (look === "classic") {
         await dialog.getByRole("button", { name: "Clear" }).click();

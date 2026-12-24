@@ -153,7 +153,7 @@ async function planFor(
       from = { sites: [], guessed: false, ...from, take: set };
     }
   }
-  const built = buildUpdateSpec(entry.folder, entry, runs, settings, { ...known, from });
+  const built = buildUpdateSpec(entry.folder, entry, runs, settings, { ...known, from, unlimited: limit !== undefined });
   if (!built.ok) return built;
   // For this once: the run says what the account takes otherwise, and the ones after it go by that.
   const spec = patch?.once && now && from?.take ? withTake(built.data.spec, from.take, now.usual) : built.data.spec;
@@ -169,7 +169,7 @@ export async function accountTakes(folders: readonly string[]): Promise<AccountT
   const sources = await settleFolderSources(context.settings.mediaRoot, entries.map((entry) => entry.folder), context.runs);
   return entries.flatMap((entry) => {
     const take = accountTake(entry.folder, entry, context.runs, context.settings, sources.get(folderKey(entry.folder)));
-    return take ? [{ folder: entry.folder, site: take.site, content: take.content, media: take.media }] : [];
+    return take ? [{ folder: entry.folder, site: take.site, content: take.content, media: take.media, ...(take.limit ? { limit: take.limit } : {}) }] : [];
   });
 }
 

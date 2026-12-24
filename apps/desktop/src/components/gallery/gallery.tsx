@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { markSeenAction, recordOpenedAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
 import { accountSections, fileIdOf } from "@grabberx/shared/gallery/sections";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
-import { SelectIcon } from "@/components/icons";
+import { SortToggle } from "@/components/gallery/sort-toggle";
+import { CheckIcon, FilmIcon, GridIcon, PictureIcon, SelectIcon, StarIcon } from "@/components/icons";
+import { useGlass } from "@/components/look-provider";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatCount } from "@grabberx/shared/lib/format";
@@ -37,10 +39,24 @@ export interface GalleryProps {
   websites?: Record<string, string>;
 }
 
+const SIZES = [
+  { value: "s", label: "Small" },
+  { value: "m", label: "Medium" },
+  { value: "l", label: "Large" },
+];
+const FILTER_ICONS: Record<GalleryFilter, ReactNode> = {
+  all: <GridIcon className="size-4.5" />,
+  photos: <PictureIcon className="size-4.5" />,
+  videos: <FilmIcon className="size-4.5" />,
+  favorites: <StarIcon className="size-4.5" />,
+};
+const ICON_FILTERS = GALLERY_FILTERS.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] }));
+
 const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
 export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false, websites }: GalleryProps) {
+  const glass = useGlass();
   const [filter, setFilter] = useState<GalleryFilter>("all");
   // A link to a story opens it among all of the album's files.
   const [storyView, setStoryView] = useState<StoryView | null>(initialFile !== undefined && isStoryPath(initialFile) ? "all" : null);
@@ -171,41 +187,23 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
               size="sm"
               value={filter}
               onChange={(value) => setFilter(value as GalleryFilter)}
-              options={GALLERY_FILTERS}
+              options={glass ? ICON_FILTERS : GALLERY_FILTERS}
             />
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Segmented
-              label="Sort by"
-              size="sm"
-              value={sort}
-              onChange={(value) => setSort(value as GallerySort)}
-              options={[
-                { value: "newest", label: "Newest" },
-                { value: "oldest", label: "Oldest" },
-              ]}
-            />
-            <Segmented
-              label="Thumbnail size"
-              size="sm"
-              value={size}
-              onChange={(value) => setSize(value as ThumbSize)}
-              options={[
-                { value: "s", label: "Small" },
-                { value: "m", label: "Medium" },
-                { value: "l", label: "Large" },
-              ]}
-            />
-            <Button
-              size="sm"
-              variant={selecting ? "primary" : "secondary"}
-              aria-pressed={selecting}
-              onClick={toggle}
-              className="h-10 shadcn:h-8"
-            >
-              <SelectIcon />
-              <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
-            </Button>
+            <SortToggle sort={sort} onSort={setSort} />
+            {/* Glass keeps one row in a small window: the size is changed over the grid, as on the phone. */}
+            {glass ? null : <Segmented label="Thumbnail size" size="sm" value={size} onChange={(value) => setSize(value as ThumbSize)} options={SIZES} />}
+            {glass ? (
+              <Button variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} icon={selecting ? <CheckIcon /> : <SelectIcon />} onClick={toggle}>
+                {selecting ? "Done" : "Select"}
+              </Button>
+            ) : (
+              <Button size="sm" variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} onClick={toggle} className="h-10 shadcn:h-8">
+                <SelectIcon />
+                <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
+              </Button>
+            )}
           </div>
         </>
       )}

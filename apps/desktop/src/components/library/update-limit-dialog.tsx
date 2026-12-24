@@ -23,8 +23,8 @@ import { updateAllMessage } from "@/lib/update-messages";
 
 const MEDIA_OPTIONS = MEDIA.map((value) => ({ value, label: MEDIA_LABELS[value] }));
 
-/** "all" is no limit: everything new, for who came to change what is taken. */
-type Kind = UpdateLimit["kind"] | "all";
+/** "all" is no limit: everything new. "now" leaves accounts with different limits as they are. */
+type Kind = UpdateLimit["kind"] | "all" | "now";
 
 const KIND_OPTIONS = [
   { value: "all", label: "All new" },
@@ -33,9 +33,6 @@ const KIND_OPTIONS = [
   { value: "between", label: "Between" },
 ];
 const COUNT_OPTIONS = [...NEWEST_FILE_CHOICES.map((count) => ({ value: String(count), label: String(count) })), { value: "other", label: "Other" }];
-
-/** The last limits used, so the dialog opens on them next time. */
-const LAST_KEY = "grabberx.updateLimit";
 
 interface LimitDraft {
   kind: Kind;
@@ -48,13 +45,15 @@ interface LimitDraft {
 
 const START: LimitDraft = { kind: "all", count: "10", other: "", from: "", to: "", ask: true };
 
-function readLast(): LimitDraft {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(LAST_KEY) ?? "null") as Partial<LimitDraft> | null;
-    return saved ? { ...START, ...saved } : START;
-  } catch {
-    return START;
+/** Opens on the limit the updates have now. */
+function draftOf(limit: UpdateLimit | null | undefined): LimitDraft {
+  if (limit === undefined) return { ...START, kind: "now" };
+  if (limit === null) return START;
+  if (limit.kind === "newest") {
+    const listed = NEWEST_FILE_CHOICES.some((count) => count === limit.files);
+    return { ...START, kind: "newest", count: listed ? String(limit.files) : "other", other: listed ? "" : String(limit.files) };
   }
+  return { ...START, kind: limit.kind, from: limit.from ?? "", to: limit.kind === "between" ? (limit.to ?? "") : "" };
 }
 
 function toLimit(draft: LimitDraft): unknown {
@@ -65,7 +64,7 @@ function toLimit(draft: LimitDraft): unknown {
 
 /** "Ask me after the first file" means nothing when only one file is asked for. */
 function canAsk(draft: LimitDraft): boolean {
-  return draft.kind !== "all" && !(draft.kind === "newest" && (draft.count === "1" || (draft.count === "other" && draft.other.trim() === "1")));
+  return draft.kind !== "all" && draft.kind !== "now" && !(draft.kind === "newest" && (draft.count === "1" || (draft.count === "other" && draft.other.trim() === "1")));
 }
 
 function DateInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
@@ -146,19 +145,25 @@ function TakeFields({ takes, patch, onPatch }: { takes: readonly AccountTake[]; 
 }
 
 function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[]; onDone: (done: boolean) => void; onMessage: (message: LibraryMessage) => void }) {
-  const [draft, setDraft] = useState<LimitDraft>(readLast);
   const [take, setTake] = useState<TakePatch>({});
-  const [once, setOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const takes = useTakes(folders);
   const known = Array.isArray(takes) ? takes : [];
-  const patched = known.map((now) => ({ now, next: patchedTake(now.site, now, take) }));
+  const saved = sharedTake(known).limit;
+  const [edited, setDraft] = useState<LimitDraft | null>(null);
+  const draft = edited ?? (known.length > 0 ? draftOf(saved) : START);
+  const open = draft.kind === "all" || draft.kind === "now";
+  const parsed = open ? null : updateLimitSchema.safeParse(toLimit(draft));
+  const limit = parsed?.success ? parsed.data : undefined;
+  /** All that is to change, the limit too. */
+  const wanted: TakePatch = { ...take, ...(draft.kind === "now" || (parsed && !parsed.success) ? {} : { limit: limit ?? null }) };
+  const patched = known.map((now) => ({ now, next: patchedTake(now.site, now, wanted) }));
   const empty = patched.some(({ next }) => next === null);
   const changed = patched.some(({ now, next }) => next !== null && !isSameTake(now, next));
   const patch = (next: Partial<LimitDraft>) => {
     setError(null);
-    setDraft((current) => ({ ...current, ...next }));
+    setDraft((current) => ({ ...(current ?? draft), ...next }));
   };
   const one = folders.length === 1 ? folders[0]! : null;
   const whom = one ?? `${formatCount(folders.length)} accounts`;
@@ -175,9 +180,14 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
     });
   }
 
-  function keepOnly() {
+  /** Why what is on the form can't be used, or null when it can. */
+  const problemOf = () => (empty ? NOTHING_TAKEN : parsed && !parsed.success ? (parsed.error.issues[0]?.message ?? "Check the limits.") : null);
+
+  function save() {
+    const problem = problemOf();
+    if (problem) return setError(problem);
     run(async () => {
-      const result = await saveTakesOf([...folders], take);
+      const result = await saveTakesOf([...folders], wanted);
       if (!result.ok) return result.error;
       const next = patched.length === 1 ? patched[0]!.next : null;
       onMessage({ tone: "info", text: next ? `Updates of ${whom} take ${describeTake(next)} from now on.` : `Saved what the updates of ${whom} take.` });
@@ -185,19 +195,14 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
     });
   }
 
-  function submit() {
-    if (empty) return setError(NOTHING_TAKEN);
-    const parsed = draft.kind === "all" ? null : updateLimitSchema.safeParse(toLimit(draft));
-    if (parsed && !parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the limits.");
-    const limit = parsed?.data;
-    const asked = { ...(limit ? { limit } : {}), ...(changed ? { take: { ...take, ...(once ? { once } : {}) } } : {}) };
+  /** Starts an update with what is on the form. `once`: later ones stay as they were. */
+  function update(once: boolean) {
+    const problem = problemOf();
+    if (problem) return setError(problem);
+    // The limit is also named by itself: a window asked for now is read whole, though newer posts are here already.
+    const asked = { ...(limit ? { limit } : {}), ...(changed ? { take: { ...wanted, ...(once ? { once } : {}) } } : {}) };
     const ask = one !== null && draft.ask && canAsk(draft);
     run(async () => {
-      try {
-        window.localStorage.setItem(LAST_KEY, JSON.stringify(draft));
-      } catch {
-        // Only the next default is lost.
-      }
       const reach = limit ? ` with ${describeUpdateLimit(limit)}` : "";
       if (one !== null) {
         const result = await updateAccount(one, asked);
@@ -218,7 +223,7 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        update(false);
       }}
       className="flex flex-col gap-4"
     >
@@ -235,19 +240,9 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
           }}
         />
       ) : null}
-      {changed ? (
-        <label className="flex items-start gap-2.5 text-label">
-          <Checkbox checked={once} onChange={setOnce} />
-          <span className="flex flex-col gap-0.5">
-            Only this time
-            <span className="text-small text-ink-2">{once ? "Later updates get what they got before." : "Later updates get the same, automatic ones too."}</span>
-          </span>
-        </label>
-      ) : null}
-
       <div className="flex flex-col gap-2">
         <span className="text-label font-semibold">How far back</span>
-        <Segmented label="How far back" value={draft.kind} onChange={(kind) => patch({ kind: kind as Kind })} options={KIND_OPTIONS} />
+        <Segmented label="How far back" value={draft.kind} onChange={(kind) => patch({ kind: kind as Kind })} options={saved === undefined && known.length > 1 ? [{ value: "now", label: "As now" }, ...KIND_OPTIONS] : KIND_OPTIONS} />
       </div>
 
       {draft.kind === "newest" ? (
@@ -260,8 +255,8 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
             Counts the newest files on the account, including ones already here. Images and videos are fetched in separate steps, so each step can take this many.
           </p>
         </div>
-      ) : draft.kind === "all" ? (
-        <p className="m-0 text-small text-ink-2">Everything new since the last update, as Update gets it.</p>
+      ) : open ? (
+        <p className="m-0 text-small text-ink-2">{draft.kind === "now" ? "These accounts differ. Each keeps what it has." : "Everything new since the last update."}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="flex gap-3">
@@ -290,17 +285,20 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
         </p>
       ) : null}
 
+      <p className="m-0 text-small text-ink-2">Save sets this for later updates, automatic ones too. Update once uses it now and leaves later updates as they were.</p>
+
       <div className="flex flex-wrap justify-end gap-2">
         <Button disabled={saving} onClick={() => onDone(false)}>
           Cancel
         </Button>
-        {changed && !once ? (
-          <Button disabled={saving || empty} title="Keeps the choice for later updates, and starts none now" onClick={keepOnly}>
-            Save only
-          </Button>
-        ) : null}
+        <Button disabled={saving || known.length === 0 || !changed} onClick={save}>
+          Save
+        </Button>
+        <Button disabled={saving} onClick={() => update(true)}>
+          Update once
+        </Button>
         <Button type="submit" variant="primary" loading={saving}>
-          Update
+          Save and update
         </Button>
       </div>
     </form>
@@ -308,8 +306,8 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
 }
 
 /**
- * "Update with limits…", for one account or several: what their updates take, from now on or this once, and how far back
- * this one goes.
+ * "Update settings…", for one account or several: what their updates take and how far back they go. It can be saved for
+ * later updates, used for one update now, or both.
  */
 export function UpdateLimitDialog({
   folders,
@@ -323,9 +321,9 @@ export function UpdateLimitDialog({
 }) {
   const [shown, setShown] = useState(folders);
   if (folders !== null && folders.join("\0") !== shown?.join("\0")) setShown(folders);
-  const title = shown?.length === 1 ? `Update ${shown[0]} with limits` : `Update ${formatCount(shown?.length ?? 0)} accounts with limits`;
+  const title = shown?.length === 1 ? `Update settings for ${shown[0]}` : `Update settings for ${formatCount(shown?.length ?? 0)} accounts`;
   return (
-    <LookDialog open={folders !== null} title={title} onClose={() => onClose(false)}>
+    <LookDialog wide open={folders !== null} title={title} onClose={() => onClose(false)}>
       {shown !== null && folders !== null ? <LimitForm key={shown.join("\0")} folders={shown} onDone={onClose} onMessage={onMessage} /> : null}
     </LookDialog>
   );

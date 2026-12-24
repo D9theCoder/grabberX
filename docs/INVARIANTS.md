@@ -64,7 +64,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Stories change nothing about how the posts are downloaded, nothing stops their listing early, and none is ever the account's newest post | Tried | `command.property`, `archive.test` |
 | Stories that can't be read never keep the posts from being downloaded, and never pass for read | One example of each case | `run-queue.test`, `update-check.test` |
 | Whatever "Stories in updates" was for a while, As downloaded gives every account what was chosen for it | Tried | `stories.test` |
-| What is chosen for an account's updates changes that and nothing else, a choice for this once leaves no trace, and a later download is the newer word, on the PC and the phone | Tried | `update-take.property`; `hooks.test` (through the gateway) |
+| What is chosen for an account's updates changes that and nothing else, a choice for this once leaves no trace, and a later download is the newer word, on the PC and the phone. A limit that is kept shapes every update until it is taken away | Tried | `update-take.property`; `hooks.test` (through the gateway) |
 | An album with stories opens on its posts, and one of stories alone hides nothing | One example of each case | `stories.test` |
 | A username that is someone else's by now gets nothing saved, and a renamed account is found by its number | One example of each site | `account-id.test`, `run-queue.test` |
 | A link leads to the account or the one post behind it, and only the site it belongs to is asked | One example of each kind | `open-link.test`, `typed-link.test` |
@@ -121,7 +121,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | One wrong symbol in a recovery key is noticed | Tried | `crypto.property` |
 | Only finished photos and videos go to Drive | Tried | `look.property` |
 | Whatever stops uploads on the way, Drive ends with each photo and video of the chosen accounts once, whole, and with nothing else | Tried | `uploads.property` |
-| No more files go up at once than was set, and at most two large ones; nothing goes while paused; nothing on Drive is ever deleted | Tried | `uploads.property` |
+| No more files go up at once than was set, and at most two large ones; nothing goes while paused; uploading deletes nothing on Drive | Tried | `uploads.property` |
+| A copy leaves Google Drive only when it was deleted in grabberX a while ago, is still gone from the PC, and every phone that downloads said it has none | Tried | `removals.property` (PC and phone) |
 
 ### The phone
 

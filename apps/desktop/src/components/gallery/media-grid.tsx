@@ -48,7 +48,7 @@ import { SelectionBar } from "@/components/gallery/selection-bar";
 import { AddToAlbumDialog } from "@/components/gallery/album-dialogs";
 import type { AlbumPost } from "@grabberx/shared/lib/albums";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
-import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
+import { CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
@@ -241,7 +241,6 @@ export function MediaGrid({
   const { tiles, rows, blocks } = layout;
 
   const filesOf = (ids: Iterable<string>) => Array.from(ids).flatMap((id) => filesById.get(id) ?? []);
-  const localOf = (ids: readonly string[]) => ids.filter((id) => !filesById.get(id)?.item.remote);
   const isFavorite = (file: Pick<ViewerFile, "account" | "postKey">) => favorites.has(fileIdOf(file.account, file.postKey));
 
   // Memoised: a drag-select or a scroll re-renders the grid often, and these walk the whole selection.
@@ -596,9 +595,7 @@ export function MediaGrid({
   }
 
   function requestDelete(ids: readonly string[]) {
-    const local = localOf(ids);
-    if (local.length === 0) return setMessage("Drive-only files aren't on this PC and aren't deleted.");
-    setConfirm(local);
+    setConfirm([...ids]);
   }
 
   /** The menu of one tile or of the viewer's file; `ids` are every file the download, copy and delete items cover. */
@@ -661,7 +658,7 @@ export function MediaGrid({
           shortcut: "Space",
           onSelect: () => (selecting ? setSelected((current) => toggleIds(current, ids)) : startSelecting(ids)),
         });
-        if (localOf(ids).length > 0) {
+        if (ids.length > 0) {
           entries.push("separator", {
             label: many ? `Delete ${count}` : "Delete",
             icon: <TrashIcon />,
@@ -676,20 +673,19 @@ export function MediaGrid({
 
   function bulkEntries(ids: string[]): MenuEntry[] {
       const count = formatCount(ids.length);
-      const localCount = localOf(ids).length;
       const entries: MenuEntry[] = [
         { label: `Add ${count} to favorites`, icon: <StarIcon />, onSelect: () => favoriteAll(ids, true) },
         { label: `Add ${count} to an album…`, icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
         ...(onRemoveFromAlbum ? [{ label: `Remove ${count} from album`, icon: <StackIcon />, onSelect: () => removeFromAlbum(ids) }] : []),
         { label: `Download ${count} files`, icon: <DownloadIcon />, onSelect: () => download(ids) },
       ];
-      if (localCount > 0) {
+      if (ids.length > 0) {
         entries.push({ label: `Copy ${count} paths`, icon: <CopyIcon />, onSelect: () => copyPathsOf(ids) });
       }
       entries.push({ label: "Clear selection", icon: <SelectIcon />, onSelect: () => setSelected(new Set()) });
-      if (localCount > 0) {
+      if (ids.length > 0) {
         entries.push("separator", {
-          label: `Delete ${formatCount(localCount)} ${localCount === 1 ? "file" : "files"}`,
+          label: `Delete ${count} ${ids.length === 1 ? "file" : "files"}`,
           icon: <TrashIcon />,
           shortcut: "Del",
           danger: true,
@@ -726,6 +722,13 @@ export function MediaGrid({
         ? { label: "Leave select mode", icon: <SelectIcon />, shortcut: "Esc", onSelect: stopSelecting }
         : { label: "Select files", icon: <SelectIcon />, shortcut: "S", onSelect: () => startSelecting() },
       "separator",
+      ...(onStepSize
+        ? ([
+            { label: "Larger thumbnails", icon: <PlusIcon />, shortcut: "Ctrl+wheel", onSelect: () => onStepSize(-1) },
+            { label: "Smaller thumbnails", icon: <MinusIcon />, onSelect: () => onStepSize(1) },
+            "separator",
+          ] satisfies MenuEntry[])
+        : []),
       { label: "Download all", icon: <DownloadIcon />, disabled: ids.length === 0, onSelect: () => download(ids) },
     ];
     if (accounts.length === 1) {
@@ -1028,7 +1031,7 @@ export function MediaGrid({
       <ConfirmDelete
         open={confirm !== null}
         title={confirm ? deleteTitle(confirm) : ""}
-        body={confirm ? deleteBody(confirm.length, Boolean(window.gatherShell)) : ""}
+        body={confirm ? deleteBody(confirm.length, Boolean(window.gatherShell), filesOf(confirm).filter((file) => file.item.remote).length) : ""}
         busy={busy}
         tone="page"
         onCancel={() => setConfirm(null)}

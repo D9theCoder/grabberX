@@ -169,7 +169,7 @@ export function useAccountActions({
       ...(updates
         ? ([
             { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
-            { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting([folder]) },
+            { label: "Update settings…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting([folder]) },
           ] satisfies MenuEntry[])
         : []),
       ...(onPc ? [{ label: "Add files…", glassIcon: <PlusIcon />, onSelect: () => setAdding(folder) }] : []),
@@ -189,9 +189,7 @@ export function useAccountActions({
       { label: "Rename…", glassIcon: <PencilIcon />, disabled: busy !== null, onSelect: () => setRenaming(folder) },
       ...(onPc && !asks && !hasNoAccount(folder) ? [setAccount] : []),
       ...(updates ? [{ label: "Download with options", glassIcon: <SlidersIcon />, onSelect: () => router.push(`/?account=${encodeURIComponent(folder)}`) }] : []),
-      ...(onPc
-        ? (["separator", { label: "Delete folder…", glassIcon: <TrashIcon />, danger: true, disabled: busy !== null, onSelect: () => setDeleting(folder) }] satisfies MenuEntry[])
-        : []),
+      ...(["separator", { label: onPc ? "Delete folder…" : "Delete from Google Drive…", glassIcon: <TrashIcon />, danger: true, disabled: busy !== null, onSelect: () => setDeleting(folder) }] satisfies MenuEntry[]),
     ];
   }
 

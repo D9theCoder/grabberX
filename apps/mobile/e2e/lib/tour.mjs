@@ -165,6 +165,9 @@ export async function tour({ device, pc }, ask, results = []) {
           await device.drag(0.45);
           await device.drag(0.45);
           await shot("album-scrolled", 1500);
+          await open(/^Filter and sort\./);
+          await shot("album-filter");
+          await back();
           await device.drag(-0.45);
           await device.drag(-0.45);
         }
@@ -182,9 +185,11 @@ export async function tour({ device, pc }, ask, results = []) {
         }
         if (wants("album-stories")) {
           await device.shell(`am start -W -a android.intent.action.VIEW -d "grabberx:///account/lumen" ${PACKAGE}`);
-          await device.waitFor(/^Stories$/);
-          await device.tapOn(/^Stories$/);
+          await device.waitFor(/^Posts and stories, /);
           await shot("album-stories", 1500);
+          await open(/^Posts and stories, /);
+          await shot("album-stories-menu");
+          await back();
         }
         if (wants("update-limits")) {
           await device.shell(`am start -W -a android.intent.action.VIEW -d "grabberx:///update-limits?name=lumen" ${PACKAGE}`);

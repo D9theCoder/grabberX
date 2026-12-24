@@ -25,7 +25,8 @@ vi.mock("@/server/recycle", () => ({
   sendToRecycleBin: async (paths: string[]) => paths.map((path) => calls.recycled.push(path) > 0),
 }));
 vi.mock("@/server/gallery-state", () => ({ forgetFile: async (_account: string, path: string) => void calls.forgotten.push(path) }));
-vi.mock("@/server/drive/catalog", () => ({ hideDriveFile: async (_account: string, path: string) => void calls.hidden.push(path) }));
+vi.mock("@/server/drive/catalog", () => ({ removeDriveFiles: async (_account: string, paths: string[]) => void calls.hidden.push(...paths) }));
+vi.mock("@/server/drive/removals", () => ({ removeFromDriveSoon: () => {} }));
 vi.mock("@/server/drive/settings", () => ({ isDriveEnabled: async () => true }));
 vi.mock("@/server/library", () => ({ invalidateAccountStats: (account: string) => void calls.invalidated.push(account) }));
 

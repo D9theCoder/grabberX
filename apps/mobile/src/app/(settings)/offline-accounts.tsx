@@ -94,7 +94,7 @@ export default function OfflineAccountsScreen() {
         )}
       />
 
-      <Sheet solid open={open !== null} onClose={() => setOpen(null)}>
+      <Sheet open={open !== null} onClose={() => setOpen(null)}>
         {open ? (
           <View style={styles.sheet}>
             <View style={styles.titleRow}>

@@ -814,8 +814,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
   frame cap that keeps to 60 fps on any screen and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
-  `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are panels too:
-  `PlainDialog` takes the place of the kit's `GlassDialogContent`, whose glass let the page show through the words.
+  `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
+  kit's as well (`PaneDialog`): its edge, buttons and motion on solid ground, as the page showed through the words of a clear pane. A part inside
+  scrolls, because the pane itself never does.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie
   (`gather-look`) and the root layout passes it to `LookProvider`.
 - **Around the kit** (it paints a copy of the page behind each piece of glass): the viewer is portaled to `<body>`,
@@ -1010,11 +1011,12 @@ which on many made-up inputs, with the bug each one would have caught.
   a row end the pass, because that means Drive is in trouble. Sign-in, rate limit, offline and a full Drive
   (`storageQuotaExceeded`, rechecked hourly) stop the pass at once.
 - **Safety invariants:**
-  1. **Strictly additive — never deletes.** The Drive client (`apps/desktop/src/server/drive/client.ts`) exposes no delete endpoint,
-     and the engine never deletes local files or Drive files. Gallery Delete actions ignore Drive-only (`remote: true`)
-     items; deleting a synced local file through the app (desktop or phone) records its path in `drive-index.json`'s
-     `hidden` list so it stays gone from the gallery without touching Drive, while files removed outside the app still
-     appear as Drive-only. Renaming a synced local folder moves its `drive.json` selection, catalog entries, and hidden
+  1. **A copy goes only when no device needs it.** The engine never deletes local files. Deleting a file in the app (desktop or phone), also one
+     that is only on Drive, hides it here and queues it in `removals` of `drive-index.json`. A sync pass
+     (`server/drive/removals.ts`) moves the copy to Drive's trash, where Google keeps it for 30 days, once all of this holds: two minutes have
+     passed (Undo), the file is still gone from the PC, and every paired phone that may download has said it has no file of its own
+     (`drive.removals` on `/m/api/act`). A phone that has not answered holds the copy back. What a phone only keeps to open offline does not
+     count. Files removed outside the app still appear as Drive-only, and can be deleted there. Deletes from before this rule stay on Drive. Renaming a synced local folder moves its `drive.json` selection, catalog entries, and hidden
      paths and schedules a metadata-only `PATCH` rename of the remote Drive folder on the next sync pass.
      Drive-only accounts (`LibraryEntry.remote === true`) are skipped by scheduled updates, "Update all", update checks,
      the offline phone index, and the thumbnail warmer.
@@ -1737,9 +1739,10 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Where they go:** `<account>/Stories/` in every layout. A folder tells them from posts without a record, for the gallery, a phone and Explorer alike. An album
   of Instagram or TikTok that has any opens on its posts, with **Posts**, **All** and **Stories** to choose from (`storyViewOf`). Highlights count as
   stories there. An album of stories alone hides nothing.
-- **Updates** take what was set for the account in **Update with limits** (`take` in `gallery.json`, with its time). It stands above **Stories in
-  updates**, and a download started later with other choices is the newer word (`takeAfter`). **Only this time** writes the usual choice into the run
-  (`ownContent`, `ownMedia`), so nothing after it changes. `update-take.ts` has the rules, for both apps.
+- **Updates** take what was set for the account in **Update settings** (`take` in `gallery.json`, with its time). It stands above **Stories in
+  updates**, and a download started later with other choices is the newer word (`takeAfter`). **Update once** writes the usual choice into the run
+  (`ownContent`, `ownMedia`), so nothing after it changes. A limit can be kept too (`take.limit`); it narrows every later update and leaves the
+  stop at stored posts as it was. `update-take.ts` has the rules, for both apps.
 - **Without such a choice** they take the stories an account's downloads took (**Stories in updates**: As downloaded, Always, Never). The newest download of its posts decides, with the
   stories downloaded by themselves since (`chosenContent`, on the PC and the phone). An update writes down in `JobSpec.ownContent` what was chosen where the
   setting made it take something else, so going back to As downloaded gives every account its own choice again.

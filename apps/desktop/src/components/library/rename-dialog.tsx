@@ -7,7 +7,7 @@ import { offerUndo } from "@/components/library/folder-undo";
 import { GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { GlassPane, PlainDialog } from "@/components/ui/glass";
+import { GlassPane, PaneDialog } from "@/components/ui/glass";
 import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { moveAccountMessage } from "@/lib/update-messages";
@@ -96,10 +96,10 @@ export function RenameDialog({ folder, onClose }: { folder: string | null; onClo
   }
   if (glass) {
     return (
-      <PlainDialog open={folder !== null} onClose={onClose}>
+      <PaneDialog open={folder !== null} onClose={onClose}>
         <GlassDialogTitle className="break-all">Rename {shown}</GlassDialogTitle>
         <GlassPane>{form}</GlassPane>
-      </PlainDialog>
+      </PaneDialog>
     );
   }
   return (

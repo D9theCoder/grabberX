@@ -61,6 +61,8 @@ export class FakeDriveServer {
   nextId = 1;
   requests: Array<{ method: string; url: string }> = [];
   deleteCount = 0;
+  /** Files moved to Drive's trash, which its listings leave out. */
+  trashed: string[] = [];
   uploadCount = 0;
   mediaDownloadCount = 0;
   /** The `Range` header of each media download; "" for a whole file. */
@@ -234,7 +236,11 @@ export class FakeDriveServer {
     if (!node) return fail(404, "Not found");
     if (path.startsWith("/thumb/")) return reply(200, { "content-type": "image/png" }, node.data);
     if (method === "PATCH") {
-      const patch = await bodyJson<{ name?: string; appProperties?: Record<string, string | null> }>();
+      const patch = await bodyJson<{ name?: string; appProperties?: Record<string, string | null>; trashed?: boolean }>();
+      if (patch.trashed) {
+        this.trashed.push(node.id);
+        this.nodes.delete(node.id);
+      }
       if (patch.name) node.name = patch.name;
       if (patch.appProperties) {
         // Like Drive: keys are merged, and null removes one.

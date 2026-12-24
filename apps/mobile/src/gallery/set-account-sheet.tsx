@@ -45,7 +45,7 @@ export function SetAccountHost() {
   const close = () => setOpen(false);
   const shown = open && session !== null;
   return (
-    <Sheet solid open={shown} held={busy} onClose={close}>
+    <Sheet open={shown} held={busy} onClose={close}>
       {shown && request ? <Contents key={request.id} request={request} onBusy={setBusy} onClose={close} /> : null}
     </Sheet>
   );

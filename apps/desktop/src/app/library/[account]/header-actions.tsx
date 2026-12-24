@@ -67,11 +67,13 @@ export function HeaderActions({
     <div className="flex min-w-0 flex-1 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex min-w-0 flex-wrap justify-end gap-2">
         <GlassBar>
+          {removed ? null : (
+            <Button icon={<TrashIcon />} disabled={runStatus !== undefined} onClick={() => setDeleting(true)}>
+              {hasLocalFolder ? "Delete folder" : "Delete from Google Drive"}
+            </Button>
+          )}
           {hasLocalFolder ? (
             <>
-              <Button icon={<TrashIcon />} disabled={runStatus !== undefined} onClick={() => setDeleting(true)}>
-                Delete folder
-              </Button>
               <Button icon={<FolderIcon />} onClick={openFolder}>
                 Open folder
               </Button>
@@ -83,7 +85,7 @@ export function HeaderActions({
           {updates ? (
             <>
               <Button icon={<ClockIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
-                Update with limits
+                Update settings
               </Button>
               <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
                 <SwapLabel others={["Update", "Queued", "Running"]}>
@@ -105,7 +107,7 @@ export function HeaderActions({
       </p>
       <AddFilesDialog folder={adding ? account : null} onClose={() => setAdding(false)} onMessage={setMessage} />
       <UpdateLimitDialog folders={limiting ? [account] : null} onClose={() => setLimiting(false)} onMessage={setMessage} />
-      <DeleteFolderDialog folder={deleting ? account : null} size={size} onClose={() => setDeleting(false)} onDeleted={() => router.push("/library")} />
+      <DeleteFolderDialog folder={deleting ? account : null} size={size} driveOnly={!hasLocalFolder} onClose={() => setDeleting(false)} onDeleted={() => router.push("/library")} />
     </div>
   );
 }

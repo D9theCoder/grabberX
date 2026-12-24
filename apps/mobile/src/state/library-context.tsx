@@ -46,6 +46,7 @@ import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriv
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
+import { answerRemovals } from "./removals";
 import { followSplit, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
 import type { PreloadedStores } from "./storage";
@@ -490,6 +491,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const mayFavorite = allowed.canFavorite;
         changePrefs((saved) => (saved.mayFavorite === mayFavorite ? saved : { ...saved, mayFavorite }));
         void syncDriveAccess(current, allowed.canUseDrive && !driveOff.current);
+        if (allowed.canDownload) void answerRemovals(current);
         const result = await listingJob;
         if (sessionRef.current !== current) return;
         if (listingRef.current === base) {

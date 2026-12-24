@@ -141,7 +141,7 @@ export function useAccountMenu(
                   onPress={choose(() => void updateOne(acting.folder))}
                 />
                 <SheetRow
-                  label="Update with limits…"
+                  label="Update settings…"
                   icon={CalendarIcon}
                   disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
                   hint={updateBlocked}

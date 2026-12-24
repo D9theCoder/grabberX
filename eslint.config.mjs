@@ -75,7 +75,7 @@ export default defineConfig([
             {
               name: "@/components/liquid-glass/glass-dialog",
               importNames: ["GlassDialogContent"],
-              message: "Dialogs are plain in Liquid Glass. Use PlainDialog from @/components/ui/glass.",
+              message: "The kit's pane never scrolls. Use PaneDialog from @/components/ui/glass.",
             },
           ],
           patterns: [{ group: ["@/server/**"], allowTypeImports: true, message: "Components get server data as props or through a Server Action." }],

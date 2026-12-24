@@ -8,7 +8,7 @@ import { isOnePostRun, isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
 import { chosenContent, contentFor, storiesOf, takesPosts, updateContent } from "@grabberx/shared/lib/stories";
-import { mediaChoiceOf, withTake } from "@grabberx/shared/lib/update-take";
+import { mediaChoiceOf, withLimitOf, withTake } from "@grabberx/shared/lib/update-take";
 import type { UpdateTake } from "@grabberx/shared/lib/update-take";
 import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
@@ -163,7 +163,8 @@ export function buildUpdateSpec(
   }
   const { archiveTip, from } = options;
   const spec = withTake(base, take, usual);
-  return carriedOver(spec, spec.simulate ? { caughtUp: false } : stopPoint(spec, all, { archiveTip, gap: from?.gap }), assumedSite);
+  const plan = carriedOver(spec, spec.simulate ? { caughtUp: false } : stopPoint(spec, all, { archiveTip, gap: from?.gap }), assumedSite);
+  return plan.ok && !options.unlimited ? { ok: true, data: { ...plan.data, spec: withLimitOf(plan.data.spec, from?.take) } } : plan;
 }
 
 /** What the folder's updates take now, and of which site. `usual` is what was chosen for it, without the setting for stories. Null when there is nothing to update. */
@@ -180,6 +181,8 @@ export interface UpdateOptions {
    * alone can't tell.
    */
   from?: FolderSource;
+  /** Without the limit set for the account: another one was asked for, or a run finds what it missed. */
+  unlimited?: boolean;
 }
 
 interface UpdateBase {
@@ -239,7 +242,7 @@ function updateBase(
 /** What was set for the account in the app stands above the setting for stories, which is for the accounts without it. */
 function takesOf(site: SiteId, chosen: UpdateTake, settings: Settings, from: FolderSource | undefined): Pick<UpdateBase, "take" | "usual"> {
   if (from?.take) {
-    const take = { content: contentFor(site, from.take.content), media: from.take.media };
+    const take = { content: contentFor(site, from.take.content), media: from.take.media, ...(from.take.limit ? { limit: from.take.limit } : {}) };
     return { take, usual: take };
   }
   return { take: { ...chosen, content: updateContent(site, chosen.content, settings.storyUpdates) }, usual: chosen };

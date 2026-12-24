@@ -4,7 +4,8 @@ import { stat } from "node:fs/promises";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import { removeIfEmpty } from "@/server/account-removal";
-import { hideDriveFile } from "@/server/drive/catalog";
+import { findDriveFile, removeDriveFiles } from "@/server/drive/catalog";
+import { removeFromDriveSoon } from "@/server/drive/removals";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { isPackaged } from "@/server/env";
 import { forgetFile } from "@/server/gallery-state";
@@ -50,8 +51,26 @@ export async function deleteFile(account: string, path: string, trashed: boolean
   return result.ok && (await removeIfEmpty(account)) ? { ok: true, folderRemoved: true } : result;
 }
 
+/** The file's copy on Google Drive goes too, when no phone has the file either (`drive/removals.ts`). */
+async function removeCopy(account: string, path: string): Promise<void> {
+  if (!(await isDriveEnabled())) return;
+  await removeDriveFiles(account, [path]).catch((error: unknown) => console.warn("grabberX: could not note a deleted file for Google Drive.", error));
+  removeFromDriveSoon();
+}
+
+/** Only on Google Drive, so there is nothing here for the Recycle Bin. */
+async function isOnlyOnDrive(account: string, path: string): Promise<boolean> {
+  if (!(await isDriveEnabled()) || !(await findDriveFile(account, path))) return false;
+  return statMediaFile(account, path).then(() => false, (error: unknown) => error instanceof MediaPathError && error.status === 404);
+}
+
 async function deleteOne(account: string, path: string, trashed: boolean): Promise<DeleteResult> {
   try {
+    if (await isOnlyOnDrive(account, path)) {
+      await forgetFile(account, path).catch(() => {});
+      await removeCopy(account, path);
+      return { ok: true };
+    }
     if (trashed) {
       const still = await stat((await statMediaFile(account, path)).full).catch(() => null);
       if (still) return { ok: false, error: "The file is still there. Try again." };
@@ -63,13 +82,13 @@ async function deleteOne(account: string, path: string, trashed: boolean): Promi
     }
     invalidateAccountStats(account);
     await forgetFile(account, path).catch(() => {});
-    if (await isDriveEnabled()) await hideDriveFile(account, path).catch(() => {});
+    await removeCopy(account, path);
     return { ok: true };
   } catch (error) {
     if (trashed && error instanceof MediaPathError && error.status === 404) {
       invalidateAccountStats(account);
       await forgetFile(account, path).catch(() => {});
-      if (await isDriveEnabled()) await hideDriveFile(account, path).catch(() => {});
+      await removeCopy(account, path);
       return { ok: true };
     }
     console.error("grabberX: could not delete a media file.", error);

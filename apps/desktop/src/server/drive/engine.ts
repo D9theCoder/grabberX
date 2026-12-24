@@ -45,6 +45,7 @@ import {
   sealedFolderName,
   sealedFolderProperties,
 } from "@/server/drive/sealed";
+import { applyDriveRemovals } from "@/server/drive/removals";
 import type { SealedSeed } from "@/server/drive/sealed";
 import { driveKeepProgress, keepDriveAccountsNow } from "@/server/drive/keep";
 import { getDriveSettings, saveDriveRootFolderId } from "@/server/drive/settings";
@@ -402,6 +403,7 @@ export class DriveSyncEngine {
     try {
       const pass = await this.openPass(settings, signal);
       await this.refreshCatalog(pass);
+      if (!signal.aborted && !settings.paused) await applyDriveRemovals(pass.mediaRoot, this.lockedFolders === 0, signal);
 
       let failedFiles = 0;
       for (const account of settings.accounts) {

@@ -11,7 +11,7 @@ import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
-import { mediaChoiceOf, NOTHING_TAKEN, patchedTake, withTake } from "@grabberx/shared/lib/update-take";
+import { limitOf, mediaChoiceOf, NOTHING_TAKEN, patchedTake, withoutLimit, withTake } from "@grabberx/shared/lib/update-take";
 import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { choiceOf, contentOf } from "@grabberx/shared/lib/stories";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
@@ -306,7 +306,8 @@ export async function takesOnPhone(folders: readonly string[]): Promise<AccountT
   await startPhone();
   return folders.flatMap((folder) => {
     const spec = updateSpecOf(folder);
-    return spec ? [{ folder, site: spec.site, content: contentOf(spec), media: spec.media }] : [];
+    const limit = spec && limitOf(spec);
+    return spec ? [{ folder, site: spec.site, content: contentOf(spec), media: spec.media, ...(limit ? { limit } : {}) }] : [];
   });
 }
 
@@ -317,6 +318,7 @@ function askedOf(spec: JobSpec, { limit, take }: { limit?: UpdateLimit; take?: T
     const next = patchedTake(spec.site, { content: contentOf(spec), media: spec.media }, take);
     if (!next) throw new Error(NOTHING_TAKEN);
     asked = withTake(spec, next, take.once ? { content: choiceOf(spec), media: mediaChoiceOf(spec) } : next);
+    if (take.limit === null) asked = withoutLimit(asked);
   }
   return limit ? applyUpdateLimit(asked, limit) : asked;
 }

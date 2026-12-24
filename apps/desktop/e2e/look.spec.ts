@@ -99,8 +99,10 @@ for (const look of ["glass", "shadcn"] as const) {
       await selection.getByRole("button", { name: "Delete" }).click();
       await expect(question).toContainText("Delete");
       if (look === "glass") {
-        // As plain as the right-click menu: nothing shows through, and no glass is drawn on it.
-        expect([await groundOf(question), await question.locator("canvas").count()]).toEqual([menuGround, 0]);
+        // As solid as the right-click menu: nothing of the page shows through the words.
+        expect(await groundOf(question.locator("[data-pane-ground]"))).toBe(menuGround);
+        // The shadows round its glass buttons are nothing to scroll to.
+        expect(await question.locator("[data-pane-scroll]").evaluate((part) => part.scrollHeight - part.clientHeight)).toBe(0);
         expect(menuGround).toMatch(/^rgb\(/);
       }
       await question.getByRole("button", { name: "Cancel" }).click();

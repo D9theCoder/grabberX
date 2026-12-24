@@ -31,6 +31,8 @@
       border: 0.5px solid var(--color-line-strong);
       border-radius: 22px;
       box-shadow: 0 8px 28px rgb(0 0 0 / 0.08);
+      /* Over the toolbar's fade, which runs on under it. */
+      z-index: 21;
     }
     & [data-sidebar] ~ [data-page] {
       padding-left: calc(var(--spacing-sidebar) + 16px);
@@ -98,17 +100,26 @@
   & [data-toolbar]::before {
     content: "";
     position: absolute;
-    inset: 0 0 -18px;
+    /* It starts above the bar, out of sight once the bar is at the window's top. Until then its edge is a fade, not a line. */
+    inset: -40px 0 -18px;
     z-index: -1;
     pointer-events: none;
-    background: linear-gradient(to bottom, var(--color-paper) 20%, color-mix(in srgb, var(--color-paper) 55%, transparent) 70%, transparent);
+    background: linear-gradient(to bottom, transparent, var(--color-paper) 40px, color-mix(in srgb, var(--color-paper) 55%, transparent) calc(100% - 22px), transparent);
   }
   /* The album's header shows its cover through until something scrolls under the toolbar. */
   /* Tied to the scroll position, so it moves only with the user's hand and stays under reduced motion. */
+  /* A page too short to scroll has no such position: there the animation does nothing, and the cover must still show. */
   & main:has([data-extension]) [data-toolbar]::before {
-    animation: gx-fade-in linear both !important;
+    opacity: 0;
+    animation: gx-veil-in linear both !important;
     animation-timeline: scroll() !important;
-    animation-range: 40px 160px !important;
+    animation-range: 80px 180px !important;
+  }
+  /* As wide as the cover, which carries on under the sidebar: ending at the page's edge, it left a strip of colour there. */
+  @media (width >= 48rem) {
+    & main:has([data-extension]) [data-toolbar]::before {
+      left: calc(-1 * (var(--spacing-sidebar) + 16px));
+    }
   }
   & [data-toolbar="page"] {
     margin: -24px -28px -8px;
@@ -247,6 +258,15 @@
   }
   & [data-film-id] {
     border-radius: 10px;
+  }
+}
+
+@keyframes gx-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 

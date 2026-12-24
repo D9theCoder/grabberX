@@ -12,6 +12,8 @@ interface StoredCatalog {
   accounts: Record<string, DriveFileEntry[]>;
   /** Account-relative paths deleted through the app (desktop or phone) so they never reappear as Drive-only. */
   hidden?: Record<string, string[]>;
+  /** Of the hidden ones, those whose copy on Drive is to go as well, with when that was asked (`removals.ts`). */
+  removals?: Record<string, Record<string, number>>;
   /** Local account renames waiting to be applied to the remote Drive folder on the next sync pass. */
   pendingRenames?: Record<string, string>;
 }
@@ -20,6 +22,7 @@ interface StoredCatalog {
 interface Catalog {
   byAccount: Map<string, { account: string; files: Map<string, DriveFileEntry> }>;
   hidden: Map<string, { account: string; paths: Set<string> }>;
+  removals: Map<string, { account: string; paths: Map<string, number> }>;
   pendingRenames: Map<string, { from: string; to: string }>;
   /** Cleared by every change. */
   versionTag: string | null;
@@ -45,7 +48,7 @@ function normalizePath(relPath: string): string {
   }
 }
 
-const emptyCatalog = (): Catalog => ({ byAccount: new Map(), hidden: new Map(), pendingRenames: new Map(), versionTag: null });
+const emptyCatalog = (): Catalog => ({ byAccount: new Map(), hidden: new Map(), removals: new Map(), pendingRenames: new Map(), versionTag: null });
 
 function parseCatalog(json: unknown): Catalog {
   const catalog = emptyCatalog();
@@ -62,6 +65,10 @@ function parseCatalog(json: unknown): Catalog {
     if (!Array.isArray(paths)) continue;
     const kept = new Set(paths.filter((path) => typeof path === "string" && path.length > 0).map(normalizePath));
     if (kept.size > 0) catalog.hidden.set(account.toLowerCase(), { account, paths: kept });
+  }
+  for (const [account, paths] of Object.entries(saved.removals ?? {})) {
+    const kept = new Map(Object.entries(paths ?? {}).filter(([path, at]) => path.length > 0 && typeof at === "number"));
+    if (kept.size > 0) catalog.removals.set(account.toLowerCase(), { account, paths: kept });
   }
   for (const [from, to] of Object.entries(saved.pendingRenames ?? {})) {
     if (from && typeof to === "string" && to) catalog.pendingRenames.set(from.toLowerCase(), { from, to });
@@ -113,16 +120,19 @@ function ensureLoaded(): Promise<Catalog> {
 function unrebuildable(catalog: Catalog): string {
   const hidden = [...catalog.hidden.values()].map((group) => [group.account.toLowerCase(), [...group.paths].sort()]).sort();
   const renames = [...catalog.pendingRenames.values()].map((item) => [item.from.toLowerCase(), item.to]).sort();
-  return JSON.stringify([hidden, renames]);
+  const removals = [...catalog.removals.values()].map((group) => [group.account.toLowerCase(), [...group.paths.keys()].sort()]).sort();
+  return JSON.stringify([hidden, renames, removals]);
 }
 
 function stored(catalog: Catalog): StoredCatalog {
   const hidden = [...catalog.hidden.values()].filter((group) => group.paths.size > 0).map((group) => [group.account, [...group.paths]]);
   const renames = [...catalog.pendingRenames.values()].map((item) => [item.from, item.to]);
+  const removals = [...catalog.removals.values()].filter((group) => group.paths.size > 0).map((group) => [group.account, Object.fromEntries(group.paths)]);
   return {
     version: 1,
     accounts: Object.fromEntries([...catalog.byAccount.values()].map((group) => [group.account, [...group.files.values()]])),
     ...(hidden.length > 0 ? { hidden: Object.fromEntries(hidden) } : {}),
+    ...(removals.length > 0 ? { removals: Object.fromEntries(removals) } : {}),
     ...(renames.length > 0 ? { pendingRenames: Object.fromEntries(renames) } : {}),
   };
 }
@@ -221,7 +231,7 @@ export function retainDriveAccounts(names: readonly string[]): Promise<void> {
 }
 
 export function recordDriveUploadedFile(entry: DriveFileEntry): Promise<void> {
-  return mutate(({ byAccount, hidden }) => {
+  return mutate(({ byAccount, hidden, removals }) => {
     const key = entry.account.toLowerCase();
     const group = byAccount.get(key) ?? { account: entry.account, files: new Map<string, DriveFileEntry>() };
     byAccount.set(key, group);
@@ -229,13 +239,57 @@ export function recordDriveUploadedFile(entry: DriveFileEntry): Promise<void> {
     // A previously deleted file that was re-created locally and uploaded again is shown again.
     const gone = hidden.get(key);
     if (gone?.paths.delete(entry.path) && gone.paths.size === 0) hidden.delete(key);
+    unqueue(removals, key, [entry.path]);
     return true;
   });
 }
 
+function unqueue(removals: Catalog["removals"], key: string, paths: Iterable<string>): boolean {
+  const group = removals.get(key);
+  if (!group) return false;
+  const before = group.paths.size;
+  for (const path of paths) group.paths.delete(path);
+  if (group.paths.size === 0) removals.delete(key);
+  return group.paths.size !== before;
+}
+
+/** Files deleted by the user: out of sight now, and off Drive once no paired phone has them either (`removals.ts`). */
+export async function removeDriveFiles(account: string, relPaths: readonly string[], at = Date.now()): Promise<void> {
+  if (relPaths.length === 0) return;
+  await hideDriveFiles(account, relPaths);
+  await mutate(({ removals }) => {
+    const key = account.toLowerCase();
+    const group = removals.get(key) ?? { account, paths: new Map<string, number>() };
+    for (const path of relPaths) group.paths.set(normalizePath(path), at);
+    removals.set(key, group);
+    return true;
+  });
+}
+
+/** `removeDriveFiles` for every file of an account that still shows. Returns their paths. */
+export async function removeDriveAccount(account: string): Promise<string[]> {
+  const paths = (await listDriveAccountFiles(account)).map((entry) => entry.path);
+  await removeDriveFiles(account, paths);
+  return paths;
+}
+
+export async function listDriveRemovals(): Promise<Array<{ account: string; path: string; at: number }>> {
+  return [...(await ensureLoaded()).removals.values()].flatMap(({ account, paths }) => [...paths].map(([path, at]) => ({ account, path, at })));
+}
+
+/** The file a removal is about, hidden as it is. */
+export async function driveFileToRemove(account: string, path: string): Promise<DriveFileEntry | null> {
+  return (await ensureLoaded()).byAccount.get(account.toLowerCase())?.files.get(path) ?? null;
+}
+
+/** Its copy went to Drive's trash. The removal stays until a listing shows no other copy of the same path. */
+export function forgetDriveFile(account: string, path: string): Promise<void> {
+  return mutate(({ byAccount }) => byAccount.get(account.toLowerCase())?.files.delete(path) ?? false);
+}
+
 /**
  * Records a file deleted through the app (desktop or phone) so it never reappears as Drive-only.
- * Never touches Google Drive itself.
+ * Never touches Google Drive itself: `removeDriveFiles` is for a file that goes from there too.
  */
 export function hideDriveFile(account: string, relPath: string): Promise<void> {
   return hideDriveFiles(account, [relPath]);
@@ -260,32 +314,16 @@ export function hideDriveFiles(account: string, relPaths: readonly string[]): Pr
   });
 }
 
-/** `hideDriveFile` for every file of an account whose folder was deleted. Returns the paths it hid. */
-export async function hideDriveAccount(account: string): Promise<string[]> {
-  const newly: string[] = [];
-  await mutate(({ byAccount, hidden }) => {
-    const key = account.toLowerCase();
-    const group = hidden.get(key) ?? { account, paths: new Set<string>() };
-    for (const path of byAccount.get(key)?.files.keys() ?? []) {
-      if (group.paths.has(path)) continue;
-      group.paths.add(path);
-      newly.push(path);
-    }
-    if (newly.length > 0) hidden.set(key, group);
-    return newly.length > 0;
-  });
-  return newly;
-}
-
-/** Undoes `hideDriveAccount` for the paths it hid. */
+/** Undoes `hideDriveFiles` and `removeDriveFiles`: the files show again and stay on Drive. */
 export function unhideDriveFiles(account: string, paths: readonly string[]): Promise<void> {
-  return mutate(({ hidden }) => {
+  return mutate(({ hidden, removals }) => {
     const key = account.toLowerCase();
+    const unqueued = unqueue(removals, key, paths.map(normalizePath));
     const group = hidden.get(key);
-    if (!group) return false;
+    if (!group) return unqueued;
     const before = group.paths.size;
     for (const path of paths) group.paths.delete(path);
-    if (group.paths.size === before) return false;
+    if (group.paths.size === before) return unqueued;
     if (group.paths.size === 0) hidden.delete(key);
     return true;
   });
@@ -293,13 +331,7 @@ export function unhideDriveFiles(account: string, paths: readonly string[]): Pro
 
 /** Undoes `hideDriveFile` for a file that came back from the Recycle Bin. */
 export function unhideDriveFile(account: string, relPath: string): Promise<void> {
-  return mutate(({ hidden }) => {
-    const key = account.toLowerCase();
-    const group = hidden.get(key);
-    if (!group?.paths.delete(normalizePath(relPath))) return false;
-    if (group.paths.size === 0) hidden.delete(key);
-    return true;
-  });
+  return unhideDriveFiles(account, [normalizePath(relPath)]);
 }
 
 /**
@@ -308,7 +340,7 @@ export function unhideDriveFile(account: string, relPath: string): Promise<void>
  * does not reappear as a duplicate Drive-only account.
  */
 export function renameDriveAccountCatalog(from: string, to: string, options?: { trackRemoteRename?: boolean }): Promise<void> {
-  return mutate(({ byAccount, hidden, pendingRenames }) => {
+  return mutate(({ byAccount, hidden, removals, pendingRenames }) => {
     const fromKey = from.toLowerCase();
     const toKey = to.toLowerCase();
     let changed = false;
@@ -324,6 +356,12 @@ export function renameDriveAccountCatalog(from: string, to: string, options?: { 
     if (gone) {
       hidden.delete(fromKey);
       hidden.set(toKey, { account: to, paths: gone.paths });
+      changed = true;
+    }
+    const going = removals.get(fromKey);
+    if (going) {
+      removals.delete(fromKey);
+      removals.set(toKey, { account: to, paths: going.paths });
       changed = true;
     }
     // A rename still waiting that ended at `from` now ends at `to`; renamed back, there is nothing left to do.

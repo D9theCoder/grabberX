@@ -50,3 +50,10 @@ export function rememberAnchor(node: ViewInstance | null, body?: AnchorBody | nu
 }
 
 export const lastAnchor = (): Anchor | null => last;
+
+/** Whether both are the same control. It may have moved or grown meanwhile, so a body is told by itself, not by its place. */
+export function isSameAnchor(a: Anchor | null, b: Anchor | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.body !== b.body) return false;
+  return a.body !== undefined || (a.x === b.x && a.y === b.y);
+}

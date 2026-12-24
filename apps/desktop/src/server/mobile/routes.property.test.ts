@@ -69,6 +69,7 @@ const FIELDS: { [Name in PhoneAction["action"]]: Omit<Extract<PhoneAction, { act
   "smooth.clear": {},
   "storage.clear": { id: "thumbs" },
   "storage.limit": { id: "thumbs", limitMB: 512 },
+  "drive.removals": {},
   "duplicates.scan": {},
 };
 interface Write {
@@ -128,7 +129,7 @@ holds("a phone changes nothing on the PC without the switch for it, nor another 
   expect(answer.status).toBe(403);
   expect(await everything()).toEqual(before);
   await revokeAllDevices();
-}, { runs: 200, examples: WRITES.flatMap((write): [Write, DevicePermission[], boolean][] => [[write, [...DEVICE_PERMISSIONS], false], [write, [], true]]) });
+}, { runs: 200, timeout: 60_000, examples: WRITES.flatMap((write): [Write, DevicePermission[], boolean][] => [[write, [...DEVICE_PERMISSIONS], false], [write, [], true]]) });
 
 const asker = fc.constantFrom("nobody", "a made-up session", "a phone signed out", "a phone over plain HTTP");
 holds("nobody but a paired phone gets an answer, and what is refused never reaches the app", [fc.constantFrom(...READS, ...WRITES), asker, fc.constantFrom("GET", "HEAD")], async (what, who, method) => {

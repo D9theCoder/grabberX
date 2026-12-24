@@ -79,24 +79,63 @@ for (const look of LOOKS) {
       await set.getByRole("button", { name: "Save" }).click();
       await expect(card(page, album).locator("[data-site-tag]")).toBeVisible();
 
-      await choose(page, album, "Update with limits…");
-      const dialog = page.getByRole("dialog", { name: `Update ${album} with limits` });
+      await choose(page, album, "Update settings…");
+      const dialog = page.getByRole("dialog", { name: `Update settings for ${album}` });
       await expect(dialog.getByText("What to get")).toBeVisible();
       await dialog.getByRole("checkbox", { name: /^Stories/ }).click();
       await dialog.getByText("Photos", { exact: true }).click();
-      await dialog.getByRole("button", { name: "Save only" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText(`Updates of ${album} take posts and stories, photos only from now on.`)).toBeVisible();
       expect((await stored("gallery.json")).accounts[album].take).toMatchObject({ content: ["stories", "posts"], media: "images" });
 
-      // It opens on what was kept, and a choice for once has no "Save only".
-      await choose(page, album, "Update with limits…");
+      // It opens on what was kept, and offers to use a change for this update only.
+      await choose(page, album, "Update settings…");
       await expect(dialog.getByRole("checkbox", { name: /^Stories/ })).toBeChecked();
       await dialog.getByRole("checkbox", { name: /^Stories/ }).click();
-      await dialog.getByRole("checkbox", { name: /^Only this time/ }).click();
-      await expect(dialog.getByRole("button", { name: "Save only" })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Update once" })).toBeEnabled();
+      await expect(dialog.getByRole("button", { name: "Save and update" })).toBeEnabled();
       await dialog.getByRole("button", { name: "Cancel" }).click();
     } finally {
       await removeAccount(album);
     }
   });
 }
+
+test("the search, status and site of the list are as they were after an album was opened", async ({ page }) => {
+  const [x, instagram] = [`e2e_back_${nth}_x`, `e2e_back_${nth}_ig`];
+  await page.addInitScript(() => localStorage.setItem("grabberx.library", JSON.stringify({ view: "table" })));
+  await makeAccount(x, file);
+  await makeAccount(instagram, file);
+  const row = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const pick = async (label: string, option: string) => {
+    await page.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  try {
+    await visit(page, "/library");
+    for (const [album, account] of [[x, "e2e_back_x"], [instagram, `https://www.instagram.com/${instagram}/`]] as const) {
+      await row(album).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Set account…" }).click();
+      const set = page.getByRole("dialog", { name: `Set account of ${album}` });
+      await set.getByRole("combobox", { name: "Account" }).fill(account);
+      await set.getByRole("button", { name: "Save" }).click();
+      await expect(set).toBeHidden();
+    }
+    const search = page.getByRole("searchbox", { name: "Find an account" });
+    await search.fill(`e2e_back_${nth}`);
+    await pick("Site", "Instagram");
+    await pick("Status", "Needs update");
+    await expect(row(x)).toHaveCount(0);
+    await row(instagram).getByRole("link").first().click();
+    await expect(page).toHaveURL(new RegExp(instagram));
+    await page.getByRole("link", { name: "Library" }).first().click();
+    await expect(row(instagram)).toBeVisible();
+    await expect(row(x)).toHaveCount(0);
+    await expect(search).toHaveValue(`e2e_back_${nth}`);
+    await expect(page.getByRole("combobox", { name: "Site", exact: true })).toContainText("Instagram");
+    await expect(page.getByRole("combobox", { name: "Status", exact: true })).toContainText("Needs update");
+  } finally {
+    await removeAccount(x);
+    await removeAccount(instagram);
+  }
+});

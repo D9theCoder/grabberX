@@ -5,8 +5,9 @@ import { CONTENT, createDefaultSpec, SITE_IDS } from "./spec";
 import type { Content, JobSpec } from "./spec";
 import { parseJobSpec } from "./spec-schema";
 import { choiceOf, contentChoices, contentOf } from "./stories";
-import { describeTake, isSameTake, MEDIA, mediaChoiceOf, patchedTake, sharedTake, takeAfter, withTake } from "./update-take";
+import { describeTake, isSameLimit, isSameTake, limitOf, MEDIA, mediaChoiceOf, patchedTake, sharedTake, takeAfter, withLimitOf, withoutLimit, withTake } from "./update-take";
 import type { TakePatch, UpdateTake } from "./update-take";
+import type { UpdateLimit } from "./update-limits";
 
 const site = fc.constantFrom(...SITE_IDS);
 const media = fc.constantFrom(...MEDIA);
@@ -61,4 +62,22 @@ holds("for several accounts only what they all share is said, and each choice ha
   }
   expect(shared.media).toBe(takes.every((take) => take.media === takes[0]!.media) ? takes[0]!.media : undefined);
   for (const a of takes) for (const b of takes) expect(describeTake(a) === describeTake(b)).toBe(isSameTake(a, b));
+});
+
+const limits: fc.Arbitrary<UpdateLimit> = fc.oneof(
+  fc.integer({ min: 1, max: 500 }).map((files) => ({ kind: "newest" as const, files })),
+  fc.constantFrom("2024-01-01", "2025-06-30").map((from) => ({ kind: "since" as const, from })),
+  fc.constant({ kind: "between" as const, from: "2024-01-01", to: "2024-12-31" }),
+);
+
+holds("a limit that is kept shapes every later update until it is taken away, and nothing else changes it", [account, limits, patches], ({ site: id, take }, limit, patch) => {
+  const kept = patchedTake(id, take, { limit })!;
+  expect(isSameLimit(kept.limit, limit)).toBe(true);
+  const other = patchedTake(id, kept, patch);
+  if (other) expect(isSameLimit(other.limit, limit)).toBe(true);
+  const spec = withLimitOf(specOf(id, take), kept);
+  expect(isSameLimit(limitOf(spec), limit)).toBe(true);
+  expect(isSameLimit(takeAfter(kept, [spec]).limit, limit)).toBe(true);
+  expect(limitOf(withoutLimit(spec))).toBeUndefined();
+  expect(patchedTake(id, kept, { limit: null })!.limit).toBeUndefined();
 });

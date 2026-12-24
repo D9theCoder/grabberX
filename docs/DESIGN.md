@@ -93,7 +93,7 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
   color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), switches for the light that follows the mouse,
   the stretch on drag and buttons melting together, and **Reset**. A change shows at once on every piece of glass,
   except the kit's switches and sliders, which have their own. Tinted buttons on flat pages are painted, so
-  transparency, blur and bending show on toolbars, menus and the viewer. Dialogs and the right-click menu are plain. Kept per computer, in a cookie.
+  transparency, blur and bending show on toolbars, menus and the viewer. Dialogs and the right-click menu are solid, whatever these say; the buttons and fields in a dialog are glass. Kept per computer, in a cookie.
 
 **shadcn** is [shadcn/ui](https://ui.shadcn.com) as it comes: its neutral colours in light and dark, its sizes, corners
 and focus rings (ADR-34). Nothing is restyled to look like the rest of the app.
@@ -378,7 +378,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. Right-click, or the ⋯ button
-  that appears on hover: Open, Update, Update with limits…, Open folder, Add files…, Pause or Resume updates, Set account…, Rename…, Download with options, Select, Delete folder….
+  that appears on hover: Open, Update, Update settings…, Open folder, Add files…, Pause or Resume updates, Set account…, Rename…, Download with options, Select, Delete folder….
 - **The site's tag** (ADR-49) is beside an account's name wherever accounts are listed: Grid, List, the Go to field, the pickers, Recent accounts and History. It is one of X, IG, TikTok,
   Bluesky, Pixiv, Reddit and Other in `ink-2` on `fill` (shadcn: a secondary Badge), says the site's whole name to a screen reader, and is never cut: a long name gives way. An album called `claude_instagram`
   only because another claude was here first shows **claude** and **IG**. Search finds it by both names. The account's own page has the folder's name as its title and the account in the line under it.
@@ -400,11 +400,11 @@ grabberX's job (§5.4); sorting and filtering are done here.
   the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
   already-stored posts, with the account's stories if its downloads took them (Settings → Downloads → **Stories in updates**); after a failed or stopped update it still bounds the retry by the last completed run's
   checkpoint, and only walks the full account when no complete run exists yet.
-- `Update with limits…` (also a button on the account's page) opens a small dialog, for one account or the selected ones. **What to get** has Posts, Stories and Highlights
-  where the site has them, and All, Photos or Videos. It opens on what the account's updates take now, and what is changed is kept for later updates, automatic ones too, unless
-  **Only this time** is on. **Save only** keeps it and starts nothing. Where several accounts differ it says so and leaves each as it is until it is pressed. **How far back** is **All new** (at first), **Newest** (1, 10, 50, 200 or a number of files; counts files already here, and each media step can
-  take that many), **Since** a date, or **Between** dates (either end may stay empty). It opens on the last limits
-  used. The update is built as `Update` builds it and then narrowed (`packages/shared/src/lib/update-limits.ts`):
+- `Update settings…` (also a button on the account's page) opens a small dialog, for one account or the selected ones. **What to get** has Posts, Stories and Highlights
+  where the site has them, and All, Photos or Videos. It opens on what the account's updates take now. **Save** keeps the choices for later updates, automatic ones too, and starts nothing;
+  **Update once** uses them for one update now and keeps nothing; **Save and update** does both. Where several accounts differ it says so and leaves each as it is until it is pressed. **How far back** is **All new** (at first), **Newest** (1, 10, 50, 200 or a number of files; counts files already here, and each media step can
+  take that many), **Since** a date, or **Between** dates (either end may stay empty). It opens on the limit that is
+  kept for the account, or All new. The update is built as `Update` builds it and then narrowed (`packages/shared/src/lib/update-limits.ts`):
   newest files is `--range 1-N` and keeps the stop at stored posts; a date window is `--date-after`/`--date-before`
   without that stop, so an older window is reached. A limited run never counts as covering the whole account, so the
   next `Update` still bounds itself by the last complete run. **Ask me after the first file** (on by default; hidden
@@ -431,10 +431,11 @@ No folder browsing.
   Library's Update; reads `Queued` or `Running` while the account has a run), and a meta line: files, size, site,
   "Updated 3 days ago". Opening an account whose last check is old for it asks the site by itself, and "12 to download"
   takes the place of "Updated …" when there is something. Nothing is downloaded.
-- **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Posts · All · Stories** (only in an Instagram or TikTok album that has both; Posts at first, and
+- **Toolbar**, sticky at the top of the window (`paper`, `line` below): **All · Posts · Stories** (only in an Instagram or TikTok album that has both; Posts at first, and
   highlights count as stories; an album of stories alone hides nothing). **Show** All · Photos · Videos · Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
   280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
-  All and Newest.
+  All and Newest. In Liquid Glass it is one row: the order is one icon button that turns it round, Show and Select are icons, and there is no Thumbnail size: Ctrl+wheel or a pinch over the grid
+  changes it, or **Larger** and **Smaller thumbnails** in the right-click menu (which every look has).
 - **New since your last visit** is the first section while Show is All and Sort is Newest and files were added
   after the account was last marked seen, with **Mark all seen**. Those posts do not repeat further down. Added
   means created on this PC. The mark starts when the gallery first runs, so an existing library is not all new.
@@ -857,7 +858,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   remembered; two at first): a square cover of the newest post, its name, and the file count with the site's tag (§6.1), which six across
   leaves to the screen reader; there the whole folder name is shown instead. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
-  `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Update with limits…,
+  `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Update settings…,
   Pause or Resume updates, Add files…, Set account…, Rename…, Delete folder, Download with options). Touching and holding a row, or an album's
   cover in the grid, opens the same menu with a haptic tick, as right-clicking does on the PC. Above the rows: the sort, Status and Site filters and select
   all. A paused album's cover in the grid carries the mark in the corner opposite `New` (a `warn` dot at six across). While a filter is
@@ -882,7 +883,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   which is missing, or that the PC is too old. Nothing is kept for later.
 - **Set account.** A sheet from the same menus, with the site and the account as in New folder. It needs the PC and "Can delete and rename". Where nothing says whose an album is, `Update`
   on its page opens it, its status is `Account not set`, and the Updates screen offers it. A PC too old for it says so.
-- **Update with limits.** From an account's menu (a list row's ⋯, a held row or cover, or the account's own menu) or for the chosen ones: a screen with **What to get** and **Only this time** as on the desktop, **How far back**
+- **Update settings.** From an account's menu (a list row's ⋯, a held row or cover, or the account's own menu) or for the chosen ones: a screen with **What to get** and **Update once** and **Save** side by side over **Save and update**, which do what they do on the desktop, **How far back**
   (`All new`, `Newest`, `Since`, `Between`), the number of files or the dates (`YYYY-MM-DD`; in Material the file counts sit on their own line under **Files**, as
   its segments need the width), **Ask me after the first file**, and
   a button that names what it gets (`Update the newest 10 files`). The PC narrows its update as the desktop's dialog
@@ -898,7 +899,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   open to change). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
   turns to icons too when its words don't fit beside the sort. Those are Classic's; the other looks draw the row their own
-  way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. **Singles** (§6.2.1) has a title for each website
+  way (§8.2, §8.3) with one button that turns the order round. An album with stories has **Posts**, **All** or **Stories** first in that row, as one
+  button with a menu; Show is icons then, and the order one icon, in every look. It scrolls away with the title. Then one round
+  button above the tab bar, on the right, opens the same choices as a menu. It is blue while Show is not All, and hidden while selecting. **Singles** (§6.2.1) has a title for each website
   where others have one for each month, with the count at its end, in the Library and in Offline; in Liquid Glass the toolbar names the
   website as it names a month. A PC too old to send the websites leaves it by month. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
@@ -1058,8 +1061,8 @@ buttons shrink under the finger, an album opens out of its cover and goes back i
 Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
-  tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Menus, sheets,
-  dialogs and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
+  tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Sheets and dialogs are solid,
+  with glass controls in them. Menus and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
   settings say. The transparency setting can make a panel more solid, never clearer.
 - **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A tinted pill, not a second piece of
   glass, slides to the current tab. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;

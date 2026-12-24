@@ -102,7 +102,7 @@ export function AccountMenu({
   onPause: (paused: boolean) => void;
   onRename: () => void;
   onDelete: () => void;
-  /** Opens Update with limits. */
+  /** Opens Update settings. */
   onLimits: () => void;
   onAddFiles: () => void;
   /** Null in Singles, which holds files of many. */
@@ -119,7 +119,7 @@ export function AccountMenu({
     <Menu open={open} onClose={onClose}>
       <KeepRows kept={kept} empty={empty} onKeep={choose(onKeep)} onLetGo={choose(onLetGo)} />
       <SheetRow
-        label="Update with limits…"
+        label="Update settings…"
         icon={CalendarIcon}
         disabled={busy || updating || updateBlocked !== null}
         hint={updateBlocked}

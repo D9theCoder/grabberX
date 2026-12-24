@@ -39,6 +39,9 @@ const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "paused", label: "Paused" },
 ];
 
+/** Kept while the app is open, so coming back from an album finds the same list. */
+const lastFilters: { status: StatusFilter; site: SiteFilter } = { status: "all", site: "all" };
+
 /** The parts of the list, plain or shadcn's. */
 const SHADCN_PARTS = { Table, Header: TableHeader, Body: TableBody, Row: TableRow, Head: TableHead, Cell: TableCell };
 const PLAIN_PARTS = { Table: "table", Header: "thead", Body: "tbody", Row: "tr", Head: "th", Cell: "td" } as unknown as typeof SHADCN_PARTS;
@@ -64,8 +67,16 @@ export function LibraryTable({
   selected: ReadonlySet<string>;
   onSelected: (selected: ReadonlySet<string>) => void;
 }) {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [siteFilter, setSiteFilter] = useState<SiteFilter>("all");
+  const [statusFilter, setStatusNow] = useState(lastFilters.status);
+  const [siteFilter, setSiteNow] = useState(lastFilters.site);
+  const setStatusFilter = (next: StatusFilter) => {
+    lastFilters.status = next;
+    setStatusNow(next);
+  };
+  const setSiteFilter = (next: SiteFilter) => {
+    lastFilters.site = next;
+    setSiteNow(next);
+  };
   const { busy, isPaused } = actions;
   const shadcn = useShadcn();
   const Part = shadcn ? SHADCN_PARTS : PLAIN_PARTS;
@@ -74,6 +85,9 @@ export function LibraryTable({
 
   const relative = (iso: string) => formatRelative(iso, new Date(now));
   const sitesPresent = [...new Set(rows.flatMap((row) => (row.entry.site ? [row.entry.site] : [])))];
+
+  // The chosen site stays on offer when a search leaves none of it, or the choice could not be undone.
+  const sites = siteFilter === "all" || sitesPresent.includes(siteFilter) ? sitesPresent : [...sitesPresent, siteFilter];
 
   const visible = rows.filter((row) => {
     if (siteFilter !== "all" && row.entry.site !== siteFilter) return false;
@@ -160,14 +174,14 @@ export function LibraryTable({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <Select label="Status" value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTERS} />
-        {sitesPresent.length > 1 ? (
+        {sites.length > 1 || siteFilter !== "all" ? (
           <Select<SiteFilter>
             label="Site"
             value={siteFilter}
             onChange={setSiteFilter}
             options={[
               { value: "all", label: "All sites" },
-              ...sitesPresent.map((site) => ({ value: site, label: siteDef(site).label })),
+              ...sites.map((site) => ({ value: site, label: siteDef(site).label })),
             ]}
           />
         ) : null}
