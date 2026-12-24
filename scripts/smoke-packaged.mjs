@@ -13,7 +13,9 @@ const folder = resolve(process.argv[2] ?? "release/win-unpacked");
 const exe = join(folder, "grabberX.exe");
 if (!existsSync(exe)) throw new Error(`No packaged app at ${exe}. Run "npm run pack" first.`);
 // The app goes on without it and only says that a page has no media, so nothing else would notice.
-if (!existsSync(join(folder, "resources", "extractors", "grabberx_page.py"))) throw new Error("The page reader was not packaged.");
+for (const reader of ["grabberx_page.py", "grabberx_tiktok.py"]) {
+  if (!existsSync(join(folder, "resources", "extractors", reader))) throw new Error(`${reader} was not packaged.`);
+}
 
 const scratch = await mkdtemp(join(tmpdir(), "grabberx-smoke-"));
 const home = join(scratch, "home");

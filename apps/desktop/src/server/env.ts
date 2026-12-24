@@ -70,6 +70,11 @@ export function envGalleryDl(): string | undefined {
   return requiredWhenPackaged("GATHER_GALLERY_DL");
 }
 
+/** Where the tests have the answers of the sites a link is asked about. */
+export function envLinksBase(): string | undefined {
+  return fromEnv("GATHER_LINKS_BASE");
+}
+
 /** Optional ffmpeg binary for pre-building video posters. Missing is fine: a browser captures one instead. */
 export function envFfmpeg(): string | undefined {
   return fromEnv("GATHER_FFMPEG");

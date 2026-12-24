@@ -59,7 +59,9 @@ function knownFolder({ accounts, files, jobs }: PhoneFolders, folder: string): K
  * The spec with the folder and layout the account has already. An account whose name another site's account took goes to
  * `<name>_<site>`, as the PC does it; a folder the person typed is refused instead.
  */
-export function inKnownFolder(spec: JobSpec, folders: PhoneFolders): JobSpec {
+export function inKnownFolder(asked: JobSpec, folders: PhoneFolders): JobSpec {
+  const link = isPostLinkRun(asked) ? readSharedLink(asked.account) : null;
+  const spec = link && !asked.folder?.trim() ? { ...asked, folder: postFolderOf(link) } : asked;
   const folder = folderNameFor(spec);
   const known = knownFolder(folders, folder);
   const target = siteOfSpec(spec);
@@ -84,4 +86,10 @@ export function inKnownFolder(spec: JobSpec, folders: PhoneFolders): JobSpec {
     }
   }
   return { ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.layout ? { layout: known.layout } : {}) };
+}
+
+/** One post in the folder its account has already, or would get. */
+export function inFolderOf(post: JobSpec, whose: Pick<JobSpec, "site" | "account">, folders: PhoneFolders): JobSpec {
+  const { folder, layout } = inKnownFolder({ ...post, ...whose, folder: undefined }, folders);
+  return { ...post, folder: folder ?? folderNameFor(whose), layout };
 }

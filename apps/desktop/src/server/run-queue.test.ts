@@ -21,6 +21,7 @@ vi.mock("@grabberx/shared/lib/command", () => {
       : undefined;
   return {
     WORKER_PARTS_DIR: ".gather-parts",
+    isTikTokStep: () => false,
     stepTargetDirs: (spec: JobSpec, settings: Settings, label: string) => [
       `${settings.mediaRoot}/${spec.account}/${label === "videos" ? "Video" : "Image"}`,
     ],
@@ -32,6 +33,7 @@ vi.mock("@grabberx/shared/lib/command", () => {
 vi.mock("@grabberx/shared/lib/parse-line", () => ({
   parseLine: () => null,
   classifyError: (line: string) => (line.includes("login") ? "auth" : null),
+  isFailedTry: (line: string) => line.startsWith("[downloader."),
 }));
 
 const hooks = vi.hoisted(() => ({
@@ -170,6 +172,29 @@ describe("RunQueue", () => {
     await statusIs(queue, only, "failed");
     expect(queue.get(only.id)).toMatchObject({ errorKind: "auth" });
     expect(queue.get(only.id)?.storyError).toBeUndefined();
+  });
+
+  it("counts no failure for a file whose first address failed and whose next one worked, and one where none did", async () => {
+    const start: StartProcess = ({ argv, onEvent }) => {
+      onEvent({ t: "log", level: "error", line: "[downloader.ytdl][error] Cannot import module 'yt_dlp'" });
+      onEvent({ t: "log", level: "info", line: "[download][info] Trying fallback URL #1" });
+      onEvent({ t: "file", kind: "saved", path: "a.mp4" });
+      if (argv[1] === "bad") {
+        onEvent({ t: "log", level: "error", line: "[downloader.http][error] 403 login needed" });
+        onEvent({ t: "log", level: "error", line: "[download][error] Failed to download b.mp4" });
+      }
+      return { pid: 1, done: Promise.resolve({ exitCode: argv[1] === "bad" ? 4 : 0 }), stop: async () => {} };
+    };
+    const queue = makeQueue(start);
+    for (const content of [["highlights"], ["stories", "posts"]] as const) {
+      const good = await queue.enqueue(spec(`good_${content.length}`, { site: "instagram", content: [...content] }));
+      await statusIs(queue, good, "done");
+      expect(queue.get(good.id)).toMatchObject({ counts: { saved: content.length, failed: 0 } });
+      expect(queue.get(good.id)!.storyError).toBeUndefined();
+    }
+    const bad = await queue.enqueue(spec("bad", { site: "instagram", content: ["stories"] }));
+    await statusIs(queue, bad, "failed");
+    expect(queue.get(bad.id)).toMatchObject({ errorKind: "auth", counts: { failed: 1 } });
   });
 
   it("doesn't take stories for read when gallery-dl names one it couldn't read and ends well, as it does for TikTok", async () => {

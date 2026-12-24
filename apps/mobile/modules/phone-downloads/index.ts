@@ -100,6 +100,8 @@ interface Native {
   signIn(site: string): Promise<boolean>;
   /** Absent in an app built before it. */
   readPage?(url: string, id: string): Promise<boolean>;
+  /** Absent in an app built before it. */
+  ask?(argv: string[]): Promise<string | null>;
   signOut(site: string): Promise<void>;
   deleteFiles(files: [string, string][]): Promise<number>;
   /** Absent in an app built before folders could be split from the phone. */
@@ -142,6 +144,8 @@ export const signInOnPhone = (site: string) => need().signIn(site);
 export const canReadPageOnPhone = native?.readPage !== undefined;
 /** Opens the page for the person, and keeps what it holds for the job `id`. False when they closed it. */
 export const readPageOnPhone = async (url: string, id: string) => (await native?.readPage?.(url, id)) ?? false;
+/** What gallery-dl prints for a short question; null when it can't say, and while a download runs. */
+export const askPhoneEngine = async (argv: string[]) => (await native?.ask?.(argv)) ?? null;
 export const signOutOnPhone = (site: string) => need().signOut(site);
 export const deletePhoneFiles = (files: [string, string][]) => need().deleteFiles(files);
 /**

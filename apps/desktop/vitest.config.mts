@@ -18,8 +18,9 @@ export default defineConfig({
     environment: "node",
     // The first import of the server takes a while on a busy PC.
     hookTimeout: 30_000,
+    // Links are asked of nobody either: nothing listens on that port.
     // Without it the state's default is the real gallery-dl on this PC, and a queued run would ask the real site.
-    env: { GATHER_GALLERY_DL: "no-gallery-dl-in-tests.exe" },
+    env: { GATHER_GALLERY_DL: "no-gallery-dl-in-tests.exe", GATHER_LINKS_BASE: "http://127.0.0.1:9" },
     include: ["apps/desktop/src/**/*.test.ts", "packages/shared/src/**/*.test.ts", "electron/**/*.test.ts"],
   },
 });

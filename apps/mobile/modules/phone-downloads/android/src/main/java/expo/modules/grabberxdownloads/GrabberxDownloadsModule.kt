@@ -2,6 +2,7 @@ package expo.modules.grabberxdownloads
 
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.util.Log
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
@@ -58,6 +59,19 @@ class GrabberxDownloadsModule : Module() {
     AsyncFunction("updateEngine") { Engine.install(context, true) }
     AsyncFunction("engineBytes") { Engine.bytes(context).toDouble() }
     AsyncFunction("removeEngine") { Engine.remove(context) }
+
+    /** Asks gallery-dl about a link. On a thread of its own, so nothing else waits for the site. */
+    AsyncFunction("ask") { argv: List<String>, promise: Promise ->
+      thread(name = "grabberx.asking") {
+        val answer = try {
+          Engine.ask(context, argv)
+        } catch (error: Exception) {
+          Log.w("grabberX", "A link couldn't be looked up.", error)
+          null
+        }
+        promise.resolve(answer)
+      }
+    }
 
     AsyncFunction("signIn") { site: String, promise: Promise ->
       val asked = SignInSite.of(site)

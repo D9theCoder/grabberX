@@ -1,5 +1,4 @@
 "use client";
-
 import { useRouter } from "next/navigation";
 import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -12,11 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { copyFiles } from "@/lib/copy-files";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { ownFolderProblem, typedAccount } from "@grabberx/shared/lib/own-files";
+import { checkTyped, ownFolderProblem, typedAccount } from "@grabberx/shared/lib/own-files";
 import type { TypedAccount } from "@grabberx/shared/lib/own-files";
 import { addedMessage } from "@grabberx/shared/lib/own-upload";
 import type { AddProgress, AddResult } from "@grabberx/shared/lib/own-upload";
-import { validateAccount } from "@grabberx/shared/lib/sites";
+
 
 interface Said {
   tone: "info" | "danger";
@@ -86,7 +85,7 @@ function NewFolderForm({ onBusy, onClose, onDone }: { onBusy: (busy: boolean) =>
 
   const folder = name.trim();
   const nameError = ownFolderProblem(folder) ?? undefined;
-  const checked = linked && account.account.trim() ? validateAccount(account.site, account.account) : null;
+  const checked = linked && account.account.trim() ? checkTyped(account) : null;
   const ready = folder !== "" && !nameError && files.length > 0 && (!linked || checked?.ok === true);
 
   async function save() {

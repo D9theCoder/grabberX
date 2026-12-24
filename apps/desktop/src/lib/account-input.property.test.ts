@@ -9,7 +9,7 @@ const handle = fc.stringMatching(/^[a-z][a-z0-9_]{3,14}$/).filter((name) => !["h
 describe("a link pasted or dropped on the app", () => {
   holds("fills in the account it is of, with any words around it", [handle, fc.constantFrom("", "look: ", "see (", "\n"), fc.constantFrom("", " nice", ").", "?s=20&t=abc", "/media")], (name, before, after) => {
     const url = linkIn(`${before}https://x.com/${name}${after}`);
-    expect(url && accountOfLink(url)).toEqual({ site: "x", account: name });
+    expect(url && accountOfLink(url)).toEqual({ site: "x", input: name, link: null });
   });
 
   holds("is nothing in text without one, and typing a link letter by letter changes no site", [fc.string({ maxLength: 60 }), handle], (text, name) => {
@@ -20,8 +20,10 @@ describe("a link pasted or dropped on the app", () => {
   });
 
   it("keeps one post as that post, and a page as its address", () => {
-    expect(accountOfLink("https://x.com/alice/status/2120165612320411776?s=20")).toEqual({ site: "url", account: "https://x.com/alice/status/2120165612320411776" });
-    expect(accountOfLink("https://example.com/album/7")).toEqual({ site: "url", account: "https://example.com/album/7" });
+    expect(accountOfLink("https://x.com/alice/status/2120165612320411776?s=20")).toMatchObject({ site: "x", input: "alice", link: { post: { id: "2120165612320411776" } } });
+    expect(accountOfLink("https://example.com/album/7")).toEqual({ site: "url", input: "https://example.com/album/7", link: null });
+    expect(linkIn("vt.tiktok.com/ZS5abcdef/")).toBe("https://vt.tiktok.com/ZS5abcdef/");
+    expect(accountOfLink("https://vt.tiktok.com/ZS5abcdef/")).toEqual({ site: "tiktok", input: "https://vt.tiktok.com/ZS5abcdef/", link: null });
     expect(linkIn("x.com/alice")).toBe("https://x.com/alice");
     for (const text of ["src/app/page.tsx", "C:/x/y", "a word", "javascript:alert(1)", "file:///C:/x", "x".repeat(5000)]) expect([text, linkIn(text)]).toEqual([text, null]);
   });

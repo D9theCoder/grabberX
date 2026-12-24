@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { classifyError, parseLine } from "@grabberx/shared/lib/parse-line";
+import { classifyError, parseLine, isFailedTry } from "@grabberx/shared/lib/parse-line";
 import type { ErrorKind, RunEvent } from "@grabberx/shared/lib/spec";
 
 const FIXTURES = fileURLToPath(new URL("./__fixtures__/", import.meta.url));
@@ -81,4 +81,9 @@ describe("parseLine", () => {
   ])("keeps a %s line as a log: %j", (level, line) => {
     expect(parseLine("stderr", line)).toEqual(log(level, line));
   });
+});
+
+it("tells one try at a file from a file that failed", () => {
+  for (const line of ["[downloader.ytdl][error] Cannot import module 'yt_dlp'", "[downloader.http][error] HTTPError: 403 (1/5)"]) expect(isFailedTry(line)).toBe(true);
+  for (const line of ["[download][error] Failed to download a.mp4", "[instagram][error] HTTP redirect to login page", "[downloader.http][warning] Timeout"]) expect(isFailedTry(line)).toBe(false);
 });

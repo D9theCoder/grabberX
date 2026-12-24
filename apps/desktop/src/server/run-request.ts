@@ -8,6 +8,7 @@ import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { resolveFolderLayout } from "@/server/library";
 import { resolveDownloadFolder } from "@/server/folder-site";
+import { openInput } from "@/server/open-link";
 import { isReserved, isValidFolderName } from "@/server/paths";
 import { getSettings, listRuns } from "@/server/store";
 
@@ -60,10 +61,12 @@ function checked(input: unknown, ofTikTok: (spec: JobSpec) => JobSpec): Prepared
 
 /** A new run from the desktop or phone form: the PC decides the folder and layout, whatever the client sent. */
 export async function prepareNewRunSpec(input: unknown): Promise<PreparedRun> {
-  const prepared = checked(input, newTikTokSpec);
+  const opened = await openInput(input);
+  if (!opened.ok) return opened;
+  const prepared = checked(opened.spec, newTikTokSpec);
   if (!prepared.ok) return prepared;
   const [settings, runs] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER)]);
-  const resolved = await resolveDownloadFolder(prepared.spec, settings.mediaRoot, runs);
+  const resolved = await resolveDownloadFolder(opened.whose ?? prepared.spec, settings.mediaRoot, runs);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const folder = resolved.folder;
   const spec: JobSpec = {

@@ -10,13 +10,15 @@ import type { Listing } from "./listing";
 import { counted } from "./look";
 import { oldFoldersOf } from "./phone-folder";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
-import { isOnePostRun, isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { isOnePostRun, isPostLinkRun, postFolderOf } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
-import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
-import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
+import { baseOfDisambiguated, disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
+import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { AccountHint, Advanced, Content, JobSpec, Layout, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { contentFor, defaultContent, storiesOf, withContent } from "@grabberx/shared/lib/stories";
+import { fieldOfLink, linkToOpen, readField, typedInto } from "@grabberx/shared/lib/typed-link";
+import type { TakenField } from "@grabberx/shared/lib/typed-link";
 import { linkedSpec, modernSpec } from "@grabberx/shared/lib/tiktok";
 
 export const CAUGHT_UP_AFTER = 20;
@@ -73,7 +75,7 @@ const isOldTikTok = (folder: string) => OLD_TIKTOK.test(folder);
 export function formOfAccount(defaults: RunDefaults, folder: string, site: SiteId | undefined, specs: readonly JobSpec[]): DownloadForm {
   const spec = specs.map(modernSpec).find((entry) => !isOnePostRun(entry));
   const old = OLD_TIKTOK.exec(folder)?.[1];
-  const known = spec && (site === undefined || siteOfSpec(spec) === site) ? spec : old && (site === "tiktok" || site === "url") ? { site: "tiktok" as const, account: old } : { site: site ?? "x", account: folder };
+  const known = spec && (site === undefined || siteOfSpec(spec) === site) ? spec : old && (site === "tiktok" || site === "url") ? { site: "tiktok" as const, account: old } : { site: site ?? "x", account: baseOfDisambiguated(folder, site ?? "x") ?? folder };
   const named = folderNameFor({ site: known.site, account: known.account }).toLowerCase() === folder.toLowerCase();
   return { ...newForm(defaults, known.site), accountInput: known.account, folder: named ? "" : folder };
 }
@@ -82,29 +84,35 @@ export function chooseSite(form: DownloadForm, site: SiteId): DownloadForm {
   return { ...form, link: null, spec: { ...form.spec, site } };
 }
 
+const intoForm = (form: DownloadForm, { site, input, link, content }: TakenField): DownloadForm => ({
+  ...form,
+  link,
+  onlyPost: link ? true : form.onlyPost,
+  content: content ?? form.content,
+  accountInput: input,
+  spec: { ...form.spec, site },
+});
+
 /** Fills the form from a link: its account where it names one, else the link itself as "Other URL". */
-export function takeLink(form: DownloadForm, link: SharedLink): DownloadForm {
-  return {
-    ...form,
-    link: link.post ? link : null,
-    onlyPost: true,
-    content: link.account?.content ?? form.content,
-    accountInput: link.account?.input ?? link.post?.url ?? link.url,
-    spec: { ...form.spec, site: link.account?.site ?? "url" },
-  };
+export const takeLink = (form: DownloadForm, link: SharedLink): DownloadForm => intoForm(form, fieldOfLink(link));
+
+export const typeAccount = (form: DownloadForm, raw: string): DownloadForm => intoForm(form, typedInto(form.spec.site, form.accountInput, raw));
+
+/** The form as it is meant: a post's link typed by hand is one as much as a pasted one. */
+export function readForm(form: DownloadForm): DownloadForm {
+  const { site, input, link } = readField({ site: form.spec.site, input: form.accountInput, link: form.link });
+  return link === form.link ? form : { ...form, link, accountInput: input, spec: { ...form.spec, site } };
 }
 
-export function typeAccount(form: DownloadForm, raw: string): DownloadForm {
-  const { site } = form.spec;
-  // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
-  const pasted = raw.length - form.accountInput.length > 1;
-  const link = pasted && site !== "url" ? readSharedLink(raw) : null;
-  if (link?.post) return takeLink(form, link);
-  const followed = pasted ? followLink(site, raw) : null;
-  if (followed) return { ...form, link: null, accountInput: followed.account, content: followed.content ?? form.content, spec: { ...form.spec, site: followed.site } };
-  const parsed = site !== "url" && /[/.]/.test(raw) ? validateAccount(site, raw) : null;
-  return { ...form, link: null, accountInput: parsed?.ok ? parsed.account : raw };
-}
+/** The link the form still has to ask its site about: a share link, or a post's that names no account. */
+export const linkToOpenOf = (form: DownloadForm): ReturnType<typeof linkToOpen> => linkToOpen({ site: form.spec.site, input: form.accountInput, link: form.link });
+
+/** The form once a site said what `url` is of. As it was when the field holds something else by now. */
+export const openInForm = (form: DownloadForm, url: string, link: SharedLink): DownloadForm => {
+  if (linkToOpenOf(readForm(form))?.url !== url) return form;
+  // Found or not, whose post it is has been asked: a switch turned off meanwhile stays off.
+  return { ...takeLink(form, link), onlyPost: form.onlyPost };
+};
 
 /** The post this run is of, when it is of one post and not of the account behind it. */
 function postRun(form: DownloadForm): SharedLink | null {
@@ -118,9 +126,11 @@ function byId(form: DownloadForm, link: SharedLink): string | null {
 }
 
 /** What to ask the PC about: the run's account and folder, which for one post's address are not what the field shows. */
-export function hintTarget(form: DownloadForm): { site: SiteId; account: string; folder?: string } | null {
+export function hintTarget(typed: DownloadForm): { site: SiteId; account: string; folder?: string } | null {
+  const form = readForm(typed);
   const { account } = readAccount(form);
-  if (!account) return null;
+  // Nobody knows yet whose album a share link is for.
+  if (!account || linkToOpenOf(form)?.share) return null;
   const folder = form.folder.trim() || undefined;
   const post = postRun(form);
   if (post && !byId(form, post)) return { site: "url", account: post.post!.url, folder: folder ?? postFolderOf(post) };
@@ -192,13 +202,6 @@ export function phoneHint(
   };
 }
 
-/** The account behind a post, as a person would write it. */
-export function accountName(link: SharedLink): string {
-  const { site, input } = link.account!;
-  const { prefix } = siteDef(site);
-  return prefix === "@" || prefix === "u/" ? `${prefix}${input}` : input;
-}
-
 export function chooseDates(form: DownloadForm, preset: DatePreset, today: Date): DownloadForm {
   if (preset === "custom") return { ...form, datePreset: preset };
   const spec = { ...form.spec, dateFrom: undefined, dateTo: undefined, ...datePresetRange(preset, today) };
@@ -212,6 +215,8 @@ export function changeAdvanced(form: DownloadForm, patch: Partial<Advanced>): Do
 /** What the account field holds, before the PC has said anything about it. */
 export function readAccount(form: DownloadForm): { account: string; error?: string } {
   if (!form.accountInput.trim()) return { account: "" };
+  const share = linkToOpenOf(form);
+  if (share?.share) return { account: share.url };
   const result = validateAccount(form.spec.site, form.accountInput);
   return result.ok ? { account: result.account } : { account: "", error: result.message };
 }
@@ -251,7 +256,9 @@ export interface DerivedForm {
   spec: JobSpec;
 }
 
-export function deriveForm(form: DownloadForm, hint: AccountHint | null, defaults: RunDefaults): DerivedForm {
+export function deriveForm(typed: DownloadForm, hint: AccountHint | null, defaults: RunDefaults): DerivedForm {
+  const form = readForm(typed);
+  const unopened = linkToOpenOf(form)?.share === true;
   const { account, error } = readAccount(form);
   const badFolder = folderError(form.folder);
   const folder = form.folder.trim();
@@ -263,7 +270,8 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
   const layout: Layout = hint && "resolvedLayout" in hint ? hint.resolvedLayout : { kind: "byType" };
   const blocked = parallelBlock({ ...form.spec, account, layout });
   const parallel = blocked === null && !singlePost ? form.spec.advanced.parallel : undefined;
-  const target = post && !postId ? { site: "url" as const, account: post.post!.url } : { site: form.spec.site, account };
+  // Until a share link is open it is a page like any other. Whoever starts the download opens it first.
+  const target = unopened ? { site: "url" as const, account } : post && !postId ? { site: "url" as const, account: post.post!.url } : { site: form.spec.site, account };
   const resolvedHintFolder =
     !folder && (hint?.kind === "new" || hint?.kind === "exists") && (hint.collidedWith || isOldTikTok(hint.folder)) ? hint.folder : undefined;
   const whole: JobSpec = {
@@ -276,7 +284,7 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
     advanced: { ...form.spec.advanced, parallel, abortAfterSkipped: caughtUp && !singlePost ? CAUGHT_UP_AFTER : undefined },
   };
   const content = contentFor(form.spec.site, form.content);
-  const spec = singlePost ? whole : withContent(whole, content);
+  const spec = singlePost || unopened ? whole : withContent(whole, content);
   const named = account || (form.spec.site === "url" ? "https://example.com/" : siteDef(form.spec.site).placeholder);
   return {
     account,

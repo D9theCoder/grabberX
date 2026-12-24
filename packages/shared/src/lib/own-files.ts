@@ -1,6 +1,9 @@
 import { mediaKindOf } from "./media-types";
 import { FOLDER_PATTERN, followLink, siteDef, validateAccount } from "./sites";
 import { linkUrl } from "./links";
+import { shareLinkIn, siteOfShare } from "./open-link";
+import { readSharedLink } from "./shared-link";
+import { isPaste } from "./typed-link";
 import type { AccountSource } from "./gallery";
 import type { FollowedLink } from "./sites";
 import type { SiteId } from "./spec";
@@ -54,13 +57,30 @@ export function ownFolderProblem(name: string): string | null {
   return folder !== "" && (!FOLDER_PATTERN.test(folder) || folder.endsWith(".")) ? "Use 1–64 letters, numbers, dots, dashes or _." : null;
 }
 
+/** The account a link leads to, for a field that is about accounts: a post's link stands for whoever posted it. */
+export function accountBehind(site: SiteId, raw: string): FollowedLink | null {
+  const link = site === "url" ? null : readSharedLink(raw);
+  if (link?.post && link.account) return { site: link.account.site, account: link.account.input };
+  return followLink(site, raw);
+}
+
 export type TypedAccount = FollowedLink;
+
+/** Whether an account field that is about accounts can be saved. A share link can: the PC opens it then. */
+export const checkTyped = ({ site, account }: TypedAccount): ReturnType<typeof validateAccount> => {
+  const share = shareLinkIn(account);
+  return share ? { ok: true, account: share } : validateAccount(site, account);
+};
 
 /** What an account field holds after `raw` was typed or pasted over `before`. A pasted link brings its own site. */
 export function typedAccount(site: SiteId, before: string, raw: string): TypedAccount {
   // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
-  const followed = raw.length - before.length > 1 ? followLink(site, raw) : null;
-  if (followed) return followed;
+  if (isPaste(before, raw)) {
+    const share = shareLinkIn(raw);
+    if (share) return { site: siteOfShare(share), account: share };
+    const followed = accountBehind(site, raw);
+    if (followed) return followed;
+  }
   const parsed = site !== "url" && /[/.]/.test(raw) ? validateAccount(site, raw) : null;
   return { site, account: parsed?.ok ? parsed.account : raw };
 }

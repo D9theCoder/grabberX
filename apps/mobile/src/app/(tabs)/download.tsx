@@ -6,12 +6,13 @@ import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { DATE_OPTIONS } from "@grabberx/shared/lib/form-helpers";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
-import { findSharedLink } from "@grabberx/shared/lib/shared-link";
+import { linkProblem, openingText, OWNER_TEXT, shareLinkIn } from "@grabberx/shared/lib/open-link";
+import { findSharedLink, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import { SITES, siteDef } from "@grabberx/shared/lib/sites";
 import { CONTENT_LABELS, contentChoices, contentHint, toggled } from "@grabberx/shared/lib/stories";
+import { personOf } from "@grabberx/shared/lib/typed-link";
 import type { AccountHint } from "@grabberx/shared/lib/spec";
 import {
-  accountName,
   adoptDefaults,
   blockedReason,
   chooseDates,
@@ -22,15 +23,18 @@ import {
   formOfAccount,
   hintLine,
   hintTarget,
+  linkToOpenOf,
   PC_TOO_OLD_FOR_STORIES,
   newForm,
+  openInForm,
   phoneHint,
   queuedMessage,
+  readForm,
   specForOldPc,
   takeLink,
   typeAccount,
 } from "../../core/download-form";
-import type { RunDefaults } from "../../core/download-form";
+import type { HintLine, RunDefaults } from "../../core/download-form";
 import { mergeRuns, phoneRuns } from "../../core/phone-runs";
 import { hasGap, PHONE_SITES } from "@grabberx/shared/lib/phone-downloads";
 import { phoneDownloadsAvailable } from "../../../modules/phone-downloads";
@@ -40,6 +44,7 @@ import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../../core/runs";
 import { DownloadOptions } from "../../download/options";
 import { RunRow } from "../../runs/run-parts";
 import { useLibrary } from "../../state/library-context";
+import { openLinkOnce } from "../../state/open-link";
 import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
@@ -115,13 +120,14 @@ export default function DownloadScreen() {
   useEffect(() => {
     if (shared === null) return;
     shareTaken();
-    const link = findSharedLink(shared);
+    const share = shareLinkIn(shared);
+    const link = share ? readSharedLink(share) : findSharedLink(shared);
     setSaid(false);
     setUnread(link === null);
     if (link) setForm(takeLink(newForm(defaults), link));
   }, [shared]);
 
-  const site = siteDef(form.spec.site);
+  const site = siteDef(readForm(form).spec.site);
   const tooOld = !here && access.tooOldForStories === true;
   const formTarget = hintTarget(form);
   const target = formTarget && tooOld ? specForOldPc(formTarget) : formTarget;
@@ -147,15 +153,47 @@ export default function DownloadScreen() {
     // The key says what `target` holds. A run starting or ending changes what the PC says about its account.
   }, [session, hintKey, runsChanged, here]);
 
+  // A share link, or a post that names no account: the site is asked, and the form then shows what it said.
+  const meant = readForm(form);
+  const toOpen = linkToOpenOf(meant);
+  const toOpenUrl = toOpen?.url ?? null;
+  const [asking, setAsking] = useState<{ url: string; problem?: "gone" | "unreachable"; done?: true } | null>(null);
+  useEffect(() => {
+    if (toOpenUrl === null) return;
+    let left = false;
+    // A link typed by hand grows letter by letter.
+    const timer = setTimeout(() => {
+      setAsking({ url: toOpenUrl });
+      void openLinkOnce(toOpenUrl).then((opened) => {
+        if (left) return;
+        setAsking(opened.ok ? { url: toOpenUrl, done: true } : { url: toOpenUrl, problem: opened.reason });
+        if (opened.ok) setForm((current) => openInForm(current, toOpenUrl, opened.link));
+      });
+    }, HINT_DEBOUNCE_MS);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [toOpenUrl]);
+  const reply = toOpen && asking?.url === toOpen.url ? asking : null;
+  const linkLine: HintLine | null = !toOpen
+    ? null
+    : reply?.problem && toOpen.share
+      ? { text: linkProblem(toOpen.url, reply.problem), tone: "danger" }
+      : reply?.done || reply?.problem
+        ? null
+        : { text: toOpen.share ? openingText(toOpen.url) : OWNER_TEXT, tone: "quiet" };
+  const linkBlocks = toOpen?.share === true && reply?.problem !== "unreachable" ? (linkLine?.text ?? null) : null;
+
   const derived = deriveForm(form, hint, defaults);
-  const choices = derived.singlePost ? [] : contentChoices(form.spec.site);
+  const choices = derived.singlePost ? [] : contentChoices(meant.spec.site);
   // On this phone a missing sign-in is said under the account, where Download then asks for it.
   const hasSignIn = here || form.spec.advanced.cookies.browser !== "none";
   const canDownload = downloads.data?.canDownload ?? access.canDownload;
   /** Only the PC's own answer says so: until it has come, the form is shown as it always was. */
   const turnedOff = !here && downloads.data !== undefined && !canDownload;
   const loadError = here ? null : (downloads.error ?? (settings.data ? null : settings.error));
-  const noSite = here && !PHONE_SITES.includes(form.spec.site);
+  const noSite = here && !PHONE_SITES.includes(meant.spec.site);
   const reason = here
     ? noSite || !phone.state
       ? "Not on this phone"
@@ -163,10 +201,12 @@ export default function DownloadScreen() {
     : !settings.data || !downloads.data
       ? "Reading from the PC…"
       : blockedReason(form, derived, hint, canDownload, tooOld);
-  const off = reason !== null || loadError !== null || pc.busy !== null;
+  const off = reason !== null || linkBlocks !== null || loadError !== null || pc.busy !== null;
   const signIn = here && derived.account && !derived.accountError ? missingSignIn(derived.spec) : null;
   const found = noSite
     ? ({ text: `${site.label} only downloads on the PC.`, tone: "warn" } as const)
+    : linkLine
+      ? linkLine
     : signIn
       ? ({ text: `This phone isn't signed in to ${signIn.label} yet. Download opens its sign-in page first.`, tone: "quiet" } as const)
       : hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
@@ -248,14 +288,14 @@ export default function DownloadScreen() {
             <View style={styles.account}>
               <FieldBox danger={found?.tone === "danger"}>
                 <SearchIcon color={colors.ink2} size={18} />
-                {site.prefix && form.accountInput ? <Text style={[type.body, { color: colors.ink2 }]}>{site.prefix}</Text> : null}
+                {site.prefix && form.accountInput && !form.accountInput.includes("/") ? <Text style={[type.body, { color: colors.ink2 }]}>{site.prefix}</Text> : null}
                 <TextInput
-                  accessibilityLabel={form.spec.site === "url" ? "Page URL" : "Account"}
-                  placeholder={form.spec.site === "url" ? "Link" : "Username or link"}
+                  accessibilityLabel={meant.spec.site === "url" ? "Page URL" : "Account"}
+                  placeholder={meant.spec.site === "url" ? "Link" : "Username or link"}
                   placeholderTextColor={colors.ink2}
                   value={form.accountInput}
                   onChangeText={(raw) => change((current) => typeAccount(current, raw))}
-                  keyboardType={form.spec.site === "url" ? "url" : "default"}
+                  keyboardType={meant.spec.site === "url" ? "url" : "default"}
                   autoCapitalize="none"
                   autoCorrect={false}
                   autoComplete="off"
@@ -282,7 +322,7 @@ export default function DownloadScreen() {
             <Group>
               <SelectRow
                 label="Site"
-                value={form.spec.site}
+                value={meant.spec.site}
                 options={SITES.map((entry) => ({ value: entry.id, label: entry.label }))}
                 onChange={(next) => change((current) => chooseSite(current, next))}
               />
@@ -301,7 +341,7 @@ export default function DownloadScreen() {
               {choices.length > 1
                 ? choices.map((kind) => {
                     const on = derived.content.includes(kind);
-                    const said = tooOld && kind !== "posts" ? { text: `${PC_TOO_OLD_FOR_STORIES}.`, warns: true } : contentHint(kind, form.spec.site, hasSignIn);
+                    const said = tooOld && kind !== "posts" ? { text: `${PC_TOO_OLD_FOR_STORIES}.`, warns: true } : contentHint(kind, meant.spec.site, hasSignIn);
                     return (
                       <SwitchRow
                         key={kind}
@@ -338,15 +378,15 @@ export default function DownloadScreen() {
               <DownloadOptions form={form} derived={derived} defaults={defaults} here={here} mostParallel={(access.limits ?? PC_LIMITS_BEFORE).parallel} onChange={change} />
             </Group>
 
-            {form.link ? (
+            {meant.link ? (
               <Group>
-                {form.link.account ? (
+                {meant.link.account ? (
                   <SwitchRow
                     label="Only this post"
                     hint={
                       form.onlyPost
                         ? `Downloads this post only, into ${derived.folderName}/.`
-                        : `Downloads every post from ${accountName(form.link)}.`
+                        : `Downloads every post from ${personOf(meant.link.account)}.`
                     }
                     value={form.onlyPost}
                     onChange={(onlyPost) => change((current) => ({ ...current, onlyPost }))}

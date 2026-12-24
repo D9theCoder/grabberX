@@ -72,7 +72,7 @@ def _sleep(seconds):
 
 def _forget():
     """Drops gallery-dl's modules, and with them its settings, so one run leaves nothing for the next."""
-    for name in [name for name in sys.modules if name.partition(".")[0] in ("gallery_dl", "yt_dlp", "grabberx_page")]:
+    for name in [name for name in sys.modules if name.partition(".")[0] in ("gallery_dl", "yt_dlp", "grabberx_page", "grabberx_tiktok")]:
         del sys.modules[name]
     root = logging.getLogger()
     for handler in list(root.handlers):
@@ -136,7 +136,8 @@ def _watch(run):
 def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir=""):
     """Runs gallery-dl with these arguments. Returns its exit code; -2 when it was stopped.
 
-    A `page:` address is read by grabberx_page.py, the PC's own page reader, with yt-dlp from `ytdlp_dir` for the videos.
+    A `page:` address is read by grabberx_page.py, the PC's own page reader, with yt-dlp from `ytdlp_dir` for the videos,
+    and a `tt:` one by grabberx_tiktok.py.
     """
     global _run
     with _lock:
@@ -160,6 +161,11 @@ def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir=""):
                 from gallery_dl import extractor
 
                 extractor.add_module(grabberx_page)
+            if sys.argv[-1].startswith("tt:"):
+                import grabberx_tiktok
+                from gallery_dl import extractor
+
+                extractor.add_module(grabberx_tiktok)
             # Never on the command line or in a file: an option is echoed in logs, and a file would have to be cleaned up.
             for category, cookies in json.loads(cookies_json).items():
                 config.set(("extractor", category), "cookies", cookies)
