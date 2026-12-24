@@ -1734,9 +1734,13 @@ which on many made-up inputs, with the bug each one would have caught.
 - **They fail softly.** Instagram shows stories only to someone who is signed in. When they can't be read, the posts are still downloaded, `Run.storyError` keeps
   why, and the run and the account say so. Stories alone fail as any download does. TikTok's reader names a story it couldn't read and still ends with 0, so
   in a story step any error line counts, on the PC, in a check and on the phone.
-- **Where they go:** `<account>/Stories/` in every layout. A folder tells them from posts without a record, for the gallery, a phone and Explorer alike. The gallery offers
-  **Stories** as a filter where there are any.
-- **Updates** take the stories an account's downloads took (**Stories in updates**: As downloaded, Always, Never). The newest download of its posts decides, with the
+- **Where they go:** `<account>/Stories/` in every layout. A folder tells them from posts without a record, for the gallery, a phone and Explorer alike. An album
+  of Instagram or TikTok that has any opens on its posts, with **Posts**, **All** and **Stories** to choose from (`storyViewOf`). Highlights count as
+  stories there. An album of stories alone hides nothing.
+- **Updates** take what was set for the account in **Update with limits** (`take` in `gallery.json`, with its time). It stands above **Stories in
+  updates**, and a download started later with other choices is the newer word (`takeAfter`). **Only this time** writes the usual choice into the run
+  (`ownContent`, `ownMedia`), so nothing after it changes. `update-take.ts` has the rules, for both apps.
+- **Without such a choice** they take the stories an account's downloads took (**Stories in updates**: As downloaded, Always, Never). The newest download of its posts decides, with the
   stories downloaded by themselves since (`chosenContent`, on the PC and the phone). An update writes down in `JobSpec.ownContent` what was chosen where the
   setting made it take something else, so going back to As downloaded gives every account its own choice again.
 - **When stories are looked at** is kept apart from the posts (`AccountCheck.storiesAt`, `storiesTriedAt`). A scheduled pass reads them when the next pass would come more
@@ -1747,4 +1751,57 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Two versions at once:** the phone app ends with an error on a site it doesn't know. A phone says what it understands in `x-grabberx-knows`, and the PC with its access
   (`PHONE_KNOWS`). An older phone is told of TikTok accounts as the links it knows (`server/mobile/older-phone.ts`). A newer phone asks an older PC the
   old way, offers no stories there, and holds back its own TikTok and story runs until that PC is updated.
+- **TikTok's stories** are asked for in more than one way (`scripts/extractors/grabberx_tiktok.py`), as TikTok answers differently from one time to the next. Its **saved**
+  stories are left out: the website doesn't show them, and the ways around that (the private interface of the app, viewers of other people) could put the user's account at risk.
 - **Revisit if:** gallery-dl learns to read stories of another site: give its `SiteDef` a `stories` and a `storyUrlFor`.
+
+### ADR-47: Links are followed to the account or post behind them
+
+- **Context:** apps share short links (`vt.tiktok.com`, `instagram.com/share/…`) that name neither the site's account nor the post. They passed for pages of
+  an unknown site and made albums of their own. On the PC a post's link typed as an account took everything the account has.
+- **Decision:** the PC and the phone each follow such a link before a download starts (`packages/shared/src/lib/open-link.ts`; the asking is `server/open-link.ts` and
+  `state/open-link.ts`). The link goes only to its own site, without what tracks who shared it, and an answer
+  is followed only while it stays on that site. A post whose address names no account is looked up, by gallery-dl with the user's own sign-in where the page doesn't say, so it goes to its account's album.
+  Those requests count like any other (`request-budget.ts`), and an answer is kept for an hour.
+- **One post is one post.** A post's link in the Download form turns **Only this post** on, on both apps (`typed-link.ts`). The whole account is taken
+  only once that is turned off. In a field that is about accounts, such as **Set account**, a post's link stands for whoever posted it.
+- **A link that can't be followed** is said so and downloads nothing. It is never guessed at.
+- **Rejected:** telling the site from the link's look alone. The short form carries no name.
+
+### ADR-48: An account is known by its site's permanent number
+
+- **Context:** a username is all that was on record. Its owner can change it, and then somebody else can take it: updates failed, or would have mixed two
+  people's posts in one album.
+- **Decision:** the number a site gives an account is kept beside the username the first time a download sees it (`accountId` in a run, `id` in the account's `source`).
+  `account-id.ts` has the rules for each site. Nobody has to do anything for the albums that are here: the next update fills it in.
+
+| Site | Kept | Finds a renamed account | Stops when the username is someone else's |
+| --- | --- | --- | --- |
+| X, Instagram | the user's number | yes | yes |
+| Bluesky | the DID | yes | yes |
+| TikTok, Reddit | the user's number | no, their pages can't be asked for by it | yes |
+| Pixiv | nothing more: the account is the number already | - | - |
+| Other URL | nothing: grabberX doesn't know the site | - | - |
+
+- **It says so, and saves nothing,** when a username belongs to another number by now (`otherAccount`, health `reused`). **Set account** (ADR-49) goes on from there.
+- **The album's folder never changes its name** when the account does.
+- **How it is read:** a `--post-filter` that prints the number once and ends the run before the first file of somebody else. It isn't part of the command a
+  run shows.
+
+### ADR-49: The user says whose an album is, and albums show their site
+
+- **Context:** an album beside its namesake is called `claude_instagram`. That name was read as a username. Older albums may have no account on record at all.
+- **Evidence first.** Runs, what was settled before and the archive decide (`folder-source.ts`). A folder's name is read as an account's only where nothing contradicts it, and
+  its site's ending is taken off only while the album of the plain name is there too, which is why it got the ending.
+- **Then it is asked, once.** An album whose account nothing tells has `needsAccount`: **Set account** stands in place of **Update**, in its menu, on its page and in the Updates menu.
+  Folders of the user's own files and Singles aren't asked about. It can be set for any other album too, since an account can move.
+- **What is set** (`server/set-account.ts`; a phone sends `account.set`, behind "Can delete and rename") is the `source` with its time. It is the user's word: only a download started later for
+  that album changes it. One account has one album, however it is written. It is refused while the album is downloading.
+- **A new account is read whole once.** What is saved here says nothing about where its update may stop, so a gap is written down for it. With the site's number
+  on record that isn't needed: the number tells whether it is the same account.
+- **What goes along:** favorites and albums keep their posts when the site changes, a pause grabberX made is taken back, one the user made stays, and
+  what earlier runs said of the album's health is forgotten.
+- **Names and tags.** Every list shows the site in a few letters (X, IG, TikTok, Bluesky, Pixiv, Reddit, Other), from the record and never from the folder's name. `claude_instagram` is shown as
+  **claude** with **IG** only when its account is on record as `claude` (`album-name.ts`). Someone who is really called `claude_instagram` keeps all of it. A search finds both names.
+- **No folder is renamed, moved or merged** for this. Drive, kept copies and other programs know them by their path.
+- **Two versions at once:** an older PC names no account in its answers, and the phone says that the PC has to be updated.
