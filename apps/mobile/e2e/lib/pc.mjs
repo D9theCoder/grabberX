@@ -339,14 +339,23 @@ export class ThrowawayPc {
 
   /** Turns "Can start downloads" on or off for the paired phone. */
   allowDownloads(on) {
+    return this.#allow("Can start downloads", on);
+  }
+
+  /** The same for "Can delete and rename", which Set account needs too. */
+  allowManaging(on) {
+    return this.#allow("Can delete and rename", on);
+  }
+
+  #allow(label, on) {
     return this.#onPhonesPage(async (page) => {
       await page.getByRole("button", { name: /Last seen/ }).first().click();
-      const download = page.getByRole("switch", { name: /Can start downloads/ });
-      await download.waitFor();
-      if ((await download.getAttribute("aria-checked")) !== String(on)) await download.click();
+      const allowed = page.getByRole("switch", { name: new RegExp(label) });
+      await allowed.waitFor();
+      if ((await allowed.getAttribute("aria-checked")) !== String(on)) await allowed.click();
       // The answer comes back once the PC has written it down.
-      for (let i = 0; i < 100 && (await download.getAttribute("aria-checked")) !== String(on); i++) await sleep(200);
-      if ((await download.getAttribute("aria-checked")) !== String(on)) throw new Error(`"Can start downloads" didn't turn ${on ? "on" : "off"}.`);
+      for (let i = 0; i < 100 && (await allowed.getAttribute("aria-checked")) !== String(on); i++) await sleep(200);
+      if ((await allowed.getAttribute("aria-checked")) !== String(on)) throw new Error(`"${label}" didn't turn ${on ? "on" : "off"}.`);
     });
   }
 

@@ -9,8 +9,8 @@ export const THEMES = ["light", "dark"];
  * `only` is for what one look alone has.
  */
 export const SCREENS = {
-  library: ["library", "library-menu", "library-list", "library-selected"],
-  album: ["album", "album-scrolled", "album-menu", "album-select", "album-stories"],
+  library: ["library", "library-menu", "library-list", "library-selected", "set-account"],
+  album: ["album", "album-scrolled", "album-menu", "album-select", "album-stories", "update-limits"],
   photo: ["photo", "photo-menu"],
   video: ["video", "video-speed", "video-fullscreen"],
   favorites: ["favorites", "favorites-scrolled"],

@@ -25,7 +25,7 @@ export async function tour({ device, pc }, ask, results = []) {
   };
   const home = async () => {
     await device.relaunch();
-    await device.waitFor(new RegExp(`^${FIRST_ALBUM}, \\d+ files?`), 60_000);
+    await device.waitFor(new RegExp(`^${FIRST_ALBUM}(, [^,]+)?, \\d+ files?`), 60_000);
     if (!matching(await device.nodes(), card(FIRST_ALBUM))[0]) await view("Grid");
     await device.waitFor(card(FIRST_ALBUM));
     await sleep(1000);
@@ -113,6 +113,7 @@ export async function tour({ device, pc }, ask, results = []) {
   }
   await pair(device, pc);
   await pc.allowDownloads(true);
+  await pc.allowManaging(true);
 
   for (const look of ask.looks) {
     await home();
@@ -133,15 +134,23 @@ export async function tour({ device, pc }, ask, results = []) {
           await shot("library-menu");
           await back();
         }
-        if (!wants("library-list", "library-selected")) return;
+        if (!wants("library-list", "library-selected", "set-account")) return;
         await view("List");
         await device.waitFor(/^Status/);
         try {
           await shot("library-list", 1200);
-          if (!wants("library-selected")) return;
-          await device.tapOn(`Select ${FIRST_ALBUM}`);
-          await device.waitFor("1 selected");
-          await shot("library-selected");
+          if (wants("library-selected")) {
+            await device.tapOn(`Select ${FIRST_ALBUM}`);
+            await device.waitFor("1 selected");
+            await shot("library-selected");
+            await back();
+          }
+          if (!wants("set-account")) return;
+          // No run says whose "meadow" is, so its menu asks for that in place of Update.
+          await open("More actions for meadow");
+          await device.tapOn(/^Set account…/);
+          await device.waitFor("Set account of meadow");
+          await shot("set-account", 1200);
           await back();
         } finally {
           await view("Grid").catch(() => {});
@@ -176,6 +185,11 @@ export async function tour({ device, pc }, ask, results = []) {
           await device.waitFor(/^Stories$/);
           await device.tapOn(/^Stories$/);
           await shot("album-stories", 1500);
+        }
+        if (wants("update-limits")) {
+          await device.shell(`am start -W -a android.intent.action.VIEW -d "grabberx:///update-limits?name=lumen" ${PACKAGE}`);
+          await device.waitFor(/^All new$/);
+          await shot("update-limits", 1500);
         }
       });
 
