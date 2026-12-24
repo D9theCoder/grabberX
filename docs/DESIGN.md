@@ -378,7 +378,13 @@ grabberX's job (§5.4); sorting and filtering are done here.
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. Right-click, or the ⋯ button
-  that appears on hover: Open, Update, Update with limits…, Open folder, Add files…, Pause or Resume updates, Rename…, Download with options, Select, Delete folder….
+  that appears on hover: Open, Update, Update with limits…, Open folder, Add files…, Pause or Resume updates, Set account…, Rename…, Download with options, Select, Delete folder….
+- **The site's tag** (ADR-49) is beside an account's name wherever accounts are listed: Grid, List, the Go to field, the pickers, Recent accounts and History. It is one of X, IG, TikTok,
+  Bluesky, Pixiv, Reddit and Other in `ink-2` on `fill` (shadcn: a secondary Badge), says the site's whole name to a screen reader, and is never cut: a long name gives way. An album called `claude_instagram`
+  only because another claude was here first shows **claude** and **IG**. Search finds it by both names. The account's own page has the folder's name as its title and the account in the line under it.
+- **Set account…** opens a dialog with the Download page's account field, filled in with what is known, and Save. What is wrong is said under the field. When nothing says whose an album is,
+  it stands in place of `Update` in the menus, as `Set account` in List's Updates column and in place of `Download…` in the Updates menu, and the album's page asks "Which account is this?" in a notice that
+  can be closed.
 - **Several accounts.** **Select** (Grid; List always has its check boxes), Ctrl+click on a cover or **Select** in its menu. A bar at
   the bottom says how many and has Select all, Clear, `Update`, `Pause updates` (or `Resume updates` when all are paused),
   `Delete` and Done; Escape leaves. Deleting asks once for all of them, and one Undo brings them all back. What can't be done
@@ -394,9 +400,10 @@ grabberX's job (§5.4); sorting and filtering are done here.
   the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
   already-stored posts, with the account's stories if its downloads took them (Settings → Downloads → **Stories in updates**); after a failed or stopped update it still bounds the retry by the last completed run's
   checkpoint, and only walks the full account when no complete run exists yet.
-- `Update with limits…` (also a button on the account's page) opens a small dialog for an update that doesn't walk
-  everything new: **Newest files** (1, 10, 50, 200 or a number; counts files already here, and each media step can
-  take that many), **Since a date**, or **Between dates** (either end may stay empty). It opens on the last limits
+- `Update with limits…` (also a button on the account's page) opens a small dialog, for one account or the selected ones. **What to get** has Posts, Stories and Highlights
+  where the site has them, and All, Photos or Videos. It opens on what the account's updates take now, and what is changed is kept for later updates, automatic ones too, unless
+  **Only this time** is on. **Save only** keeps it and starts nothing. Where several accounts differ it says so and leaves each as it is until it is pressed. **How far back** is **All new** (at first), **Newest** (1, 10, 50, 200 or a number of files; counts files already here, and each media step can
+  take that many), **Since** a date, or **Between** dates (either end may stay empty). It opens on the last limits
   used. The update is built as `Update` builds it and then narrowed (`packages/shared/src/lib/update-limits.ts`):
   newest files is `--range 1-N` and keeps the stop at stored posts; a date window is `--date-after`/`--date-before`
   without that stop, so an older window is reached. A limited run never counts as covering the whole account, so the
@@ -424,8 +431,8 @@ No folder browsing.
   Library's Update; reads `Queued` or `Running` while the account has a run), and a meta line: files, size, site,
   "Updated 3 days ago". Opening an account whose last check is old for it asks the site by itself, and "12 to download"
   takes the place of "Updated …" when there is something. Nothing is downloaded.
-- **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Show** All · Photos · Videos ·
-  Stories (only where the account has any) · Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
+- **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Posts · All · Stories** (only in an Instagram or TikTok album that has both; Posts at first, and
+  highlights count as stories; an album of stories alone hides nothing). **Show** All · Photos · Videos · Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
   280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
   All and Newest.
 - **New since your last visit** is the first section while Show is All and Sort is Newest and files were added
@@ -847,11 +854,11 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   leaves the screen.
 - **Library.** A **Grid** / **List** switch leads the header, remembered. Its sort is Last opened, Last updated, Most viewed
   (§6.1, scored on the phone), Name or Size, and in List also Files. **Grid** is 2, 4 or 6 albums across (pinch;
-  remembered; two at first): a square cover of the newest post, the folder name and the file count, which six across
-  leaves to the screen reader. **List** is the PC's table with one
+  remembered; two at first): a square cover of the newest post, its name, and the file count with the site's tag (§6.1), which six across
+  leaves to the screen reader; there the whole folder name is shown instead. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
   `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Update with limits…,
-  Pause or Resume updates, Add files…, Rename…, Delete folder, Download with options). Touching and holding a row, or an album's
+  Pause or Resume updates, Add files…, Set account…, Rename…, Delete folder, Download with options). Touching and holding a row, or an album's
   cover in the grid, opens the same menu with a haptic tick, as right-clicking does on the PC. Above the rows: the sort, Status and Site filters and select
   all. A paused album's cover in the grid carries the mark in the corner opposite `New` (a `warn` dot at six across). While a filter is
   on, the line under the title says what it lets through (`3 of 45 accounts: Failed, Instagram`). Choosing accounts puts
@@ -873,8 +880,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   photo picker hides a file's name and date. While files are copied the sheet stays where it is, with how many are done and **Stop**, and goes on
   with the app off the screen. A PC that stops answering is waited for up to ten minutes. The rows need the PC and "Can add folders and files", and say
   which is missing, or that the PC is too old. Nothing is kept for later.
-- **Update with limits.** From an account's menu (a list row's ⋯, a held row or cover, or the account's own menu): a screen with **Get**
-  (`Newest`, `Since`, `Between`), the number of files or the dates (`YYYY-MM-DD`; in Material the file counts sit on their own line under **Files**, as
+- **Set account.** A sheet from the same menus, with the site and the account as in New folder. It needs the PC and "Can delete and rename". Where nothing says whose an album is, `Update`
+  on its page opens it, its status is `Account not set`, and the Updates screen offers it. A PC too old for it says so.
+- **Update with limits.** From an account's menu (a list row's ⋯, a held row or cover, or the account's own menu) or for the chosen ones: a screen with **What to get** and **Only this time** as on the desktop, **How far back**
+  (`All new`, `Newest`, `Since`, `Between`), the number of files or the dates (`YYYY-MM-DD`; in Material the file counts sit on their own line under **Files**, as
   its segments need the width), **Ask me after the first file**, and
   a button that names what it gets (`Update the newest 10 files`). The PC narrows its update as the desktop's dialog
   does; away from the PC the phone narrows its own. The first-file question is the app's usual confirm (`Stop here`,

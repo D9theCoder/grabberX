@@ -64,6 +64,10 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Stories change nothing about how the posts are downloaded, nothing stops their listing early, and none is ever the account's newest post | Tried | `command.property`, `archive.test` |
 | Stories that can't be read never keep the posts from being downloaded, and never pass for read | One example of each case | `run-queue.test`, `update-check.test` |
 | Whatever "Stories in updates" was for a while, As downloaded gives every account what was chosen for it | Tried | `stories.test` |
+| What is chosen for an account's updates changes that and nothing else, a choice for this once leaves no trace, and a later download is the newer word, on the PC and the phone | Tried | `update-take.property`; `hooks.test` (through the gateway) |
+| An album with stories opens on its posts, and one of stories alone hides nothing | One example of each case | `stories.test` |
+| A username that is someone else's by now gets nothing saved, and a renamed account is found by its number | One example of each site | `account-id.test`, `run-queue.test` |
+| A link leads to the account or the one post behind it, and only the site it belongs to is asked | One example of each kind | `open-link.test`, `typed-link.test` |
 | Every mix of posts, stories and highlights gets its turn in a scheduled pass | One example of each case | `scheduler.test`, `check-history.test` |
 | Daily looks at stories stay within the requests planned for a day | Tried; one example of a pass | `lib.property`, `scheduler.test` |
 | A TikTok account from when it was a pasted link goes on in the folder it has, on the PC and the phone, and a new one gets its plain username | Tried, and one example of each case | `tiktok.property`, `folder-site.test`, `phone-folder.test` |
@@ -95,6 +99,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | What was saved last is what is read, however busy Windows is while a file is replaced | Tried | `replace.property` |
 | The wait a site asked for ends within a day and a window, however often it is looked at, also after a restart | Tried | `state.property` |
 | Whose account a folder is stays settled, whatever runs come later or leave the history | Tried | `state.property` |
+| An album gets the account the user sets, reads it whole once when it is a new one, and nothing from before holds it back | Tried on every kind of album, and one example of each refusal | `set-account.property` |
+| Two accounts never look the same in a list, and a name is only shortened when its account is on record | Tried | `album-name.property` |
+| An album is found by its folder's name and by its account's, on the PC and the phone | Tried | `album-name.property`, `quick-jump.property`, `set-account.test` |
 | Many changes at once lose none | Tried | `state.property` |
 | Clearing History takes out every run but those the queue really has, and says how many it couldn't | Tried, on a disk that refuses | `history.property` |
 | A phone's run that was cleared stays out until it is there in full | Tried | `history.property` |
@@ -211,6 +218,9 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 68cdac41, aa48dbdc | "1024 KB" instead of "1 MB" | Rule: `time.property` (a size never reads 1024) |
 | 34f4402b | History showed 0 while a run was active | Browser: `download.spec` (live progress) |
 | cb6fe9ac | A phone's request was never answered when its handler failed | Example: `gateway` |
+| b07dc09 | An album called `claude_instagram` updated an account of that name | Example: `folder-site`; rule: `set-account.property` |
+| 18aba0f | A post's link took the whole account on the PC | Example: `typed-link`; rule: `account-input.property`; browser: `shortcuts.spec` |
+| 18aba0f | Instagram stories always said "1 failed" | Example: `parse-line` |
 
 ### Library, files and state
 
