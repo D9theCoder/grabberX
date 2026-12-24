@@ -5,7 +5,7 @@ name: cloud-cache
 # That ref is no branch, so `git fetch` and `git clone` leave its 240 MB alone. Each run replaces it. It makes no release.
 on:
   push:
-    branches: [main, claude/clever-dirac-vjngpc]
+    branches: [main]
     paths: [package-lock.json, scripts/cloud-setup.sh, scripts/cloud-apk.sh, .github/workflows/cloud-cache.yml]
   schedule:
     - cron: "23 3 * * 1"
