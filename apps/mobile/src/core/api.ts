@@ -1,4 +1,5 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
+import type { KnownAccount } from "@grabberx/shared/lib/set-account";
 import { z } from "zod";
 import { parsePcLimits } from "@grabberx/shared/lib/at-once";
 import type { PhoneDrive } from "@grabberx/shared/lib/drive";
@@ -532,11 +533,22 @@ export interface AccountFacts {
   paused: boolean | null;
   /** The sites a folder's files came from when there is more than one, its own first. Absent from an older PC. */
   mixedSites?: SiteId[];
+  /** Nothing says which account it is, so it has no updates until the user does. */
+  needsAccount?: boolean;
 }
 
 export async function fetchAccountFacts(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<AccountFacts> {
   const { body } = await readRecords(session, `/m/api/account?account=${encodeURIComponent(folder)}`, fetchImpl);
-  return { paused: typeof body?.paused === "boolean" ? body.paused : null, mixedSites: mixedSitesSchema.parse(body?.mixedSites) };
+  return { paused: typeof body?.paused === "boolean" ? body.paused : null, mixedSites: mixedSitesSchema.parse(body?.mixedSites), ...(body?.needsAccount === true ? { needsAccount: true } : {}) };
+}
+
+const knownAccountSchema = z.object({ site: z.enum(SITE_IDS).optional().catch(undefined), account: z.string().optional(), reused: z.boolean().optional() });
+
+/** What the PC knows of the album's account, for Set account. Null from a PC too old to set one. */
+export async function fetchKnownAccount(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<KnownAccount | null> {
+  const { body } = await readRecords(session, `/m/api/account?account=${encodeURIComponent(folder)}&source=1`, fetchImpl);
+  const parsed = knownAccountSchema.safeParse(body?.source);
+  return parsed.success ? parsed.data : null;
 }
 
 const splitPlanSchema: z.ZodType<SplitPlan> = z.object({
@@ -585,6 +597,7 @@ export interface AccountState {
   health?: AccountHealth;
   /** As in `AccountFacts`. */
   mixedSites?: SiteId[];
+  needsAccount?: boolean;
 }
 
 const accountStatesSchema = z.array(
@@ -597,6 +610,7 @@ const accountStatesSchema = z.array(
     // A kind a newer PC adds reads as plain "Failed" rather than losing the whole list.
     health: z.enum(ACCOUNT_HEALTHS).optional().catch("failed"),
     mixedSites: mixedSitesSchema,
+    needsAccount: z.boolean().optional(),
   }),
 );
 

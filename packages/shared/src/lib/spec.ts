@@ -171,6 +171,8 @@ export interface LibraryEntry {
   remote?: boolean;
   /** Holds only files the user added, with no account behind it (ADR-45): there is nothing to update. */
   ownFiles?: boolean;
+  /** Nothing says which account its posts are from, so it has no updates until the user does (Set account). */
+  needsAccount?: boolean;
 }
 
 export type AccountHint =

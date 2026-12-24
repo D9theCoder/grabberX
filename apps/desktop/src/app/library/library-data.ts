@@ -3,7 +3,8 @@ import { cache } from "react";
 import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import type { LibraryEntry } from "@grabberx/shared/lib/spec";
 import { viewScoreAt } from "@grabberx/shared/lib/view-score";
-import { enrichLibraryEntry, folderKey, groupRunsByFolder, holdsOwnFiles } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder, holdsOwnFiles, needsAccount } from "@/lib/update-spec";
+import { usernameOf } from "@/server/album-names";
 import { settleFolderSources } from "@/server/folder-site";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
@@ -35,12 +36,14 @@ export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
       const enriched = enrichLibraryEntry(account, accountRuns, activeRuns, from?.source);
       const site = await accountSite(enriched.folder, enriched.site);
       const sites = from?.sites ?? [];
+      const username = usernameOf(from, site);
       const entry: LibraryEntry = {
         ...enriched,
         ...(site ? { site } : {}),
-        ...(from?.source?.account !== undefined && from.source.site !== "url" && from.source.site === site ? { account: from.source.account } : {}),
+        ...(username !== undefined ? { account: username } : {}),
         ...(sites.length > 1 ? { mixedSites: sites } : {}),
         ...(holdsOwnFiles(from) ? { ownFiles: true } : {}),
+        ...(needsAccount(account.folder, accountRuns, from) ? { needsAccount: true } : {}),
       };
       const { openedAt, views } = await getAccountMarks(entry.folder);
       const card = getAccountCard(entry.folder, entry.site).catch((error: unknown) => {

@@ -55,6 +55,7 @@ export const ArrowDownIcon = createIcon("arrowDown");
 export const PhotosIcon = createIcon("photos");
 export const SlidersIcon = createIcon("sliders");
 export const PauseIcon = createIcon("pause");
+export const LinkIcon = createIcon("link");
 export const PencilIcon = createIcon("pencil");
 export const ListIcon = createIcon("list");
 export const UpDownIcon = createIcon("upDown");

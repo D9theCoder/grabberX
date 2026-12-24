@@ -1,5 +1,7 @@
 "use client";
 
+import { isAlbumNamed } from "@grabberx/shared/lib/album-name";
+import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +13,7 @@ import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { AddFilesDialog, useNewFolder } from "@/components/library/own-files-dialogs";
 import { RenameDialog } from "@/components/library/rename-dialog";
+import { SetAccountDialog } from "@/components/library/set-account-dialog";
 import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
 import { TidyDialog } from "@/components/library/tidy-dialog";
 import { mixedSiteNames, splitSummaryMessage } from "@grabberx/shared/lib/site-split";
@@ -140,6 +143,8 @@ export function LibraryView({
     version: rows,
     driveOnly: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.remote === true),
     isMixed: (folder) => rows.some((row) => row.entry.folder === folder && Boolean(row.entry.mixedSites?.length)),
+    needsAccount: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.needsAccount === true),
+    hasNoAccount: (folder) => rows.some((row) => row.entry.folder === folder && isSinglesFolder(folder) && (row.entry.site ?? "url") === "url"),
     ownFiles: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.ownFiles === true),
     onSelect: (folder) => {
       setSelecting(true);
@@ -180,7 +185,7 @@ export function LibraryView({
   const options = view === "table" ? TABLE_SORTS : SORTS;
   const sort = options.find((option) => option.value === prefs?.sort)?.value ?? DEFAULT_PREFS.sort;
   const needle = query.trim().toLowerCase();
-  const shown = [...rows].sort(compare(sort, cards)).filter((row) => row.entry.folder.toLowerCase().includes(needle));
+  const shown = [...rows].sort(compare(sort, cards)).filter((row) => isAlbumNamed(row.entry, needle));
   const mixedRows = rows.filter((row) => row.entry.mixedSites && row.entry.mixedSites.length >= 2);
   const mixedKey = mixedRows.map((row) => `${row.entry.folder}:${row.entry.mixedSites!.join(",")}`).join("|");
   const showMixedNotice = mixedRows.length > 0 && dismissedMixed !== mixedKey;
@@ -188,7 +193,7 @@ export function LibraryView({
   // Without the ones that were renamed or deleted since.
   const chosen = rows.filter((row) => selected.has(row.entry.folder)).map((row) => row.entry);
   const chosenFolders = chosen.map((entry) => entry.folder);
-  const updatable = chosen.filter((entry) => !entry.remote && !entry.ownFiles).map((entry) => entry.folder);
+  const updatable = chosen.filter((entry) => !entry.remote && !entry.ownFiles && !entry.needsAccount).map((entry) => entry.folder);
   const local = chosen.filter((entry) => !entry.remote).map((entry) => entry.folder);
   const showBar = view === "covers" ? selecting : chosen.length > 0;
 
@@ -397,6 +402,7 @@ export function LibraryView({
         }}
       />
       <AddFilesDialog folder={actions.adding} onClose={() => actions.addFiles(null)} onMessage={setMessage} />
+      <SetAccountDialog folder={actions.settingAccount} onClose={() => actions.setAccount(null)} onMessage={setMessage} />
       <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} />
       <UpdateLimitDialog
         folders={actions.limiting}

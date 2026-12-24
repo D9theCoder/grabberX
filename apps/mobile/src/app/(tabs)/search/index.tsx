@@ -1,3 +1,5 @@
+import { albumName, spokenAlbum } from "@grabberx/shared/lib/album-name";
+import { SiteTag } from "../../../ui/site-tag";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
@@ -50,7 +52,7 @@ export default function SearchScreen() {
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${item.folder}, ${count}`}
+              accessibilityLabel={`${spokenAlbum(item)}, ${count}`}
               onPress={() => openAlbumFrom("search", item.folder)}
               style={({ pressed }) => [styles.row, { minHeight: shape.row }, pressed && { backgroundColor: colors.fill }]}
             >
@@ -58,9 +60,12 @@ export default function SearchScreen() {
                 {item.cover ? <Thumb file={item.cover} /> : null}
               </View>
               <View style={styles.names}>
-                <Text numberOfLines={1} style={[type.body, { color: colors.ink }]}>
-                  {item.folder}
-                </Text>
+                <View style={styles.nameLine}>
+                  <Text numberOfLines={1} style={[type.body, styles.name, { color: colors.ink }]}>
+                    {albumName(item)}
+                  </Text>
+                  <SiteTag album={item} />
+                </View>
                 <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
                   {count}
                 </Text>
@@ -79,4 +84,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: space.screen, paddingVertical: space.tight },
   cover: { width: 48, height: 48, overflow: "hidden" },
   names: { flex: 1 },
+  nameLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  name: { flexShrink: 1 },
 });

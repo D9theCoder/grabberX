@@ -1,4 +1,6 @@
 /** The Library as a list: the PC's table (`src/components/library-table.tsx`), one account to a row. */
+import { albumName, spokenAlbum } from "@grabberx/shared/lib/album-name";
+import { SiteTag } from "../ui/site-tag";
 import { FlashList } from "@shopify/flash-list";
 import { useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -60,7 +62,7 @@ const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
 
 const MATCHES: Record<StatusFilter, (state: AccountState) => boolean> = {
   all: () => true,
-  needsUpdate: (state) => !state.upToDate,
+  needsUpdate: (state) => !state.upToDate && !state.needsAccount,
   upToDate: (state) => state.upToDate,
   failed: (state) => state.lastRunFailed || state.health !== undefined,
   paused: (state) => state.paused,
@@ -90,6 +92,7 @@ function describeState(state: AccountState, now: Date): RowStatus {
 }
 
 function describeRun(state: AccountState, ran: string, health: string | null): { text: string; danger: boolean } {
+  if (state.needsAccount) return { text: "Account not set", danger: false };
   if (health) return { text: health, danger: true };
   if (state.lastRunFailed) return { text: ran ? `Failed ${ran}` : "Failed", danger: true };
   if (state.upToDate) return { text: "Up to date", danger: false };
@@ -146,7 +149,7 @@ export function AccountList({
   const tabSpace = useTabSpace();
   const states = usePc("account-states", fetchAccountStates, () => null);
   const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
-  const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, mixedOf: (folder) => known?.get(folder)?.mixedSites, onChanged: () => void states.reload() });
+  const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, mixedOf: (folder) => known?.get(folder)?.mixedSites, needsAccountOf: (folder) => known?.get(folder)?.needsAccount === true, onChanged: () => void states.reload() });
   const { runs, reloadRuns } = menu;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteId | "all">("all");
@@ -246,14 +249,10 @@ export function AccountList({
   const metaByFolder = useMemo(() => {
     const map = new Map<string, string>();
     for (const card of cards) {
-      const site = showSite ? sites.get(card.folder) : undefined;
-      map.set(
-        card.folder,
-        [counted(card.files, "file"), formatBytes(card.bytes), site ? siteDef(site).label : null].filter(Boolean).join(", "),
-      );
+      map.set(card.folder, `${counted(card.files, "file")}, ${formatBytes(card.bytes)}`);
     }
     return map;
-  }, [cards, sites, showSite]);
+  }, [cards]);
 
   // Accounts with files that came in since they were last opened.
   const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen)).map((card) => card.folder)), [cards, prefs.seen]);
@@ -559,7 +558,7 @@ const AccountRow = memo(function AccountRow({
       <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${folder}, ${meta}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}, ${status}`}
+        accessibilityLabel={`${spokenAlbum(card)}, ${meta}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}, ${status}`}
         accessibilityHint="Touch and hold for more actions"
         onPressIn={() => actions.ready(card)}
         onPress={() => actions.open(card, cover.current)}
@@ -578,8 +577,9 @@ const AccountRow = memo(function AccountRow({
         <View style={styles.names}>
           <View style={styles.nameLine}>
             <Text numberOfLines={1} style={[type.label, styles.name, skin.ink]}>
-              {folder}
+              {albumName(card)}
             </Text>
+            <SiteTag album={card} />
             {paused ? <PausedBadge /> : null}
             {fresh ? <NewBadge /> : null}
           </View>

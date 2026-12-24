@@ -1,5 +1,7 @@
 "use client";
 
+import { SiteTag } from "@/components/site-tag";
+import { albumName } from "@grabberx/shared/lib/album-name";
 import Link from "next/link";
 import { useState } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
@@ -76,7 +78,7 @@ export function LibraryTable({
   const visible = rows.filter((row) => {
     if (siteFilter !== "all" && row.entry.site !== siteFilter) return false;
     if (statusFilter === "upToDate" && !row.entry.upToDate) return false;
-    if (statusFilter === "needsUpdate" && (row.entry.upToDate || row.entry.ownFiles)) return false;
+    if (statusFilter === "needsUpdate" && (row.entry.upToDate || row.entry.ownFiles || row.entry.needsAccount)) return false;
     if (statusFilter === "failed" && !row.entry.lastRunFailed && !row.entry.health) return false;
     if (statusFilter === "paused" && !isPaused(row.entry.folder)) return false;
     return true;
@@ -125,6 +127,13 @@ export function LibraryTable({
       );
     }
     if (entry.ownFiles) return <span>Your own files</span>;
+    if (entry.needsAccount) {
+      return (
+        <button type="button" onClick={() => actions.setAccount(entry.folder)} aria-label={`Set account of ${entry.folder}`} className="font-medium text-link hover:underline">
+          Set account
+        </button>
+      );
+    }
     if (found) return <span className="font-medium text-link">{found}</span>;
     const health = entry.health && entry.health !== "failed" ? HEALTH_COPY[entry.health] : null;
     if (isPaused(entry.folder)) {
@@ -206,8 +215,8 @@ export function LibraryTable({
                       <span aria-hidden="true" className="relative size-7.5 flex-none overflow-hidden rounded-sm bg-fill">
                         {cover ? <CoverPicture account={entry.folder} item={cover} size={240} /> : null}
                       </span>
-                      <span className="min-w-0 truncate">{entry.folder}</span>
-                      {entry.site ? <span className="flex-none text-small text-ink-2 max-md:hidden">{siteDef(entry.site).label}</span> : null}
+                      <span className="min-w-0 truncate">{albumName(entry)}</span>
+                      <SiteTag album={entry} />
                     </Link>
                   </Part.Cell>
                   <Part.Cell

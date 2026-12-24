@@ -11,7 +11,7 @@ import type { OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
 import { accountBehind, accountIdentity, accountName, OWN_PART_BYTES, ownFileName, ownFileTime } from "@grabberx/shared/lib/own-files";
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
-import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
+import { folderNameFor, followLink, validateAccount } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { folderKey } from "@/lib/update-spec";
@@ -48,11 +48,13 @@ const folderSchema = z.strictObject({
 /** `field`: the account is why, and not the folder. */
 export type OwnFolderAnswer = ActionResult<{ folder: string }> | { ok: false; error: string; field: "account" };
 
-/** Whose folder it will be, or why it can't be. */
-async function sourceOf(linked: { site: AccountSource["site"]; account: string }): Promise<ActionResult<AccountSource>> {
+/** The account `linked` names, or why no folder can be its. `own` is a folder that may have it already, as it is the one being asked about. */
+export async function sourceOf(linked: { site: AccountSource["site"]; account: string }, own?: string): Promise<ActionResult<AccountSource>> {
   const opened = await openInput(linked);
   if (!opened.ok) return opened;
-  const { site, account: raw } = accountBehind(opened.spec.site, opened.spec.account) ?? opened.spec;
+  // A link of a site grabberX knows is that site's account under "Other URL" as well, as `accountIdentity` has it.
+  const link = isPostLinkRun(opened.spec) ? null : followLink("x", opened.spec.account);
+  const { site, account: raw } = accountBehind(opened.spec.site, opened.spec.account) ?? (link && link.site !== "url" ? link : opened.spec);
   const valid = validateAccount(site, raw);
   if (!valid.ok) return { ok: false, error: valid.message };
   const source = { site, account: valid.account };
@@ -62,12 +64,13 @@ async function sourceOf(linked: { site: AccountSource["site"]; account: string }
   const [{ mediaRoot }, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const sources = await settleFolderSources(mediaRoot, accounts.map((entry) => entry.folder), runs, { save: false });
   const same = accounts.find((entry) => {
+    if (own !== undefined && folderKey(entry.folder) === folderKey(own)) return false;
     const known = sources.get(folderKey(entry.folder))?.source;
     return known?.account !== undefined && accountIdentity(known) === wanted;
   });
   const queued = runQueue.list().find((run) => !run.spec.simulate && !isPostLinkRun(run.spec) && accountIdentity(run.spec) === wanted);
   const taken = same?.folder ?? (queued && folderNameFor(queued.spec));
-  if (taken) return { ok: false, error: `${accountName(source)} is already in your library, in "${taken}". Add your files to that folder instead.` };
+  if (taken) return { ok: false, error: `${accountName(source)} is already in your library, in "${taken}".${own === undefined ? " Add your files to that folder instead." : ""}` };
   return { ok: true, data: source };
 }
 

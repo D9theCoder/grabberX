@@ -51,5 +51,5 @@ test("a folder that mixes two sites says so in every look, and splits into separ
 
   await visit(page, "/library");
   await expect(banner).toBeHidden();
-  await expect(page.getByRole("link", { name: new RegExp(`^${splitTarget}\\b`) }).first()).toBeVisible();
+  await expect(page.locator(`[data-album-id="${splitTarget}"]`)).toBeVisible();
 });

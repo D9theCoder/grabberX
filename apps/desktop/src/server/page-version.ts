@@ -39,7 +39,7 @@ async function accountFingerprint(folder: string): Promise<unknown> {
     peekAccountMarks(folder),
   ]);
   // Resume points change while a video plays and must not reload the page under it.
-  return [folder, stamp, marks.seenAt, marks.favorites, marks.source?.site ?? marks.site ?? null, marks.own ? (marks.source?.account ?? "") : null];
+  return [folder, stamp, marks.seenAt, marks.favorites, marks.source?.site ?? marks.site ?? null, marks.source?.account ?? null, marks.source?.at ?? null];
 }
 
 async function libraryParts(): Promise<unknown> {

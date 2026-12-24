@@ -1,3 +1,4 @@
+import type { NamedAlbum } from "@grabberx/shared/lib/album-name";
 import { accountSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
 import { storyViewOf } from "@grabberx/shared/lib/gallery";
@@ -11,8 +12,7 @@ import { compareViews, parseViewScore, viewScoreAt } from "@grabberx/shared/lib/
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { Listing } from "./listing";
 
-export interface AlbumCard {
-  folder: string;
+export interface AlbumCard extends NamedAlbum {
   files: number;
   bytes: number;
   /** When the PC last downloaded into it. */
@@ -166,6 +166,8 @@ export function albumCards(listing: Listing): AlbumCard[] {
     const { cover, at, key } = cachedCover(account.site, files);
     return {
       folder: account.folder,
+      ...(account.site ? { site: account.site } : {}),
+      ...(account.account !== undefined ? { account: account.account } : {}),
       files: files.length,
       bytes: account.totalBytes,
       ...(account.lastRunAt ? { updatedAt: account.lastRunAt } : {}),

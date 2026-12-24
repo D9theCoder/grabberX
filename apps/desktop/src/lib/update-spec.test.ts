@@ -184,7 +184,7 @@ describe("buildUpdateSpec", () => {
     const other = run("2026-11-10T09-00-00_bob", spec({ account: "bob" }));
     expect(buildUpdateSpec("john.doe", { folder: "john.doe", layout: "byType" }, [other], SETTINGS)).toEqual({
       ok: false,
-      error: "grabberX doesn't know which site john.doe came from. Download it once from the Download page first.",
+      error: "grabberX doesn't know which site john.doe came from. Say it with Set account in its menu in the Library.",
     });
   });
 });

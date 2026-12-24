@@ -1,3 +1,4 @@
+import { askSetAccount } from "../../../../gallery/set-account-sheet";
 import { FlashList } from "@shopify/flash-list";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -222,6 +223,7 @@ export default function AccountScreen() {
     singles ? "Single files from different websites" : mixed ? mixedSiteNames(mixed) : account?.site && account.site !== "url" ? siteDef(account.site).label : null,
     counted(total.files, "file"),
     formatBytes(total.bytes),
+    facts.data?.needsAccount ? "Account not set" : null,
     facts.data?.paused ? "Automatic updates paused" : null,
   ]
     .filter(Boolean)
@@ -235,7 +237,13 @@ export default function AccountScreen() {
     : here
       ? null
       : whyNot(pc.away, access, "canDownload");
+  const setAccount = () => askSetAccount({ folder: name, say: pc.say, onSet: () => void facts.reload() });
   async function update() {
+    // Nothing says whose posts these are, so that comes first.
+    if (facts.data?.needsAccount && !here) {
+      setAccount();
+      return;
+    }
     if (updateBlocked) {
       actions.say(updateBlocked, true);
       return;
@@ -445,6 +453,7 @@ export default function AccountScreen() {
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
         onAddFiles={() => askAddFiles(name, actions.say)}
+        onSetAccount={singles ? null : setAccount}
         updateBlocked={updateBlocked}
         updating={running !== undefined}
       />

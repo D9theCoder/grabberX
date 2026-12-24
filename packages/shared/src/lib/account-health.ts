@@ -52,7 +52,7 @@ export const HEALTH_COPY: Record<AccountHealth, HealthCopy> = {
   },
   reused: {
     short: "Username now someone else's",
-    long: "This username belongs to another account by now, so nothing of theirs was added here. If the account has a new username, set it with Set account.",
+    long: "This username belongs to another account by now, so nothing of theirs was added here. If the account has a new username, set it with Set account in the album's menu.",
   },
   signIn: {
     short: "Needs sign-in",

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { pausedAccountList, setAccountPausedAction, stopRun } from "@/app/actions";
 import { updateAccount, updateAll, updateStale } from "@/app/library/actions";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
+import { SetAccountDialog } from "@/components/library/set-account-dialog";
 import { FirstFilePrompt } from "@/components/first-file-prompt";
 import { PausedMark } from "@/components/paused-mark";
 import { ReloadIcon } from "@/components/icons";
@@ -79,6 +80,7 @@ function Section({ title, count, action, children }: { title: string; count?: nu
   );
 }
 
+const DIALOG = "[role='dialog'], [role='alertdialog']";
 const ROW = "flex items-center gap-2 rounded-sm px-2 py-1.5";
 const ROW_BUTTON =
   "flex-none rounded-sm px-2 py-1 text-small font-medium text-link transition-colors duration-120 hover:bg-fill disabled:text-ink-3";
@@ -90,6 +92,7 @@ function UnknownSection({
   onRecheck,
   onUpdate,
   onDelete,
+  onSetAccount,
   onLeave,
 }: {
   group: UnknownGroup;
@@ -97,6 +100,7 @@ function UnknownSection({
   onRecheck: () => void;
   onUpdate: (folder: string) => void;
   onDelete: (folder: string) => void;
+  onSetAccount: (folder: string) => void;
   /** Another page is opened. */
   onLeave: () => void;
 }) {
@@ -124,9 +128,9 @@ function UnknownSection({
               </a>
             ) : null}
             {kind === "noSite" ? (
-              <Link href={`/?account=${encodeURIComponent(result.folder)}`} onClick={onLeave} aria-label={`Download ${result.folder}`} className={cn(ROW_BUTTON, "-mr-2")}>
-                Download…
-              </Link>
+              <button type="button" aria-label={`Set account of ${result.folder}`} onClick={() => onSetAccount(result.folder)} className={cn(ROW_BUTTON, "-mr-2")}>
+                Set account…
+              </button>
             ) : null}
             {kind === "browserCheck" ? (
               <button type="button" disabled={disabled} aria-label={`Update ${result.folder}`} onClick={() => onUpdate(result.folder)} className={cn(ROW_BUTTON, "-mr-2")}>
@@ -161,6 +165,7 @@ export function UpdatesMenu() {
   const [paused, setPaused] = usePausedAccounts(open);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [settingAccount, setSettingAccount] = useState<string | null>(null);
   const now = useNow(open, 30_000);
   const [message, setMessage] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
   const [, startTransition] = useTransition();
@@ -174,11 +179,11 @@ export function UpdatesMenu() {
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      // The question about deleting a folder is drawn over the page, not in the panel.
-      if (!root.current?.contains(event.target as Node) && !(event.target as Element).closest("[role='alertdialog'], [data-scrim]")) setOpenOn(null);
+      // A dialog of the panel is drawn over the page, not in it, and so are the dialog's own menus.
+      if (!root.current?.contains(event.target as Node) && !document.querySelector(DIALOG)) setOpenOn(null);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || document.querySelector("[role='alertdialog']")) return;
+      if (event.key !== "Escape" || document.querySelector(DIALOG)) return;
       setOpenOn(null);
       button.current?.focus();
     };
@@ -273,6 +278,14 @@ export function UpdatesMenu() {
     <div ref={root} className="flex">
       <FirstFilePrompt tasks={tasks} />
       <DeleteFolderDialog folder={deleting} size={null} onClose={() => setDeleting(null)} onDeleted={() => router.refresh()} />
+      <SetAccountDialog
+        folder={settingAccount}
+        onClose={() => setSettingAccount(null)}
+        onMessage={(said) => {
+          setMessage(said);
+          void check.reload();
+        }}
+      />
       <button
         ref={button}
         type="button"
@@ -431,6 +444,7 @@ export function UpdatesMenu() {
                       onRecheck={() => recheck(`again:${group.kind}`, group.results)}
                       onUpdate={updateOne}
                       onDelete={setDeleting}
+                      onSetAccount={setSettingAccount}
                       onLeave={() => setOpen(false)}
                     />
                   ))}

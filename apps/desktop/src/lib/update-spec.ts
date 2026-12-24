@@ -95,6 +95,8 @@ export function enrichLibraryEntry(
   const key = folderKey(entry.folder);
   const hasActive = activeRuns.some((run) => isActiveStatus(run.status) && folderKey(folderNameFor(run.spec)) === key);
   const history = runsForFolder(entry.folder, runs).filter((run) => !isMistaken(run, source));
+  // Runs from before the user said whose folder it is were about another account, so how they ended is no news of this one.
+  const since = history.filter((run) => !(source?.at !== undefined && Date.parse(run.startedAt ?? "") <= source.at));
   const latest = history.find((run) => !run.spec.simulate);
   const latestAny = latest ?? history[0];
   // A single post's link says nothing about the account, so its site counts only when there is nothing else.
@@ -103,8 +105,8 @@ export function enrichLibraryEntry(
   const site = sited?.spec.site ?? (latestAny ? (siteForUrl(latestAny.spec.account)?.id ?? "url") : undefined);
   const lastRunAt = newerIso(entry.lastRunAt, latest?.endedAt ?? latest?.startedAt);
   // A download of stories alone says nothing about the account's posts, so those keep the state they had.
-  const state = history.find((run) => !run.spec.simulate && takesPosts(run.spec)) ?? latest;
-  const stories = history.find((run) => !run.spec.simulate && storiesOf(run.spec).length > 0);
+  const state = since.find((run) => !run.spec.simulate && takesPosts(run.spec)) ?? since.find((run) => !run.spec.simulate);
+  const stories = since.find((run) => !run.spec.simulate && storiesOf(run.spec).length > 0);
   const health = (state && healthOf(state, isWholeAccountRun(state.spec))) ?? (stories && storyErrorOf(stories) === "auth" ? "storySignIn" : null);
 
   return {
@@ -133,6 +135,14 @@ export const holdsSingles = (folder: string, from: FolderSource | undefined): bo
 export const holdsOwnFiles = (from: FolderSource | undefined): boolean => from?.own === true && from.source === undefined;
 
 export const holdsNoAccount = (folder: string, from: FolderSource | undefined): boolean => holdsSingles(folder, from) || holdsOwnFiles(from);
+
+/** Only links of single posts were downloaded into it, and the user didn't say whose folder it is. `runs`: the folder's. */
+const holdsOnlyPosts = (runs: readonly Run[], from: FolderSource | undefined): boolean =>
+  from?.source?.at === undefined && runs.length > 0 && runs.every((run) => isPostLinkRun(run.spec));
+
+/** Its posts are some account's, and nothing says which: the user is asked once (`server/set-account.ts`). */
+export const needsAccount = (folder: string, runs: readonly Run[], from: FolderSource | undefined): boolean =>
+  from !== undefined && from.source?.account === undefined && !holdsNoAccount(folder, from) && !holdsOnlyPosts(runs, from);
 
 /**
  * A Library "Update": the latest run's preferences without its one-off parts (preview, --range, dates,
@@ -195,7 +205,7 @@ function updateBase(
   const all = runsForFolder(folder, runs);
   const history = runsOfSource(all.filter((run) => !isOnePostRun(run.spec)), from?.source);
   // Without this, a folder such as instagram_posts would be guessed to be an X account of that name.
-  if (all.length > 0 && all.every((run) => isPostLinkRun(run.spec))) {
+  if (holdsOnlyPosts(all, from)) {
     return { ok: false, error: `Only single posts are saved in ${folder}, so there is nothing to update.` };
   }
   const realRuns = history.filter((run) => !run.spec.simulate);
@@ -205,12 +215,12 @@ function updateBase(
 
   if (!previous) {
     // Its files name the site or nothing does: taking a folder that says nothing for X's account of that name would put
-    // someone else's posts in it. One download from the Download page settles it.
+    // someone else's posts in it.
     const source = from?.source;
     if (!source?.account) {
       return {
         ok: false,
-        error: `grabberX doesn't know which site ${folder} came from. Download it once from the Download page first.`,
+        error: `grabberX doesn't know which site ${folder} came from. Say it with Set account in its menu in the Library.`,
       };
     }
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };

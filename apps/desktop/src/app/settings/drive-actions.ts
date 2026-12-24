@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { driveSettingsPatchSchema } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveStatus } from "@grabberx/shared/lib/drive";
-import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
+import type { DrivePickerAccount } from "@/lib/drive-picker";
 import { attempt, refuse, succeed } from "@/app/attempt";
 import { cancelDriveSignIn, saveDriveCredentials, signOutDrive, startDriveSignIn } from "@/server/drive/auth";
 import { applyDriveSettings, requestDriveSync } from "@/server/drive/commands";
@@ -14,8 +14,7 @@ import { getDriveEngine } from "@/server/drive/engine";
 import { addDriveKey, createDriveKey, getDriveRecoveryCode, markDriveKeySaved, WRONG_RECOVERY_KEY } from "@/server/drive/keys";
 import { saveDriveEncryption } from "@/server/drive/settings";
 import { getAccountCard } from "@/server/gallery-media";
-import { accountSite } from "@/server/gallery-state";
-import { listAccounts } from "@/server/library";
+import { namedAlbums } from "@/server/album-names";
 
 const credentialsSchema = z.object({
   clientId: z.string().trim().max(300),
@@ -51,14 +50,14 @@ export async function driveStatusAction(): Promise<DriveStatus | null> {
 }
 
 /** Each account's cover by folder, for the list of accounts to sync. One that can't be read simply has none. */
-export async function driveAccountCoversAction(): Promise<Record<string, GalleryItem>> {
+export async function driveAccountsAction(): Promise<Record<string, DrivePickerAccount>> {
   const found = await Promise.all(
-    (await listAccounts()).map(async ({ folder, site }) => {
-      const card = await getAccountCard(folder, await accountSite(folder, site)).catch(() => null);
-      return card?.covers[0] ? [[folder, card.covers[0]] as const] : [];
+    (await namedAlbums()).map(async ({ folder, site, account }) => {
+      const card = await getAccountCard(folder, site).catch(() => null);
+      return [folder, { cover: card?.covers[0], site, account }] as const;
     }),
   );
-  return Object.fromEntries(found.flat());
+  return Object.fromEntries(found);
 }
 
 export async function saveDriveSettingsAction(input: unknown): Promise<ActionResult<DriveSettingsSaveResult>> {

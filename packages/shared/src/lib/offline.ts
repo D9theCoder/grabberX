@@ -52,6 +52,8 @@ export type OfflineQualitySpec = (typeof OFFLINE_QUALITY_SPECS)[OfflineQuality];
 export interface OfflineIndexAccount {
   /** The site the files came from, which decides how they group into posts. */
   site?: SiteId;
+  /** Its username there, where it is known: a folder can have another name. An older PC sends none. */
+  account?: string;
   /** Favorite post keys. */
   favorites?: string[];
   /** In Singles: the website each file came from, by its path in the folder. A PC before 1.2.16 sends none. */
