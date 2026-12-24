@@ -73,6 +73,16 @@ const isOldTikTok = (folder: string, account: string) => folder.toLowerCase().en
 export const askedForFolderName = ({ spec, counts, status, errorKind }: Run): boolean =>
   !spec.simulate && status === "failed" && errorKind === "notFound" && counts.saved === 0 && counts.skipped === 0 && asksForFolderName(spec);
 
+const sameName = (a: string | undefined, b: string | undefined) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
+
+/** With the site's number for the account, where a run of the same username saw it or it was kept. */
+function withKnown(source: AccountSource, runs: readonly Run[], remembered: AccountSource | undefined): AccountSource {
+  const id = runs.find(({ spec }) => spec.accountId !== undefined && spec.site === source.site && sameName(spec.account, source.account))?.spec.accountId;
+  const kept = remembered?.site === source.site && sameName(remembered.account, source.account) ? remembered : undefined;
+  const number = id ?? kept?.id;
+  return { ...source, ...(number === undefined ? {} : { id: number }), ...(remembered?.at === undefined ? {} : { at: remembered.at }) };
+}
+
 /** The account a folder is named after, or undefined when its name isn't one: grabberX adds to some and makes up others. */
 function accountFromName(site: SiteId, folder: string): string | undefined {
   // "tiktok.com__alice", from when a TikTok account was a pasted link: grabberX's own name for it, so it says whose it is.
@@ -101,8 +111,10 @@ export function folderSource({ folder, runs, archive, active = [], remembered, s
   const left = (site: SiteId) => archive.sites.length === 0 || archive.other || archive.sites.includes(site);
   const fromRuns = [...new Set([...told].reverse().map((run) => siteOfSpec(run.spec)))].filter(left);
   const settled = remembered && siteOfSource(remembered);
+  /** The user's own word on it, which only a later run changes. */
+  const said = remembered?.account !== undefined ? remembered.at : undefined;
   // An archive that can't be read just now says nothing, and must not undo what was settled.
-  const kept = settled && archive.sites.length === 0 ? [settled] : [];
+  const kept = settled && (archive.sites.length === 0 || said !== undefined) ? [settled] : [];
   const sites = [...new Set([...kept, ...fromRuns, ...active, ...archive.sites])];
   if (sites.length === 0) {
     if (shown) sites.push(shown);
@@ -118,8 +130,9 @@ export function folderSource({ folder, runs, archive, active = [], remembered, s
   if (!own) return { sites, guessed: false };
   const ordered = [own, ...sites.filter((site) => site !== own)];
 
-  const spec = told.find((run) => siteOfSpec(run.spec) === own)?.spec;
-  if (spec) return { sites: ordered, source: { site: spec.site, account: spec.account }, guessed: false };
+  const ofOwn = told.filter((run) => siteOfSpec(run.spec) === own && (said === undefined || Date.parse(run.startedAt ?? "") > said));
+  const spec = ofOwn[0]?.spec;
+  if (spec) return { sites: ordered, source: withKnown({ site: spec.site, account: spec.account }, ofOwn, remembered), guessed: false };
   const base = own === "url" ? undefined : baseOfDisambiguated(folder, own);
   const isFolderName = (account: string) => base !== undefined && account.toLowerCase() === folder.toLowerCase();
   // What was kept may come from such a run, once that had left the history.

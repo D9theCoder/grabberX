@@ -1,3 +1,4 @@
+import { isTakenLine } from "./account-id";
 import type { ErrorKind, RunEvent } from "./spec";
 
 const LOG_LINE = /^\[[^\]]+\]\[(debug|info|warning|error)\] ?(.*)$/;
@@ -80,5 +81,6 @@ export function needsBrowser(line: string): boolean {
 export const isFailedTry = (line: string): boolean => /^\[downloader\.[^\]]+\]\[error\]/.test(line);
 
 export function classifyError(line: string): ErrorKind | null {
+  if (isTakenLine(line)) return "otherAccount";
   return ERROR_RULES.find(([, pattern]) => pattern.test(line))?.[0] ?? null;
 }

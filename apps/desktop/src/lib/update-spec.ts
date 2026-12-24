@@ -174,7 +174,7 @@ export function buildUpdateSpec(
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };
     const choice: Content[] = from?.stories ? ["stories", "posts"] : ["posts"];
     const content = updateContent(source.site, choice, settings.storyUpdates);
-    const own: JobSpec = withUpdateContent({ ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk }, content, choice);
+    const own: JobSpec = withUpdateContent({ ...createDefaultSpec(settings), site: source.site, account: source.account, ...(source.id ? { accountId: source.id } : {}), layout: onDisk }, content, choice);
     const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
     const assumed = from?.guessed ? siteOfSource(source) : undefined;
     return carriedOver(base, stopPoint(base, all, { archiveTip, gap: from?.gap }), assumed);
@@ -185,8 +185,16 @@ export function buildUpdateSpec(
   if (content.length === 0) {
     return { ok: false, error: `Only stories are saved in ${folder}, and updates leave those out (Settings → Downloads → Stories in updates).` };
   }
-  const base = withUpdateContent(previous.spec, content, choice);
+  const base = withUpdateContent(ofSource(previous.spec, from?.source, folder), content, choice);
   return carriedOver(base, base.simulate ? { caughtUp: false } : stopPoint(base, all, { archiveTip, gap: from?.gap }));
+}
+
+/** A run's settings for the account as it is known now: its username may have changed since, and its number been seen. */
+function ofSource(spec: JobSpec, source: AccountSource | undefined, folder: string): JobSpec {
+  if (source?.account === undefined || (source.account === spec.account && source.id === spec.accountId)) return spec;
+  const { accountId: _old, ...rest } = spec;
+  const own: JobSpec = { ...rest, site: source.site, account: source.account, ...(source.id ? { accountId: source.id } : {}) };
+  return folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
 }
 
 function carriedOver(

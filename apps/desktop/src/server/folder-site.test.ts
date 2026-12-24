@@ -6,7 +6,7 @@ import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { readArchiveTip, writeArchiveFile } from "@/server/archive";
 import { resolveDownloadFolder, settleFolderSources } from "@/server/folder-site";
-import { accountSite, getAccountMarks, renameAccountState } from "@/server/gallery-state";
+import { accountSite, getAccountMarks, rememberSources, renameAccountState } from "@/server/gallery-state";
 import { getOfflineIndexSnapshot } from "@/server/offline";
 import { phoneAccounts } from "@/server/phone-sync";
 import { clearFinishedRuns, deleteRun, getSettings, listRuns, pruneRuns, renameFolderInRuns, saveRun, saveSettings } from "@/server/store";
@@ -287,5 +287,37 @@ describe("an account beside another one of its name", () => {
     await account("dogs_x", [X]);
     await saveRun(failed("d1", "x", "dogs_x", 4));
     expect(await update("dogs_x")).toMatchObject({ ok: true, data: { spec: { account: "dogs_x" } } });
+  });
+});
+
+describe("an account with a number", () => {
+  it("keeps it once the history is gone, and is found in its album under a new username", async () => {
+    await account("mia", [IG]);
+    await saveRun(runOf("m1", "instagram", "mia", 1, { accountId: "77" }));
+    expect(await update("mia")).toMatchObject({ ok: true, data: { spec: { account: "mia", accountId: "77" } } });
+    // A run from before it was known doesn't lose it.
+    await saveRun(runOf("m2", "instagram", "mia", 2));
+    expect(await update("mia")).toMatchObject({ ok: true, data: { spec: { accountId: "77" } } });
+    await saveRun(runOf("m3", "instagram", "mia.new", 3, { accountId: "77", folder: "mia" }));
+    expect(await update("mia")).toMatchObject({ ok: true, data: { spec: { account: "mia.new", accountId: "77", folder: "mia" } } });
+    await clearFinishedRuns();
+    expect(await update("mia")).toMatchObject({ ok: true, data: { spec: { account: "mia.new", accountId: "77", folder: "mia" } } });
+
+    const to = (name: string) => resolveDownloadFolder({ site: "instagram", account: name }, box.media, []);
+    expect(await to("mia.new")).toMatchObject({ ok: true, folder: "mia" });
+    expect(await resolveDownloadFolder({ site: "url", account: "https://www.instagram.com/stories/mia.new/3400000000000000009/" }, box.media, [])).toMatchObject({ ok: true, folder: "mia" });
+    // Someone else called mia by now gets an album of their own.
+    expect(await to("mia")).toMatchObject({ ok: true, folder: "mia_instagram" });
+    expect((await phoneAccounts()).find(({ folder }) => folder === "mia")?.spec).toMatchObject({ account: "mia.new", accountId: "77" });
+  });
+
+  it("goes by the user's word over the runs before it, until a later run", async () => {
+    await account("noa", [IG]);
+    await saveRun(runOf("n1", "instagram", "noa", 1, { accountId: "5" }));
+    await update("noa");
+    await rememberSources([{ folder: "noa", source: { site: "instagram", account: "noa.renamed", id: "5", at: Date.UTC(2026, 0, 2) } }]);
+    expect(await update("noa")).toMatchObject({ ok: true, data: { spec: { account: "noa.renamed", accountId: "5", folder: "noa" } } });
+    await saveRun(runOf("n3", "instagram", "noa.again", 3, { accountId: "5", folder: "noa" }));
+    expect(await update("noa")).toMatchObject({ ok: true, data: { spec: { account: "noa.again" } } });
   });
 });

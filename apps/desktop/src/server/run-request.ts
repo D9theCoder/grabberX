@@ -7,7 +7,7 @@ import type { JobSpec } from "@grabberx/shared/lib/spec";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { resolveFolderLayout } from "@/server/library";
-import { resolveDownloadFolder } from "@/server/folder-site";
+import { knownNumber, resolveDownloadFolder } from "@/server/folder-site";
 import { openInput } from "@/server/open-link";
 import { isReserved, isValidFolderName } from "@/server/paths";
 import { getSettings, listRuns } from "@/server/store";
@@ -69,10 +69,13 @@ export async function prepareNewRunSpec(input: unknown): Promise<PreparedRun> {
   const resolved = await resolveDownloadFolder(opened.whose ?? prepared.spec, settings.mediaRoot, runs);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const folder = resolved.folder;
+  // So a username that someone else has by now is noticed before anything of theirs is saved in it.
+  const accountId = await knownNumber(folder, prepared.spec);
   const spec: JobSpec = {
     ...prepared.spec,
     ...(folder !== folderNameFor(prepared.spec) ? { folder } : {}),
     layout: await resolveFolderLayout(folder),
+    ...(accountId ? { accountId } : {}),
   };
   // The form judged parallel downloads by its own idea of the layout; History must not claim a blocked count.
   if (parallelBlock(spec) !== null) {

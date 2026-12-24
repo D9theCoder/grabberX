@@ -34,6 +34,7 @@ export function forOlderPhone(value: unknown): unknown {
     if (key === "site" || key === "keptSite") result[key] = olderSite(entry);
     else if (key === "mixedSites" && Array.isArray(entry)) result[key] = [...new Set(entry.map(olderSite))];
     else if (key === "health" && entry === NEW_HEALTH) continue;
+    else if (key === "health" && entry === ("reused" satisfies AccountHealth)) result[key] = "missing";
     else if (key === "step" && (entry === "stories" || entry === "highlights")) result[key] = "all";
     // How to update an account it can do nothing with: it would take the posts instead.
     else if (key === "spec" && "stamp" in value && isRecord(entry) && !takesPosts(entry)) result[key] = null;

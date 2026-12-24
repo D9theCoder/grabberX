@@ -15,6 +15,7 @@ export function healthOf(
   if (run.accountProblem) return run.accountProblem;
   if (run.status === "failed") {
     if (run.errorKind === "notFound") return wholeAccount ? "missing" : "failed";
+    if (run.errorKind === "otherAccount") return "reused";
     if (run.errorKind === "auth") return "signIn";
     if (run.errorKind === "rateLimit") return "limited";
     return "failed";
@@ -27,7 +28,7 @@ export function storyErrorOf(run: Pick<Run, "status" | "errorKind" | "storyError
   return run.storyError ?? (run.status === "failed" && !takesPosts(run.spec) ? run.errorKind : undefined);
 }
 
-export const ACCOUNT_HEALTHS = ["private", "missing", "suspended", "signIn", "limited", "failed", "storySignIn"] as const satisfies readonly AccountHealth[];
+export const ACCOUNT_HEALTHS = ["private", "missing", "suspended", "reused", "signIn", "limited", "failed", "storySignIn"] as const satisfies readonly AccountHealth[];
 
 export interface HealthCopy {
   /** A row's status, a few words. */
@@ -48,6 +49,10 @@ export const HEALTH_COPY: Record<AccountHealth, HealthCopy> = {
   suspended: {
     short: "Suspended or removed",
     long: "The site says the account is suspended, deactivated or taken down.",
+  },
+  reused: {
+    short: "Username now someone else's",
+    long: "This username belongs to another account by now, so nothing of theirs was added here. If the account has a new username, set it with Set account.",
   },
   signIn: {
     short: "Needs sign-in",

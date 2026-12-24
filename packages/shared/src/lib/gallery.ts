@@ -56,6 +56,8 @@ export interface AccountSource {
   account?: string;
   /** The site's own number for the account, which stays when it changes its name (ADR-48). */
   id?: string;
+  /** When the user said which account it is (epoch ms). Runs from before then don't say otherwise. */
+  at?: number;
 }
 
 /** Posts an account's folder misses, kept once the run that left them out is no longer in the history. */

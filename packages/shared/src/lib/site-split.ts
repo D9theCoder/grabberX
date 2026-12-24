@@ -83,6 +83,10 @@ export function baseOfDisambiguated(folder: string, site: SiteId): string | unde
   return new RegExp(`^(.+?)_${site}(?:_\\d+)?$`, "i").exec(folder)?.[1];
 }
 
+/** Whose the plain folder is, where a new account gets another: another site's, or one of the same site that was called so once. */
+export const takenBy = (taken: { site: SiteId }, folder: string): string =>
+  baseOfDisambiguated(folder, taken.site) === undefined ? siteDef(taken.site).label : "another account's";
+
 /** Whether a download asked for its folder's own name, "alice_instagram", in place of the account's. An account can be called that. */
 export function asksForFolderName(spec: Pick<JobSpec, "site" | "account" | "folder">): boolean {
   const folder = folderNameFor(spec);

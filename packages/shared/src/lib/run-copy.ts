@@ -31,6 +31,8 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
               ? "This account is gone or was taken down. Updates for it are now paused."
               : "This account doesn't exist or its posts are protected.",
           );
+        case "otherAccount":
+          return danger(`@${run.spec.account} is another account by now, so nothing was added to this album. If the account has a new username, set it in the Library with Set account. To download the new one, give it another folder name.`);
         case "rateLimit":
           return danger(`${site} is limiting requests. Wait about 15 minutes, or set Wait between pages to 2 s.`);
         case "diskFull":

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACCOUNT_ID } from "./account-id";
 import { AT_ONCE_MAX } from "./at-once";
 import { POST_ID } from "./links";
 import { CONTENT, SITE_IDS, X_DEFAULTS } from "./spec";
@@ -126,6 +127,8 @@ export const jobSpecSchema = z.strictObject({
   site: z.enum(SITE_IDS, "Pick a site."),
   /** Normalized handle, or the full URL when site is "url". */
   account: z.string().max(2048, "That account is too long."),
+  /** The site's own number for the account, once a run has seen it (account-id.ts). */
+  accountId: z.string().regex(ACCOUNT_ID, "That account number isn't valid.").optional(),
   /** X status id when downloading a single post instead of the whole account. */
   postId: digits("Post id must be digits."),
   /** Overrides the <acct> folder name (reserved names, renames). */

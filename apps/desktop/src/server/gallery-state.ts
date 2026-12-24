@@ -7,6 +7,7 @@ import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums
 import type { AccountMarks, AccountSource, HistoryGap, ResumePoint } from "@grabberx/shared/lib/gallery";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { ACCOUNT_ID } from "@grabberx/shared/lib/account-id";
 import { modernSource } from "@grabberx/shared/lib/tiktok";
 import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
@@ -90,7 +91,12 @@ function parseSource(value: unknown): AccountSource | undefined {
   if (!isRecord(value)) return undefined;
   const site = SITE_IDS.find((known) => known === value.site);
   if (!site) return undefined;
-  return typeof value.account === "string" && value.account !== "" ? modernSource({ site, account: value.account }) : { site };
+  if (typeof value.account !== "string" || value.account === "") return { site };
+  return {
+    ...modernSource({ site, account: value.account }),
+    ...(typeof value.id === "string" && ACCOUNT_ID.test(value.id) ? { id: value.id } : {}),
+    ...(isTime(value.at) ? { at: value.at } : {}),
+  };
 }
 
 function parseGap(value: unknown): HistoryGap | undefined {
@@ -276,9 +282,16 @@ export async function accountSite(account: string, fromHistory: SiteId | undefin
   return fromHistory;
 }
 
+/** The folders, by `folderKey`, that are known to be this account's. */
+export async function foldersOnRecord({ site, account }: { site: SiteId; account: string }): Promise<Set<string>> {
+  const { accounts } = await load({ save: false });
+  const wanted = account.toLowerCase();
+  return new Set([...accounts].flatMap(([key, { source }]) => (source?.site === site && source.account?.toLowerCase() === wanted ? [key] : [])));
+}
+
 /** Keeps whose folder each one is. One write for all that changed. */
 export async function rememberSources(sources: ReadonlyArray<{ folder: string; source: AccountSource }>): Promise<void> {
-  const same = (a: AccountSource | undefined, b: AccountSource) => a?.site === b.site && a.account === b.account;
+  const same = (a: AccountSource | undefined, b: AccountSource) => a?.site === b.site && a.account === b.account && a.id === b.id && a.at === b.at;
   const { accounts } = await load({ save: false });
   if (sources.every(({ folder, source }) => same(accounts.get(folderKey(folder))?.source, source))) return;
   await update((state) => {

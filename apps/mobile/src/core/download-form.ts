@@ -12,7 +12,7 @@ import { oldFoldersOf } from "./phone-folder";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { isOnePostRun, isPostLinkRun, postFolderOf } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
-import { baseOfDisambiguated, disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
+import { baseOfDisambiguated, disambiguatedFolderName, siteOfSpec, takenBy } from "@grabberx/shared/lib/site-split";
 import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { AccountHint, Advanced, Content, JobSpec, Layout, Settings, SiteId } from "@grabberx/shared/lib/spec";
@@ -162,7 +162,11 @@ export function phoneHint(
   const old = first.site === targetSite ? [] : oldFoldersOf(specLike);
   const before = old.map(findSite).find(({ known, account, site }) => (known ?? account) && (site === "tiktok" || site === "url"));
   const beforeFolder = before && (before.known?.folder ?? before.account?.folder);
-  if (beforeFolder !== undefined) {
+  // The account's own album, where it isn't called what the account is.
+  const home = target.folder?.trim() || first.site === targetSite ? [] : accounts.filter(({ spec }) => spec?.site === target.site && target.site !== "url" && spec.account.toLowerCase() === target.account.toLowerCase());
+  if (home.length === 1) {
+    folder = home[0]!.folder;
+  } else if (beforeFolder !== undefined) {
     folder = beforeFolder;
   } else if (!isPostLinkRun(specLike) && first.site && first.site !== targetSite) {
     const existingFolder = first.known?.folder ?? first.account?.folder ?? baseFolder;
@@ -348,7 +352,7 @@ export function hintLine(hint: AccountHint | null, accountError: string | undefi
     case "new":
       return {
         text: hint.collidedWith
-          ? `${truncateMiddle(hint.collidedWith.folder, 24)}/ is ${siteDef(hint.collidedWith.site).label} · will create ${truncateMiddle(hint.folder, 32)}/`
+          ? `${truncateMiddle(hint.collidedWith.folder, 24)}/ is ${takenBy(hint.collidedWith, hint.folder)} · will create ${truncateMiddle(hint.folder, 32)}/`
           : `New account · will create ${truncateMiddle(hint.folder, 40)}/`,
         tone: "quiet",
       };

@@ -21,6 +21,10 @@ object Downloads {
   private val ERROR_LINE = Regex("^\\[[^\\]]+]\\[error]")
   /** One try at a file. gallery-dl then takes its other address, and says "Failed to download" when none worked (`isFailedTry` in parse-line.ts). */
   private val FAILED_TRY = Regex("^\\[downloader\\.[^\\]]+]\\[error]")
+  /** Whose posts gallery-dl lists, and a username that someone else has by now (`identityStep` in account-id.ts). */
+  private val ACCOUNT_LINE = Regex("^\\[grabberX]\\[info] Account (\\S+) is @(\\S+)$")
+  private const val TAKEN = "is another account now: this album is of number"
+  private val NOT_FOUND = Regex("\\bnot ?found|could not be found|does not exist|no longer exists", RegexOption.IGNORE_CASE)
   private const val UNSUPPORTED_LINE = "[gallery-dl][error] Unsupported URL "
 
   /** Why a run ended before gallery-dl did. */
@@ -99,6 +103,9 @@ object Downloads {
     val lostStories = LinkedHashSet(job.reason?.lines().orEmpty())
     val browsed = store.browsedOf(job.id)
     var countsAt = 0L
+    private val spec = JSONObject(job.spec)
+    /** What the account was called when the download began, which its addresses have. */
+    private val username = spec.optString("account")
     var log: BufferedWriter? = null
     /** Reading a video's first picture takes a moment, and the next file needn't wait for it. */
     val recorder = Executors.newSingleThreadExecutor()
@@ -106,7 +113,7 @@ object Downloads {
     fun go(): Boolean {
       // What a run that was cut off saved is skipped when it goes on. Counting those skips would end it there, with
       // everything older still missing, so a run that goes on reads the whole list.
-      val steps = if (job.saved > 0) job.steps.map(::withoutCaughtUp) else job.steps
+      var steps = if (job.saved > 0) job.steps.map(::withoutCaughtUp) else job.steps
       var status = "done"
       var taken = false
       var reason: String? = null
@@ -134,6 +141,15 @@ object Downloads {
             if (code == Engine.UNSUPPORTED && cut == null) {
               synchronized(this) { log?.write("grabberX: gallery-dl doesn't know this site, so its page is read instead.\n") }
               code = Engine.run(context, Engine.pageStep(steps[index], job.spec), cookies, this)
+            }
+            if (code != 0 && code != Engine.STOPPED && cut == null && canAskById()) {
+              // The account has a new username: its number still finds it, as on the PC.
+              synchronized(this) { log?.write("grabberX: @$username isn't this account's username any more, so it is asked for by its number.\n") }
+              errors.clear()
+              storyErrors?.clear()
+              failed.set(0)
+              steps = steps.map(::stepById)
+              code = Engine.run(context, steps[index], cookies, this)
             }
             if (code == Engine.STOPPED) break
             val lost = storyErrors
@@ -182,6 +198,38 @@ object Downloads {
       store.parts.listFiles()?.forEach { it.delete() }
       if (job.simulate) store.setJob(job.id, "synced" to true)
       return true
+    }
+
+    private fun canAskById(): Boolean {
+      val id = spec.optString("accountId")
+      if (id.isEmpty() || id == username || spec.has("postId") || spec.optString("site") !in setOf("x", "instagram", "bluesky")) return false
+      if (saved.get() > 0 || skipped.get() > 0) return false
+      return (storyErrors ?: errors).any { it.contains(TAKEN) || NOT_FOUND.containsMatchIn(it) }
+    }
+
+    /** The step with the account's number in its address in place of the username (`stepById` in account-id.ts). */
+    private fun stepById(argv: List<String>): List<String> {
+      val id = spec.getString("accountId")
+      val own = if (spec.optString("site") == "bluesky") id else "id:$id"
+      val parts = argv.last().split('/').toMutableList()
+      // A username can be a word of the address too, as "stories" is.
+      val at = if (parts.getOrNull(3) == username) 3 else parts.lastIndexOf(username)
+      if (at >= 0) parts[at] = own
+      return argv.dropLast(1) + parts.joinToString("/")
+    }
+
+    /** Keeps the account's number for later downloads, and its new username (`learnAccount` in account-id.ts). */
+    private fun noteAccount(id: String, name: String) {
+      val now = spec.optString("account")
+      val same = name.equals(now, true) || id.equals(now, true)
+      if (!spec.has("accountId")) {
+        if (!same) return
+        spec.put("accountId", id)
+      } else {
+        if (same || spec.optString("accountId") != id) return
+        spec.put("account", name).put("folder", job.folder)
+      }
+      store.setJob(job.id, "spec" to spec.toString())
     }
 
     /** Until the phone has internet, room, and the site to itself. */
@@ -255,6 +303,8 @@ object Downloads {
             (apart ?: errors).let { kept -> (tries + text.take(400)).forEach { if (kept.size < ERRORS_KEPT) kept.add(it) } }
             tries.clear()
           }
+        } else {
+          ACCOUNT_LINE.find(text)?.let { noteAccount(it.groupValues[1], it.groupValues[2]) }
         }
       }
       synchronized(this) { log?.write("$text\n") }

@@ -21,6 +21,8 @@ interface Known {
   folder: string;
   site?: SiteId;
   layout?: JobSpec["layout"];
+  /** Whose it is, where a download said so. */
+  spec?: JobSpec;
 }
 
 /** The site a file of this phone was noted down with; a TikTok file from before TikTok was a site has its address there. */
@@ -46,13 +48,29 @@ export const accountOnPc = (accounts: readonly PhoneAccount[], folder: string) =
 function knownFolder({ accounts, files, jobs }: PhoneFolders, folder: string): Known | null {
   const key = folder.toLowerCase();
   const onPc = accountOnPc(accounts, folder);
-  if (onPc?.spec) return { folder: onPc.folder, site: siteOfSpec(onPc.spec), layout: onPc.spec.layout };
+  if (onPc?.spec) return { folder: onPc.folder, site: siteOfSpec(onPc.spec), layout: onPc.spec.layout, spec: onPc.spec };
   // The oldest download decides, as on the PC. `jobs` come newest first.
-  const job = [...jobs].reverse().find((entry) => entry.folder.toLowerCase() === key && !entry.spec.simulate && !isPostLinkRun(entry.spec));
+  const ofFolder = jobs.filter((entry) => entry.folder.toLowerCase() === key && !entry.spec.simulate && !isPostLinkRun(entry.spec));
+  const job = ofFolder.at(-1);
   const file = job ? undefined : files.find((entry) => entry.folder.toLowerCase() === key);
   const site = job ? siteOfSpec(job.spec) : file && siteOfFile(file.site);
   if (!onPc && !site) return null;
-  return { folder: onPc?.folder ?? job?.folder ?? file!.folder, ...(site ? { site } : {}) };
+  // It may have been given a new username since.
+  const whose = job && (ofFolder.find(({ spec }) => siteOfSpec(spec) === site) ?? job).spec;
+  return { folder: onPc?.folder ?? job?.folder ?? file!.folder, ...(site ? { site } : {}), ...(whose ? { spec: ofFolder.find(({ spec }) => spec.accountId !== undefined && sameAccount(spec, whose))?.spec ?? whose } : {}) };
+}
+
+const sameAccount = (a: Pick<JobSpec, "site" | "account">, b: Pick<JobSpec, "site" | "account">) =>
+  a.site === b.site && a.account.toLowerCase() === b.account.toLowerCase();
+
+/** The one folder that is on record as this account's, whatever it is called: it may have been renamed, or the account was. */
+function homeOf(folders: PhoneFolders, wanted: Pick<JobSpec, "site" | "account">): Known | null {
+  const names = new Set([
+    ...folders.accounts.filter(({ spec }) => spec && sameAccount(spec, wanted)).map(({ folder }) => folder),
+    ...folders.jobs.filter(({ spec }) => !spec.simulate && sameAccount(spec, wanted)).map(({ folder }) => accountOnPc(folders.accounts, folder)?.folder ?? folder),
+  ]);
+  const homes = [...names].map((name) => knownFolder(folders, name)).filter((known) => known?.spec && sameAccount(known.spec, wanted));
+  return homes.length === 1 ? homes[0]! : null;
 }
 
 /**
@@ -65,6 +83,13 @@ export function inKnownFolder(asked: JobSpec, folders: PhoneFolders): JobSpec {
   const folder = folderNameFor(spec);
   const known = knownFolder(folders, folder);
   const target = siteOfSpec(spec);
+  const username = link ? link.account?.input : spec.site === "url" ? undefined : spec.account;
+  const chosen = link ? folder !== postFolderOf(link) : Boolean(spec.folder?.trim());
+  const wanted = username === undefined || chosen ? null : { site: target, account: username };
+  /** On record as another account's of the same site. */
+  const isOthers = (entry: Known | null) => wanted !== null && entry?.spec?.site === target && !sameAccount(entry.spec, wanted);
+  const home = wanted && (known?.site !== target || isOthers(known)) ? homeOf(folders, wanted) : null;
+  if (home) return numbered({ ...spec, folder: home.folder, ...(home.layout ? { layout: home.layout } : {}) }, home);
   const old = known?.site === target ? [] : oldFoldersOf(spec);
   const before = old.map((name) => knownFolder(folders, name)).find((entry) => entry?.site === "tiktok");
   if (before) return { ...spec, folder: before.folder, ...(before.layout ? { layout: before.layout } : {}) };
@@ -72,7 +97,7 @@ export function inKnownFolder(asked: JobSpec, folders: PhoneFolders): JobSpec {
   // One post's link names its account's folder by itself, so that is no choice of the person's.
   const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
   const typed = post ? folder !== postFolderOf(post) : Boolean(spec.folder?.trim());
-  const other = known.site !== undefined && known.site !== target && !(post && (typed || !post.account)) ? known.site : null;
+  const other = known.site !== undefined && (known.site !== target || isOthers(known)) && !(post && (typed || !post.account)) ? known.site : null;
   if (other) {
     if (typed) {
       throw new Error(`"${known.folder}" already holds ${siteDef(other).label} downloads. Choose a different folder name in Options → Folder name.`);
@@ -81,12 +106,16 @@ export function inKnownFolder(asked: JobSpec, folders: PhoneFolders): JobSpec {
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const candidate = disambiguatedFolderName(folder, target, taken);
       const match = knownFolder(folders, candidate);
-      if (!match?.site || match.site === target) return { ...spec, folder: match?.folder ?? candidate, ...(match?.layout ? { layout: match.layout } : {}) };
+      if (!match?.site || (match.site === target && !isOthers(match))) return { ...spec, folder: match?.folder ?? candidate, ...(match?.layout ? { layout: match.layout } : {}) };
       taken.add(candidate);
     }
   }
-  return { ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.layout ? { layout: known.layout } : {}) };
+  return numbered({ ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.layout ? { layout: known.layout } : {}) }, known);
 }
+
+/** With the site's number for the account, so a username that someone else has by now is noticed before anything is saved. */
+const numbered = (spec: JobSpec, { spec: known }: Known): JobSpec =>
+  known?.accountId !== undefined && spec.accountId === undefined && spec.site !== "url" && sameAccount(known, spec) ? { ...spec, accountId: known.accountId } : spec;
 
 /** One post in the folder its account has already, or would get. */
 export function inFolderOf(post: JobSpec, whose: Pick<JobSpec, "site" | "account">, folders: PhoneFolders): JobSpec {

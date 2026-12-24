@@ -116,7 +116,9 @@ object Sync {
     var any = false
     // A PC from before stories and TikTok refuses a run of them. It waits for the PC's update, and the others don't.
     fun taken(job: Job, status: String): Boolean {
-      val answer = link.post("/m/api/phone/run", describe(store, job, status))
+      var answer = link.post("/m/api/phone/run", describe(store, job, status))
+      // One from before accounts had a number refuses that, and takes the run without it.
+      if (answer.status == 400 && JSONObject(job.spec).has("accountId")) answer = link.post("/m/api/phone/run", describe(store, job, status, false))
       if (answer.status == 400 && isNew(job)) return false
       check(answer)
       return true
@@ -156,13 +158,13 @@ object Sync {
 
   private fun isNew(job: Job): Boolean = JSONObject(job.spec).let { it.optString("site") == "tiktok" || it.has("content") || it.has("ownContent") }
 
-  private fun describe(store: Store, job: Job, status: String): JSONObject {
+  private fun describe(store: Store, job: Job, status: String, whole: Boolean = true): JSONObject {
     val counts = JSONObject().put("saved", job.saved).put("skipped", job.skipped).put("failed", job.failed)
     val end = job.endedAt.takeIf { it > 0 } ?: job.createdAt
     val start = job.startedAt.takeIf { it > 0 } ?: end
     return JSONObject()
       .put("id", job.id)
-      .put("spec", JSONObject(job.spec))
+      .put("spec", JSONObject(job.spec).apply { if (!whole) remove("accountId") })
       .put("status", status)
       .put("counts", counts)
       .put("startedAt", Instant.ofEpochMilli(start).toString())

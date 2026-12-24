@@ -1,6 +1,7 @@
 import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { accountInLine, canAskById, identityStep, learnAccount, stepById } from "@grabberx/shared/lib/account-id";
 import { browsedStep, buildCommand, isTikTokStep, pageStep, stepTargetDirs, tiktokStep, withoutHold, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -154,6 +155,8 @@ interface ActiveRun {
   /** The line that asked for a browser window; "used" once one has read the page, or couldn't. */
   wantsBrowser?: string;
   browsed?: BrowsedPage | "used";
+  /** The username wasn't found, or is someone else's now, so the account is asked for by its number. */
+  byId?: true;
   /** What came of opening the site's check in the person's own browser. */
   askedPerson?: Awaited<ReturnType<AskPerson>>;
   /** A line said the account is deleted, suspended or taken down. */
@@ -586,13 +589,17 @@ export class RunQueue {
       const step = run.steps[index]!;
       const failedBefore = run.counts.failed;
       active.storyErrors = isStory(step.label) && takesPosts(run.spec) ? new Set() : undefined;
-      const handle = await this.startStep(active, await this.ownReader(step, run.spec));
+      const handle = await this.startStep(active, identityStep(await this.ownReader(step, run.spec), run.spec));
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
       if (active.stopRequested || active.lowSpace) await handle.stop();
       const result = await handle.done;
       active.handle = undefined;
       if (step.workers) await this.removeWorkerParts(run, settings);
+      if (this.askById(active, result)) {
+        index -= 1;
+        continue;
+      }
       if (active.storyErrors && !active.stopRequested && !active.lowSpace && !result.spawnError && (result.exitCode !== 0 || active.storyErrors.size > 0)) {
         run.storyError ??= pickErrorKind(active.storyErrors);
         // TikTok's stories: gallery-dl says what it couldn't read and ends as if all was well.
@@ -633,6 +640,38 @@ export class RunQueue {
     if (!isTikTokStep(step)) return step;
     const reader = await this.deps.pageReader();
     return reader ? tiktokStep(step, folderNameFor(spec), reader.extractors) : step;
+  }
+
+  /**
+   * An account whose username the site doesn't know any more, or gave to someone else, has a new one. Its number still
+   * finds it, and what is printed on the way says the new username (`noteAccount`). Once a run.
+   */
+  private askById(active: ActiveRun, result: ProcessResult): boolean {
+    const { run } = active;
+    if (active.byId || active.stopRequested || active.lowSpace || result.spawnError || result.exitCode === 0 || !canAskById(run.spec)) return false;
+    if (run.counts.saved > 0 || run.counts.skipped > 0 || active.problem === "suspended") return false;
+    const kinds = active.storyErrors ?? active.errorKinds;
+    if (!kinds.has("notFound") && !kinds.has("otherAccount")) return false;
+    active.byId = true;
+    active.gone = undefined;
+    active.problem = undefined;
+    active.errorKinds.clear();
+    active.triedInVain.clear();
+    run.counts.failed = 0;
+    this.emitCounts(run);
+    run.steps = run.steps.map((step) => stepById(step, run.spec));
+    this.say(active, `@${run.spec.account} isn't this account's username any more, so it is asked for by its number.`);
+    return true;
+  }
+
+  /** Keeps the account's number for later runs, and its new username. */
+  private noteAccount(active: ActiveRun, line: string): void {
+    const { run } = active;
+    const found = accountInLine(line);
+    if (!found) return;
+    const { account } = run.spec;
+    run.spec = learnAccount(run.spec, found, folderNameFor(run.spec));
+    if (run.spec.account !== account) this.say(active, `The account is @${run.spec.account} now. Its album keeps its name.`);
   }
 
   /** Puts the page reader's commands in place of the ones gallery-dl refused. False when there is no page reader. */
@@ -783,6 +822,7 @@ export class RunQueue {
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
     let counted = false;
+    if (event.t === "log" && event.level === "info") this.noteAccount(active, event.line);
     if (event.t === "wait" && event.reason === "rateLimit") void this.deps.budget.limited(siteKey(run.spec), event.seconds);
     if (event.t === "file" && ++active.sincePage >= POSTS_PER_PAGE) {
       active.sincePage = 0;
