@@ -1,13 +1,15 @@
 import "server-only";
 import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
-import { isPostLinkRun, postFolderOf, readSharedLink, storyOfLink } from "@grabberx/shared/lib/shared-link";
+import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder, mayBeSingle, SINGLES_FOLDER } from "@grabberx/shared/lib/singles";
-import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
+import { baseOfDisambiguated, disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import { oldTikTokFolders } from "@grabberx/shared/lib/tiktok";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
-import { folderSource } from "@/lib/folder-source";
+import { folderSource, isMistaken } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
 import { folderKey, groupRunsByFolder, holdsOwnFiles, runsForFolder } from "@/lib/update-spec";
 import { readArchiveEvidence } from "@/server/archive";
@@ -16,6 +18,8 @@ import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { hasSingles, isKnownSingle } from "@/server/singles-list";
+import { saveRun, updatePausedAccounts } from "@/server/store";
+import { dropCheckResult } from "@/server/update-check-store";
 
 const isDirectory = async (path: string) => (await stat(path).catch(() => null))?.isDirectory() ?? false;
 
@@ -32,6 +36,13 @@ export interface FolderSiteInfo {
   ownOnly?: boolean;
 }
 
+/** Whether "alice" is there beside "alice_instagram": then grabberX made that name, for the alice of another site. */
+async function hasNamesake(mediaRoot: string, folder: string): Promise<boolean> {
+  const bases = SITE_IDS.flatMap((site) => (site === "url" ? [] : (baseOfDisambiguated(folder, site) ?? [])));
+  const there = await Promise.all(bases.map((base) => isValidFolderName(base) && !isReserved(base) && isDirectory(join(mediaRoot, base))));
+  return there.some(Boolean);
+}
+
 /** What is known of a folder's account: `lib/folder-source.ts` decides, this gathers what it goes by. */
 async function readFolderSource(mediaRoot: string, folder: string, runs: readonly Run[], active: readonly Run[]): Promise<FolderSource> {
   // Its files come from many pages, so no run of one says whose folder it is.
@@ -44,6 +55,7 @@ async function readFolderSource(mediaRoot: string, folder: string, runs: readonl
     active: active.map((run) => siteOfSpec(run.spec)),
     remembered: marks.source,
     shown: marks.site,
+    beside: await hasNamesake(mediaRoot, folder),
   });
   const known = { ...source, ...(marks.gap ? { gap: marks.gap } : {}), ...(archive.stories ? { stories: true as const } : {}) };
   if (!marks.own) return known;
@@ -71,6 +83,7 @@ export async function settleFolderSources(
   const known = found.filter((item) => item !== null);
   const result = new Map(known.map(({ folder, source }) => [folderKey(folder), source]));
   if (!save) return result;
+  await resumeMistaken(known.map(({ folder, source }) => ({ folder, source, runs: history.get(folderKey(folder)) ?? [] })));
   await rememberSources(
     known.flatMap(({ folder, source: { source, guessed } }) =>
       // A name that only looks like the account is asked for again, so an update can say that it assumed it.
@@ -78,6 +91,28 @@ export async function settleFolderSources(
     ),
   );
   return result;
+}
+
+/**
+ * Takes back the pause an account got because its folder's name was asked for in place of its own. Once for each such
+ * run, so a pause the person makes later stays.
+ */
+async function resumeMistaken(folders: ReadonlyArray<{ folder: string; source: FolderSource; runs: readonly Run[] }>): Promise<void> {
+  const mistaken = folders.flatMap(({ folder, source, runs }) => {
+    const wrong = runs.filter((run) => run.pausedAccount && isMistaken(run, source.source));
+    return wrong.length > 0 ? [{ folder, wrong }] : [];
+  });
+  if (mistaken.length === 0) return;
+  try {
+    const keys = new Set(mistaken.map(({ folder }) => folderKey(folder)));
+    await updatePausedAccounts((current) => current.filter((name) => !keys.has(folderKey(name))));
+    for (const { folder, wrong } of mistaken) {
+      dropCheckResult(folder);
+      for (const run of wrong) await saveRun({ ...run, pausedAccount: false });
+    }
+  } catch (error) {
+    console.warn("grabberX: could not resume the updates of an account that was asked for by its folder's name.", error);
+  }
 }
 
 /**
@@ -131,7 +166,7 @@ export async function resolveDownloadFolder(
   const old = tiktok ? oldTikTokFolders(tiktok) : [];
   const named = spec.folder?.trim();
   // A phone from before TikTok was a site names a post's folder the old way, which is no choice of the user's either.
-  const own = post && (named ? old.some((folder) => folderKey(named) === folderKey(folder)) : post.name === "tiktok" || storyOfLink(spec) !== null);
+  const own = post && (!named || old.some((folder) => folderKey(named) === folderKey(folder)));
   const baseFolder = own ? postFolderOf(post) : folderNameFor(spec);
   const explicit = post ? folderKey(baseFolder) !== folderKey(postFolderOf(post)) : Boolean(named);
   if (post && (explicit || !post.account)) return { ok: true, folder: baseFolder };

@@ -54,6 +54,8 @@ export interface ResumePoint {
 export interface AccountSource {
   site: SiteId;
   account?: string;
+  /** The site's own number for the account, which stays when it changes its name (ADR-48). */
+  id?: string;
 }
 
 /** Posts an account's folder misses, kept once the run that left them out is no longer in the history. */
