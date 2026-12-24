@@ -1,5 +1,6 @@
 import { compareNames, postInfoOf } from "./post-info";
 import type { MediaKind } from "./media-types";
+import { siteDef } from "./sites";
 import { isStoryPath } from "./stories";
 import type { SiteId } from "./spec";
 import type { SavedTake } from "./update-take";
@@ -26,16 +27,30 @@ export interface GalleryPost {
   postedAt: number;
 }
 
-export type GalleryFilter = "all" | "photos" | "videos" | "stories" | "favorites";
+export type GalleryFilter = "all" | "photos" | "videos" | "favorites";
 export const GALLERY_FILTERS: { value: GalleryFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "photos", label: "Photos" },
   { value: "videos", label: "Videos" },
-  { value: "stories", label: "Stories" },
   { value: "favorites", label: "Favorites" },
 ];
-/** The filters an account's page offers: stories only where there are any. */
-export const filtersWith = (stories: boolean) => (stories ? GALLERY_FILTERS : GALLERY_FILTERS.filter(({ value }) => value !== "stories"));
+/** Whether an album shows its posts, its stories (highlights are stories too), or both, on top of the filter. */
+export type StoryView = "posts" | "all" | "stories";
+export const STORY_VIEWS: { value: StoryView; label: string }[] = [
+  { value: "posts", label: "Posts" },
+  { value: "all", label: "All" },
+  { value: "stories", label: "Stories" },
+];
+
+/**
+ * What an album shows of the two. It starts with its posts where the site has stories; a folder called "Stories" of any
+ * other album may hold anything, so that hides nothing by itself. `offered` is false where there is only one of the two,
+ * and then all of it shows: an album is never empty because of a choice nobody can see.
+ */
+export function storyViewOf(has: { posts: boolean; stories: boolean }, site: SiteId | undefined, chosen: StoryView | null): { offered: boolean; view: StoryView } {
+  if (!has.posts || !has.stories) return { offered: false, view: "all" };
+  return { offered: true, view: chosen ?? (site !== undefined && siteDef(site).stories.length > 0 ? "posts" : "all") };
+}
 export type GallerySort = "newest" | "oldest";
 export type ThumbSize = "s" | "m" | "l";
 
@@ -178,10 +193,12 @@ export function filterItems(
 ): GalleryItem[] {
   if (filter === "all") return [...items];
   if (filter === "favorites") return items.filter((item) => favorites.has(postKeyOf(item, site)));
-  if (filter === "stories") return items.filter((item) => isStoryPath(item.path));
   const kind: MediaKind = filter === "photos" ? "image" : "video";
   return items.filter((item) => item.kind === kind);
 }
+
+export const itemsInView = (items: readonly GalleryItem[], view: StoryView): readonly GalleryItem[] =>
+  view === "all" ? items : items.filter((item) => isStoryPath(item.path) === (view === "stories"));
 
 /** `posts` must already be sorted; sections come out in that order. Months are in local time. */
 export function groupByMonth(posts: readonly GalleryPost[]): MonthSection[] {

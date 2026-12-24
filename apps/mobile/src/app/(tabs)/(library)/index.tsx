@@ -10,7 +10,7 @@ import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { driveWaitWords } from "../../../core/drive-access";
 import { tileSize } from "../../../core/grid-geometry";
 import { counted } from "../../../core/look";
-import { accountView, albumCards, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
+import { accountView, albumCards, albumStories, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { whyNotAdd } from "../../../core/own-files";
@@ -117,7 +117,7 @@ export default function LibraryScreen() {
   // same answer back.
   const ready = useCallback((card: AlbumCard) => {
     const { listing, grouped } = media.current;
-    if (listing) accountView(listing, card.folder, { grouped });
+    if (listing) accountView(listing, card.folder, { stories: albumStories(listing, card.folder).view, grouped });
   }, []);
   /** Opens the album, its cover flying in from `rect`, where it is drawn now, when there is one. Both views open so. */
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {

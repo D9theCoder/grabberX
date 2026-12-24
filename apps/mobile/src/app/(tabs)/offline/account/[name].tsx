@@ -7,10 +7,10 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
-import { filtersWith } from "@grabberx/shared/lib/gallery";
-import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
+import { GALLERY_FILTERS } from "@grabberx/shared/lib/gallery";
+import type { GalleryFilter, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
-import { accountView, fileOfTile, hasStories } from "../../../../core/library";
+import { accountView, albumStories, fileOfTile } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { counted } from "../../../../core/look";
 import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
@@ -59,19 +59,18 @@ export default function OfflineAccountScreen() {
   const top = useTopSpace();
   const tabScrolled = useTabScroll();
   const actions = useFileActions();
-  const [filterChosen, setFilter] = useState<GalleryFilter>("all");
+  const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [storyView, setStoryView] = useState<StoryView | null>(null);
   const [sort, setSort] = useState<GallerySort>("newest");
   const viewer = useOpenViewer();
 
   const grouped = prefs.groupPosts;
-  const stories = hasStories(saved?.listing ?? null, name);
-  // The last story can go while only stories are shown.
-  const filter = filterChosen === "stories" && !stories ? "all" : filterChosen;
+  const stories = albumStories(saved?.listing ?? null, name, storyView);
   const account = useMemo(() => saved?.listing.accounts.find((entry) => entry.folder === name) ?? null, [saved, name]);
   const singles = account?.websites;
   const view = useMemo(
-    () => (saved ? accountView(saved.listing, name, { filter, sort, grouped }) : null),
-    [saved, name, filter, sort, grouped],
+    () => (saved ? accountView(saved.listing, name, { filter, stories: stories.view, sort, grouped }) : null),
+    [saved, name, filter, stories.view, sort, grouped],
   );
   const favorites = useMemo(() => new Set(account?.favorites), [account]);
 
@@ -166,7 +165,7 @@ export default function OfflineAccountScreen() {
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
       {totalFiles > 0 ? (
-        <GridTools<GalleryFilter> filters={filtersWith(stories)} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+        <GridTools<GalleryFilter> stories={stories.offered ? { view: stories.view, onView: setStoryView } : undefined} filters={GALLERY_FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       ) : null}
     </View>
   );
@@ -183,7 +182,7 @@ export default function OfflineAccountScreen() {
           ? "No saved files left in this account."
           : filter === "favorites"
             ? "No saved favorites in this account."
-            : `No saved ${filter === "videos" ? "videos" : "photos"} in this account.`}
+            : `No saved ${filter === "all" ? stories.view : filter} in this account.`}
       </Text>
     </View>
   );

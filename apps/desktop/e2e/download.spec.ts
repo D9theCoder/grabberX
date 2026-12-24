@@ -64,8 +64,11 @@ test("the Download form offers stories where the site has them, and an account s
   await withAccount("e2e_storied", { [`Image/${post}`]: solidPng(), [`Stories/${story}`]: solidPng(90, 160) }, async () => {
     await visit(page, "/library/e2e_storied");
     await expect(page.locator("[data-tile-id]")).toHaveCount(2);
-    await page.getByRole("radio", { name: "Stories" }).click();
+    const show = page.getByRole("radiogroup", { name: "Posts and stories" });
+    await show.getByRole("radio", { name: "Stories" }).click();
     await expect(page.locator("[data-tile-id]")).toHaveCount(1);
+    await show.getByRole("radio", { name: "All" }).click();
+    await expect(page.locator("[data-tile-id]")).toHaveCount(2);
     await expectNoCrash(page);
   });
 });
