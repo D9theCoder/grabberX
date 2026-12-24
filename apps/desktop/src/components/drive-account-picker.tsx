@@ -1,12 +1,14 @@
 "use client";
 
+import { SiteTag } from "@/components/site-tag";
+import { albumName } from "@grabberx/shared/lib/album-name";
 import { useEffect, useState, useTransition } from "react";
-import { driveAccountCoversAction } from "@/app/settings/drive-actions";
+import { driveAccountsAction } from "@/app/settings/drive-actions";
 import { CoverPicture } from "@/components/library-cover";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LookDialog } from "@/components/ui/look-dialog";
-import type { GalleryItem } from "@grabberx/shared/lib/gallery";
+import type { DrivePickerAccount } from "@/lib/drive-picker";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { cn } from "@/lib/cn";
@@ -19,7 +21,7 @@ interface PickerProps {
   onClose: () => void;
 }
 
-function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerProps & { covers: Record<string, GalleryItem> }) {
+function Picker({ accounts, selected, note, onSave, onClose, albums }: PickerProps & { albums: Record<string, DrivePickerAccount> }) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(selected.map((name) => name.toLowerCase())));
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
@@ -69,7 +71,8 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
       >
         {accounts.map((account) => {
           const on = chosen.has(account.toLowerCase());
-          const cover = covers[account];
+          const { cover, ...known } = albums[account] ?? {};
+          const album = { folder: account, ...known };
           const text = note(account);
           return (
             <li key={account} className="min-w-0">
@@ -82,7 +85,10 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
                 </span>
                 <span className="flex min-w-0 items-center justify-between gap-2">
                   <span className="min-w-0">
-                    <span className="block truncate">{account}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 truncate">{albumName(album)}</span>
+                      <SiteTag album={album} />
+                    </span>
                     <span className="block truncate text-small text-ink-2 tabular-nums">{text}</span>
                   </span>
                   <Checkbox checked={on} disabled={saving} onChange={(next) => toggle(account, next)} />
@@ -113,7 +119,7 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
 
 /** Which accounts Drive syncs. Ticking only marks them: nothing is saved, so nothing uploads, until Save. */
 export function DriveAccountPicker({ open, ...props }: PickerProps & { open: boolean }) {
-  const [covers, setCovers] = useState<Record<string, GalleryItem>>({});
+  const [albums, setAlbums] = useState<Record<string, DrivePickerAccount>>({});
   // A new draft each time it opens. Closing keeps the old one, so nothing changes while the dialog fades away.
   const [wasOpen, setWasOpen] = useState(open);
   const [opened, setOpened] = useState(0);
@@ -126,9 +132,9 @@ export function DriveAccountPicker({ open, ...props }: PickerProps & { open: boo
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void driveAccountCoversAction()
+    void driveAccountsAction()
       .then((next) => {
-        if (!cancelled) setCovers(next);
+        if (!cancelled) setAlbums(next);
       })
       .catch(() => undefined);
     return () => {
@@ -138,7 +144,7 @@ export function DriveAccountPicker({ open, ...props }: PickerProps & { open: boo
 
   return (
     <LookDialog wide open={open} title="Accounts to sync" onClose={props.onClose}>
-      <Picker key={opened} {...props} covers={covers} />
+      <Picker key={opened} {...props} albums={albums} />
     </LookDialog>
   );
 }

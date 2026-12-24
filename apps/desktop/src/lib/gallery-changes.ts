@@ -11,6 +11,9 @@ export interface AccountFacts {
   websites?: Record<string, string>;
   /** Only the user's own files are here, with no account to update (ADR-45). */
   ownFiles?: boolean;
+  /** As in `LibraryEntry`. */
+  account?: string;
+  needsAccount?: boolean;
   lastRunAt?: string;
   runStatus?: RunStatus;
   /** What the last check found to download. */

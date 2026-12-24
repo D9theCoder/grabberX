@@ -1,3 +1,5 @@
+import { albumName, isAlbumNamed, spokenAlbum } from "@grabberx/shared/lib/album-name";
+import { SiteTag } from "../../../ui/site-tag";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -61,8 +63,7 @@ export default function OfflineScreen() {
 
   const cards = useMemo(() => (saved ? albumCards(saved.listing) : []), [saved]);
   const ranked = useMemo(() => {
-    const trimmed = query.trim().toLowerCase();
-    const matched = trimmed === "" ? cards : cards.filter((card) => card.folder.toLowerCase().includes(trimmed));
+    const matched = cards.filter((card) => isAlbumNamed(card, query));
     return sortCards(matched, sort, prefs.openedAt, prefs.views);
   }, [cards, query, sort, prefs.openedAt, prefs.views]);
 
@@ -166,7 +167,7 @@ export default function OfflineScreen() {
     ({ item: card }: { item: AlbumCard }) => (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${card.folder}, ${counted(card.files, "file")}, ${formatBytes(card.bytes)}`}
+        accessibilityLabel={`${spokenAlbum(card)}, ${counted(card.files, "file")}, ${formatBytes(card.bytes)}`}
         onPress={() => void openRow(card)}
         onPressIn={() => ready(card)}
         style={({ pressed }) => [styles.listRow, { borderBottomColor: colors.line }, pressed && styles.pressed]}
@@ -182,9 +183,12 @@ export default function OfflineScreen() {
           {card.cover ? <Thumb file={card.cover} /> : null}
         </View>
         <View style={styles.listBody}>
-          <Text numberOfLines={1} style={[type.body, { color: colors.ink }]}>
-            {card.folder}
-          </Text>
+          <View style={styles.nameLine}>
+            <Text numberOfLines={1} style={[type.body, styles.name, { color: colors.ink }]}>
+              {albumName(card)}
+            </Text>
+            <SiteTag album={card} />
+          </View>
           <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
             {counted(card.files, "file")} · {formatBytes(card.bytes)}
           </Text>
@@ -327,6 +331,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   listCover: { width: 44, height: 44, borderRadius: 8, overflow: "hidden" },
+  nameLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  name: { flexShrink: 1 },
   listBody: { flex: 1, gap: 2 },
   numbers: { fontVariant: ["tabular-nums"] },
   pressed: { opacity: 0.6 },

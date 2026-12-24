@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeepHost } from "../gallery/keep-sheet";
 import { OwnFilesHost } from "../gallery/own-files-sheet";
+import { SetAccountHost } from "../gallery/set-account-sheet";
 import { LibraryProvider, useLibrary } from "../state/library-context";
 import { markShown } from "../state/app-lock";
 import { usePhoneServices } from "../state/phone-services";
@@ -41,6 +42,7 @@ export default function RootLayout() {
                 <Screens />
                 <KeepHost />
                 <OwnFilesHost />
+                <SetAccountHost />
                 <ConfirmHost />
               </PortalHost>
               <FlightLayer />

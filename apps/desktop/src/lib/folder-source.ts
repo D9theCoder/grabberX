@@ -139,7 +139,7 @@ export function folderSource({ folder, runs, archive, active = [], remembered, s
   const base = own === "url" ? undefined : baseOfDisambiguated(folder, own);
   const isFolderName = (account: string) => base !== undefined && account.toLowerCase() === folder.toLowerCase();
   // What was kept may come from such a run, once that had left the history.
-  if (remembered?.account !== undefined && settled === own && !(isFolderName(remembered.account) && !remembered.id && beside && found.length < all.length)) return { sites: ordered, source: remembered, guessed: false };
+  if (remembered?.account !== undefined && settled === own && !(said === undefined && isFolderName(remembered.account) && !remembered.id && beside && found.length < all.length)) return { sites: ordered, source: remembered, guessed: false };
   // Its page was an "Other URL", whose address is not in the folder's name.
   const named = accountFromName(own, folder) ?? (base !== undefined && beside && validateAccount(own, base).ok ? base : undefined);
   const account = shown === "url" && own !== "url" && !(own === "tiktok" && named && isOldTikTok(folder, named)) ? undefined : named;

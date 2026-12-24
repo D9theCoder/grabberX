@@ -27,7 +27,7 @@ import type { Run, Settings } from "@grabberx/shared/lib/spec";
 import { maskSecrets } from "@/lib/mask";
 import { compareRunIds } from "@/lib/run-order";
 import { settingsRows } from "@/lib/run-settings";
-import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder, needsAccount } from "@/lib/update-spec";
 import { parseXPostUrl } from "@/lib/x-url";
 import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
@@ -82,6 +82,7 @@ import { archiveLines, phoneAccounts, phoneLease, receivePhoneFile, recordPhoneR
 import { FolderBusyError } from "@/server/folder-claims";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
+import { accountOf, setFolderAccount } from "@/server/set-account";
 import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
 import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
 import { cancelJob, enqueueForPhone } from "@/server/smooth/jobs";
@@ -294,6 +295,12 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
     case "account.rename": {
       const result = await renameAccountFolder(action.account, action.to);
       return result.ok ? ok({ folder: result.data.folder }) : { status: 409, body: result };
+    }
+    case "account.set": {
+      const result = await setFolderAccount({ folder: action.account, linked: action.linked });
+      if (!result.ok) return { status: 409, body: result };
+      const { folder, linked, readsAll } = result.data;
+      return ok({ folder, linked, ...(readsAll ? { reads: "all" as const } : {}) });
     }
     case "account.split": {
       const result = await splitAccountFolder(action.account, newerTargets(action.targets));
@@ -519,6 +526,7 @@ async function accountStates() {
     return {
       folder,
       ...(sites.length > 1 ? { mixedSites: sites } : {}),
+      ...(needsAccount(folder, history.get(folderKey(folder)) ?? [], sources.get(folderKey(folder))) ? { needsAccount: true } : {}),
       upToDate: upToDate === true,
       lastRunFailed: lastRunFailed === true,
       ...(lastRunAt ? { lastRunAt } : {}),
@@ -542,6 +550,8 @@ const onAccount = read(async (url) => {
     if (error instanceof MediaPathError) return refused(404, NO_SUCH_ACCOUNT);
     throw error;
   }
+  // Which account it is, for Set account.
+  if (url.searchParams.has("source")) return ok({ source: await accountOf(account) });
   if (url.searchParams.has("opened")) await countOpen(account);
   // What a split would do, for the phone to show before it asks for one (`account.split`).
   if (url.searchParams.has("split")) {

@@ -6,6 +6,7 @@ import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
 import { AlbumEnter } from "@/components/gallery/album-transition";
 import { Gallery } from "@/components/gallery/gallery";
+import { SetAccountDialog } from "@/components/library/set-account-dialog";
 import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
 import { mixedSiteNames, splitSummaryMessage } from "@grabberx/shared/lib/site-split";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { applyChanges } from "@/lib/gallery-changes";
 import { newFilesLabel } from "@/lib/update-check";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
+import { accountName } from "@grabberx/shared/lib/own-files";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { HeaderActions } from "./header-actions";
 
@@ -36,6 +38,9 @@ export function AccountView({
   const [splitting, setSplitting] = useState(false);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const [splitNotice, setSplitNotice] = useState<string | null>(null);
+  const [settingAccount, setSettingAccount] = useState(false);
+  const [askAccount, setAskAccount] = useState(true);
+  const [accountSet, setAccountSet] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
   // The server rendered the page again (the Refresh button, a deleted file): that is newer than what was pieced together.
   if (token !== rendered.files.token) {
     setToken(rendered.files.token);
@@ -63,6 +68,7 @@ export function AccountView({
   const bytes = files.items.reduce((sum, item) => sum + item.size, 0);
   const updated = facts.lastRunAt ? formatRelative(facts.lastRunAt, new Date(facts.now)) : "";
   const mixedKey = facts.mixedSites && facts.mixedSites.length >= 2 ? `${account}:${facts.mixedSites.join(",")}` : null;
+  const canSetAccount = facts.hasLocalFolder && !facts.removed && !facts.websites;
   const showMixedWarning = mixedKey !== null && dismissedKey !== mixedKey;
 
   return (
@@ -74,7 +80,7 @@ export function AccountView({
             <nav aria-label="Breadcrumb">
               <BackToLibrary className="h-control glass:h-10" />
             </nav>
-            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} removed={facts.removed} updates={!facts.websites && !facts.ownFiles} size={{ files: files.items.length, bytes }} />
+            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} removed={facts.removed} updates={!facts.websites && !facts.ownFiles && !facts.needsAccount} size={{ files: files.items.length, bytes }} />
           </div>
           <div>
             <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
@@ -82,10 +88,34 @@ export function AccountView({
               <span>
                 {formatCount(files.items.length)} {files.items.length === 1 ? "file" : "files"}, {formatBytes(bytes)}
               </span>
-              {facts.websites ? <span>Single files from different websites</span> : facts.ownFiles ? <span>Your own files</span> : facts.site ? <span>{siteDef(facts.site).label}</span> : null}
+              {facts.websites ? <span>Single files from different websites</span> : facts.ownFiles ? <span>Your own files</span> : facts.site ? <span>{facts.account === undefined ? siteDef(facts.site).label : accountName({ site: facts.site, account: facts.account })}</span> : null}
               {facts.waiting ? <span>{newFilesLabel(facts.waiting)}</span> : updated && !facts.ownFiles ? <span>Updated {updated}</span> : null}
+              {canSetAccount ? (
+                <button type="button" onClick={() => setSettingAccount(true)} className="rounded-sm text-link hover:underline">
+                  Set account…
+                </button>
+              ) : null}
             </p>
           </div>
+          {facts.needsAccount && canSetAccount && askAccount && mixedKey === null ? (
+            <Notice
+              tone="warning"
+              title="Which account is this?"
+              onClose={() => setAskAccount(false)}
+              action={
+                <Button size="sm" variant="primary" onClick={() => setSettingAccount(true)}>
+                  Set account…
+                </Button>
+              }
+            >
+              Nothing here says whose posts these are, so this folder gets no updates until its account is set.
+            </Notice>
+          ) : null}
+          {accountSet ? (
+            <Notice tone={accountSet.tone} onClose={() => setAccountSet(null)}>
+              {accountSet.text}
+            </Notice>
+          ) : null}
           {showMixedWarning ? (
             <Notice
               tone="warning"
@@ -122,6 +152,7 @@ export function AccountView({
           websites={facts.websites}
         />
       </AlbumEnter>
+      <SetAccountDialog folder={settingAccount ? account : null} onClose={() => setSettingAccount(false)} onMessage={setAccountSet} />
       <SplitFolderDialog
         folder={splitting ? account : null}
         onClose={() => setSplitting(false)}

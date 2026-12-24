@@ -2,6 +2,7 @@
  * One album of the Library's grid: its cover, its name and how many files. Every part has the height `CardLayout`
  * gives it, so a card drawn at any column count is exactly where `core/card-grid.ts` says.
  */
+import { albumName, spokenAlbum } from "@grabberx/shared/lib/album-name";
 import { memo, use, useCallback } from "react";
 import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
@@ -10,6 +11,7 @@ import type { SharedValue } from "react-native-reanimated";
 import type { CardLayout } from "../core/card-grid";
 import { counted } from "../core/look";
 import type { AlbumCard } from "../core/library";
+import { SiteTag } from "../ui/site-tag";
 import { useAway } from "../ui/flight";
 import { PressScale } from "../ui/motion";
 import { type, useColors, useShape } from "../ui/theme";
@@ -25,16 +27,19 @@ export const PRESSED = 0.97;
 /** The name and the count under a cover, `layout.cover` wide. */
 export function CardLabel({ card, layout }: { card: AlbumCard; layout: CardLayout }) {
   const colors = useColors();
+  // The smallest cards have no room for the tag, so two albums of one name keep the names of their folders there.
+  const tagged = layout.countHeight > 0;
   return (
     <View style={{ marginTop: layout.nameGap }}>
       <View style={[styles.line, { height: layout.nameHeight }]}>
         <Text numberOfLines={1} style={[layout.smallName ? type.small : type.label, layout.smallName && styles.smallName, { color: colors.ink }]}>
-          {card.folder}
+          {tagged ? albumName(card) : card.folder}
         </Text>
       </View>
       {layout.countHeight > 0 ? (
-        <View style={[styles.line, { height: layout.countHeight }]}>
-          <Text numberOfLines={1} style={[type.small, styles.numbers, layout.smallName && styles.smallCount, { color: colors.ink2 }]}>
+        <View style={[styles.counts, { height: layout.countHeight }]}>
+          <SiteTag album={card} />
+          <Text numberOfLines={1} style={[type.small, styles.numbers, styles.count, layout.smallName && styles.smallCount, { color: colors.ink2 }]}>
             {counted(card.files, "file")}
           </Text>
         </View>
@@ -89,7 +94,7 @@ export const AlbumCardView = memo(function AlbumCardView({
         to={PRESSED}
         progress={pressed}
         accessibilityRole="button"
-        accessibilityLabel={`${card.folder}, ${counted(card.files, "file")}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}`}
+        accessibilityLabel={`${spokenAlbum(card)}, ${counted(card.files, "file")}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}`}
         onPress={() => onPress(card, pressed)}
         onPressIn={onPressIn && (() => onPressIn(card))}
         onLongPress={onHold && (() => onHold(card))}
@@ -136,6 +141,9 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
   dot: { width: 8, height: 8, borderRadius: 4 },
   line: { justifyContent: "center", overflow: "hidden" },
+  // The tag is in this line and not beside the name, which needs all of the width.
+  counts: { flexDirection: "row", alignItems: "center", gap: 5, overflow: "hidden" },
+  count: { flexShrink: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   smallName: { fontWeight: "500" },
   smallCount: { fontSize: 12 },

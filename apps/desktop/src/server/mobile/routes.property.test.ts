@@ -45,6 +45,7 @@ const FIELDS: { [Name in PhoneAction["action"]]: Omit<Extract<PhoneAction, { act
   "account.update": { account: "alice" },
   "accounts.update": {},
   "account.rename": { account: "alice", to: "bob" },
+  "account.set": { account: "alice", linked: { site: "x", account: "bob" } },
   "account.split": { account: "alice" },
   "account.delete": { account: "alice" },
   "account.restore": { account: "alice" },

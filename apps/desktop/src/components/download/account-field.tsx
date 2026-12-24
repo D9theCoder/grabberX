@@ -1,5 +1,7 @@
 "use client";
 
+import { SiteTag } from "@/components/site-tag";
+import { albumName, isAlbumNamed } from "@grabberx/shared/lib/album-name";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import type { ReactNode } from "react";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
@@ -34,7 +36,7 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
   const matches =
     needle && !accounts.some((account) => account.folder.toLowerCase() === needle)
       ? accounts
-          .filter((account) => account.site !== "url" && account.folder.toLowerCase().includes(needle))
+          .filter((account) => account.site !== "url" && isAlbumNamed(account, needle))
           .slice(0, SUGGESTIONS)
       : [];
   const message = error ?? hint;
@@ -98,7 +100,10 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
                       <span className="relative size-7.5 flex-none overflow-hidden rounded-sm bg-fill">
                         {account.cover ? <CoverPicture account={account.folder} item={account.cover} size={240} /> : null}
                       </span>
-                      <span className="min-w-0 flex-1 truncate">{account.folder}</span>
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <span className="min-w-0 truncate">{albumName(account)}</span>
+                        <SiteTag album={account} />
+                      </span>
                       <span className="flex-none text-small text-ink-2 group-data-highlighted:text-on-primary">
                         {account.files === undefined ? "" : `${formatCount(account.files)} ${account.files === 1 ? "file" : "files"}`}
                       </span>

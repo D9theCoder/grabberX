@@ -60,12 +60,12 @@ test("a lone file: the viewer leaves the short page where it was and keeps room 
       for (const look of LOOKS) {
         await chooseLook(page, look);
         await visit(page, `/library/${account}`);
-        const update = page.getByRole("button", { name: "Update", exact: true });
-        const before = await boxOf(update);
+        const add = page.getByRole("button", { name: "Add files" });
+        const before = await boxOf(add);
         await page.locator("[data-index='0']").click();
         await expect(page.locator('[data-viewer-part="stage"]')).toBeVisible();
         await expect(page.locator('[data-viewer-part="strip"]')).toHaveCount(0);
-        expect(await boxOf(update), look).toEqual(before);
+        expect(await boxOf(add), look).toEqual(before);
         const lowest = lowestOf(page, kind);
         await expect(lowest).toBeVisible();
         await expect(async () => {

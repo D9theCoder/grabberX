@@ -16,23 +16,25 @@ import { SettingsIcon } from "../ui/icons";
 import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { askKeep } from "./keep-sheet";
-import { AddFilesRow, KeepRows, RenameFolderSheet } from "./menus";
+import { AddFilesRow, KeepRows, RenameFolderSheet, SetAccountRow } from "./menus";
 import { askAddFiles } from "./own-files-sheet";
+import { askSetAccount } from "./set-account-sheet";
 import { SplitRow, useSplitFolder } from "./split-sheet";
 import { useDeleteFolder } from "./use-delete-folder";
 
 /**
  * One account's menu, the same as the PC's right click: the list row's More button and a hold on a row or a grid cover
  * open it. `pausedOf` says whether automatic updates skip an account, or undefined while the PC hasn't said; `mixedOf`
- * which sites a folder mixes, if it does.
+ * which sites a folder mixes, if it does; `needsAccountOf` whether the PC has to be told whose posts it holds.
  */
 export function useAccountMenu(
   pc: ReturnType<typeof useAct>,
   {
     pausedOf,
     mixedOf,
+    needsAccountOf,
     onChanged,
-  }: { pausedOf: (folder: string) => boolean | undefined; mixedOf: (folder: string) => readonly SiteId[] | undefined; onChanged?: () => void },
+  }: { pausedOf: (folder: string) => boolean | undefined; mixedOf: (folder: string) => readonly SiteId[] | undefined; needsAccountOf: (folder: string) => boolean; onChanged?: () => void },
 ) {
   const { listing, access, changed, albumRenamed, prefs, keepAccount } = useLibrary();
   const { runs, reload: reloadRuns } = useAccountRuns();
@@ -97,7 +99,18 @@ export function useAccountMenu(
   const close = () => setActing((current) => current && { ...current, open: false });
   const choose = afterClosing(close);
   const paused = acting ? pausedOf(acting.folder) : undefined;
-  const site = acting ? listing?.accounts.find((account) => account.folder === acting.folder)?.site : undefined;
+  const actingAccount = acting ? listing?.accounts.find((account) => account.folder === acting.folder) : undefined;
+  const site = actingAccount?.site;
+  const setAccountRow = acting && !actingAccount?.websites ? (
+    <SetAccountRow
+      busy={pc.busy !== null}
+      updating={runs.has(acting.folder)}
+      onlyHere={filesOf(acting.folder).length > 0 && filesOf(acting.folder).every((file) => isPhoneOnly(file.id))}
+      onPress={choose(() => askSetAccount({ folder: acting.folder, say: pc.say, onSet: onChanged }))}
+    />
+  ) : null;
+  // Without an account there is nothing to update, so the question stands in the place of both.
+  const asks = acting !== null && needsAccountOf(acting.folder);
 
   const sheets = (
     <>
@@ -116,20 +129,26 @@ export function useAccountMenu(
               onKeep={choose(() => askKeep({ files: filesOf(acting.folder), album: acting.folder, say: pc.say }))}
               onLetGo={choose(() => keepAccount(acting.folder, null))}
             />
-            <SheetRow
-              label="Update"
-              icon={ReloadIcon}
-              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
-              hint={updateBlocked}
-              onPress={choose(() => void updateOne(acting.folder))}
-            />
-            <SheetRow
-              label="Update with limits…"
-              icon={CalendarIcon}
-              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
-              hint={updateBlocked}
-              onPress={choose(() => openScreen({ pathname: "/update-limits", params: { name: acting.folder } }))}
-            />
+            {asks ? (
+              setAccountRow
+            ) : (
+              <>
+                <SheetRow
+                  label="Update"
+                  icon={ReloadIcon}
+                  disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
+                  hint={updateBlocked}
+                  onPress={choose(() => void updateOne(acting.folder))}
+                />
+                <SheetRow
+                  label="Update with limits…"
+                  icon={CalendarIcon}
+                  disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
+                  hint={updateBlocked}
+                  onPress={choose(() => openScreen({ pathname: "/update-limits", params: { name: acting.folder } }))}
+                />
+              </>
+            )}
             <SheetRow
               label={paused ? "Resume updates" : "Pause updates"}
               icon={paused ? ResumeIcon : PauseBarsIcon}
@@ -146,6 +165,7 @@ export function useAccountMenu(
               hint={whyNot(pc.away, access, "canManageFiles")}
               onPress={choose(() => setRenaming(acting.folder))}
             />
+            {asks ? null : setAccountRow}
             <SheetRow
               danger
               label="Delete folder"

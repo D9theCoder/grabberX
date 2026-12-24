@@ -321,6 +321,31 @@ export async function rememberSources(sources: ReadonlyArray<{ folder: string; s
   }).catch((error: unknown) => console.warn("grabberX: could not remember which account a folder holds.", error));
 }
 
+/**
+ * Whose folder it is, as the user said. `keys` are the names its posts get with the new site, by the ones they had, so
+ * favorites and albums keep them. A `gap` makes the next update read the whole account.
+ */
+export function setAccountSource(folder: string, source: AccountSource, { keys, gap }: { keys: ReadonlyMap<string, ReadonlySet<string>>; gap?: HistoryGap }): Promise<void> {
+  return update((state) => {
+    const entry = accountOf(state, folder);
+    entry.source = source;
+    entry.site = source.site;
+    if (gap) entry.gap = gap;
+    if (keys.size === 0) return true;
+    entry.favorites = new Set([...entry.favorites].flatMap((key) => [...(keys.get(key) ?? [key])]));
+    for (const album of state.albums) {
+      const seen = new Set<string>();
+      album.posts = album.posts
+        .flatMap((post) => (folderKey(post.account) === folderKey(folder) ? [...(keys.get(post.key) ?? [post.key])].map((key) => ({ ...post, key })) : [post]))
+        .filter((post) => {
+          const name = `${folderKey(post.account)}\0${post.key}`;
+          return !seen.has(name) && seen.add(name);
+        });
+    }
+    return true;
+  });
+}
+
 /** Keeps what the updates of each folder take. One write for all that changed. */
 export async function saveTakes(takes: ReadonlyArray<{ folder: string; take: SavedTake }>): Promise<void> {
   if (takes.length === 0) return;

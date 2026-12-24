@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TidyItem } from "@grabberx/shared/lib/singles";
+import { albumName } from "@grabberx/shared/lib/album-name";
+import type { KnownAccount } from "@grabberx/shared/lib/set-account";
 import type { SplitPlan, SplitResult } from "@grabberx/shared/lib/site-split";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
@@ -19,7 +21,9 @@ import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-remo
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { accountTakes, changeTakes, renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { albumSummaries, peekAccountMarks } from "@/server/gallery-state";
-import { listAccounts } from "@/server/library";
+import { namedAlbums } from "@/server/album-names";
+import { accountOf, setFolderAccount } from "@/server/set-account";
+import type { SetAccountAnswer } from "@/server/set-account";
 import { planTidy, tidySingles } from "@/server/singles";
 import { updateChecker } from "@/server/update-check";
 
@@ -78,6 +82,18 @@ export async function moveAccount(from: string, to: string): Promise<ActionResul
   return result;
 }
 
+/** What is known of the album's account, for Set account. */
+export async function readAccount(folder: unknown): Promise<KnownAccount> {
+  return typeof folder === "string" ? accountOf(folder) : {};
+}
+
+/** Says whose posts the album holds. */
+export async function saveAccount(folder: unknown, linked: unknown): Promise<SetAccountAnswer> {
+  const result = await setFolderAccount({ folder, linked });
+  if (result.ok) revalidatePath("/library", "layout");
+  return result;
+}
+
 /** Moves the account's folder to the Recycle Bin. `onDrive` counts its files that stay on Google Drive. */
 export async function deleteAccount(folder: string): Promise<ActionResult<{ folder: string; onDrive: number }>> {
   const result = await deleteAccountFolder(folder);
@@ -117,14 +133,11 @@ export async function restoreAccounts(folders: unknown): Promise<string[]> {
 
 /** Where Ctrl+K can go: every account, last opened first, and the user's albums. */
 export async function jumpTargets(): Promise<JumpTarget[]> {
-  const [accounts, albums] = await Promise.all([listAccounts(), albumSummaries({ save: false })]);
-  const known = await Promise.all(accounts.map(async ({ folder }) => ({ folder, marks: await peekAccountMarks(folder) })));
-  known.sort((a, b) => (b.marks.openedAt ?? 0) - (a.marks.openedAt ?? 0) || a.folder.localeCompare(b.folder));
+  const [accounts, albums] = await Promise.all([namedAlbums(), albumSummaries({ save: false })]);
+  const known = await Promise.all(accounts.map(async (album) => ({ ...album, openedAt: (await peekAccountMarks(album.folder)).openedAt ?? 0 })));
+  known.sort((a, b) => b.openedAt - a.openedAt || a.folder.localeCompare(b.folder));
   return [
-    ...known.map(({ folder, marks }) => {
-      const site = marks.source?.site ?? marks.site;
-      return { name: folder, detail: site ? siteDef(site).label : "", href: `/library/${encodeURIComponent(folder)}` };
-    }),
+    ...known.map((album) => ({ name: albumName(album), folder: album.folder, detail: album.site ? siteDef(album.site).label : "", href: `/library/${encodeURIComponent(album.folder)}` })),
     ...albums.map(({ id, name }) => ({ name, detail: "Album", href: `/library?view=album&id=${id}` })),
   ];
 }

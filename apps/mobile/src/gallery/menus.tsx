@@ -2,10 +2,12 @@ import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNotAdd } from "../core/own-files";
+import { whyNotSet } from "../core/set-account";
 import { whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { useLibrary } from "../state/library-context";
 import {
+  AccountLinkIcon,
   AddFilesIcon,
   AllFilesIcon,
   BinIcon,
@@ -49,6 +51,13 @@ export function AddFilesRow({ busy, updating, onPress }: { busy: boolean; updati
   return <SheetRow label="Add files…" icon={AddFilesIcon} disabled={busy || why !== null} hint={why} onPress={onPress} />;
 }
 
+/** Says which account an album's updates get. */
+export function SetAccountRow({ busy, updating, onlyHere, onPress }: { busy: boolean; updating: boolean; onlyHere: boolean; onPress: () => void }) {
+  const { access, problem } = useLibrary();
+  const why = whyNotSet(problem?.kind === "unreachable", access, onlyHere) ?? (updating ? "It has to wait for the download in this folder." : null);
+  return <SheetRow label="Set account…" icon={AccountLinkIcon} disabled={busy || why !== null} hint={why} onPress={onPress} />;
+}
+
 /** What an album does less often; what is used often is on the album itself. */
 export function AccountMenu({
   open,
@@ -69,6 +78,7 @@ export function AccountMenu({
   onDelete,
   onLimits,
   onAddFiles,
+  onSetAccount,
   updateBlocked,
   updating,
 }: {
@@ -95,6 +105,8 @@ export function AccountMenu({
   /** Opens Update with limits. */
   onLimits: () => void;
   onAddFiles: () => void;
+  /** Null in Singles, which holds files of many. */
+  onSetAccount: (() => void) | null;
   /** Why this phone can't update the account now, if it can't. */
   updateBlocked: string | null;
   /** The account is updating already. */
@@ -129,6 +141,7 @@ export function AccountMenu({
         hint={whyNot(away, access, "canManageFiles")}
         onPress={choose(onRename)}
       />
+      {onSetAccount ? <SetAccountRow busy={busy} updating={updating} onlyHere={onlyHere} onPress={choose(onSetAccount)} /> : null}
       <SheetRow
         danger
         label="Delete folder"

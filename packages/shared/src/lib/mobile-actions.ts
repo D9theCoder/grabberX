@@ -4,6 +4,7 @@ import { driveSettingsPatchSchema } from "./drive";
 import type { SplitResult } from "./site-split";
 import { SMOOTH_ID } from "./smooth-cache";
 import { SITE_IDS } from "./spec";
+import type { SiteId } from "./spec";
 import { PC_CLEARABLE, PC_LIMITED } from "./storage";
 import { updateLimitSchema } from "./update-limits";
 import { takePatchSchema } from "./update-take";
@@ -89,6 +90,8 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   // What the updates of these accounts get from now on. It starts none.
   z.strictObject({ action: z.literal("accounts.take"), accounts: z.array(folder).min(1).max(1000), take: takePatchSchema }),
   z.strictObject({ action: z.literal("account.rename"), account: folder, to: folder }),
+  // Which account an album's updates get. Its folder keeps its name. A PC from before this names no account in its answers.
+  z.strictObject({ action: z.literal("account.set"), account: folder, linked: z.strictObject({ site: z.enum(SITE_IDS), account: z.string().max(2048) }) }),
   // One folder per site, for a folder that holds more than one. `targets`: the new folders' names, by site.
   z.strictObject({ action: z.literal("account.split"), account: folder, targets: z.partialRecord(z.enum(SITE_IDS), folder).optional() }),
   // The whole folder, to the PC's Recycle Bin, and Undo for it.
@@ -162,6 +165,7 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "accounts.update": "canDownload",
   "accounts.take": "canDownload",
   "account.rename": "canManageFiles",
+  "account.set": "canManageFiles",
   "account.split": "canManageFiles",
   "account.delete": "canManageFiles",
   "account.restore": "canManageFiles",
@@ -212,12 +216,15 @@ export type PhoneActionResult =
       failed?: string[];
       /** `own.create`: the new folder. `account.rename`: the folder's new name. `account.delete` and `account.restore`: the folder. */
       folder?: string;
+      /** `account.set`: the account, and whether the next update reads all of it. */
+      linked?: { site: SiteId; account: string };
+      reads?: "all";
       /** `account.split`: what went where. */
       split?: SplitResult;
     }
   | {
       ok: false;
       error: string;
-      /** `own.create`: the account is why, so the reason belongs under its field. */
+      /** `own.create` and `account.set`: the account is why, so the reason belongs under its field. */
       field?: "account";
     };

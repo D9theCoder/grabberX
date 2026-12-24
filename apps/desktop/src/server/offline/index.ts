@@ -10,6 +10,8 @@ import type {
 } from "@grabberx/shared/lib/offline";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { usernameOf } from "@/server/album-names";
+import { settleFolderSources } from "@/server/folder-site";
 import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
@@ -140,6 +142,7 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
   hash.update("v4|");
   for (const account of accounts) {
     hash.update(`A:${account.folder}:${account.layout}:${account.lastRunAt ?? ""}\n`);
+    if (account.account !== undefined) hash.update(`N:${account.account}\n`);
     hash.update(`M:${account.site ?? ""}:${(account.favorites ?? []).join(",")}\n`);
     if (account.websites) hash.update(`W:${JSON.stringify(account.websites)}\n`);
   }
@@ -188,17 +191,21 @@ export async function getOfflineIndexSnapshot(): Promise<OfflineIndexSnapshot> {
 
   // Listings come from the memory cache when warm; bounded concurrency when cold.
   const listed = await mapLimit(found, ACCOUNT_SCAN_CONCURRENCY, ({ entry, dir, dirSig }) => accountFiles(entry.folder, dir, dirSig));
-  const runs = groupRunsByFolder(await listRuns(Number.MAX_SAFE_INTEGER).catch(() => []));
+  const all = await listRuns(Number.MAX_SAFE_INTEGER).catch(() => []);
+  const runs = groupRunsByFolder(all);
+  const sources = await settleFolderSources(mediaRoot, found.map(({ entry }) => entry.folder), all, { save: false });
   const accounts: OfflineIndexAccount[] = [];
   const files: OfflineIndexFile[] = [];
   for (const [index, { entry }] of found.entries()) {
     const marks = await peekAccountMarks(entry.folder);
     const site = marks.source?.site ?? enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
+    const username = usernameOf(sources.get(folderKey(entry.folder)), site);
     const media = listed[index]!;
     for (const file of media) files.push(file);
     const websites = await websitesIn(entry.folder, media);
     accounts.push({
       ...(site ? { site } : {}),
+      ...(username !== undefined ? { account: username } : {}),
       ...(marks.favorites.length > 0 ? { favorites: marks.favorites } : {}),
       ...(websites ? { websites } : {}),
       folder: entry.folder,

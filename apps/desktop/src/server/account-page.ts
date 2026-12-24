@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import { changesBetween } from "@/lib/gallery-changes";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
-import { enrichLibraryEntry, folderKey, holdsOwnFiles } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, holdsOwnFiles, needsAccount, runsForFolder } from "@/lib/update-spec";
+import { usernameOf } from "@/server/album-names";
 import { settleFolderSources } from "@/server/folder-site";
 import { singlesWebsites } from "@/server/singles-list";
 import { completeAccountMeta, knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
@@ -62,6 +63,7 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
   const entry = enrichLibraryEntry({ folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() }, runs, [], from?.source);
   const sites = from?.sites ?? [];
   const site = await accountSite(account, entry.site);
+  const username = usernameOf(from, site);
   // Empty when a folder of that name is an account's own.
   const websites = isSinglesFolder(account) ? await singlesWebsites() : {};
   const facts: AccountFacts = {
@@ -70,6 +72,8 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     marks,
     ...(Object.keys(websites).length > 0 ? { websites } : {}),
     ...(holdsOwnFiles(from) ? { ownFiles: true } : {}),
+    ...(username !== undefined ? { account: username } : {}),
+    ...(needsAccount(account, runsForFolder(account, runs), from) ? { needsAccount: true } : {}),
     lastRunAt: entry.lastRunAt,
     runStatus: runQueue.findActive(account)?.status,
     waiting: waitingOf(account),

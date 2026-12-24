@@ -1,5 +1,7 @@
 "use client";
 
+import { SiteTag } from "@/components/site-tag";
+import { albumName, isAlbumNamed } from "@grabberx/shared/lib/album-name";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -43,6 +45,7 @@ function RunRow({
   current: boolean;
 }) {
   const summary = runSummary(run);
+  const album = account ?? { folder: folderNameFor(run.spec) };
   const at = run.startedAt ? new Date(run.startedAt) : null;
   return (
     <Link
@@ -57,7 +60,10 @@ function RunRow({
         {account?.cover ? <CoverPicture account={account.folder} item={account.cover} size={240} /> : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{folderNameFor(run.spec)}</span>
+        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+          <span className="min-w-0 truncate">{albumName(album)}</span>
+          <SiteTag album={album} />
+        </span>
         <span
           className={cn(
             "block truncate text-small",
@@ -94,11 +100,13 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const needle = query.trim().toLowerCase();
+  const accountOf = new Map(accounts.map((account) => [account.folder.toLowerCase(), account]));
+  const albumOf = (folder: string) => accountOf.get(folder.toLowerCase()) ?? { folder };
   const visible = runs.filter((run) => {
     const matchesStatus =
       status === "all" ||
       (status === "auth" ? run.status === "failed" && run.errorKind === "auth" : run.status === status);
-    return matchesStatus && folderNameFor(run.spec).toLowerCase().includes(needle);
+    return matchesStatus && isAlbumNamed(albumOf(folderNameFor(run.spec)), needle);
   });
 
   const shown = visible.slice(0, limit);
@@ -109,7 +117,6 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
   // Without an id in the address the newest run is the one on the right.
   const detail = pathname.startsWith("/history/") ? decodeURIComponent(pathname.slice("/history/".length)) : null;
   const selected = detail ?? runs[0]?.id;
-  const accountOf = new Map(accounts.map((account) => [account.folder.toLowerCase(), account]));
 
   const groups: Array<{ title: string; runs: HistoryRun[] }> = [];
   for (const run of shown) {

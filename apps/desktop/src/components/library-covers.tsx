@@ -1,5 +1,7 @@
 "use client";
 
+import { SiteTag } from "@/components/site-tag";
+import { albumName } from "@grabberx/shared/lib/album-name";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
@@ -121,7 +123,10 @@ export function LibraryCovers({
                 <span aria-hidden="true" data-album-cover data-cover-path={cover?.path} className={COVER}>
                   {cover ? <CoverPicture account={entry.folder} item={cover} size={480} /> : null}
                 </span>
-                <span className="mt-2 truncate pr-8 font-medium">{entry.folder}</span>
+                <span className="mt-2 flex min-w-0 items-center gap-1.5 pr-8 font-medium">
+                  <span className="min-w-0 truncate">{albumName(entry)}</span>
+                  <SiteTag album={entry} />
+                </span>
                 <span className="truncate pr-8 text-small text-ink-2 tabular-nums">
                   {card ? `${formatCount(files)} ${files === 1 ? "file" : "files"}` : card === null ? "Couldn't be read" : "…"}
                   {card && card.newCount > 0 ? <span className="text-link">, {formatCount(card.newCount)} new</span> : null}

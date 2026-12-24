@@ -77,6 +77,7 @@ export default function LibraryScreen() {
   const accountMenu = useAccountMenu(pc, {
     pausedOf: (folder) => (accounts ? paused.has(folder) : undefined),
     mixedOf: (folder) => accounts?.find((account) => account.folder === folder)?.mixedSites,
+    needsAccountOf: (folder) => accounts?.find((account) => account.folder === folder)?.needsAccount === true,
     onChanged: () => void updates.reload(),
   });
   const showMenu = useRef(accountMenu.show);

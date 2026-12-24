@@ -1,4 +1,5 @@
 /** The rules behind the app's looks that don't need a screen to be checked. */
+import { isAlbumNamed } from "@grabberx/shared/lib/album-name";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { AlbumCard } from "./library";
 
@@ -114,8 +115,7 @@ export function placeMenu(
     : { left, bottom: Math.max(insets.bottom + MARGIN, over), maxHeight: roomAbove, origin: `bottom ${side}` };
 }
 
-/** Accounts whose name holds what was typed, by name. */
+/** Accounts whose name or folder holds what was typed, by name. */
 export function matchingCards(cards: readonly AlbumCard[], query: string): AlbumCard[] {
-  const wanted = query.trim().toLowerCase();
-  return cards.filter((card) => card.folder.toLowerCase().includes(wanted)).sort((a, b) => a.folder.localeCompare(b.folder));
+  return cards.filter((card) => isAlbumNamed(card, query)).sort((a, b) => a.folder.localeCompare(b.folder));
 }

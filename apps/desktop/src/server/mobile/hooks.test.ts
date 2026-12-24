@@ -779,6 +779,43 @@ describe("phone actions on files, accounts and settings", () => {
     expect((await get("/m/api/account?account=both_acct&split=1", cookie)).status).toBe(409);
   });
 
+  it("lets a phone say whose an album is, and what its updates get, with the switches for that", async () => {
+    for (const folder of ["who_acct", "taken_acct"]) {
+      await putArchive(box.media, folder, []);
+      await put(box.media, `${folder}/Image/1800000000000000001_1.jpg`);
+    }
+    const cookie = await pairPhone();
+    const set = (linked: object, account = "who_acct") => act(cookie, { action: "account.set", account, linked });
+    const source = async () => (await getJson<{ source?: object }>("/m/api/account?account=who_acct&source=1", cookie)).source;
+    expect((await set({ site: "instagram", account: "alice" })).status).toBe(403);
+    await grant("canManageFiles");
+    const done = await set({ site: "url", account: "https://www.instagram.com/alice/" });
+    expect([done.status, await done.json()]).toMatchObject([200, { ok: true, folder: "who_acct", linked: { site: "instagram", account: "alice" }, reads: "all" }]);
+    expect(await source()).toEqual({ site: "instagram", account: "alice" });
+    const twice = await set({ site: "instagram", account: "@Alice" }, "taken_acct");
+    expect([twice.status, await twice.json()]).toEqual([409, { ok: false, field: "account", error: expect.stringContaining('"who_acct"') }]);
+
+    const takes = async () => (await getJson<{ takes: object[] }>("/m/api/takes?account=who_acct", cookie)).takes;
+    expect((await get("/m/api/takes?account=who_acct")).status).toBe(401);
+    expect(await takes()).toEqual([{ folder: "who_acct", site: "instagram", content: ["posts"], media: "all" }]);
+    const choose = (take: object) => act(cookie, { action: "accounts.take", accounts: ["who_acct"], take });
+    const stories = { content: { stories: true }, media: "images" };
+    expect((await choose(stories)).status).toBe(403);
+    for (const { id } of listDevices()) await setDevicePermission(id, "canDownload", true);
+    expect((await choose(stories)).status).toBe(200);
+    const saved = [{ folder: "who_acct", site: "instagram", content: ["stories", "posts"], media: "images" }];
+    expect(await takes()).toEqual(saved);
+    expect((await choose({ content: { stories: false, posts: false } })).status).toBe(409);
+    expect((await choose({ media: "music" })).status).toBe(400);
+
+    // This once: the update gets posts alone, and the next one what was set.
+    const update = await act(cookie, { action: "account.update", account: "who_acct", take: { content: { stories: false }, media: "videos", once: true } });
+    const run = await finished(update);
+    expect(run?.spec).toMatchObject({ site: "instagram", account: "alice", media: "videos", ownMedia: "images", ownContent: ["stories", "posts"] });
+    expect(run?.spec.content).toBeUndefined();
+    expect(await takes()).toEqual(saved);
+  });
+
   it('renames a folder with "Can delete and rename" and saves only the settings a phone may change', async () => {
     await mkdir(join(box.media, "rename_me", "Image"), { recursive: true });
     const cookie = await pairPhone();

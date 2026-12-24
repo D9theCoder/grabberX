@@ -1,5 +1,7 @@
 "use client";
 
+import { SiteTag } from "@/components/site-tag";
+import { albumName } from "@grabberx/shared/lib/album-name";
 import Link from "next/link";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
 import { CoverPicture } from "@/components/library-cover";
@@ -16,7 +18,10 @@ function Tile({ account, now }: { account: LibraryAccount; now: number }) {
       <span data-recent-cover className="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken shadow-[0_0_0_0.5px_var(--color-line-strong)] transition-[scale] duration-220 ease-out group-active:scale-[0.97]">
         {account.cover ? <CoverPicture account={account.folder} item={account.cover} size={480} /> : null}
       </span>
-      <span className="mt-1.75 truncate font-medium">{account.folder}</span>
+      <span className="mt-1.75 flex min-w-0 items-center gap-1.5 font-medium">
+        <span className="min-w-0 truncate">{albumName(account)}</span>
+        <SiteTag album={account} />
+      </span>
       {account.newCount > 0 ? (
         <span className="text-small text-link">{account.newCount >= 100 ? "100+" : formatCount(account.newCount)} new</span>
       ) : (

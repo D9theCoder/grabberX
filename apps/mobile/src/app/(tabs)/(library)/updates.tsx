@@ -3,6 +3,8 @@
  * Check for updates, what is downloading now with its progress, the accounts it found new posts for, and the paused
  * ones, which automatic updates and Update all skip. The Library's own rows keep Update in their menus only.
  */
+import { whyNotSet } from "../../../core/set-account";
+import { askSetAccount } from "../../../gallery/set-account-sheet";
 import { router } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
@@ -215,7 +217,22 @@ export default function UpdatesScreen() {
           <Group>
             <Disclosure label="Not checked" summary={formatCount(unknown.length)}>
               {unknownGroups(unknown).flatMap((group) =>
-                group.results.map((result) => <Row key={result.folder} label={result.folder} hint={group.kind === "other" ? result.reason : group.title} />),
+                group.results.map((result) => (
+                  <Row key={result.folder} label={result.folder} hint={group.kind === "other" ? result.reason : group.title}>
+                    {group.kind === "noSite" ? (
+                      <TextButton
+                        label="Set account"
+                        accessibilityLabel={`Set account of ${result.folder}`}
+                        disabled={busy}
+                        onPress={() => {
+                          const why = whyNotSet(pc.away, access);
+                          if (why) pc.say(why, true);
+                          else askSetAccount({ folder: result.folder, say: pc.say, onSet: () => void updates.reload() });
+                        }}
+                      />
+                    ) : null}
+                  </Row>
+                )),
               )}
               {/* A PC from before the reasons had kinds can't check only some accounts. */}
               {unknown.some((result) => result.kind !== undefined) ? (
