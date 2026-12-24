@@ -47,8 +47,11 @@ export function outcomeOf(job: PhoneJob): { tone: "info" | "danger"; text: strin
   if (job.status === "failed") return { tone: "danger", text: failureOf(job) };
   if (job.status === "stopped") return { tone: "info", text: "Stopped. The files it saved are kept." };
   if (job.status !== "done") return null;
-  // Only a run whose posts went well and whose stories didn't ends well with a reason.
-  if (job.reason) return { tone: "danger", text: `The posts are up to date, but not the ${storyNames(job)}. ${failureOf(job)}` };
+  // Only a run whose stories couldn't be read, or not all of them, ends well with a reason.
+  if (job.reason) {
+    const what = takesPosts(job.spec) ? `The posts are up to date, but not the ${storyNames(job)}.` : `Not all ${storyNames(job)} could be read.`;
+    return { tone: "danger", text: `${what} ${failureOf(job)}` };
+  }
   if (job.saved === 0 && !job.spec.simulate) {
     return { tone: "info", text: takesPosts(job.spec) ? "Up to date. Nothing new since the last download." : `No new ${storyNames(job)}. The account may have none right now.` };
   }

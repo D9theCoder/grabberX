@@ -4,5 +4,5 @@ import type { ErrorKind } from "./spec";
 const PRIORITY: ErrorKind[] = ["diskFull", "notFound", "rateLimit", "auth"];
 
 export function pickErrorKind(found: ReadonlySet<ErrorKind>): ErrorKind {
-  return PRIORITY.find((kind) => found.has(kind)) ?? [...found][0] ?? "unknown";
+  return PRIORITY.find((kind) => found.has(kind)) ?? [...found].find((kind) => kind !== "unknown") ?? "unknown";
 }

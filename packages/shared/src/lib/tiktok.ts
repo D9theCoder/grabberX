@@ -14,6 +14,10 @@ export function tiktokProfileOf({ site, account }: AccountSource): string | null
 /** The folder such an account got: "tiktok.com__alice". */
 export const oldTikTokFolder = (account: string): string => folderNameFor({ site: "url", account: `https://www.tiktok.com/@${account}` });
 
+/** The same for each address a profile's link can have: "tiktok.com__alice" and, shared from a phone's browser, "m.tiktok.com__alice". */
+export const oldTikTokFolders = (account: string): string[] =>
+  ["www", "m"].map((host) => folderNameFor({ site: "url", account: `https://${host}.tiktok.com/@${account}` }));
+
 /** A recorded download of a pasted TikTok profile, as one of the account, in the folder it has always been in. */
 export function modernSpec<T extends Pick<JobSpec, "site" | "account" | "folder">>(spec: T): T {
   const account = tiktokProfileOf(spec);

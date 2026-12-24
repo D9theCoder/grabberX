@@ -154,7 +154,7 @@ object Sync {
     return any
   }
 
-  private fun isNew(job: Job): Boolean = JSONObject(job.spec).let { it.optString("site") == "tiktok" || it.has("content") }
+  private fun isNew(job: Job): Boolean = JSONObject(job.spec).let { it.optString("site") == "tiktok" || it.has("content") || it.has("ownContent") }
 
   private fun describe(store: Store, job: Job, status: String): JSONObject {
     val counts = JSONObject().put("saved", job.saved).put("skipped", job.skipped).put("failed", job.failed)

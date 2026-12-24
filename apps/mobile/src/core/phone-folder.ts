@@ -5,7 +5,7 @@ import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-s
 import { folderNameFor, siteDef, siteForUrl } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
-import { oldTikTokFolder } from "@grabberx/shared/lib/tiktok";
+import { oldTikTokFolders } from "@grabberx/shared/lib/tiktok";
 import type { PhoneFile, PhoneJob } from "../../modules/phone-downloads";
 
 export interface PhoneFolders {
@@ -28,15 +28,15 @@ export const siteOfFile = (site: string): SiteId => SITE_IDS.find((id) => id ===
 
 /**
  * The folder a TikTok account got while it was a pasted link, where a download of it, or of one of its posts, goes on when
- * it is there. Null for any other site, and for a folder the person chose.
+ * it is there: one for each address its link can have. None for any other site, and for a folder the person chose.
  */
-export function oldFolderOf(spec: Pick<JobSpec, "site" | "account" | "folder">): string | null {
-  if (siteOfSpec(spec) !== "tiktok") return null;
+export function oldFoldersOf(spec: Pick<JobSpec, "site" | "account" | "folder">): string[] {
+  if (siteOfSpec(spec) !== "tiktok") return [];
   const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
   const named = spec.folder?.trim();
-  if (named && !(post && named === postFolderOf(post))) return null;
+  if (named && !(post && named === postFolderOf(post))) return [];
   const account = post ? post.account?.input : spec.site === "tiktok" ? spec.account : undefined;
-  return account ? oldTikTokFolder(account) : null;
+  return account ? oldTikTokFolders(account) : [];
 }
 
 /** The account as the PC names it. */
@@ -63,9 +63,9 @@ export function inKnownFolder(spec: JobSpec, folders: PhoneFolders): JobSpec {
   const folder = folderNameFor(spec);
   const known = knownFolder(folders, folder);
   const target = siteOfSpec(spec);
-  const old = known?.site === target ? null : oldFolderOf(spec);
-  const before = old ? knownFolder(folders, old) : null;
-  if (before?.site === "tiktok") return { ...spec, folder: before.folder, ...(before.layout ? { layout: before.layout } : {}) };
+  const old = known?.site === target ? [] : oldFoldersOf(spec);
+  const before = old.map((name) => knownFolder(folders, name)).find((entry) => entry?.site === "tiktok");
+  if (before) return { ...spec, folder: before.folder, ...(before.layout ? { layout: before.layout } : {}) };
   if (!known) return spec;
   // One post's link names its account's folder by itself, so that is no choice of the person's.
   const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;

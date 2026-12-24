@@ -1,7 +1,7 @@
 import { buildCommand } from "./command";
 import { isOnePostRun, isPostLinkRun } from "./shared-link";
 import { folderNameFor } from "./sites";
-import { contentOf, takesPosts, withContent } from "./stories";
+import { chosenContent, takesPosts, withContent } from "./stories";
 import type { JobSpec, SiteId } from "./spec";
 
 /** What a phone that downloads by itself and the PC tell each other, and how the phone builds its downloads (ADR-36). */
@@ -96,8 +96,8 @@ const CAUGHT_UP_AFTER = 20;
  */
 export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBefore[]): JobSpec | null {
   const own = runs.map((run) => run.spec).filter((spec) => !spec.simulate && !isOnePostRun(spec));
-  // Its stories come along once any of its downloads took them; a download of those alone says nothing about its posts.
-  const latest = own[0] && withContent(own.find(takesPosts) ?? own[0], own.flatMap(contentOf));
+  // A download of stories alone says nothing about its posts.
+  const latest = own[0] && withContent(own.find(takesPosts) ?? own[0], chosenContent(own));
   // Where only posts by their id are on record, they still name the account.
   const post = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
   const base = plan ?? latest ?? (post && { ...post, media: "all" });

@@ -1,10 +1,11 @@
 import "server-only";
 import { join } from "node:path";
-import type { Run } from "@grabberx/shared/lib/spec";
+import type { JobSpec, Run } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, runsForFolder } from "@/lib/update-spec";
 import { knownResults } from "@/lib/update-check";
 import type { CheckResult } from "@/lib/update-check";
-import type { Opens } from "@/lib/update-pace";
+import { storiesOf, takesPosts } from "@grabberx/shared/lib/stories";
+import type { Opens, StoryTimes } from "@/lib/update-pace";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, readJson, writeAtomic } from "@/server/store";
@@ -14,7 +15,7 @@ import { gatherHome, readJson, writeAtomic } from "@/server/store";
  * that was under way, in `update-checks.json`. It decides who is asked first and how soon an account is asked again.
  */
 
-export interface AccountCheck {
+export interface AccountCheck extends StoryTimes {
   /** Last known to be up to date, from any source. */
   checkedAt?: number;
   /** The same, from a request about this account alone rather than from a List. */
@@ -78,13 +79,28 @@ export function changeCheckHistory(change: (history: CheckHistory) => void): Pro
     .catch((error: unknown) => console.warn("grabberX: could not save the update checks.", error));
 }
 
+/** The time an account's place in line goes by: of its posts, or of its stories where updates take nothing else. */
+export const lookedAt = (known: AccountCheck, spec: Pick<JobSpec, "content">): number | undefined => (takesPosts(spec) ? known.checkedAt : known.storiesAt);
+
 /** Adds what the run history knows: a finished update of the whole account is a request about this account alone. */
 export function checkedOf(history: CheckHistory, folder: string, runs: readonly Run[]): AccountCheck {
-  const { checkedAt = 0, directAt = 0 } = history.accounts[folderKey(folder)] ?? {};
-  const own = runsForFolder(folder, runs).find((run) => !run.spec.simulate);
+  const saved = history.accounts[folderKey(folder)] ?? {};
+  const { checkedAt = 0, directAt = 0 } = saved;
+  const real = runsForFolder(folder, runs).filter((run) => !run.spec.simulate);
+  // A run of stories alone says nothing about the posts, nor hides what the one before it said.
+  const own = real.find((run) => takesPosts(run.spec));
   // The time it started: a post made while it ran may be missing from it.
   const ranAt = own && enrichLibraryEntry({ folder, layout: "unknown" }, [own]).upToDate ? Date.parse(own.startedAt ?? "") || 0 : 0;
   const direct = Math.max(directAt, ranAt);
   const known = Math.max(checkedAt, direct);
-  return { ...(known ? { checkedAt: known } : {}), ...(direct ? { directAt: direct } : {}) };
+  const storied = real.filter((run) => storiesOf(run.spec).includes("stories") && !run.spec.dateFrom && !run.spec.dateTo && run.spec.advanced.range === undefined);
+  const newest = (from: readonly Run[], before = 0) => Math.max(before, ...from.map((run) => Date.parse(run.startedAt ?? "") || 0));
+  const storiesAt = newest(storied.filter((run) => run.status === "done" && !run.storyError), saved.storiesAt);
+  const storiesTriedAt = newest(storied, Math.max(storiesAt, saved.storiesTriedAt ?? 0));
+  return {
+    ...(known ? { checkedAt: known } : {}),
+    ...(direct ? { directAt: direct } : {}),
+    ...(storiesAt ? { storiesAt } : {}),
+    ...(storiesTriedAt ? { storiesTriedAt } : {}),
+  };
 }

@@ -3,7 +3,7 @@ import { siteDef } from "./sites";
 import { CONTENT } from "./spec";
 import type { Content, JobSpec, SiteId, StoryKind, StoryUpdates } from "./spec";
 
-type HasContent = Pick<JobSpec, "content">;
+type HasContent = Pick<JobSpec, "content" | "ownContent">;
 
 /** Where stories and highlights go inside an account's folder, whatever its layout. */
 export const STORIES_FOLDER = "Stories";
@@ -17,7 +17,7 @@ export const CONTENT_LABELS: Record<Content, string> = { posts: "Posts", stories
 export const STORY_UPDATE_LABELS: Record<StoryUpdates, string> = { account: "As downloaded", always: "Always", never: "Never" };
 export const STORY_UPDATE_HINTS: Record<StoryUpdates, string> = {
   account: "An account whose stories were downloaded gets new ones with each update.",
-  always: "Every Instagram and TikTok account gets its stories with each update, and new downloads start with them on.",
+  always: "Every Instagram and TikTok account gets its stories with updates, and new downloads start with them on. With many accounts some wait longer, so the sites aren't asked too often.",
   never: "Updates take posts only. An account with only stories is left as it is.",
 };
 
@@ -51,11 +51,31 @@ export const takesPosts = (spec: HasContent): boolean => contentOf(spec).include
 export const storiesOf = (spec: HasContent): StoryKind[] => contentOf(spec).filter((kind) => kind !== "posts");
 export const isStory = (label: string): label is StoryKind => label === "stories" || label === "highlights";
 
-/** The spec with this content, written one way only: a run of posts alone looks as it always did. */
+/** The spec with this content, chosen by the person, written one way only: a run of posts alone looks as it always did. */
 export function withContent<T extends object>(spec: T, content: readonly Content[]): T {
-  const { content: _before, ...rest } = spec as T & HasContent;
+  const { content: _before, ownContent: _own, ...rest } = spec as T & HasContent;
   const kinds = CONTENT.filter((kind) => content.includes(kind));
   return (kinds.length === 1 && kinds[0] === "posts" ? rest : { ...rest, content: kinds }) as T;
+}
+
+/** What the person chose for the account, where the setting for updates made a run take more or less than that. */
+export const choiceOf = (spec: HasContent): Content[] => (spec.ownContent ? contentOf({ content: spec.ownContent }) : contentOf(spec));
+
+/** An update's spec: what it takes, and what the person chose where that is something else. */
+export function withUpdateContent<T extends object>(spec: T, content: readonly Content[], choice: readonly Content[]): T {
+  const taken = withContent(spec, content);
+  const own = CONTENT.filter((kind) => choice.includes(kind));
+  return own.length === 0 || own.join() === contentOf(taken).join() ? taken : { ...taken, ownContent: own };
+}
+
+/**
+ * What an account's downloads say was chosen for it, newest first: the last one that took its posts decides, with the
+ * stories that were downloaded by themselves since.
+ */
+export function chosenContent(specs: readonly HasContent[]): Content[] {
+  const last = Math.max(0, specs.findIndex(takesPosts));
+  const chosen = specs.slice(0, last + 1).flatMap(choiceOf);
+  return CONTENT.filter((kind) => chosen.includes(kind));
 }
 
 /** The kinds that stay when an account's site changes. Never nothing. */
@@ -65,7 +85,7 @@ export function contentFor(site: SiteId, content: readonly Content[]): Content[]
 }
 
 /**
- * What an update takes: what the account's downloads took, unless the setting says otherwise. Highlights stay a choice of
+ * What an update takes: what was chosen for the account (`chosenContent`), unless the setting says otherwise. Highlights stay a choice of
  * the account. Nothing at all for one that has only stories, when updates leave those out.
  */
 export function updateContent(site: SiteId, content: readonly Content[], setting: StoryUpdates): Content[] {

@@ -172,6 +172,23 @@ describe("RunQueue", () => {
     expect(queue.get(only.id)?.storyError).toBeUndefined();
   });
 
+  it("doesn't take stories for read when gallery-dl names one it couldn't read and ends well, as it does for TikTok", async () => {
+    const start: StartProcess = (options) => {
+      const stories = options.argv[0] === "stories";
+      options.onEvent({ t: "file", kind: "saved", path: "a.jpg" });
+      if (stories) options.onEvent({ t: "log", level: "error", line: "[tiktok][error] https://www.tiktok.com/@a: failed to retrieve story/item_list page 1" });
+      return { pid: 1, done: Promise.resolve({ exitCode: 0 }), stop: async () => {} };
+    };
+    const queue = makeQueue(start);
+    const both = await queue.enqueue(spec("both", { site: "tiktok", content: ["stories", "posts"] }));
+    await statusIs(queue, both, "done");
+    expect(queue.get(both.id)).toMatchObject({ storyError: "unknown", counts: { saved: 2, failed: 0 } });
+    expect(await log(both)).toContain("Some of the stories couldn't be read.");
+    const only = await queue.enqueue(spec("only", { site: "tiktok", content: ["stories"] }));
+    await statusIs(queue, only, "done");
+    expect(queue.get(only.id)).toMatchObject({ storyError: "unknown", counts: { saved: 1, failed: 1 } });
+  });
+
   it("runs the steps in order, accumulates counts and persists the run", async () => {
     const batches: RunEvent[][] = [
       [

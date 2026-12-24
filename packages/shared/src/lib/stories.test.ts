@@ -7,7 +7,7 @@ import { endMessage } from "./run-copy";
 import { CONTENT, SITE_IDS, STORY_UPDATES } from "./spec";
 import type { Run } from "./spec";
 import { parseJobSpec } from "./spec-schema";
-import { contentFor, contentOf, toggled, updateContent, withContent } from "./stories";
+import { choiceOf, chosenContent, contentFor, contentOf, toggled, updateContent, withContent, withUpdateContent } from "./stories";
 
 const content = fc.subarray([...CONTENT], { minLength: 1 });
 
@@ -17,6 +17,22 @@ describe("what a download takes", () => {
     return JSON.stringify(contentOf(made)) === JSON.stringify(CONTENT.filter((kind) => kinds.includes(kind))) && ("content" in made) === (kinds.join() !== "posts");
   });
 
+  holds("an update keeps what was chosen beside what the setting made of it, also through the PC's own reading of it", [jobSpec, content, content], (spec, kinds, chosen) => {
+    const [taken, choice] = [contentFor(spec.site, kinds), contentFor(spec.site, chosen)];
+    const update = withUpdateContent(spec, taken, choice);
+    const read = parseJobSpec({ ...update, postId: undefined });
+    return choiceOf(update).join() === choice.join() && contentOf(update).join() === taken.join() && (!read.ok || JSON.stringify(choiceOf(read.data)) === JSON.stringify(choice)) && withContent(update, taken).ownContent === undefined;
+  });
+  holds("whatever the setting was for a while, going back to As downloaded gives what was chosen", [jobSpec, content, fc.array(fc.constantFrom(...STORY_UPDATES), { maxLength: 6 })], (first, kinds, settings) => {
+    const chosen = contentFor(first.site, kinds);
+    const runs = [withContent(first, chosen)];
+    for (const setting of settings) {
+      const choice = chosenContent(runs);
+      const taken = updateContent(first.site, choice, setting);
+      if (taken.length > 0) runs.unshift(withUpdateContent(first, taken, choice));
+    }
+    return updateContent(first.site, chosenContent(runs), "account").join() === chosen.join();
+  });
   holds("the PC accepts what the form sends, and refuses stories of a site that has none", [jobSpec], (spec) => {
     const { dateFrom: _from, dateTo: _to, ...whole } = spec;
     const none = whole.site === "x" || whole.site === "url";
@@ -56,6 +72,7 @@ describe("what a run says about stories", () => {
   it("names the missing sign-in, also when the posts were saved", () => {
     const saved = { counts: { saved: 3, skipped: 0, failed: 0 } };
     expect(endMessage(run({ ...saved, storyError: "auth" }, ["stories", "posts"]), "")).toMatchObject({ tone: "danger", text: expect.stringMatching(/not the stories.*signed in.*instagram\.com/) });
+    expect(endMessage(run({ ...saved, storyError: "unknown" }, ["stories"]), "")!.text).toMatch(/^Not all stories could be read/);
     expect(endMessage(run(saved, ["stories", "posts"]), "")).toBeNull();
     expect(endMessage(run({}, ["stories"], "none"), "")!.text).toMatch(/signed in/);
     expect(endMessage(run({}, ["stories", "highlights"]), "")!.text).toMatch(/^No new stories and highlights\./);

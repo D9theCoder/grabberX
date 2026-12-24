@@ -53,10 +53,11 @@ const storyNames = (run: Run) => storiesOf(run.spec).map((kind) => CONTENT_LABEL
 
 /** The posts were saved; what kept the stories away is all there is to tell. */
 function storyErrorText(run: Run, kind: ErrorKind, site: string, host: string): string {
-  const what = `The posts are up to date, but not the ${storyNames(run)}: `;
+  const names = storyNames(run);
+  const what = takesPosts(run.spec) ? `The posts are up to date, but not the ${names}: ` : `Not all ${names} could be read: `;
   if (kind === "auth") return `${what}${site} shows them only to someone who is signed in. Open ${host} in Firefox, sign in, then run again.`;
   if (kind === "rateLimit") return `${what}${site} is limiting requests. The next update tries again.`;
-  return `${what}${site} didn't give them. The next update tries again, and the log has the details.`;
+  return `${what}${site} didn't give all of them. The next update tries again, and the log has the details.`;
 }
 
 function noStoriesText(run: Run, site: string): string {

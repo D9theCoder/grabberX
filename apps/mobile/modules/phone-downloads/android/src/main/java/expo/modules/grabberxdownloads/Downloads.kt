@@ -133,7 +133,8 @@ object Downloads {
             }
             if (code == Engine.STOPPED) break
             val lost = storyErrors
-            if (code != 0 && lost != null && cut == null) {
+            // gallery-dl says which of TikTok's stories it couldn't read, and ends as if all was well.
+            if (lost != null && cut == null && (code != 0 || lost.isNotEmpty())) {
               lostStories.addAll(lost.ifEmpty { listOf("[grabberX][error] The stories couldn't be read.") })
               store.setJob(job.id, "reason" to lostStories.joinToString("\n"))
               continue
@@ -141,6 +142,10 @@ object Downloads {
             if (code != 0) {
               status = "failed"
               break
+            }
+            if (lost == null && isStory(steps[index]) && errors.isNotEmpty()) {
+              lostStories.addAll(errors)
+              store.setJob(job.id, "reason" to lostStories.joinToString("\n"))
             }
           }
         }

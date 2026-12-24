@@ -6,7 +6,7 @@ import { isPostLinkRun } from "./shared-link";
 import { siteOfSpec } from "./site-split";
 import { folderNameFor } from "./sites";
 import type { JobSpec } from "./spec";
-import { modernSource, modernSpec, newTikTokSpec, oldTikTokFolder, tiktokProfileOf } from "./tiktok";
+import { modernSource, modernSpec, newTikTokSpec, oldTikTokFolder, oldTikTokFolders, tiktokProfileOf } from "./tiktok";
 
 const handle = fc.stringMatching(HANDLES.tiktok);
 /** How a profile's address was pasted before TikTok was a site. */
@@ -51,5 +51,6 @@ describe("TikTok accounts from when they were pasted links", () => {
     }
     expect(isPostLinkRun({ site: "url", account: "https://www.tiktok.com/@a/video/7300000000000000000" })).toBe(true);
     expect(oldTikTokFolder("alice")).toBe("tiktok.com__alice");
+    expect(oldTikTokFolders("alice")).toEqual(["tiktok.com__alice", "m.tiktok.com__alice"]);
   });
 });

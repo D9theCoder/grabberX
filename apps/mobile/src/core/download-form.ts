@@ -8,7 +8,7 @@ import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneJob } from "../../modules/phone-downloads";
 import type { Listing } from "./listing";
 import { counted } from "./look";
-import { oldFolderOf } from "./phone-folder";
+import { oldFoldersOf } from "./phone-folder";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { isOnePostRun, isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
@@ -66,7 +66,7 @@ export function adoptDefaults(form: DownloadForm, previous: RunDefaults, next: R
 }
 
 /** The folder of an account from when TikTok was a pasted link (ADR-46). */
-const OLD_TIKTOK = /^tiktok\.com__(.+)$/i;
+const OLD_TIKTOK = /^(?:m\.)?tiktok\.com__(.+)$/i;
 const isOldTikTok = (folder: string) => OLD_TIKTOK.test(folder);
 
 /** The form for an account of the library. One whose folder isn't named after it keeps its account and its place. */
@@ -149,10 +149,10 @@ export function phoneHint(
   let folder = baseFolder;
   let collidedWith: { folder: string; site: SiteId } | undefined;
   const first = findSite(baseFolder);
-  const old = first.site === targetSite ? null : oldFolderOf(specLike);
-  const before = old ? findSite(old) : {};
-  const beforeFolder = before.known?.folder ?? before.account?.folder;
-  if (beforeFolder !== undefined && (before.site === "tiktok" || before.site === "url")) {
+  const old = first.site === targetSite ? [] : oldFoldersOf(specLike);
+  const before = old.map(findSite).find(({ known, account, site }) => (known ?? account) && (site === "tiktok" || site === "url"));
+  const beforeFolder = before && (before.known?.folder ?? before.account?.folder);
+  if (beforeFolder !== undefined) {
     folder = beforeFolder;
   } else if (!isPostLinkRun(specLike) && first.site && first.site !== targetSite) {
     const existingFolder = first.known?.folder ?? first.account?.folder ?? baseFolder;
@@ -305,7 +305,7 @@ export const PC_TOO_OLD_FOR_STORIES = "Update grabberX on the PC to download sto
 
 /** A run as a PC from before TikTok was a site takes it: by the profile's address, into the folder that PC gives it. */
 export function specForOldPc<T extends Pick<JobSpec, "site" | "account" | "folder">>(spec: T): T {
-  if (isPostLinkRun(spec)) return { ...spec, folder: oldFolderOf(spec) ?? spec.folder };
+  if (isPostLinkRun(spec)) return { ...spec, folder: oldFoldersOf(spec)[0] ?? spec.folder };
   const linked = linkedSpec(spec);
   return linked === spec || spec.folder ? linked : { ...linked, folder: undefined };
 }

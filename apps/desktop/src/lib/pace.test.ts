@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { freeAt, limitedBy, MAX_BUDGET, MIN_BUDGET, newBucket, rolled, spent, START_BUDGET, WINDOW_MS } from "@/lib/request-budget";
 import { siteKey } from "@grabberx/shared/lib/request-site";
-import { interestOf, isDue, MAX_PACE_MS, MAX_SCALE, MIN_PACE_MS, MIN_SCALE, opened, paceOf, postingRate, scaleFor } from "@/lib/update-pace";
+import { interestOf, isDue, isStoryDue, MAX_PACE_MS, MAX_SCALE, MIN_PACE_MS, MIN_SCALE, opened, paceOf, postingRate, scaleFor } from "@/lib/update-pace";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -72,10 +72,25 @@ describe("update pace", () => {
     expect(isDue(NOW - DAY / 2, 4, 1, NOW)).toBe(false);
     expect(isDue(undefined, 0.01, 4, NOW)).toBe(true);
 
-    const library = (size: number) => Array.from({ length: size }, () => 1);
+    const library = (size: number) => Array.from({ length: size }, () => ({ wanted: 1, cost: 1, daily: false }));
     expect(scaleFor(library(5), 33)).toBe(MIN_SCALE);
     const scale = scaleFor(library(100), 33);
     expect((100 * DAY) / paceOf(1, scale)).toBeLessThanOrEqual(33.01);
     expect(scaleFor(library(5000), 33)).toBe(MAX_SCALE);
+    // Daily looks at stories are part of the day's requests, so the others wait longer.
+    const storied = Array.from({ length: 12 }, () => ({ wanted: 0.01, cost: 2, daily: true }));
+    expect(scaleFor([...library(100), ...storied], 60)).toBeGreaterThan(scaleFor(library(100), 60));
+  });
+
+  it("reads stories before one can be gone, and leaves a site that refused them alone for a while", () => {
+    const evening = NOW - 8 * HOUR;
+    // The nightly pass: the next one comes after a day, too late for a story from right after the evening's look.
+    expect(isStoryDue({ storiesAt: evening, storiesTriedAt: evening }, NOW + DAY, NOW)).toBe(true);
+    // Every two hours: a later pass is still in time.
+    expect(isStoryDue({ storiesAt: evening, storiesTriedAt: evening }, NOW + 2 * HOUR, NOW)).toBe(false);
+    expect(isStoryDue({ storiesAt: evening, storiesTriedAt: evening }, NOW + 14 * HOUR, NOW)).toBe(true);
+    expect(isStoryDue({}, NOW + HOUR, NOW)).toBe(true);
+    expect(isStoryDue({ storiesTriedAt: NOW - HOUR }, NOW + HOUR, NOW)).toBe(false);
+    expect(isStoryDue({ storiesTriedAt: NOW - 6 * HOUR }, NOW + HOUR, NOW)).toBe(true);
   });
 });

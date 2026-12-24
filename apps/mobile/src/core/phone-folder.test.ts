@@ -62,6 +62,8 @@ describe("inKnownFolder", () => {
       expect(inKnownFolder(video, folders).folder).toBe(old);
       expect(inKnownFolder(spec("tiktok", "olga", { folder: "mine" }), folders).folder).toBe("mine");
     }
+    const shared = "m.tiktok.com__olga";
+    expect(inKnownFolder(spec("tiktok", "olga"), { ...none, accounts: [onPc(shared, spec("tiktok", "olga", { folder: shared }))] }).folder).toBe(shared);
     expect(inKnownFolder(spec("tiktok", "olga"), none).folder).toBeUndefined();
     expect(inKnownFolder(spec("tiktok", "olga"), { ...none, accounts: [onPc("olga", spec("instagram", "olga"))] }).folder).toBe("olga_tiktok");
   });

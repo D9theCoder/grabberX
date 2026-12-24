@@ -23,15 +23,15 @@ interface Account {
 }
 
 /** Runs one pass and returns the accounts it updated, in order. */
-async function pass(accounts: Record<string, Account>, overrides: Partial<Settings> = {}, sweep?: ListSweep) {
-  const schedule = { enabled: true, frequency: { kind: "daily" as const, time: "09:00" } };
+async function pass(accounts: Record<string, Account>, overrides: Partial<Settings> = {}, sweep?: ListSweep, { hours = 0, room = 100 } = {}) {
+  const schedule = { enabled: true, frequency: { kind: "everyHours" as const, hours: hours || 24 } };
   const settings = { ...settingsOf(overrides), schedule };
   const queued: string[] = [];
   const remembered: string[] = [];
   const planned = deferred();
   const scheduler: Scheduler = new Scheduler({
     getSettings: async () => settings,
-    getState: async () => ({ nextDueAt: new Date(NOW - 1000).toISOString(), frequency: "daily:09:00" }),
+    getState: async () => ({ nextDueAt: new Date(NOW - 1000).toISOString(), frequency: `every:${hours || 24}` }),
     saveState: async () => {},
     listAccounts: async () => Object.keys(accounts).map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
     listRuns: async () => [],
@@ -42,7 +42,7 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
       accounts: Object.fromEntries(Object.entries(accounts).map(([folder, { checked = {} }]) => [folder, checked])),
       opens: Object.fromEntries(Object.entries(accounts).flatMap(([folder, { loved }]) => (loved ? [[folder, { count: 20, at: NOW }]] : []))),
     }),
-    perWindow: async () => 100,
+    perWindow: async () => room,
     ...(sweep ? { sweep: async () => sweep } : {}),
     remember: async (folder) => void remembered.push(folder),
     activeRuns: () => [],
@@ -64,12 +64,25 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
 }
 
 const at = (ago: number): AccountCheck => ({ checkedAt: NOW - ago, directAt: NOW - ago });
+const both = (ago: number): AccountCheck => ({ ...at(ago), storiesAt: NOW - ago, storiesTriedAt: NOW - ago });
 
 describe("a scheduled pass", () => {
   it("asks daily for stories, however rarely the account posts, unless updates leave them out", async () => {
-    const accounts = { quiet: { checked: at(DAY), gap: 60 * DAY }, storied: { checked: at(DAY), gap: 60 * DAY, stories: true }, today: { checked: at(6 * HOUR), gap: 60 * DAY, stories: true } };
-    expect((await pass(accounts)).queued).toEqual(["storied"]);
+    // "evening": looked at a few hours before the nightly pass, and the next one would miss a story from right after.
+    const accounts = { quiet: { checked: at(DAY), gap: 60 * DAY }, storied: { checked: both(DAY), gap: 60 * DAY, stories: true }, evening: { checked: both(6 * HOUR), gap: 60 * DAY, stories: true } };
+    expect((await pass(accounts)).queued).toEqual(["storied", "evening"]);
+    expect((await pass(accounts, {}, undefined, { hours: 6 })).queued).toEqual(["storied"]);
     expect((await pass(accounts, { storyUpdates: "never" })).queued).toEqual([]);
+  });
+
+  it("keeps the daily looks at stories within the requests of a day, the longest waiting first", async () => {
+    const accounts = Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`s${index}`, { checked: both(DAY + index * HOUR), gap: 60 * DAY, stories: true }]));
+    expect((await pass(accounts)).queued).toHaveLength(60);
+    // 30 requests a window, four windows a day, three a check: 40, and each of these takes two.
+    const { queued } = await pass(accounts, {}, undefined, { room: 30 });
+    expect(queued).toHaveLength(20);
+    expect(queued[0]).toBe("s59");
+    expect(queued.at(-1)).toBe("s40");
   });
 
   it("updates the accounts that are due, most worth asking first, also by how often they are opened and by the X List", async () => {

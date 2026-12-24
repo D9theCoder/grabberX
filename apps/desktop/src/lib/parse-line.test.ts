@@ -49,6 +49,12 @@ describe("fixtures of captured gallery-dl output", () => {
     expect(parseLine("stdout", "D:/x/a_1.jpg\r")).toEqual(file("saved", "D:/x/a_1.jpg"));
   });
 
+  it("takes Instagram's way of refusing a sign-in for one, whichever page it sends to", () => {
+    for (const [page, path] of [["login", "/accounts/login/"], ["challenge", "/challenge/"], ["home", "/"]]) {
+      expect(classifyError(`[instagram][error] HTTP redirect to ${page} page (https://www.instagram.com${path})`)).toBe("auth");
+    }
+  });
+
   // "unverified" fixtures were written by hand rather than captured.
   it.each<[string, number, string | null, ErrorKind]>([
     ["x-error-notfound.stderr.txt", 1, "error", "notFound"],

@@ -57,6 +57,8 @@ const ERROR_RULES: [ErrorKind, RegExp][] = [
   ["diskFull", /no space left|disk full|enospc|not enough (disk )?space/i],
   ["notFound", /\bnot ?found|could not be found|does not exist|no longer exists|suspended|deactivated/i],
   ["rateLimit", /(?<![/\w])429\b(?!\.\w)|rate ?limits?|too many requests/i],
+  // Instagram sends a sign-in it no longer takes to its login page, to a check of the account, or to its front page.
+  ["auth", /\bHTTP redirect to (?:login|challenge|home) page\b/],
   // Word-anchored on purpose: "author", "authority", "authored by" and "plugin" are not auth failures.
   [
     "auth",

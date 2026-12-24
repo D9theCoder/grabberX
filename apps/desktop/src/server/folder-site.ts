@@ -5,7 +5,7 @@ import { isPostLinkRun, postFolderOf, readSharedLink, storyOfLink } from "@grabb
 import { isSinglesFolder, mayBeSingle, SINGLES_FOLDER } from "@grabberx/shared/lib/singles";
 import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
-import { oldTikTokFolder } from "@grabberx/shared/lib/tiktok";
+import { oldTikTokFolders } from "@grabberx/shared/lib/tiktok";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
 import { folderSource } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
@@ -114,7 +114,7 @@ export type DownloadFolderResolution =
  * - No explicit folder override: keeps `<username>` unless that folder already belongs to a different site,
  *   in which case it routes to `<username>_<site>` (reusing it if it already holds that site).
  * - One post's link goes beside the account's other files, or to that same `<username>_<site>`.
- * - A TikTok account from when it was a pasted link goes on in the folder it has (`tiktok.com__<username>`), so its files
+ * - A TikTok account from when it was a pasted link goes on in the folder it has (`tiktok.com__<username>`, or `m.tiktok.com__`), so its files
  *   are never in two places.
  * - Explicit folder override: refuses if that folder already holds a different site's downloads.
  */
@@ -128,17 +128,19 @@ export async function resolveDownloadFolder(
   // One post's link names its account's folder by itself (`postFolderOf`), so that is no choice of the user's.
   const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
   const tiktok = targetSite !== "tiktok" ? undefined : post ? post.account?.input : spec.site === "tiktok" ? spec.account : undefined;
-  const old = tiktok && oldTikTokFolder(tiktok);
+  const old = tiktok ? oldTikTokFolders(tiktok) : [];
   const named = spec.folder?.trim();
   // A phone from before TikTok was a site names a post's folder the old way, which is no choice of the user's either.
-  const own = post && (named ? folderKey(named) === folderKey(old ?? "") : post.name === "tiktok" || storyOfLink(spec) !== null);
+  const own = post && (named ? old.some((folder) => folderKey(named) === folderKey(folder)) : post.name === "tiktok" || storyOfLink(spec) !== null);
   const baseFolder = own ? postFolderOf(post) : folderNameFor(spec);
   const explicit = post ? folderKey(baseFolder) !== folderKey(postFolderOf(post)) : Boolean(named);
   if (post && (explicit || !post.account)) return { ok: true, folder: baseFolder };
   const existing = await detectFolderSites(mediaRoot, baseFolder, runs);
-  if (old && !explicit && !(existing.exists && existing.primarySite === "tiktok")) {
-    const before = await detectFolderSites(mediaRoot, old, runs);
-    if (before.exists && before.sites.includes("tiktok")) return { ok: true, folder: old };
+  if (!explicit && !(existing.exists && existing.primarySite === "tiktok")) {
+    for (const folder of old) {
+      const before = await detectFolderSites(mediaRoot, folder, runs);
+      if (before.exists && before.sites.includes("tiktok")) return { ok: true, folder };
+    }
   }
 
   const fits = (folder: FolderSiteInfo) => !folder.exists || (!folder.ownOnly && (folder.sites.length === 0 || folder.sites.includes(targetSite)));

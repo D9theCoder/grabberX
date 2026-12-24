@@ -83,13 +83,36 @@ export function isDue(lastCheckedAt: number | undefined, wanted: number, scale: 
   return !isKnown(lastCheckedAt, now) || now - lastCheckedAt >= paceOf(wanted, scale) * SLACK;
 }
 
-/** A story is there for a day, so an account whose stories are wanted is asked daily, however rarely it posts. */
-export const isStoryDue = (lastCheckedAt: number | undefined, now: number): boolean =>
-  !isKnown(lastCheckedAt, now) || now - lastCheckedAt >= DAY_MS * SLACK;
+/** When an account's stories were last read, and last asked for: a sign-in that ran out makes the two differ. */
+export interface StoryTimes {
+  storiesAt?: number;
+  storiesTriedAt?: number;
+}
+
+/**
+ * A story is there for a day, so stories are read now if the next pass would be too late for one that came right after
+ * the last look. Where that look failed, the next one waits a little.
+ */
+export function isStoryDue({ storiesAt, storiesTriedAt }: StoryTimes, nextPassAt: number, now: number): boolean {
+  if (isKnown(storiesTriedAt, now) && storiesTriedAt > (storiesAt ?? 0) && now - storiesTriedAt < MIN_PACE_MS * SLACK) return false;
+  return !isKnown(storiesAt, now) || nextPassAt - storiesAt >= DAY_MS * SLACK;
+}
+
+/** Asked about within the last day, as far as a day's requests go. */
+export const isToday = (askedAt: number | undefined, now: number): boolean => isKnown(askedAt, now) && now - askedAt < DAY_MS * SLACK;
+
+/** An account a pass plans for. */
+export interface Planned {
+  wanted: number;
+  /** What one check of it takes, next to one of the posts alone. */
+  cost: number;
+  /** Its stories are wanted, so it is asked at least once a day. */
+  daily: boolean;
+}
 
 /** Stretches every pace by as much as it takes for these accounts to need no more than `perDay` checks a day. */
-export function scaleFor(wanted: readonly number[], perDay: number): number {
-  const needs = (scale: number) => wanted.reduce((sum, each) => sum + DAY_MS / paceOf(each, scale), 0);
+export function scaleFor(accounts: readonly Planned[], perDay: number): number {
+  const needs = (scale: number) => accounts.reduce((sum, { wanted, cost, daily }) => sum + cost * Math.max(daily ? 1 : 0, DAY_MS / paceOf(wanted, scale)), 0);
   let [low, high] = [MIN_SCALE, MAX_SCALE];
   if (needs(low) <= perDay) return low;
   for (let step = 0; step < 20; step += 1) {

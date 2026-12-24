@@ -1721,7 +1721,7 @@ which on many made-up inputs, with the bug each one would have caught.
   that name. One pasted video goes beside its account's files.
 - **What was there stays where it is.** `modernSpec` (`packages/shared/src/lib/tiktok.ts`) reads a recorded `url` download of a TikTok profile as one of the account, in the
   folder it always had, wherever records are read: the PC's runs, `gallery.json`, the phone's jobs and accounts. Nothing on the disk is moved or
-  rewritten. `resolveDownloadFolder` looks for `tiktok.com__alice` before it makes `alice`, so an account is never split over two folders. Rename in the
+  rewritten. `resolveDownloadFolder` looks for `tiktok.com__alice` and `m.tiktok.com__alice` before it makes `alice`, so an account is never split over two folders. Rename in the
   Library gives such a folder the plain name, and everything follows it.
 - **Rejected:** renaming the old folders by itself. It would move files that Google Drive, kept copies and other programs know by their path,
   without being asked.
@@ -1732,11 +1732,16 @@ which on many made-up inputs, with the bug each one would have caught.
   checkpoint (`newestPostId`), and gives the account neither "up to date" nor "failed". Their listing has no early stop. Dates are asked of each
   story with `--filter`, since `--date-after` goes by a whole highlight's date.
 - **They fail softly.** Instagram shows stories only to someone who is signed in. When they can't be read, the posts are still downloaded, `Run.storyError` keeps
-  why, and the run and the account say so. Stories alone fail as any download does.
+  why, and the run and the account say so. Stories alone fail as any download does. TikTok's reader names a story it couldn't read and still ends with 0, so
+  in a story step any error line counts, on the PC, in a check and on the phone.
 - **Where they go:** `<account>/Stories/` in every layout. A folder tells them from posts without a record, for the gallery, a phone and Explorer alike. The gallery offers
   **Stories** as a filter where there are any.
-- **Updates** take the stories an account's downloads took (**Stories in updates**: As downloaded, Always, Never). An account with stories is asked daily on the
-  schedule however rarely it posts (`isStoryDue`).
+- **Updates** take the stories an account's downloads took (**Stories in updates**: As downloaded, Always, Never). The newest download of its posts decides, with the
+  stories downloaded by themselves since (`chosenContent`, on the PC and the phone). An update writes down in `JobSpec.ownContent` what was chosen where the
+  setting made it take something else, so going back to As downloaded gives every account its own choice again.
+- **When stories are looked at** is kept apart from the posts (`AccountCheck.storiesAt`, `storiesTriedAt`). A scheduled pass reads them when the next pass would come more
+  than a day after the last look (`isStoryDue`), however rarely the account posts. Those looks are part of the day's planned requests (`scaleFor`): the posts of
+  other accounts are asked for less often to make room, and past that the accounts that waited longest go first and some stories are missed.
 - **Other sites:** gallery-dl reads no stories of Facebook or Threads, and of Snapchat only the ones saved on a public profile, never the day's. X, Bluesky, Reddit and Pixiv have none.
 - **Two versions at once:** the phone app ends with an error on a site it doesn't know. A phone says what it understands in `x-grabberx-knows`, and the PC with its access
   (`PHONE_KNOWS`). An older phone is told of TikTok accounts as the links it knows (`server/mobile/older-phone.ts`). A newer phone asks an older PC the

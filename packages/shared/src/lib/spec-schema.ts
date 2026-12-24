@@ -4,7 +4,7 @@ import { POST_ID } from "./links";
 import { CONTENT, SITE_IDS, X_DEFAULTS } from "./spec";
 import type { ActionResult, JobSpec } from "./spec";
 import { FOLDER_PATTERN, siteDef, validateAccount } from "./sites";
-import { contentOf, withContent } from "./stories";
+import { choiceOf, contentOf, withUpdateContent } from "./stories";
 import { cutoffSiteOf, isDateCutoff } from "./twitter-id";
 
 /** A placeholder: {token}, {token[sub]} or {token:%fmt}. */
@@ -133,6 +133,8 @@ export const jobSpecSchema = z.strictObject({
   media: z.enum(["images", "videos", "all"], "Pick images, videos or both."),
   /** Absent: only the posts. */
   content: z.array(z.enum(CONTENT, "Pick posts, stories or highlights.")).min(1, "Turn on posts or stories.").max(CONTENT.length).optional(),
+  /** Only on an update that the setting for stories changed: what the person chose for the account. */
+  ownContent: z.array(z.enum(CONTENT)).max(CONTENT.length).optional(),
   /** ISO yyyy-mm-dd */
   dateFrom: isoDateSchema.optional(),
   dateTo: isoDateSchema.optional(),
@@ -178,5 +180,6 @@ export function parseJobSpec(input: unknown): ActionResult<JobSpec> {
     delete advanced.sincePostId;
   }
 
-  return { ok: true, data: withContent({ ...parsed.data, account: normalized.account, advanced }, content) };
+  const choice = postId === undefined ? choiceOf(parsed.data).filter((kind) => kind === "posts" || siteDef(site).stories.includes(kind)) : content;
+  return { ok: true, data: withUpdateContent({ ...parsed.data, account: normalized.account, advanced }, content, choice) };
 }

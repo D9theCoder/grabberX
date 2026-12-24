@@ -13,12 +13,12 @@ import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import type { FolderSource } from "@/lib/folder-source";
-import { isDue, isStoryDue, MIN_SCALE, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
-import { storiesOf } from "@grabberx/shared/lib/stories";
+import { isDue, isStoryDue, isToday, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
+import { contentOf, takesPosts } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
-import { checkedOf } from "@/server/check-history";
+import { checkedOf, lookedAt } from "@/server/check-history";
 import type { CheckHistory } from "@/server/check-history";
 import { PER_CHECK } from "@/server/request-budget";
 import { globalSingleton } from "@/server/singleton";
@@ -214,22 +214,43 @@ export class Scheduler {
           const known = checkedOf(history, entry.folder, grouped.get(folderKey(entry.folder)) ?? []);
           const worth = await wantedOf(settings.mediaRoot, entry.folder, history, now, deps.readPostTimes ?? (async () => []));
           const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from: sources?.get(folderKey(entry.folder)) });
-          return { entry, known, wanted: worth.wanted, dated: worth.known, site: built.ok ? siteKey(built.data.spec) : "", score: scoreOf(known.checkedAt, worth.wanted, now) };
+          const content = built.ok ? contentOf(built.data.spec) : [];
+          const lastAt = built.ok ? lookedAt(known, built.data.spec) : known.checkedAt;
+          return {
+            entry, known, wanted: worth.wanted, dated: worth.known, site: built.ok ? siteKey(built.data.spec) : "", score: scoreOf(lastAt, worth.wanted, now),
+            cost: Math.max(1, content.length), daily: content.includes("stories"), posts: built.ok && takesPosts(built.data.spec),
+          };
         }),
     );
     // Most worth asking first: when a site stops the pass short, what it left out only gains on the rest.
     candidates.sort((a, b) => Number(b.score > a.score) - Number(a.score > b.score) || (a.entry.folder < b.entry.folder ? -1 : 1));
     // What a day's updates ask for should fit in a few of the site's windows, which leaves the others for the user.
-    const scales = new Map<string, number>();
+    const turn = new Set<string>();
+    const nextPassAt = nextRunAt(settings.schedule.frequency, deps.now()).getTime();
     for (const site of new Set(candidates.map((candidate) => candidate.site))) {
       const room = (await deps.perWindow?.(site).catch(() => null)) ?? null;
-      const wanted = candidates.filter((candidate) => candidate.site === site).map((candidate) => candidate.wanted);
-      scales.set(site, room === null ? MIN_SCALE : scaleFor(wanted, (room * WINDOWS_PER_DAY) / PER_CHECK));
+      const perDay = room === null ? Infinity : (room * WINDOWS_PER_DAY) / PER_CHECK;
+      const own = candidates.filter((candidate) => candidate.site === site);
+      const scale = scaleFor(own, perDay);
+      // How often an account posts says nothing about its stories, and those are gone after a day. They get what the
+      // posts leave of the day's requests, so with too many accounts the ones that waited longest go first.
+      let asked = 0;
+      for (const { entry, known, cost, wanted, dated, posts } of own) {
+        if (isToday(Math.max(known.directAt ?? 0, known.storiesTriedAt ?? 0), now)) asked += cost;
+        if (!posts || (dated && !isDue(known.checkedAt, wanted, scale, now))) continue;
+        asked += cost;
+        turn.add(entry.folder);
+      }
+      for (const { entry, known, cost, daily } of own) {
+        if (!daily || turn.has(entry.folder) || !isStoryDue(known, nextPassAt, now) || asked + cost > perDay) continue;
+        asked += cost;
+        turn.add(entry.folder);
+      }
     }
     const sweep = settings.xList ? await deps.sweep?.(settings, now - LIST_BACK_MS).catch(() => null) : null;
 
     const ids: string[] = [];
-    for (const { entry, known, wanted, dated, site } of candidates) {
+    for (const { entry, known } of candidates) {
       // An account that is already queued or running is left alone: a second run would wait behind
       // the first, and the queue refuses two at once on one archive anyway.
       if (deps.findActive(entry.folder)) continue;
@@ -246,9 +267,7 @@ export class Scheduler {
         await deps.remember?.(entry.folder, now);
         continue;
       }
-      // How often it posts says nothing about its stories, and those are gone after a day.
-      const storiesDue = storiesOf(built.data.spec).includes("stories") && isStoryDue(known.checkedAt, now);
-      if (listed === null && settings.skipQuietAccounts && dated && !storiesDue && !isDue(known.checkedAt, wanted, scales.get(site)!, now)) continue;
+      if (listed === null && settings.skipQuietAccounts && !turn.has(entry.folder)) continue;
       try {
         const run = await deps.enqueue(built.data.spec, { scheduled: true });
         ids.push(run.id);

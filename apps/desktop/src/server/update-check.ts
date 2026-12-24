@@ -12,10 +12,10 @@ import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site"
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
 import { siteDef } from "@grabberx/shared/lib/sites";
-import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
+import { isStory, storiesOf, takesPosts } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, holdsNoAccount, runsForFolder } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
-import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
+import { changeCheckHistory, checkedOf, lookedAt, readCheckHistory } from "@/server/check-history";
 import type { AccountCheck, PendingCheck } from "@/server/check-history";
 import { browser } from "@/server/browse-page";
 import type { BrowsedPage, BrowsePage } from "@/server/browse-page";
@@ -103,6 +103,8 @@ interface StepReport {
   waitSeconds?: number;
   timedOut: boolean;
   failed: boolean;
+  /** It named something it couldn't read, however it ended. */
+  hadError: boolean;
   errorKind?: ErrorKind;
   needsBrowser?: boolean;
   gone?: boolean;
@@ -226,7 +228,7 @@ export class UpdateChecker {
     const { wanted } = await wantedOf(settings.mediaRoot, entry.folder, history, now);
     const from = (await settleFolderSources(settings.mediaRoot, [entry.folder], runs)).get(key);
     const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from });
-    if (!built.ok || !isDue(known.checkedAt, wanted, MIN_SCALE, now)) return;
+    if (!built.ok || !isDue(lookedAt(known, built.data.spec), wanted, MIN_SCALE, now)) return;
     const site = siteKey(built.data.spec);
     if ((await this.deps.budget.heldUntil(site)) !== null) return;
     const outcome = await this.checkAccount({ entry, site, known, score: 0 }, runs, settings, null, new Map());
@@ -313,7 +315,7 @@ export class UpdateChecker {
       const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from });
       const known = checkedOf(history, entry.folder, runs);
       const { wanted } = await wantedOf(settings.mediaRoot, entry.folder, history, now);
-      return { entry, site: built.ok ? siteKey(built.data.spec) : "", known, score: scoreOf(known.checkedAt, wanted, now) };
+      return { entry, site: built.ok ? siteKey(built.data.spec) : "", known, score: scoreOf(built.ok ? lookedAt(known, built.data.spec) : known.checkedAt, wanted, now) };
     });
     queue.sort((a, b) => Number(b.score > a.score) - Number(a.score > b.score) || a.entry.folder.localeCompare(b.entry.folder));
     const before = pending ? (pending.done ?? pending.results.length) : 0;
@@ -415,6 +417,8 @@ export class UpdateChecker {
         },
       );
 
+      const startedAt = now();
+      let storiesRead = true;
       let newFiles = 0;
       let steps = checkSteps(spec, settings, archiveCopy);
       let readsPage = false;
@@ -441,7 +445,11 @@ export class UpdateChecker {
         }
         newFiles += report.newFiles;
         // As in a download: stories that can't be read keep nothing from the posts.
-        const soft = isStory(steps[index]!.label) && takesPosts(spec) && report.failed && report.errorKind !== "rateLimit";
+        const story = isStory(steps[index]!.label);
+        // TikTok's stories: gallery-dl says what it couldn't read and ends as if all was well.
+        report.failed ||= story && report.hadError;
+        if (story && report.failed) storiesRead = false;
+        const soft = story && takesPosts(spec) && report.failed && report.errorKind !== "rateLimit";
         await budget.spend(site, FIRST_PAGE + Math.floor(report.newFiles / POSTS_PER_PAGE));
         if (report.rateLimited) {
           await budget.limited(site, report.waitSeconds);
@@ -463,7 +471,12 @@ export class UpdateChecker {
         if (this.cancelled) break;
       }
       if (newFiles > 0) return { state: "stale", newFiles, more: false };
-      if (!this.cancelled) await this.remember(entry.folder, { checkedAt: now(), directAt: now() });
+      if (!this.cancelled) {
+        await this.remember(entry.folder, {
+          ...(takesPosts(spec) ? { checkedAt: now(), directAt: now() } : {}),
+          ...(storiesOf(spec).includes("stories") ? { storiesTriedAt: startedAt, ...(storiesRead ? { storiesAt: startedAt } : {}) } : {}),
+        });
+      }
       return { state: "current" };
     } finally {
       if (browsed && typeof browsed !== "string") await browsed.remove();
@@ -479,7 +492,7 @@ export class UpdateChecker {
   }
 
   private async runStep(argv: string[], spec: JobSpec, settings: Settings, room: number): Promise<StepReport> {
-    const report: StepReport = { newFiles: 0, rateLimited: false, timedOut: false, failed: false };
+    const report: StepReport = { newFiles: 0, rateLimited: false, timedOut: false, failed: false, hadError: false };
     let stopped = false;
     let handle: ProcessHandle | undefined;
     const stop = (): void => {
@@ -501,6 +514,7 @@ export class UpdateChecker {
           report.waitSeconds = event.seconds;
           stop();
         } else if (event.t === "log" && event.level === "error") {
+          report.hadError = true;
           report.errorKind = classifyError(event.line) ?? report.errorKind;
           report.needsBrowser ||= needsBrowser(event.line);
           report.gone ||= isAccountGoneLine(event.line, spec);

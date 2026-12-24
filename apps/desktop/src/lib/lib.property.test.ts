@@ -76,9 +76,9 @@ describe("who is asked first", () => {
   });
   holds("waiting longer never lowers a place in the line", [wanted, fc.nat(300 * DAY), fc.nat(90 * DAY)], (rate, waited, more) =>
     scoreOf(NOW - waited - more, rate, NOW) >= scoreOf(NOW - waited, rate, NOW));
-  holds("the scale keeps to the requests of a day where it can", [fc.array(wanted, { maxLength: 60 }), fc.integer({ min: 1, max: 500 })], (rates, perDay) => {
-    const scale = scaleFor(rates, perDay);
-    const needs = rates.reduce((sum, rate) => sum + DAY / paceOf(rate, scale), 0);
+  holds("the scale keeps to the requests of a day where it can", [fc.array(fc.record({ wanted, cost: fc.constantFrom(1, 2, 3), daily: fc.boolean() }), { maxLength: 60 }), fc.integer({ min: 1, max: 500 })], (accounts, perDay) => {
+    const scale = scaleFor(accounts, perDay);
+    const needs = accounts.reduce((sum, { wanted: rate, cost, daily }) => sum + cost * Math.max(daily ? 1 : 0, DAY / paceOf(rate, scale)), 0);
     return needs <= perDay * 1.001 || scale === MAX_SCALE;
   });
   holds("a posting rate is a positive number, whatever the times are", [fc.array(when, { minLength: 3, maxLength: 30 }).map((times) => times.sort((a, b) => b - a))], (times) => {

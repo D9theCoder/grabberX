@@ -126,6 +126,21 @@ describe("UpdateChecker", () => {
     expect(calls.length).toBeGreaterThan(1);
   });
 
+  it("knows when the stories were read, and that a story TikTok kept back wasn't", async () => {
+    settings = { ...settings, storyUpdates: "always" };
+    await putArchive(box.media, "acct", ["tiktok7300000000000000001_1_v1"]);
+    const line = "[tiktok][error] https://www.tiktok.com/@acct: failed to retrieve story/item_list page 1";
+    let fails = true;
+    const { instance } = checker(["acct"], ({ argv }) => ({ events: fails && argv.some((arg) => arg.includes("story_")) ? [{ t: "log", level: "error", line }] : [] }), [], "tiktok");
+    expect(await resultsAfter(instance)).toMatchObject([{ folder: "acct", state: "current" }]);
+    const failed = (await readCheckHistory()).accounts.acct;
+    expect(failed).toMatchObject({ checkedAt: expect.any(Number), storiesTriedAt: expect.any(Number) });
+    expect(failed).not.toHaveProperty("storiesAt");
+    fails = false;
+    await resultsAfter(instance);
+    expect((await readCheckHistory()).accounts.acct).toHaveProperty("storiesAt");
+  });
+
   it("asks about an opened account by itself when its check is old, and keeps what it found for the page", async () => {
     await withPosts("acct");
     const { instance, calls, time } = checker(["acct"], () => ({ events: [saved, saved] }));

@@ -237,6 +237,20 @@ describe("stories in updates", () => {
     expect(contentOf([run(at("01"), jobSpec())], "always")).toEqual(["posts"]);
   });
 
+  it("are the account's own choice again when the setting goes back", () => {
+    const after = (own: JobSpec["content"], ...settings: ("always" | "never")[]) => {
+      const runs = [run(at("01"), ig(own))];
+      for (const setting of settings) {
+        const made = update(runs, setting);
+        if (made.ok) runs.unshift(run(at(`0${runs.length + 1}`), made.data.spec));
+      }
+      return contentOf(runs);
+    };
+    expect(after(["stories", "posts"], "never")).toEqual(["stories", "posts"]);
+    expect(after(undefined, "always", "always")).toEqual(["posts"]);
+    expect(after(["stories", "posts", "highlights"], "always", "never", "never")).toEqual(["stories", "posts", "highlights"]);
+  });
+
   it("say nothing about how the posts went", () => {
     const failed = run(at("01"), ig(), { status: "failed", errorKind: "rateLimit" });
     const stories = run(at("02"), ig(["stories"]), { counts: saved(4) });

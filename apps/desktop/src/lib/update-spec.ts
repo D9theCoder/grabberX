@@ -1,13 +1,13 @@
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import { healthOf, storyErrorOf } from "@grabberx/shared/lib/account-health";
 import type { HistoryGap } from "@grabberx/shared/lib/gallery";
-import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import type { ActionResult, Advanced, Content, JobSpec, Layout, LibraryEntry, Run, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { isOnePostRun, isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
-import { contentOf, storiesOf, takesPosts, updateContent, withContent } from "@grabberx/shared/lib/stories";
+import { chosenContent, storiesOf, takesPosts, updateContent, withUpdateContent } from "@grabberx/shared/lib/stories";
 import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER, runsOfSource, siteOfSource } from "@/lib/folder-source";
@@ -170,20 +170,20 @@ export function buildUpdateSpec(
       };
     }
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };
-    const content = updateContent(source.site, from?.stories ? ["posts", "stories"] : ["posts"], settings.storyUpdates);
-    const own: JobSpec = withContent({ ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk }, content);
+    const choice: Content[] = from?.stories ? ["stories", "posts"] : ["posts"];
+    const content = updateContent(source.site, choice, settings.storyUpdates);
+    const own: JobSpec = withUpdateContent({ ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk }, content, choice);
     const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
     const assumed = from?.guessed ? siteOfSource(source) : undefined;
     return carriedOver(base, stopPoint(base, all, { archiveTip, gap: from?.gap }), assumed);
   }
 
-  // What the last download of its posts took, and the stories that were downloaded by themselves since.
-  const since = known.slice(0, known.indexOf(previous) + 1);
-  const content = updateContent(previous.spec.site, since.flatMap((run) => contentOf(run.spec)), settings.storyUpdates);
+  const choice = chosenContent(known.map((run) => run.spec));
+  const content = updateContent(previous.spec.site, choice, settings.storyUpdates);
   if (content.length === 0) {
     return { ok: false, error: `Only stories are saved in ${folder}, and updates leave those out (Settings → Downloads → Stories in updates).` };
   }
-  const base = withContent(previous.spec, content);
+  const base = withUpdateContent(previous.spec, content, choice);
   return carriedOver(base, base.simulate ? { caughtUp: false } : stopPoint(base, all, { archiveTip, gap: from?.gap }));
 }
 

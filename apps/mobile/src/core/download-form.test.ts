@@ -101,6 +101,8 @@ describe("TikTok", () => {
       const hint = phoneHint(hintTarget(form), null, known, []);
       expect(hint).toMatchObject({ folder: "tiktok.com__olga", resolvedLayout: { kind: "flat" } });
     }
+    const other = { ...known[0]!, folder: "m.tiktok.com__olga", spec: { ...plan, folder: "m.tiktok.com__olga" } };
+    expect(phoneHint(hintTarget(typeAccount(newForm(DEFAULTS, "tiktok"), "olga")), null, [other], [])).toMatchObject({ folder: "m.tiktok.com__olga" });
     const fresh = phoneHint(hintTarget(typeAccount(newForm(DEFAULTS, "tiktok"), "pia")), null, known, []);
     expect(fresh).toMatchObject({ kind: "new", folder: "pia" });
   });

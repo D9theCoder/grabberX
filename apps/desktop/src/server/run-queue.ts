@@ -581,6 +581,7 @@ export class RunQueue {
       // process starts once a stop was requested.
       if (active.stopRequested) break;
       const step = run.steps[index]!;
+      const failedBefore = run.counts.failed;
       active.storyErrors = isStory(step.label) && takesPosts(run.spec) ? new Set() : undefined;
       const handle = await this.startStep(active, step);
       active.handle = handle;
@@ -589,13 +590,15 @@ export class RunQueue {
       const result = await handle.done;
       active.handle = undefined;
       if (step.workers) await this.removeWorkerParts(run, settings);
-      if (active.storyErrors && !active.stopRequested && !active.lowSpace && !result.spawnError && result.exitCode !== 0) {
+      if (active.storyErrors && !active.stopRequested && !active.lowSpace && !result.spawnError && (result.exitCode !== 0 || active.storyErrors.size > 0)) {
         run.storyError ??= pickErrorKind(active.storyErrors);
-        this.say(active, `The ${step.label} couldn't be read. The download goes on without them.`);
+        // TikTok's stories: gallery-dl says what it couldn't read and ends as if all was well.
+        this.say(active, result.exitCode === 0 ? `Some of the ${step.label} couldn't be read.` : `The ${step.label} couldn't be read. The download goes on without them.`);
         continue;
       }
       if (result.exitCode !== null) run.exitCode = result.exitCode;
       if (active.stopRequested) break;
+      if (isStory(step.label) && result.exitCode === 0 && run.counts.failed > failedBefore) run.storyError ??= pickErrorKind(active.errorKinds);
       if (active.unsupported === "found" && (await this.readPageInstead(active))) {
         index -= 1;
         continue;
@@ -776,8 +779,7 @@ export class RunQueue {
       void this.deps.budget.spend(siteKey(run.spec), 1);
     }
     if (active.storyErrors && event.t === "log") {
-      const kind = event.level === "error" ? classifyError(event.line) : null;
-      if (kind) active.storyErrors.add(kind);
+      if (event.level === "error") active.storyErrors.add(classifyError(event.line) ?? "unknown");
       this.publish(run.id, event);
       return;
     }

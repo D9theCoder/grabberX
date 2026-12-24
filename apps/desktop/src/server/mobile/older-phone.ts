@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { PHONE_KNOWS, PHONE_KNOWS_HEADER } from "@grabberx/shared/lib/mobile-actions";
-import type { AccountHealth, SiteId } from "@grabberx/shared/lib/spec";
-import { takesPosts } from "@grabberx/shared/lib/stories";
+import type { AccountHealth, Content, SiteId } from "@grabberx/shared/lib/spec";
+import { choiceOf, takesPosts, withUpdateContent } from "@grabberx/shared/lib/stories";
 import { linkedSpec } from "@grabberx/shared/lib/tiktok";
 
 /**
@@ -25,8 +25,9 @@ export function forOlderPhone(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(forOlderPhone);
   if (!isRecord(value)) return value;
   if (isSpec(value)) {
-    const { content: _content, ...spec } = linkedSpec(value as { site: SiteId; account: string; folder?: string; content?: unknown });
-    return spec;
+    const spec = value as { site: SiteId; account: string; folder?: string; content?: Content[]; ownContent?: Content[] };
+    // It hands the spec back with its run, and the stories chosen for the account are still chosen.
+    return withUpdateContent(linkedSpec(spec), ["posts"], choiceOf(spec));
   }
   const result: Fields = {};
   for (const [key, entry] of Object.entries(value)) {

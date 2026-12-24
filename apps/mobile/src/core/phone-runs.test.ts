@@ -80,6 +80,7 @@ describe("what is said", () => {
     const lost = outcomeOf(job("1", { spec: both, reason: "[instagram][error] HTTP redirect to login page" }));
     expect(lost).toMatchObject({ tone: "danger" });
     expect(lost!.text).toMatch(/^The posts are up to date, but not the stories\. Instagram asked for a login/);
+    expect(outcomeOf(job("1", { spec: { ...both, content: ["stories"] }, reason: "[tiktok][error] failed to retrieve" }))!.text).toMatch(/^Not all stories could be read/);
     expect(outcomeOf(job("1", { spec: both, saved: 0 }))!.text).toMatch(/^Up to date/);
     expect(outcomeOf(job("1", { spec: { ...both, content: ["stories"] }, saved: 0 }))!.text).toBe("No new stories. The account may have none right now.");
   });

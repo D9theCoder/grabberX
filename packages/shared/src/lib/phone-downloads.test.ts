@@ -52,6 +52,8 @@ describe("phoneUpdateSpec", () => {
     const update = (runs: PhoneRunBefore[]) => phoneUpdateSpec(null, runs)!;
     expect(update([own()]).content).toBeUndefined();
     expect(update([own(["stories"]), own()])).toMatchObject({ content: ["stories", "posts"], advanced: { abortAfterSkipped: 20 } });
+    // Turned off in a later download of the posts, as on the PC.
+    expect(update([own(), own(["stories"]), own(["stories", "posts"])]).content).toBeUndefined();
     expect(update([own(["stories"])])).toMatchObject({ content: ["stories"] });
     expect(update([own(["stories"])]).advanced.abortAfterSkipped).toBeUndefined();
   });

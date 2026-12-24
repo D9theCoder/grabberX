@@ -62,7 +62,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | An open page reloads at most twice for one version, and a second time only when the first brought back another | Tried | `refresh.property` |
 | A phone gives files the same names and folders as the PC | Tried | `command.property` |
 | Stories change nothing about how the posts are downloaded, nothing stops their listing early, and none is ever the account's newest post | Tried | `command.property`, `archive.test` |
-| Stories that can't be read never keep the posts from being downloaded | One example of each case | `run-queue.test`, `update-check.test` |
+| Stories that can't be read never keep the posts from being downloaded, and never pass for read | One example of each case | `run-queue.test`, `update-check.test` |
+| Whatever "Stories in updates" was for a while, As downloaded gives every account what was chosen for it | Tried | `stories.test` |
+| Daily looks at stories stay within the requests planned for a day | Tried; one example of a pass | `lib.property`, `scheduler.test` |
 | A TikTok account from when it was a pasted link goes on in the folder it has, on the PC and the phone, and a new one gets its plain username | Tried, and one example of each case | `tiktok.property`, `folder-site.test`, `phone-folder.test` |
 | A phone app from before TikTok and stories is told nothing it can't read | One example of each case | `hooks.test` |
 | A file a phone sends arrives whole or not at all, never over one that is here, and never back after it was deleted | Tried | `phone-sync.property` |
@@ -180,6 +182,7 @@ True today, and accepted:
 - Names that differ only in leading zeros (`a_1`, `a_01`) count as equal when sorted, so their order is the order they came in.
 - Rows are justified for windows of 200 px and more, and shapes from 1:5 to 5:1.
 - An account's folder deleted in Explorer and downloaded again halfway counts as whole, and so do two accounts in one folder whose history was cleared.
+- When the history was cleared while Stories in updates was Always, the stories it saved count as the account's own choice.
 - When the history was cleared, an update goes by the default settings from the newest saved post on. What an earlier download left out by choice (a size limit,
   photos only) stays out.
 - Deleting an account while Drive is off leaves its copies in Drive's list.

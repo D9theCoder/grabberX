@@ -183,6 +183,15 @@ describe("a TikTok account", () => {
     expect(await update("tiktok.com__olga")).toMatchObject({ ok: true, data: { spec: { site: "tiktok", account: "olga", folder: "tiktok.com__olga" } } });
   });
 
+  it("goes on in the folder of a link shared from a phone's browser too", async () => {
+    await account("m.tiktok.com__otto", [TT]);
+    await saveRun(runOf("o9", "url", "https://m.tiktok.com/@otto", 1));
+    const runs = await listRuns(100);
+    expect(await resolveDownloadFolder(named("otto"), box.media, runs)).toMatchObject({ ok: true, folder: "m.tiktok.com__otto" });
+    expect(await resolveDownloadFolder(video("otto", "tiktok.com__otto"), box.media, runs)).toMatchObject({ ok: true, folder: "m.tiktok.com__otto" });
+    expect(await update("m.tiktok.com__otto")).toMatchObject({ ok: true, data: { spec: { site: "tiktok", account: "otto", folder: "m.tiktok.com__otto" } } });
+  });
+
   it("stays in one folder once that was renamed to the plain username", async () => {
     await account("rita", [TT]);
     await saveRun(runOf("r1", "url", page("rita"), 1, { folder: "rita" }));
