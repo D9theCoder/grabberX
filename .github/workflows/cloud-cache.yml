@@ -1,0 +1,60 @@
+name: cloud-cache
+
+# Compiles the phone app the way a Claude Code cloud session does (scripts/cloud-setup.sh) and keeps what Gradle and the C++ compiler
+# made in refs/gx/cloud-cache. A session's setup downloads it: a first build then takes a minute or two instead of eleven.
+# That ref is no branch, so `git fetch` and `git clone` leave its 240 MB alone. Each run replaces it. It makes no release.
+on:
+  push:
+    branches: [main, claude/clever-dirac-vjngpc]
+    paths: [package-lock.json, scripts/cloud-setup.sh, scripts/cloud-apk.sh, .github/workflows/cloud-cache.yml]
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: cloud-cache
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  cache:
+    # The Ubuntu of a cloud session.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # The same folders and the same user as in a session, as compiled files are found again by their paths.
+      - name: Build as a cloud session does
+        run: |
+          set -euo pipefail
+          sudo pip install --quiet --break-system-packages uv
+          sudo mkdir -p /opt/gx
+          sudo cp -a "$GITHUB_WORKSPACE" /opt/gx/repo
+          sudo chown -R root:root /opt/gx/repo
+          sudo env -i HOME=/root PATH="$PATH" RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo" GX_LIMIT=2400 GX_CACHE=0 \
+            bash /opt/gx/repo/scripts/cloud-setup.sh
+          sudo grep -E '^(OK|FAILED|SDK|phone_build|Setup)' /var/log/gx-setup.log
+          if ! sudo grep -q 'BUILD SUCCESSFUL' /var/log/gx-apk.log; then sudo tail -60 /var/log/gx-setup.log /var/log/gx-apk.log; exit 1; fi
+
+      # In pieces, as GitHub refuses a file of more than 100 MB.
+      - name: Keep what was compiled
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/cache" && cd "$RUNNER_TEMP/cache"
+          sudo tar -C /root -cz .cache/ccache .gradle/caches/build-cache-1 | split -b 45m - part-
+          ls -la
+          git init -q
+          git add part-*
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Compiled for cloud sessions from $GITHUB_SHA"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/gx/cloud-cache

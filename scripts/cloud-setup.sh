@@ -6,6 +6,7 @@
 # than about 5 minutes isn't cached, so every part ends within 4 and a half.
 #
 # The last part starts building the phone app and is stopped when the time is up. `gx-apk` (scripts/cloud-apk.sh) goes on from there.
+# It compiles little itself: most comes from what .github/workflows/cloud-cache.yml compiled before.
 #
 # GX_ANDROID=0 leaves out the Android part. That part ACCEPTS GOOGLE'S ANDROID SDK LICENCES for you, so switch it off
 # if you don't want that: put GX_ANDROID=0 before "bash" in the line above.
@@ -62,9 +63,19 @@ gradle.beforeProject { p -> swap(p.buildscript.repositories); swap(p.repositorie
 GRADLE
 }
 
+# What .github/workflows/cloud-cache.yml compiled. Without it the build only starts from nothing.
+compiled_cache() {
+  local git=/tmp/gx-cache.git part
+  rm -rf "$git" && git init -q --bare "$git" &&
+    git -C "$git" fetch -q --depth 1 https://github.com/D9theCoder/grabberX.git refs/gx/cloud-cache || return 1
+  for part in $(git -C "$git" ls-tree --name-only FETCH_HEAD); do git -C "$git" cat-file blob "FETCH_HEAD:$part" || return 1; done |
+    tar -C "$HOME" -xz || return 1
+  rm -rf "$git"
+}
+
 # Started once the other parts have what it needs. Being stopped at the time limit is how it normally ends.
 phone_build() {
-  until [ -e /tmp/gx-system ] && [ -e /tmp/gx-node ] && [ -e /tmp/gx-sdk ]; do sleep 1; done
+  until [ -e /tmp/gx-system ] && [ -e /tmp/gx-node ] && [ -e /tmp/gx-sdk ] && [ -e /tmp/gx-cache ]; do sleep 1; done
   bash "$GX/scripts/cloud-apk.sh" --warm > /var/log/gx-apk.log 2>&1
 }
 
@@ -113,14 +124,16 @@ For other Gradle tasks, set ANDROID_HOME=$HOME/Android/Sdk and JAVA_HOME=/usr/li
 NOTE
 
 export GX_START=$(date +%s)
-rm -f /tmp/gx-system /tmp/gx-node /tmp/gx-sdk
-export -f system_parts node_parts android_parts phone_build
-LIMIT=265
+rm -f /tmp/gx-system /tmp/gx-node /tmp/gx-sdk /tmp/gx-cache
+export -f system_parts node_parts android_parts compiled_cache phone_build
+LIMIT="${GX_LIMIT:-265}"
 part system_parts &
 part node_parts &
 if [ "${GX_ANDROID:-1}" != 0 ]; then
   gradle_mirror
   part android_parts &
+  # The build waits for the cache, and goes on without it after a minute.
+  { [ "${GX_CACHE:-1}" = 0 ] || LIMIT=$((SECONDS + 60)) part compiled_cache; touch /tmp/gx-cache; } &
   timeout $((LIMIT - SECONDS)) bash -c phone_build
   end_build
 fi
