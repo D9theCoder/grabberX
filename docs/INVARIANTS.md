@@ -130,6 +130,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | --- | --- | --- |
 | Glass is drawn 58 to 116 times a second on any screen, or on each refresh of a slower one | Proved | `arithmetic.py`, `lib.property` |
 | Every Glass setting reaches every piece: solid at 0, clear at 100 | Tried | `look.property` |
+| `npm run glass` draws the phone's glass with the app's own numbers: every value the shader takes is there and is a number, for any glass and setting | Tried | `glass-render` |
+| Taking pictures of the phone app never runs for `main`, a tag or a pull request, and no release waits for it | The workflow files are read | `phone-screens` |
 | Each full row of tiles fills the width, and the tile under a finger is the tile drawn there | Tried | `grid.property` |
 | Every page draws without a crash and never scrolls sideways, in every look | In a real browser | `pages.spec` |
 | Ctrl+K finds every name with what was typed in it and no other, and first those that begin with it | Tried | `lib.property` |

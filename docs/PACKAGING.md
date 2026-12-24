@@ -113,6 +113,8 @@ Differences from the plan below:
   - The phone app's compiled C++ (ccache).
   - Next's build cache, for `windows-pages` only. The installer's job builds Next from nothing on purpose: what is
     released must not depend on an older build.
+- **Pictures of the phone app:** `.github/workflows/phone-screens.yml` has no part in any release. It runs only for a commit with `[screens]` in its
+  message on a branch other than `main`, or by hand, and `build.yml` waits for nothing of it (`docs/OFFSCREEN-SHADER-RENDERING.md`).
 - **Android app:** once the release exists, the `android` job runs beside the Windows one, on Linux. From the
   release's tag it builds the phone's native libraries (or takes them from the cache), installs the phone's workspace (`npm ci -w apps/mobile`), runs
   `expo prebuild` and Gradle in `apps/mobile` (not `npm run apk`, which is the script for building on a Windows PC),
