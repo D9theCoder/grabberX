@@ -2,6 +2,7 @@ import "server-only";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { canAskById, identityStep, stepById } from "@grabberx/shared/lib/account-id";
 import { browsedStep, checkSteps, isTikTokStep, pageStep, tiktokStep } from "@grabberx/shared/lib/command";
 import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
 import { classifyError, isFailedTry, needsBrowser } from "@grabberx/shared/lib/parse-line";
@@ -116,6 +117,7 @@ const REASONS: Partial<Record<ErrorKind, string>> = {
   rateLimit: "The site is limiting requests. Check again later.",
   unsupported: "No photos or videos were found on the page.",
   browserCheck: "The site checks for a real person. Download it once to pass the check.",
+  otherAccount: "This username is another account's now.",
 };
 
 const KINDS: Partial<Record<ErrorKind, UnknownKind>> = {
@@ -426,8 +428,9 @@ export class UpdateChecker {
       const own = planned.some(isTikTokStep) ? await this.deps.pageReader() : null;
       let steps = own ? planned.map((step) => (isTikTokStep(step) ? tiktokStep(step, entry.folder, own.extractors) : step)) : planned;
       let readsPage = false;
+      let byId = false;
       for (let index = 0; index < steps.length; index += 1) {
-        const report = await this.runStep(steps[index]!.argv, spec, settings, NEW_FILES_CAP - newFiles);
+        const report = await this.runStep(identityStep(steps[index]!, spec).argv, spec, settings, NEW_FILES_CAP - newFiles);
         if (report.failed && report.errorKind === "unsupported" && !readsPage && !this.cancelled) {
           readsPage = true;
           const reader = await this.deps.pageReader();
@@ -436,6 +439,13 @@ export class UpdateChecker {
             index -= 1;
             continue;
           }
+        }
+        // A new username: the update finds the account by its number too, and keeps the new name.
+        if (report.failed && !byId && newFiles + report.newFiles === 0 && (report.errorKind === "notFound" || report.errorKind === "otherAccount") && canAskById(spec) && !this.cancelled) {
+          byId = true;
+          steps = steps.map((step) => stepById(step, spec));
+          index -= 1;
+          continue;
         }
         const browse: BrowsePage | null = report.failed && report.needsBrowser && !browsed && !this.cancelled ? this.deps.browser() : null;
         if (browse) {

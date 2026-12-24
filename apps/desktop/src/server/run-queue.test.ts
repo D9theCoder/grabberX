@@ -30,9 +30,15 @@ vi.mock("@grabberx/shared/lib/command", () => {
   };
 });
 
+vi.mock("@grabberx/shared/lib/account-id", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@grabberx/shared/lib/account-id")>()),
+  identityStep: (step: unknown) => step,
+  stepById: ({ label, argv }: { label: string; argv: string[] }, spec: JobSpec) => ({ label, argv: [...argv.slice(0, -1), `id:${spec.accountId}`] }),
+}));
+
 vi.mock("@grabberx/shared/lib/parse-line", () => ({
   parseLine: () => null,
-  classifyError: (line: string) => (line.includes("login") ? "auth" : null),
+  classifyError: (line: string) => (line.includes("login") ? "auth" : line.includes("could not be found") ? "notFound" : line.includes("is another account now") ? "otherAccount" : null),
   isFailedTry: (line: string) => line.startsWith("[downloader."),
 }));
 
@@ -696,5 +702,51 @@ describe("RunQueue", () => {
     await statusIs(queue, run, "failed");
     expect(pausedFolders).toEqual(paused);
     expect(queue.get(run.id)?.pausedAccount ?? false).toBe(paused.length > 0);
+  });
+
+  const said = (line: string): RunEvent => ({ t: "log", level: line.includes("[error]") ? "error" : "info", line });
+  const GONE = said("[twitter][error] NotFoundError: Requested user could not be found");
+  const TAKEN = said("[twitter][error] @old is another account now: this album is of number 42, not 9");
+
+  it.each([["the site doesn't know its username any more", GONE], ["someone else has its username", TAKEN]])("finds an account by its number when %s, and keeps its album", async (_name, event) => {
+    const paused: string[] = [];
+    const seen: string[][] = [];
+    const start: StartProcess = ({ argv, onEvent }) => {
+      seen.push(argv);
+      const found = argv[1] === "id:42";
+      for (const each of found ? [said("[grabberX][info] Account 42 is @newname"), { t: "file", kind: "saved", path: "a.jpg" } as const] : [event]) onEvent(each);
+      return { pid: 1, done: Promise.resolve({ exitCode: found ? 0 : 4 }), stop: async () => {} };
+    };
+    const queue = makeQueue(start, { pauseAccount: async (folder) => void paused.push(folder) });
+    const run = await queue.enqueue(spec("old", { site: "instagram", accountId: "42", content: ["stories", "posts"] }));
+    await statusIs(queue, run, "done");
+    expect(seen).toEqual([["stories", "old"], ["stories", "id:42"], ["all", "id:42"]]);
+    expect(await stored(run)).toMatchObject({ spec: { account: "newname", accountId: "42", folder: "old" }, counts: { saved: 2, failed: 0 } });
+    expect((await stored(run))?.storyError).toBeUndefined();
+    expect(paused).toEqual([]);
+  });
+
+  it("adds nothing of the account that has the username now, and says so, where the number finds nobody", async () => {
+    const paused: string[] = [];
+    const deps = { pauseAccount: async (folder: string) => void paused.push(folder) };
+    const queue = makeQueue(instant({ exitCode: 4 }, [TAKEN]), deps);
+    const run = await queue.enqueue(spec("old", { site: "tiktok", accountId: "42" }));
+    await statusIs(queue, run, "failed");
+    expect(await stored(run)).toMatchObject({ spec: { account: "old", accountId: "42" }, errorKind: "otherAccount", accountProblem: "reused" });
+    expect(paused).toEqual([]);
+
+    const seen: string[][] = [];
+    const none = makeQueue(instant({ exitCode: 4 }, [GONE], seen), deps);
+    const gone = await none.enqueue(spec("lost", { accountId: "7" }));
+    await statusIs(none, gone, "failed");
+    expect(seen).toHaveLength(2);
+    expect(paused).toEqual(["lost"]);
+  });
+
+  it("keeps the number a download saw, for the username it asked for", async () => {
+    const queue = makeQueue(instant({ exitCode: 0 }, [said("[grabberX][info] Account 9 is @friend"), said("[grabberX][info] Account 42 is @Alice")]));
+    const run = await queue.enqueue(spec("alice"));
+    await statusIs(queue, run, "done");
+    expect((await stored(run))?.spec).toMatchObject({ account: "alice", accountId: "42" });
   });
 });

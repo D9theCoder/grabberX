@@ -30,6 +30,8 @@ function failureOf(job: PhoneJob): string {
       return `${site} asked for a login. Sign in again in Settings → Phone, then run it again.`;
     case "notFound":
       return "This account doesn't exist or its posts are protected.";
+    case "otherAccount":
+      return `@${job.spec.account} is another account by now, so nothing was added to this album. If the account has a new username, set it in the Library with Set account.`;
     case "rateLimit":
       return `${site} is limiting requests. Wait about 15 minutes, then run it again.`;
     case "diskFull":

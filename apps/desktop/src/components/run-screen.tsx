@@ -36,7 +36,7 @@ import type { SharedLink } from "@grabberx/shared/lib/shared-link";
 import { fieldOfLink, linkToOpen, onePostOf, personOf, readField, typedInto } from "@grabberx/shared/lib/typed-link";
 import type { TakenField } from "@grabberx/shared/lib/typed-link";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
-import { baseOfDisambiguated } from "@grabberx/shared/lib/site-split";
+import { baseOfDisambiguated, takenBy } from "@grabberx/shared/lib/site-split";
 import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import { CONTENT_LABELS, contentChoices, contentFor, contentHint, defaultContent, toggled, withContent } from "@grabberx/shared/lib/stories";
@@ -69,7 +69,7 @@ function hintText(hint: AccountHint, now: number): string | null {
     }
     case "new":
       return hint.collidedWith
-        ? `${hint.collidedWith.folder}/ is ${siteDef(hint.collidedWith.site).label} · will create ${hint.folder}/`
+        ? `${hint.collidedWith.folder}/ is ${takenBy(hint.collidedWith, hint.folder)} · will create ${hint.folder}/`
         : `New account · will create ${hint.folder}/`;
     case "active":
       return "A run for this account is in progress.";

@@ -1,3 +1,4 @@
+import { identityStep } from "./account-id";
 import { buildCommand, isTikTokStep, tiktokStep } from "./command";
 import { isOnePostRun, isPostLinkRun } from "./shared-link";
 import { folderNameFor } from "./sites";
@@ -47,7 +48,7 @@ export function phoneSteps(spec: JobSpec, dirs: PhoneDirs): string[][] {
   delete advanced.parallel;
   const folder = folderNameFor(spec);
   return buildCommand({ ...spec, advanced }, { mediaRoot: dirs.root, cookies: advanced.cookies }).map((step) => {
-    const own = [...(isTikTokStep(step) ? tiktokStep(step, folder) : step).argv];
+    const own = [...identityStep(isTikTokStep(step) ? tiktokStep(step, folder) : step, spec).argv];
     own[own.indexOf("--download-archive") + 1] = `${dirs.archives}/${folder}.sqlite3`;
     // File names as the PC's Windows allows them: the same file has the same name on both.
     const names = ["-o", "path-restrict=windows", "-o", "path-strip=windows"];
@@ -103,6 +104,7 @@ export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBef
   const mistaken = (run: PhoneRunBefore) => run.status === "failed" && run.saved === 0 && asksForFolderName(run.spec) && runs.some((other) => !asksForFolderName(other.spec));
   const own = runs.filter((run) => !mistaken(run)).map((run) => run.spec).filter((spec) => !spec.simulate && !isOnePostRun(spec));
   // A download of stories alone says nothing about its posts.
+  const id = own[0] && own.find((spec) => spec.accountId !== undefined && spec.site === own[0]!.site && spec.account.toLowerCase() === own[0]!.account.toLowerCase())?.accountId;
   const latest = own[0] && withContent(own.find(takesPosts) ?? own[0], chosenContent(own));
   // Where only posts by their id are on record, they still name the account.
   const post = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
@@ -121,6 +123,7 @@ export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBef
     else delete advanced.abortAfterSkipped;
   }
   const spec: JobSpec = { ...base, simulate: false, advanced };
+  if (!plan && id !== undefined) spec.accountId = id;
   delete spec.postId;
   delete spec.dateFrom;
   delete spec.dateTo;

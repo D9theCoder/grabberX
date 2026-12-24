@@ -1,3 +1,4 @@
+import { isTakenLine } from "@grabberx/shared/lib/account-id";
 import { isOnePostRun } from "@grabberx/shared/lib/shared-link";
 import { siteForUrl } from "@grabberx/shared/lib/sites";
 import type { AccountProblem, JobSpec } from "@grabberx/shared/lib/spec";
@@ -45,6 +46,7 @@ const SUSPENDED = [
  * is "missing": from the outside a rename and a deleted account look the same.
  */
 export function accountProblemOf(line: string, spec: Pick<JobSpec, "site" | "account">): AccountProblem | null {
+  if (isTakenLine(line)) return "reused";
   if (PRIVATE.some((pattern) => pattern.test(line))) return "private";
   if (!isAccountGoneLine(line, spec)) return null;
   return SUSPENDED.some((pattern) => pattern.test(line)) ? "suspended" : "missing";
@@ -52,6 +54,6 @@ export function accountProblemOf(line: string, spec: Pick<JobSpec, "site" | "acc
 
 /** The problem that says most: a closed account over a missing handle over a private one. */
 export function worseProblem(a: AccountProblem | undefined, b: AccountProblem): AccountProblem {
-  const rank: Record<AccountProblem, number> = { private: 0, missing: 1, suspended: 2 };
+  const rank: Record<AccountProblem, number> = { private: 0, missing: 1, suspended: 2, reused: 3 };
   return a !== undefined && rank[a] >= rank[b] ? a : b;
 }

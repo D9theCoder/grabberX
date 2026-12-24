@@ -1,5 +1,5 @@
 import "server-only";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
 import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
@@ -13,7 +13,7 @@ import { folderSource, isMistaken } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
 import { folderKey, groupRunsByFolder, holdsOwnFiles, runsForFolder } from "@/lib/update-spec";
 import { readArchiveEvidence } from "@/server/archive";
-import { peekAccountMarks, rememberSources } from "@/server/gallery-state";
+import { foldersOnRecord, peekAccountMarks, rememberSources } from "@/server/gallery-state";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
@@ -139,6 +139,15 @@ export async function detectFolderSites(
   return { exists: true, sites, primarySite: sites[0], mixed: sites.length >= 2, ...(source ? { source } : {}), ...(holdsOwnFiles(from) ? { ownOnly: true } : {}) };
 }
 
+/** The one folder that is known to be this account's, whatever it is called: it may have been renamed, or the account was. */
+async function homeOf(mediaRoot: string, wanted: { site: SiteId; account: string }): Promise<string | undefined> {
+  const keys = await foldersOnRecord(wanted);
+  if (keys.size === 0) return undefined;
+  const names = await readdir(mediaRoot, { withFileTypes: true }).catch(() => []);
+  const here = names.filter((entry) => entry.isDirectory() && keys.has(folderKey(entry.name)) && isValidFolderName(entry.name) && !isReserved(entry.name));
+  return here.length === 1 ? here[0]!.name : undefined;
+}
+
 export type DownloadFolderResolution =
   | { ok: true; folder: string; collidedWith?: { folder: string; site: SiteId } }
   | { ok: false; error: string };
@@ -151,6 +160,8 @@ export type DownloadFolderResolution =
  * - One post's link goes beside the account's other files, or to that same `<username>_<site>`.
  * - A TikTok account from when it was a pasted link goes on in the folder it has (`tiktok.com__<username>`, or `m.tiktok.com__`), so its files
  *   are never in two places.
+ * - An account that is known to be in another folder goes there, whichever of the two was renamed. A folder whose
+ *   account had this username once isn't taken for the one that has it now.
  * - Explicit folder override: refuses if that folder already holds a different site's downloads.
  */
 export async function resolveDownloadFolder(
@@ -171,6 +182,14 @@ export async function resolveDownloadFolder(
   const explicit = post ? folderKey(baseFolder) !== folderKey(postFolderOf(post)) : Boolean(named);
   if (post && (explicit || !post.account)) return { ok: true, folder: baseFolder };
   const existing = await detectFolderSites(mediaRoot, baseFolder, runs);
+  const username = post ? post.account?.input : spec.site === "url" ? undefined : spec.account;
+  /** Whether a folder is on record as another account's of the same site. */
+  const isOthers = ({ source }: { source?: AccountSource }) =>
+    !explicit && username !== undefined && source?.site === targetSite && source.account !== undefined && source.account.toLowerCase() !== username.toLowerCase();
+  if (!explicit && username !== undefined && !(existing.exists && existing.primarySite === targetSite && !isOthers(existing))) {
+    const home = await homeOf(mediaRoot, { site: targetSite, account: username });
+    if (home) return { ok: true, folder: home };
+  }
   if (!explicit && !(existing.exists && existing.primarySite === "tiktok")) {
     for (const folder of old) {
       const before = await detectFolderSites(mediaRoot, folder, runs);
@@ -178,7 +197,7 @@ export async function resolveDownloadFolder(
     }
   }
 
-  const fits = (folder: FolderSiteInfo) => !folder.exists || (!folder.ownOnly && (folder.sites.length === 0 || folder.sites.includes(targetSite)));
+  const fits = (folder: FolderSiteInfo & { source?: AccountSource }) => !folder.exists || (!folder.ownOnly && !isOthers(folder) && (folder.sites.length === 0 || folder.sites.includes(targetSite)));
   if (fits(existing) || (explicit && existing.ownOnly)) return { ok: true, folder: baseFolder };
 
   const existingSite = existing.primarySite ?? targetSite;
@@ -207,4 +226,10 @@ export async function resolveDownloadFolder(
     ok: false,
     error: `"${baseFolder}" already holds ${siteDef(existingSite).label} downloads. Choose a different folder name in Options → Folder name.`,
   };
+}
+
+/** The site's number for an account, where the folder it goes to is on record as that account's. */
+export async function knownNumber(folder: string, { site, account }: Pick<JobSpec, "site" | "account">): Promise<string | undefined> {
+  const { source } = await peekAccountMarks(folder);
+  return source?.site === site && source.account?.toLowerCase() === account.toLowerCase() ? source.id : undefined;
 }

@@ -67,4 +67,14 @@ describe("inKnownFolder", () => {
     expect(inKnownFolder(spec("tiktok", "olga"), none).folder).toBeUndefined();
     expect(inKnownFolder(spec("tiktok", "olga"), { ...none, accounts: [onPc("olga", spec("instagram", "olga"))] }).folder).toBe("olga_tiktok");
   });
+
+  it("finds an account's album by whose it is, and keeps one called so once apart from who is called so now", () => {
+    const accounts = [onPc("mia", spec("instagram", "mia.new", { accountId: "77", folder: "mia" }))];
+    expect(inKnownFolder(spec("instagram", "Mia.New"), { ...none, accounts })).toMatchObject({ folder: "mia", accountId: "77" });
+    expect(inKnownFolder(spec("url", "https://www.instagram.com/stories/mia.new/3400000000000000009/"), { ...none, accounts }).folder).toBe("mia");
+    expect(inKnownFolder(spec("instagram", "mia"), { ...none, accounts })).toMatchObject({ folder: "mia_instagram" });
+    expect(inKnownFolder(spec("instagram", "mia"), { ...none, accounts }).accountId).toBeUndefined();
+    const jobs = [{ folder: "leo", spec: spec("x", "leo") }, { folder: "leo", spec: spec("x", "leo", { accountId: "5" }) }];
+    expect(inKnownFolder(spec("x", "leo"), { ...none, jobs })).toMatchObject({ accountId: "5" });
+  });
 });
