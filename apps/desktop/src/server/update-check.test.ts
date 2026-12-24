@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
-import type { LibraryEntry, RunEvent, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import type { Run, LibraryEntry, RunEvent, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { checkSteps } from "@grabberx/shared/lib/command";
 import type { ProcessResult, StartProcessOptions } from "@/server/runner";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
@@ -8,7 +8,7 @@ import { rememberSources } from "@/server/gallery-state";
 import { RequestBudget } from "@/server/request-budget";
 import { UpdateChecker } from "@/server/update-check";
 import { checkStore, dropCheckResult, waitingOf } from "@/server/update-check-store";
-import { makeSandbox, put, putArchive, settingsOf } from "@/test/kit";
+import { jobSpec, makeSandbox, put, putArchive, runOf, settingsOf } from "@/test/kit";
 import type { Sandbox } from "@/test/kit";
 
 let box: Sandbox;
@@ -32,6 +32,7 @@ function checker(
   script: (options: StartProcessOptions) => { events?: RunEvent[]; exitCode?: number } = () => ({}),
   active: string[] = [],
   site: SiteId = "x",
+  runs: Run[] = [],
 ) {
   const calls: StartProcessOptions[] = [];
   const time = { now: NOW, slept: [] as number[] };
@@ -54,7 +55,7 @@ function checker(
       await rememberSources(folders.map((folder) => ({ folder, source: { site, account: folder } })));
       return folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry);
     },
-    listRuns: async () => [],
+    listRuns: async () => runs,
     getSettings: async () => settings,
     isActive: (folder) => active.includes(folder),
     pauseAccount: async (folder) => {
@@ -161,6 +162,19 @@ describe("UpdateChecker", () => {
     expect(calls).toHaveLength(1);
     dropCheckResult("acct");
     expect(waitingOf("acct")).toBeUndefined();
+  });
+
+  it("asks about an opened account that has only highlights once, and then waits as for any other", async () => {
+    settings = { ...settings, storyUpdates: "account" };
+    await putArchive(box.media, "acct", ["instagramstory_1"]);
+    const runs = [runOf("2026-01-01T09-00-00_acct", jobSpec({ site: "instagram", account: "acct", content: ["highlights"] }), { startedAt: "2026-01-01T09:00:00.000Z" })];
+    const { instance, calls, time } = checker(["acct"], () => ({ events: [] }), [], "instagram", runs);
+    await instance.checkOpened("acct");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.argv.at(-1)).toContain("/highlights/");
+    time.now += 6 * 3600_000;
+    await instance.checkOpened("acct");
+    expect(calls).toHaveLength(1);
   });
 
   it("leaves an opened account alone when it is paused or the site needs a rest", async () => {

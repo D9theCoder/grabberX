@@ -217,8 +217,8 @@ export class Scheduler {
           const content = built.ok ? contentOf(built.data.spec) : [];
           const lastAt = built.ok ? lookedAt(known, built.data.spec) : known.checkedAt;
           return {
-            entry, known, wanted: worth.wanted, dated: worth.known, site: built.ok ? siteKey(built.data.spec) : "", score: scoreOf(lastAt, worth.wanted, now),
-            cost: Math.max(1, content.length), daily: content.includes("stories"), posts: built.ok && takesPosts(built.data.spec),
+            entry, known, lastAt, wanted: worth.wanted, dated: worth.known, site: built.ok ? siteKey(built.data.spec) : "", score: scoreOf(lastAt, worth.wanted, now),
+            cost: Math.max(1, content.length), daily: content.includes("stories"), posts: built.ok && takesPosts(built.data.spec), nothing: !built.ok,
           };
         }),
     );
@@ -235,9 +235,11 @@ export class Scheduler {
       // How often an account posts says nothing about its stories, and those are gone after a day. They get what the
       // posts leave of the day's requests, so with too many accounts the ones that waited longest go first.
       let asked = 0;
-      for (const { entry, known, cost, wanted, dated, posts } of own) {
-        if (isToday(Math.max(known.directAt ?? 0, known.storiesTriedAt ?? 0), now)) asked += cost;
-        if (!posts || (dated && !isDue(known.checkedAt, wanted, scale, now))) continue;
+      for (const { entry, known, lastAt, cost, wanted, dated, posts, daily, nothing } of own) {
+        if (isToday(Math.max(known.directAt ?? 0, known.storiesTriedAt ?? 0, known.highlightsAt ?? 0), now)) asked += cost;
+        // Highlights by themselves stay where they are, so they have the pace of posts, whether those can be dated or not.
+        const waits = (dated || !posts) && !isDue(lastAt, wanted, scale, now);
+        if (nothing || waits || (daily && !posts)) continue;
         asked += cost;
         turn.add(entry.folder);
       }

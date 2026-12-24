@@ -64,6 +64,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Stories change nothing about how the posts are downloaded, nothing stops their listing early, and none is ever the account's newest post | Tried | `command.property`, `archive.test` |
 | Stories that can't be read never keep the posts from being downloaded, and never pass for read | One example of each case | `run-queue.test`, `update-check.test` |
 | Whatever "Stories in updates" was for a while, As downloaded gives every account what was chosen for it | Tried | `stories.test` |
+| Every mix of posts, stories and highlights gets its turn in a scheduled pass | One example of each case | `scheduler.test`, `check-history.test` |
 | Daily looks at stories stay within the requests planned for a day | Tried; one example of a pass | `lib.property`, `scheduler.test` |
 | A TikTok account from when it was a pasted link goes on in the folder it has, on the PC and the phone, and a new one gets its plain username | Tried, and one example of each case | `tiktok.property`, `folder-site.test`, `phone-folder.test` |
 | A phone app from before TikTok and stories is told nothing it can't read | One example of each case | `hooks.test` |

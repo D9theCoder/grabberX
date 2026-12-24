@@ -230,6 +230,8 @@ describe("stories in updates", () => {
     expect(contentOf([stories, posts])).toEqual(["stories", "posts"]);
     expect(contentOf([stories, posts], "never")).toEqual(["posts"]);
     expect(contentOf([stories])).toEqual(["stories"]);
+    // Highlights taken by themselves before are not forgotten for a day's stories.
+    expect(contentOf([stories, run(at("01"), ig(["highlights"]))])).toEqual(["stories", "highlights"]);
     expect(contentOf([stories], "never")).toMatch(/Only stories are saved/);
     // Turned off in a later download of the posts.
     expect(contentOf([run(at("03"), ig()), stories, posts])).toEqual(["posts"]);

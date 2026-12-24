@@ -5,7 +5,7 @@ import { folderKey } from "@/lib/update-spec";
 import type { ListSweep } from "@/lib/x-list";
 import type { AccountCheck } from "@/server/check-history";
 import { Scheduler } from "@/server/scheduler";
-import { deferred, settingsOf } from "@/test/kit";
+import { deferred, jobSpec, runOf, settingsOf } from "@/test/kit";
 
 const NOW = Date.parse("2026-12-16T09:00:00Z");
 const HOUR = 3600_000;
@@ -20,6 +20,8 @@ interface Account {
   gap: number;
   /** Its stories were downloaded, from Instagram. */
   stories?: boolean;
+  /** What its last download took, from Instagram. */
+  took?: NonNullable<JobSpec["content"]>;
 }
 
 /** Runs one pass and returns the accounts it updated, in order. */
@@ -34,8 +36,8 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
     getState: async () => ({ nextDueAt: new Date(NOW - 1000).toISOString(), frequency: `every:${hours || 24}` }),
     saveState: async () => {},
     listAccounts: async () => Object.keys(accounts).map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
-    listRuns: async () => [],
-    sourcesOf: async (_root, folders) => new Map(folders.map((folder) => [folderKey(folder), accounts[folder]!.stories ? { sites: ["instagram"], source: { site: "instagram", account: folder }, guessed: false, stories: true } : { sites: ["x"], source: { site: "x", account: folder }, guessed: false }])),
+    listRuns: async () => Object.entries(accounts).flatMap(([folder, { took, checked }]) => (took ? [runOf(`2026-01-01T09-00-00_${folder}`, jobSpec({ site: "instagram", account: folder, content: took }), { startedAt: new Date(checked?.checkedAt ?? 0).toISOString() })] : [])),
+    sourcesOf: async (_root, folders) => new Map(folders.map((folder) => [folderKey(folder), accounts[folder]!.took ? { sites: ["instagram"], source: { site: "instagram", account: folder }, guessed: false } : accounts[folder]!.stories ? { sites: ["instagram"], source: { site: "instagram", account: folder }, guessed: false, stories: true } : { sites: ["x"], source: { site: "x", account: folder }, guessed: false }])),
     readArchiveTip: async () => ({ tweetId: idAt(NOW - 2 * DAY).toString() }),
     readPostTimes: async (_root, folder) => Array.from({ length: 10 }, (_, i) => NOW - HOUR - i * accounts[folder]!.gap),
     checkHistory: async () => ({
@@ -73,6 +75,15 @@ describe("a scheduled pass", () => {
     expect((await pass(accounts)).queued).toEqual(["storied", "evening"]);
     expect((await pass(accounts, {}, undefined, { hours: 6 })).queued).toEqual(["storied"]);
     expect((await pass(accounts, { storyUpdates: "never" })).queued).toEqual([]);
+  });
+
+  it("gives every mix of posts, stories and highlights its turn, and none twice in a row", async () => {
+    const mixes: Record<string, NonNullable<JobSpec["content"]>> = {
+      post: ["posts"], story: ["stories"], highlight: ["highlights"], kept: ["stories", "highlights"], pair: ["posts", "highlights"], both: ["stories", "posts"], all: ["stories", "posts", "highlights"],
+    };
+    const looked = (ago: number) => Object.fromEntries(Object.entries(mixes).map(([name, took]) => [name, { took, checked: { checkedAt: NOW - ago }, gap: DAY }]));
+    expect((await pass(looked(40 * DAY), {}, undefined, { hours: 1 })).queued.sort()).toEqual(Object.keys(mixes).sort());
+    expect((await pass(looked(HOUR), {}, undefined, { hours: 1 })).queued).toEqual([]);
   });
 
   it("keeps the daily looks at stories within the requests of a day, the longest waiting first", async () => {

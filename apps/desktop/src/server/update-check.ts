@@ -475,6 +475,7 @@ export class UpdateChecker {
         await this.remember(entry.folder, {
           ...(takesPosts(spec) ? { checkedAt: now(), directAt: now() } : {}),
           ...(storiesOf(spec).includes("stories") ? { storiesTriedAt: startedAt, ...(storiesRead ? { storiesAt: startedAt } : {}) } : {}),
+          ...(storiesOf(spec).includes("highlights") && storiesRead ? { highlightsAt: startedAt } : {}),
         });
       }
       return { state: "current" };

@@ -20,6 +20,8 @@ export interface AccountCheck extends StoryTimes {
   checkedAt?: number;
   /** The same, from a request about this account alone rather than from a List. */
   directAt?: number;
+  /** When its highlights were last read. They stay, so they wait their turn as posts do. */
+  highlightsAt?: number;
 }
 
 /** A check that had not finished: what it found, and who was left. */
@@ -79,8 +81,11 @@ export function changeCheckHistory(change: (history: CheckHistory) => void): Pro
     .catch((error: unknown) => console.warn("grabberX: could not save the update checks.", error));
 }
 
-/** The time an account's place in line goes by: of its posts, or of its stories where updates take nothing else. */
-export const lookedAt = (known: AccountCheck, spec: Pick<JobSpec, "content">): number | undefined => (takesPosts(spec) ? known.checkedAt : known.storiesAt);
+/** The time an account's place in line goes by: of its posts, else of its stories, else of its highlights. */
+export function lookedAt(known: AccountCheck, spec: Pick<JobSpec, "content">): number | undefined {
+  if (takesPosts(spec)) return known.checkedAt;
+  return storiesOf(spec).includes("stories") ? known.storiesAt : known.highlightsAt;
+}
 
 /** Adds what the run history knows: a finished update of the whole account is a request about this account alone. */
 export function checkedOf(history: CheckHistory, folder: string, runs: readonly Run[]): AccountCheck {
@@ -93,14 +98,18 @@ export function checkedOf(history: CheckHistory, folder: string, runs: readonly 
   const ranAt = own && enrichLibraryEntry({ folder, layout: "unknown" }, [own]).upToDate ? Date.parse(own.startedAt ?? "") || 0 : 0;
   const direct = Math.max(directAt, ranAt);
   const known = Math.max(checkedAt, direct);
-  const storied = real.filter((run) => storiesOf(run.spec).includes("stories") && !run.spec.dateFrom && !run.spec.dateTo && run.spec.advanced.range === undefined);
+  const whole = real.filter(({ spec }) => !spec.dateFrom && !spec.dateTo && spec.advanced.range === undefined);
+  const storied = whole.filter((run) => storiesOf(run.spec).includes("stories"));
+  const wasRead = (run: Run) => run.status === "done" && !run.storyError;
   const newest = (from: readonly Run[], before = 0) => Math.max(before, ...from.map((run) => Date.parse(run.startedAt ?? "") || 0));
-  const storiesAt = newest(storied.filter((run) => run.status === "done" && !run.storyError), saved.storiesAt);
+  const storiesAt = newest(storied.filter(wasRead), saved.storiesAt);
   const storiesTriedAt = newest(storied, Math.max(storiesAt, saved.storiesTriedAt ?? 0));
+  const highlightsAt = newest(whole.filter((run) => storiesOf(run.spec).includes("highlights") && wasRead(run)), saved.highlightsAt);
   return {
     ...(known ? { checkedAt: known } : {}),
     ...(direct ? { directAt: direct } : {}),
     ...(storiesAt ? { storiesAt } : {}),
     ...(storiesTriedAt ? { storiesTriedAt } : {}),
+    ...(highlightsAt ? { highlightsAt } : {}),
   };
 }

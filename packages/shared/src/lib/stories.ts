@@ -70,11 +70,11 @@ export function withUpdateContent<T extends object>(spec: T, content: readonly C
 
 /**
  * What an account's downloads say was chosen for it, newest first: the last one that took its posts decides, with the
- * stories that were downloaded by themselves since.
+ * stories and highlights that were downloaded by themselves since. Without any posts, all of those.
  */
 export function chosenContent(specs: readonly HasContent[]): Content[] {
-  const last = Math.max(0, specs.findIndex(takesPosts));
-  const chosen = specs.slice(0, last + 1).flatMap(choiceOf);
+  const last = specs.findIndex(takesPosts);
+  const chosen = (last < 0 ? specs : specs.slice(0, last + 1)).flatMap(choiceOf);
   return CONTENT.filter((kind) => chosen.includes(kind));
 }
 

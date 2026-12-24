@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobSpec, Run } from "@grabberx/shared/lib/spec";
-import { checkedOf } from "@/server/check-history";
+import { checkedOf, lookedAt } from "@/server/check-history";
 import type { AccountCheck } from "@/server/check-history";
 import { jobSpec, runOf } from "@/test/kit";
 
@@ -19,9 +19,17 @@ describe("when an account was last looked at", () => {
     expect(known([run(3, ["stories"]), run(2, undefined, { status: "failed" })]).checkedAt).toBeUndefined();
   });
 
+  it("has a time to go by for every mix, once each kind was read", () => {
+    const mixes = [undefined, ["stories"], ["highlights"], ["stories", "highlights"], ["posts", "highlights"], ["stories", "posts", "highlights"]] as const;
+    for (const mix of mixes) {
+      const content = mix && [...mix];
+      expect(lookedAt(known([run(4, content)]), { content }), String(mix)).toBe(time(4));
+    }
+  });
+
   it("counts stories as read only where they were, all of them", () => {
     expect(known([run(3, ["stories", "posts"], { storyError: "auth" })], { storiesAt: time(1) })).toEqual({ checkedAt: time(3), directAt: time(3), storiesAt: time(1), storiesTriedAt: time(3) });
     expect(known([run(3, ["stories"], { status: "failed" })])).toEqual({ storiesTriedAt: time(3) });
-    expect(known([run(3, ["stories"], {}, { dateFrom: "2026-11-01" }), run(2, ["highlights"])])).toEqual({});
+    expect(known([run(3, ["stories"], {}, { dateFrom: "2026-11-01" }), run(2, ["highlights"])])).toEqual({ highlightsAt: time(2) });
   });
 });

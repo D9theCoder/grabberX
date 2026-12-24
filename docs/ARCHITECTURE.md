@@ -1742,6 +1742,7 @@ which on many made-up inputs, with the bug each one would have caught.
 - **When stories are looked at** is kept apart from the posts (`AccountCheck.storiesAt`, `storiesTriedAt`). A scheduled pass reads them when the next pass would come more
   than a day after the last look (`isStoryDue`), however rarely the account posts. Those looks are part of the day's planned requests (`scaleFor`): the posts of
   other accounts are asked for less often to make room, and past that the accounts that waited longest go first and some stories are missed.
+  Highlights stay, so an account of those alone has a time of its own (`highlightsAt`) and the pace of posts (`lookedAt` says which time counts).
 - **Other sites:** gallery-dl reads no stories of Facebook or Threads, and of Snapchat only the ones saved on a public profile, never the day's. X, Bluesky, Reddit and Pixiv have none.
 - **Two versions at once:** the phone app ends with an error on a site it doesn't know. A phone says what it understands in `x-grabberx-knows`, and the PC with its access
   (`PHONE_KNOWS`). An older phone is told of TikTok accounts as the links it knows (`server/mobile/older-phone.ts`). A newer phone asks an older PC the

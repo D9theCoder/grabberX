@@ -55,6 +55,8 @@ describe("phoneUpdateSpec", () => {
     // Turned off in a later download of the posts, as on the PC.
     expect(update([own(), own(["stories"]), own(["stories", "posts"])]).content).toBeUndefined();
     expect(update([own(["stories"])])).toMatchObject({ content: ["stories"] });
+    expect(update([own(["highlights"])])).toMatchObject({ content: ["highlights"] });
+    expect(update([own(["stories"]), own(["highlights"])])).toMatchObject({ content: ["stories", "highlights"] });
     expect(update([own(["stories"])]).advanced.abortAfterSkipped).toBeUndefined();
   });
 });
