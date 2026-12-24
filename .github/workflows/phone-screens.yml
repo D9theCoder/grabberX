@@ -1,0 +1,284 @@
+name: phone-screens
+
+# Runs the phone app on an emulator here and puts pictures of its screens on a branch, for people and AI agents without a
+# phone (docs/OFFSCREEN-SHADER-RENDERING.md). Only when asked: by a commit with [screens] or [screens: glass dark album] in its
+# message, pushed to any branch but main, or by hand. It never makes a release, and nothing waits for it.
+on:
+  push:
+    branches-ignore: [main, "phone-pictures/**"]
+  workflow_dispatch:
+    inputs:
+      screens:
+        description: 'Which: words such as "glass dark album", "test" for the tests, or nothing for every screen'
+        default: ""
+
+# A newer ask on the same branch replaces the one that runs.
+concurrency:
+  group: phone-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      asked: ${{ steps.ask.outputs.asked }}
+      parts: ${{ steps.ask.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # One emulator for each look and theme that is asked for, side by side. Fails here on a word that means nothing.
+      - name: Read what is asked for
+        id: ask
+        env:
+          MESSAGE: ${{ github.event_name == 'workflow_dispatch' && format('[screens:{0}]', inputs.screens) || github.event.head_commit.message }}
+        run: node apps/mobile/e2e/lib/ask.mjs >> "$GITHUB_OUTPUT"
+
+      # The app is built again only when something in it changed. The tests and documents are not in it.
+      - name: Look up what the app is made of
+        id: app
+        run: |
+          set -euo pipefail
+          made="$( {
+            git ls-files -s apps/mobile packages/shared scripts/extractors electron/page package.json package-lock.json \
+              | grep -vE '	apps/mobile/(e2e|scripts)/|\.test\.|\.md$'
+            sed -n '/- name: Build the app for the emulator/,/^$/p' .github/workflows/phone-screens.yml
+          } | sha256sum | cut -c1-32)"
+          echo "hash=$made" >> "$GITHUB_OUTPUT"
+
+      - name: Look for this app from an earlier run
+        id: apk
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile/dist/grabberX-x86_64.apk
+          key: phone-screens-apk-${{ steps.app.outputs.hash }}
+
+      - uses: actions/setup-java@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-python@v5
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.13"
+
+      # Goes on from what the last release's build kept, and keeps nothing itself, to leave the space to the releases.
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: true
+
+      - name: Install the phone app's packages
+        if: steps.apk.outputs.cache-hit != 'true'
+        run: npm ci -w apps/mobile --no-audit --no-fund
+
+      - name: Install ccache
+        if: steps.apk.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          install() { sudo apt-get install -y -qq --no-install-recommends ccache; }
+          install || { sudo apt-get update -qq && install; }
+
+      - name: Cache the compiled C++
+        if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: phone-screens-ccache-${{ hashFiles('package-lock.json', 'apps/mobile/package.json') }}
+          restore-keys: phone-screens-ccache-
+
+      # As build.yml does, but for the emulator's processor, and without R8 and lint (apk:fast): pictures don't need them.
+      # Smooth motion's and LSFG's libraries are left out: they exist for real phones only.
+      - name: Build the app for the emulator
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        env:
+          CCACHE_DIR: /home/runner/.ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 500M
+          CCACHE_SLOPPINESS: pch_defines,time_macros
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          if command -v ccache; then export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache; fi
+          npx expo prebuild --platform android --clean --no-install
+          chmod +x android/gradlew
+          mkdir -p "$RUNNER_TEMP/part"
+          build() {
+            ./android/gradlew -p android assembleRelease \
+              -PreactNativeArchitectures=x86_64 \
+              -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false \
+              -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease \
+              "-Dorg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+              "-Pkotlin.daemon.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m" \
+              --parallel --build-cache --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/part/build.txt"
+          }
+          # A download that failed gets a second go: the emulator's libraries are in no cache, and Maven sometimes says "too many requests".
+          build || {
+            grep -qE "Could not (GET|HEAD|download|resolve)" "$RUNNER_TEMP/part/build.txt"
+            sleep 45
+            build
+          }
+          if command -v ccache; then ccache --show-stats; fi
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/grabberX-x86_64.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: apps/mobile/dist/grabberX-x86_64.apk
+          retention-days: 3
+          compression-level: 0
+
+      # What the compiler said, for whoever can read the pictures' branch but not this page.
+      - name: Keep the build's log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-build
+          path: ${{ runner.temp }}/part
+          if-no-files-found: ignore
+          retention-days: 3
+
+  emulator:
+    needs: apk
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.apk.outputs.parts) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      IMAGE: system-images;android-35;google_apis;x86_64
+      ANDROID_AVD_HOME: /home/runner/avd
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Ubuntu's mirror takes ten seconds over ffmpeg on one day and eight minutes on another, so its packages are kept.
+      - name: Which machine this is
+        id: machine
+        run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache ffmpeg's packages
+        uses: actions/cache@v4
+        with:
+          path: ~/debs
+          key: phone-screens-ffmpeg-${{ steps.machine.outputs.image }}
+
+      # Side by side, as each mostly waits for the network. The emulator's image is over a gigabyte. google_apis, because holding a
+      # finger down needs root, which the images with the Play Store don't give, and those made for tests draw nothing on the
+      # screen. ffmpeg makes the library's videos, and the browser presses the throwaway PC's buttons.
+      - name: Install the emulator, the PC app and its browser
+        run: |
+          # Normally about a minute. A download that hangs is stopped and started again.
+          twice() { timeout -k 10 "$1" "${@:2}" || { sleep 5; timeout -k 10 "$1" "${@:2}"; }; }
+          emulator() { twice 240 bash -c 'yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE"' > "$RUNNER_TEMP/sdk.txt" 2>&1; }
+          ffmpeg() {
+            # Waits for the machine's own updates to let go of apt, and drops a mirror that says nothing for 15 seconds.
+            local apt=(sudo apt-get -qq -o DPkg::Lock::Timeout=180 -o Acquire::Retries=4 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o "Dir::Cache::archives=$HOME/debs" -o APT::Keep-Downloaded-Packages=true)
+            mkdir -p "$HOME/debs/partial"
+            "${apt[@]}" install -y --no-install-recommends ffmpeg || { "${apt[@]}" update && "${apt[@]}" install -y --no-install-recommends ffmpeg; } || return 1
+            sudo rm -rf "$HOME/debs/partial" "$HOME/debs/lock" && sudo chown -R "$USER" "$HOME/debs"
+          }
+          pc() { twice 180 npm ci --no-audit --no-fund && twice 120 npx playwright install chromium > "$RUNNER_TEMP/browser.txt"; }
+          emulator & emulator=$!
+          ffmpeg & ffmpeg=$!
+          pc & pc=$!
+          failed=0
+          wait $emulator || { echo "The emulator couldn't be fetched, see sdk.txt."; failed=1; }
+          wait $ffmpeg || { echo "ffmpeg couldn't be installed."; failed=1; }
+          wait $pc || { echo "The PC app or its browser couldn't be installed."; failed=1; }
+          exit $failed
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apps/mobile/dist
+
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Make the emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name gx --package "$IMAGE" --device pixel_7
+          printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/gx.avd/config.ini"
+
+      - name: Take the pictures
+        env:
+          PART: ${{ matrix.part.asked }}
+          # The machine has no graphics card, so its processor draws. Not "swiftshader": Liquid Glass makes that emulator stop.
+          E2E_GPU: lavapipe
+          E2E_RETRIES: "1"
+          E2E_SLOW: "1"
+        working-directory: apps/mobile
+        run: |
+          set -o pipefail
+          node e2e/screens.mjs "$PART" 2>&1 | tee "$RUNNER_TEMP/run.txt"
+
+      - name: Lay the logs beside the pictures
+        if: always()
+        run: |
+          mkdir -p apps/mobile/e2e/.artifacts
+          { free -m; ps -eo rss,etime,args --sort=-rss | head -8 | cut -c1-160; sudo dmesg | grep -iE "out of memory|oom|segfault|qemu" | tail -20; } > apps/mobile/e2e/.artifacts/machine.txt || true
+          for name in run sdk; do if [ -f "$RUNNER_TEMP/$name.txt" ]; then tr '\r' '\n' < "$RUNNER_TEMP/$name.txt" | tail -n 2000 > "apps/mobile/e2e/.artifacts/$name.txt"; fi; done
+
+      - name: Keep the pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.part.name }}
+          path: apps/mobile/e2e/.artifacts
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  pictures:
+    needs: [apk, emulator]
+    if: always() && needs.apk.result != 'skipped' && needs.apk.result != 'cancelled' && needs.emulator.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Only for sharp, which makes the sheets.
+      - run: npm ci -w apps/desktop --no-audit --no-fund --ignore-scripts
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: part-*
+          path: ${{ runner.temp }}/parts
+
+      - name: Put them on their branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ needs.apk.outputs.asked }}
+        run: node apps/mobile/e2e/publish.mjs "$RUNNER_TEMP/parts" "$RUNNER_TEMP/pictures"
