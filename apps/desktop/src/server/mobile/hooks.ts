@@ -510,7 +510,7 @@ async function accountStates() {
   const history = groupRunsByFolder(runs);
   const paused = new Set(pausedAccounts.map((name) => name.toLowerCase()));
   return accounts.map((account) => {
-    const { folder, upToDate, lastRunFailed, lastRunAt, health } = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], active);
+    const { folder, upToDate, lastRunFailed, lastRunAt, health } = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], active, sources.get(folderKey(account.folder))?.source);
     const sites = sources.get(folderKey(folder))?.sites ?? [];
     return {
       folder,

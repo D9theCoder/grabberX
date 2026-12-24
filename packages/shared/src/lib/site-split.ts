@@ -1,6 +1,7 @@
 import { formatBytes, formatCount } from "./format";
 import { postInfoOf, SNOWFLAKES } from "./post-info";
-import { FOLDER_PATTERN, siteDef, siteForUrl } from "./sites";
+import { FOLDER_PATTERN, folderNameFor, siteDef, siteForUrl } from "./sites";
+import { SITE_IDS } from "./spec";
 import type { JobSpec, SiteId } from "./spec";
 import { parseTwitterArchiveEntry } from "./twitter-id";
 
@@ -72,6 +73,20 @@ export function disambiguatedFolderName(base: string, site: SiteId, taken: Reado
     if (!lowerTaken.has(next.toLowerCase())) return next;
   }
   return candidate(`_${site}_${Date.now().toString(36)}`);
+}
+
+/**
+ * The account in a name `disambiguatedFolderName` made: "alice" of "alice_instagram" and "alice_instagram_2". An account
+ * can really be called that, so this alone never says whose folder it is.
+ */
+export function baseOfDisambiguated(folder: string, site: SiteId): string | undefined {
+  return new RegExp(`^(.+?)_${site}(?:_\\d+)?$`, "i").exec(folder)?.[1];
+}
+
+/** Whether a download asked for its folder's own name, "alice_instagram", in place of the account's. An account can be called that. */
+export function asksForFolderName(spec: Pick<JobSpec, "site" | "account" | "folder">): boolean {
+  const folder = folderNameFor(spec);
+  return spec.account.toLowerCase() === folder.toLowerCase() && SITE_IDS.some((site) => site !== "url" && baseOfDisambiguated(folder, site) !== undefined);
 }
 
 /** Post/media identifiers extracted from a folder's `archive.sqlite3`, grouped by site. */

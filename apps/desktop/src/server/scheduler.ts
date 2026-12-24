@@ -202,13 +202,15 @@ export class Scheduler {
   private async enqueuePass(settings: Settings): Promise<string[]> {
     const deps = this.deps;
     const [accounts, runs] = await Promise.all([deps.listAccounts(), deps.listRuns(ALL_RUNS)]);
-    const paused = new Set(settings.pausedAccounts.map(folderKey));
     const now = deps.now().getTime();
     const history = (await deps.checkHistory?.().catch(() => undefined)) ?? { accounts: {} };
     const grouped = groupRunsByFolder(runs);
     // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
-    const due = accounts.filter((entry) => !entry.remote && !paused.has(folderKey(entry.folder)));
-    const sources = await deps.sourcesOf(settings.mediaRoot, due.map((entry) => entry.folder), runs);
+    const here = accounts.filter((entry) => !entry.remote);
+    // Read first: it can take back a pause that was a mistake.
+    const sources = await deps.sourcesOf(settings.mediaRoot, here.map((entry) => entry.folder), runs);
+    const paused = new Set((await deps.getSettings()).pausedAccounts.map(folderKey));
+    const due = here.filter((entry) => !paused.has(folderKey(entry.folder)));
     const candidates = await Promise.all(
       due.map(async (entry) => {
           const known = checkedOf(history, entry.folder, grouped.get(folderKey(entry.folder)) ?? []);

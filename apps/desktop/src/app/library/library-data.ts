@@ -31,9 +31,9 @@ export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
   return Promise.all(
     accounts.map(async (account) => {
       const accountRuns = history.get(folderKey(account.folder)) ?? [];
-      const enriched = enrichLibraryEntry(account, accountRuns, activeRuns);
-      const site = await accountSite(enriched.folder, enriched.site);
       const from = sources.get(folderKey(account.folder));
+      const enriched = enrichLibraryEntry(account, accountRuns, activeRuns, from?.source);
+      const site = await accountSite(enriched.folder, enriched.site);
       const sites = from?.sites ?? [];
       const entry: LibraryEntry = {
         ...enriched,

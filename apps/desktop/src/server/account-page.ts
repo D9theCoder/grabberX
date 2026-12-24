@@ -58,8 +58,8 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     listRuns(Number.MAX_SAFE_INTEGER),
     localDir ? stat(join(localDir, "archive.sqlite3")).catch(() => null) : Promise.resolve(null),
   ]);
-  const entry = enrichLibraryEntry({ folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() }, runs);
   const from = localDir === null ? undefined : (await settleFolderSources(settings.mediaRoot, [account], runs)).get(folderKey(account));
+  const entry = enrichLibraryEntry({ folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() }, runs, [], from?.source);
   const sites = from?.sites ?? [];
   const site = await accountSite(account, entry.site);
   // Empty when a folder of that name is an account's own.

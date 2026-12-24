@@ -1,6 +1,6 @@
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import { healthOf, storyErrorOf } from "@grabberx/shared/lib/account-health";
-import type { HistoryGap } from "@grabberx/shared/lib/gallery";
+import type { AccountSource, HistoryGap } from "@grabberx/shared/lib/gallery";
 import type { ActionResult, Advanced, Content, JobSpec, Layout, LibraryEntry, Run, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
@@ -10,7 +10,7 @@ import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
 import { chosenContent, storiesOf, takesPosts, updateContent, withUpdateContent } from "@grabberx/shared/lib/stories";
 import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
-import { CAUGHT_UP_AFTER, runsOfSource, siteOfSource } from "@/lib/folder-source";
+import { CAUGHT_UP_AFTER, isMistaken, runsOfSource, siteOfSource } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
 import { compareRunIds } from "@/lib/run-order";
 import { isWholeAccountRun, stopPoint } from "@/lib/stop-point";
@@ -87,10 +87,12 @@ export function enrichLibraryEntry(
   entry: LibraryEntry,
   runs: readonly Run[],
   activeRuns: readonly Run[] = [],
+  /** Whose folder it is, where the caller knows: a failure about another name is none of the account's. */
+  source?: AccountSource,
 ): LibraryEntry {
   const key = folderKey(entry.folder);
   const hasActive = activeRuns.some((run) => isActiveStatus(run.status) && folderKey(folderNameFor(run.spec)) === key);
-  const history = runsForFolder(entry.folder, runs);
+  const history = runsForFolder(entry.folder, runs).filter((run) => !isMistaken(run, source));
   const latest = history.find((run) => !run.spec.simulate);
   const latestAny = latest ?? history[0];
   // A single post's link says nothing about the account, so its site counts only when there is nothing else.

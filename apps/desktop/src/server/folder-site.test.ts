@@ -9,7 +9,7 @@ import { resolveDownloadFolder, settleFolderSources } from "@/server/folder-site
 import { accountSite, getAccountMarks, renameAccountState } from "@/server/gallery-state";
 import { getOfflineIndexSnapshot } from "@/server/offline";
 import { phoneAccounts } from "@/server/phone-sync";
-import { clearFinishedRuns, deleteRun, getSettings, listRuns, pruneRuns, renameFolderInRuns, saveRun } from "@/server/store";
+import { clearFinishedRuns, deleteRun, getSettings, listRuns, pruneRuns, renameFolderInRuns, saveRun, saveSettings } from "@/server/store";
 import { fileSandbox, put } from "@/test/kit";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
@@ -222,5 +222,70 @@ describe("one post's link", () => {
   it("puts one story beside its account's other files", async () => {
     const story = { site: "url" as const, account: "https://www.instagram.com/stories/nora/3400000000000000009/" };
     expect(await resolveDownloadFolder(story, box.media, [])).toMatchObject({ ok: true, folder: "nora" });
+  });
+});
+
+describe("an account beside another one of its name", () => {
+  const SITES: [SiteId, string, string][] = [
+    ["instagram", "claude", IG],
+    ["x", "claude", X],
+    ["tiktok", "claude", "tiktok7300000000000000001_0_"],
+    ["bluesky", "claude.bsky.social", "blueskydid:plc:abc_3kxyzabcdefgh_1"],
+    ["pixiv", "12345", "pixiv90000001_p0"],
+    ["reddit", "claude", "redditabc123_1"],
+  ];
+  const failed = (id: string, site: SiteId, account: string, day: number, over: Partial<JobSpec> = {}): Run => ({
+    ...runOf(id, site, account, day, over),
+    status: "failed",
+    errorKind: "notFound",
+    counts: { saved: 0, skipped: 0, failed: 1 },
+    pausedAccount: true,
+  });
+
+  it.each(SITES)("%s: is updated by its username, with its runs, without them, and after its folder's name was asked for", async (site, name, entry) => {
+    const other = site === "x" ? "instagram" : "x";
+    const folder = `${name}_${site}`;
+    await account(name, [other === "x" ? X : IG]);
+    await saveRun(runOf("a0", other, name, 1));
+    await account(folder, [entry]);
+    await saveRun(runOf("b1", site, name, 2, { folder }));
+    expect(await update(folder)).toMatchObject({ ok: true, data: { spec: { site, account: name, folder } } });
+
+    // The Download page filled in the folder's name, the site knew nobody by it, and the account was paused.
+    if (!folder.includes(".") || site === "bluesky") {
+      await saveRun(failed("c2", site, folder, 3));
+      await saveSettings({ pausedAccounts: [folder] });
+      expect(await update(folder)).toMatchObject({ ok: true, data: { spec: { site, account: name, folder } } });
+      expect((await getSettings()).pausedAccounts).toEqual([]);
+    }
+
+    await clearFinishedRuns();
+    expect(await update(folder)).toMatchObject({ ok: true, data: { spec: { site, account: name, folder } } });
+    expect((await phoneAccounts()).find((entry) => entry.folder === folder)?.spec).toMatchObject({ site, account: name });
+  });
+
+  it("heals a folder of which only the wrong download is left, and leaves a pause made later alone", async () => {
+    await account("clara", [X]);
+    await account("clara_instagram", [IG]);
+    await saveRun(failed("w1", "instagram", "clara_instagram", 1));
+    await saveSettings({ pausedAccounts: ["clara_instagram"] });
+    expect(await update("clara_instagram")).toMatchObject({ ok: true, data: { spec: { site: "instagram", account: "clara", folder: "clara_instagram" }, assumedSite: "instagram" } });
+    expect((await getSettings()).pausedAccounts).toEqual([]);
+    await saveSettings({ pausedAccounts: ["clara_instagram"] });
+    await update("clara_instagram");
+    expect((await getSettings()).pausedAccounts).toEqual(["clara_instagram"]);
+  });
+
+  it("keeps a username that really ends in a site's name", async () => {
+    await account("cats_instagram", [IG]);
+    await saveRun(runOf("r1", "instagram", "cats_instagram", 1));
+    expect(await update("cats_instagram")).toMatchObject({ ok: true, data: { spec: { account: "cats_instagram" } } });
+    await account("cats", [X]);
+    await clearFinishedRuns();
+    expect(await update("cats_instagram")).toMatchObject({ ok: true, data: { spec: { account: "cats_instagram" } } });
+    await saveRun(failed("r2", "instagram", "cats_instagram", 3));
+    await account("dogs_x", [X]);
+    await saveRun(failed("d1", "x", "dogs_x", 4));
+    expect(await update("dogs_x")).toMatchObject({ ok: true, data: { spec: { account: "dogs_x" } } });
   });
 });

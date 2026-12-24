@@ -150,7 +150,6 @@ export async function updateAccountFolders(
 
   const wanted = only ? new Set(only.map((folder) => folderKey(folder.trim()))) : null;
   const skipPaused = options.skipPaused ?? !only;
-  const paused = new Set(skipPaused ? context.settings.pausedAccounts.map(folderKey) : []);
   let started = 0;
   const skipped: UpdateSkip[] = [];
   const assumed: UpdateAssumed[] = [];
@@ -161,6 +160,8 @@ export async function updateAccountFolders(
     .filter((entry) => !wanted || wanted.has(folderKey(entry.folder)))
     .sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
   const sources = await settleFolderSources(context.settings.mediaRoot, entries.filter((entry) => !entry.remote).map((entry) => entry.folder), context.runs);
+  // Read after the sources, which can take back a pause that was a mistake.
+  const paused = new Set(skipPaused ? (await getSettings()).pausedAccounts.map(folderKey) : []);
   for (const entry of entries) {
     // Drive-only accounts have no local archive.sqlite3; never re-download them from scratch on "Update all".
     if (entry.remote) {
