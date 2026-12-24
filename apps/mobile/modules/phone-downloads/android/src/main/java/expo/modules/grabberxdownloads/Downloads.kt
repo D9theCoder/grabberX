@@ -19,6 +19,8 @@ object Downloads {
   private const val MIN_FREE_BYTES = 500L * 1024 * 1024
   private const val ERRORS_KEPT = 6
   private val ERROR_LINE = Regex("^\\[[^\\]]+]\\[error]")
+  /** One try at a file. gallery-dl then takes its other address, and says "Failed to download" when none worked (`isFailedTry` in parse-line.ts). */
+  private val FAILED_TRY = Regex("^\\[downloader\\.[^\\]]+]\\[error]")
   private const val UNSUPPORTED_LINE = "[gallery-dl][error] Unsupported URL "
 
   /** Why a run ended before gallery-dl did. */
@@ -89,6 +91,8 @@ object Downloads {
     val requests = AtomicInteger()
     @Volatile var limitedUntil = 0L
     val errors = LinkedHashSet<String>()
+    /** What tries at the file that is coming in ran into. */
+    private val tries = LinkedHashSet<String>()
     /** Set while stories are read in a run that takes the posts too: what goes wrong there is kept apart, as on the PC. */
     @Volatile var storyErrors: LinkedHashSet<String>? = null
     /** Why the run has no stories. Kept with the job at once, for a run that goes on after the app was closed. */
@@ -239,12 +243,18 @@ object Downloads {
           } else {
             saved.incrementAndGet()
           }
+          tries.clear()
         }
         // Not a failed file: the page is read next, and says so itself if it has nothing.
         "stderr" -> if (ERROR_LINE.containsMatchIn(text) && !text.startsWith(UNSUPPORTED_LINE)) {
           val apart = storyErrors
-          if (apart == null) failed.incrementAndGet()
-          (apart ?: errors).let { if (it.size < ERRORS_KEPT) it.add(text.take(400)) }
+          if (FAILED_TRY.containsMatchIn(text)) {
+            if (tries.size < ERRORS_KEPT) tries.add(text.take(400))
+          } else {
+            if (apart == null) failed.incrementAndGet()
+            (apart ?: errors).let { kept -> (tries + text.take(400)).forEach { if (kept.size < ERRORS_KEPT) kept.add(it) } }
+            tries.clear()
+          }
         }
       }
       synchronized(this) { log?.write("$text\n") }

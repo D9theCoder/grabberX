@@ -10,7 +10,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /** What a run says: lines of "stdout" and "stderr" as on the PC, and "event" lines of JSON (grabberx_engine.py). */
@@ -212,6 +214,32 @@ object Engine {
           current(context)?.let { dropOld(Store.of(context).engines, it) }
         }
       }
+    }
+  }
+
+  private const val ASK_MS = 30_000L
+  private const val ASK_CHARS = 8 * 1024 * 1024
+
+  /** What gallery-dl prints for a short question, such as whose post a link is of. Null when it can't say, or while a download runs. */
+  fun ask(context: Context, argv: List<String>): String? {
+    if (synchronized(installing) { running > 0 }) return null
+    install(context)
+    val out = StringBuilder()
+    val done = AtomicBoolean(false)
+    val clock = thread(isDaemon = true, name = "grabberx.ask") {
+      try {
+        Thread.sleep(ASK_MS)
+        if (!done.get()) stop(context)
+      } catch (error: InterruptedException) {
+        // It answered in time.
+      }
+    }
+    try {
+      val code = run(context, argv, Sessions.forRun(context)) { kind, text -> if (kind == "stdout" && out.length < ASK_CHARS) out.append(text).append('\n') }
+      return if (code == 0) out.toString() else null
+    } finally {
+      done.set(true)
+      clock.interrupt()
     }
   }
 

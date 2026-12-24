@@ -2,9 +2,9 @@ import "server-only";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browsedStep, checkSteps, pageStep } from "@grabberx/shared/lib/command";
+import { browsedStep, checkSteps, isTikTokStep, pageStep, tiktokStep } from "@grabberx/shared/lib/command";
 import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
-import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
+import { classifyError, isFailedTry, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import type { ErrorKind, JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { CheckOutcome, CheckResult, UnknownKind, UpdateCheckState } from "@/lib/update-check";
@@ -304,11 +304,13 @@ export class UpdateChecker {
       this.deps.listRuns(),
       readCheckHistory(),
     ]);
-    const paused = new Set(settings.pausedAccounts.map(folderKey));
     const left = pending ? new Set(pending.folders.map(folderKey)) : null;
     const now = this.deps.now();
-    const asked = accounts.filter((a) => !a.remote && (pending?.chosen || !paused.has(folderKey(a.folder))) && (left === null || left.has(folderKey(a.folder))));
-    const sources = await settleFolderSources(settings.mediaRoot, asked.map((entry) => entry.folder), runs);
+    const here = accounts.filter((a) => !a.remote && (left === null || left.has(folderKey(a.folder))));
+    // Read first: it can take back a pause that was a mistake.
+    const sources = await settleFolderSources(settings.mediaRoot, here.map((entry) => entry.folder), runs);
+    const paused = new Set((await this.deps.getSettings()).pausedAccounts.map(folderKey));
+    const asked = here.filter((a) => pending?.chosen || !paused.has(folderKey(a.folder)));
     const accountsHere = asked.filter((entry) => !holdsNoAccount(entry.folder, sources.get(folderKey(entry.folder))));
     const queue = await mapLimit(accountsHere, 8, async (entry): Promise<Waiting> => {
       const from = sources.get(folderKey(entry.folder));
@@ -420,7 +422,9 @@ export class UpdateChecker {
       const startedAt = now();
       let storiesRead = true;
       let newFiles = 0;
-      let steps = checkSteps(spec, settings, archiveCopy);
+      const planned = checkSteps(spec, settings, archiveCopy);
+      const own = planned.some(isTikTokStep) ? await this.deps.pageReader() : null;
+      let steps = own ? planned.map((step) => (isTikTokStep(step) ? tiktokStep(step, entry.folder, own.extractors) : step)) : planned;
       let readsPage = false;
       for (let index = 0; index < steps.length; index += 1) {
         const report = await this.runStep(steps[index]!.argv, spec, settings, NEW_FILES_CAP - newFiles);
@@ -515,7 +519,7 @@ export class UpdateChecker {
           report.waitSeconds = event.seconds;
           stop();
         } else if (event.t === "log" && event.level === "error") {
-          report.hadError = true;
+          report.hadError ||= !isFailedTry(event.line);
           report.errorKind = classifyError(event.line) ?? report.errorKind;
           report.needsBrowser ||= needsBrowser(event.line);
           report.gone ||= isAccountGoneLine(event.line, spec);

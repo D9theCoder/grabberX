@@ -1,7 +1,8 @@
-import { buildCommand } from "./command";
+import { buildCommand, isTikTokStep, tiktokStep } from "./command";
 import { isOnePostRun, isPostLinkRun } from "./shared-link";
 import { folderNameFor } from "./sites";
 import { chosenContent, takesPosts, withContent } from "./stories";
+import { asksForFolderName, siteOfSpec } from "./site-split";
 import type { JobSpec, SiteId } from "./spec";
 
 /** What a phone that downloads by itself and the PC tell each other, and how the phone builds its downloads (ADR-36). */
@@ -45,11 +46,14 @@ export function phoneSteps(spec: JobSpec, dirs: PhoneDirs): string[][] {
   const advanced = { ...spec.advanced, cookies: { browser: "none" as const }, writeMetadata: false };
   delete advanced.parallel;
   const folder = folderNameFor(spec);
-  return buildCommand({ ...spec, advanced }, { mediaRoot: dirs.root, cookies: advanced.cookies }).map(({ argv }) => {
-    const own = [...argv];
+  return buildCommand({ ...spec, advanced }, { mediaRoot: dirs.root, cookies: advanced.cookies }).map((step) => {
+    const own = [...(isTikTokStep(step) ? tiktokStep(step, folder) : step).argv];
     own[own.indexOf("--download-archive") + 1] = `${dirs.archives}/${folder}.sqlite3`;
     // File names as the PC's Windows allows them: the same file has the same name on both.
     const names = ["-o", "path-restrict=windows", "-o", "path-strip=windows"];
+    // Instagram has a video in parts too, which only yt-dlp can join. Without it each one fails first, and then the whole
+    // video is taken all the same.
+    if (siteOfSpec(spec) === "instagram") names.push("-o", "extractor.instagram.videos=merged");
     own.splice(own.length - 1, 0, ...names, "-o", `downloader.part-directory=${JSON.stringify(dirs.parts)}`);
     return own;
   });
@@ -95,7 +99,9 @@ const CAUGHT_UP_AFTER = 20;
  * download's settings. Null when there is nothing to go by.
  */
 export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBefore[]): JobSpec | null {
-  const own = runs.map((run) => run.spec).filter((spec) => !spec.simulate && !isOnePostRun(spec));
+  // One that got nothing may have asked for the folder's name, where that isn't the account's.
+  const mistaken = (run: PhoneRunBefore) => run.status === "failed" && run.saved === 0 && asksForFolderName(run.spec) && runs.some((other) => !asksForFolderName(other.spec));
+  const own = runs.filter((run) => !mistaken(run)).map((run) => run.spec).filter((spec) => !spec.simulate && !isOnePostRun(spec));
   // A download of stories alone says nothing about its posts.
   const latest = own[0] && withContent(own.find(takesPosts) ?? own[0], chosenContent(own));
   // Where only posts by their id are on record, they still name the account.

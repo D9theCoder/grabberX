@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { browsedStep, buildCommand, pageStep, stepTargetDirs, withoutHold, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
+import { browsedStep, buildCommand, isTikTokStep, pageStep, stepTargetDirs, tiktokStep, withoutHold, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { mayBeSingle } from "@grabberx/shared/lib/singles";
@@ -12,7 +12,7 @@ import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem }
 import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site";
-import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
+import { classifyError, isFailedTry, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import { browserLabel } from "@/lib/cookie-check";
 import { compareRunIds } from "@/lib/run-order";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
@@ -142,6 +142,8 @@ interface ActiveRun {
   errorKinds: Set<ErrorKind>;
   /** Set while stories are read in a run that takes the posts too: what goes wrong there is kept apart (`Run.storyError`). */
   storyErrors?: Set<ErrorKind>;
+  /** What tries at a file ran into. It counts once the file itself fails: until then another address may have it. */
+  triedInVain: Set<ErrorKind>;
   /** The disk ran low, so the run was ended before it filled it. */
   lowSpace?: boolean;
   ticks: number;
@@ -531,6 +533,7 @@ export class RunQueue {
       settings,
       pendingStats: new Set(),
       errorKinds: new Set(),
+      triedInVain: new Set(),
       logBuffer: [],
       logBytes: 0,
       logWrite: serial(),
@@ -583,7 +586,7 @@ export class RunQueue {
       const step = run.steps[index]!;
       const failedBefore = run.counts.failed;
       active.storyErrors = isStory(step.label) && takesPosts(run.spec) ? new Set() : undefined;
-      const handle = await this.startStep(active, step);
+      const handle = await this.startStep(active, await this.ownReader(step, run.spec));
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
       if (active.stopRequested || active.lowSpace) await handle.stop();
@@ -623,6 +626,13 @@ export class RunQueue {
     }
     await this.sweep(run, settings);
     await this.finalize(active, active.stopRequested ? "stopped" : "done");
+  }
+
+  /** TikTok's stories and single posts, read by grabberX's own reader where this install has it (ADR-47). */
+  private async ownReader(step: Step, spec: JobSpec): Promise<Step> {
+    if (!isTikTokStep(step)) return step;
+    const reader = await this.deps.pageReader();
+    return reader ? tiktokStep(step, folderNameFor(spec), reader.extractors) : step;
   }
 
   /** Puts the page reader's commands in place of the ones gallery-dl refused. False when there is no page reader. */
@@ -779,7 +789,11 @@ export class RunQueue {
       void this.deps.budget.spend(siteKey(run.spec), 1);
     }
     if (active.storyErrors && event.t === "log") {
-      if (event.level === "error") active.storyErrors.add(classifyError(event.line) ?? "unknown");
+      if (event.level === "error") {
+        const kind = classifyError(event.line);
+        if (!isFailedTry(event.line)) for (const known of kind ? [kind] : active.triedInVain.size > 0 ? active.triedInVain : (["unknown"] as const)) active.storyErrors.add(known);
+        else if (kind) active.triedInVain.add(kind);
+      }
       this.publish(run.id, event);
       return;
     }
@@ -798,6 +812,7 @@ export class RunQueue {
     }
     if (event.t === "file") {
       counted = true;
+      active.triedInVain.clear();
       if (event.kind === "saved") {
         run.counts.saved += 1;
         this.recordSavedFile(active, event.path);
@@ -805,11 +820,14 @@ export class RunQueue {
         run.counts.skipped += 1;
         active.tracker.recordSkip(Date.now(), postIdOf(event.path));
       }
+    } else if (event.t === "log" && event.level === "error" && isFailedTry(event.line)) {
+      const kind = classifyError(event.line);
+      if (kind) active.triedInVain.add(kind);
     } else if (event.t === "log" && event.level === "error") {
       counted = true;
       run.counts.failed += 1;
       const kind = classifyError(event.line);
-      if (kind) active.errorKinds.add(kind);
+      for (const known of kind ? [kind] : active.triedInVain) active.errorKinds.add(known);
       if (isAccountGoneLine(event.line, run.spec)) active.gone = true;
     } else if (event.t !== "log" && event.t !== "wait") {
       return;

@@ -12,7 +12,8 @@ import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
-import { accountOnPc, inKnownFolder } from "../core/phone-folder";
+import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
+import { openForPhone } from "./open-link";
 import { readDocNow, writeDocNow } from "./storage";
 import {
   dropMissingPhoneFiles,
@@ -214,16 +215,24 @@ async function queueOnPhone(specs: readonly JobSpec[], id?: string): Promise<str
   await startPhone();
   const dirs = phone.state;
   if (!dirs) throw new Error("This phone can't download by itself.");
-  for (const spec of specs) {
-    const missing = missingSignIn(spec);
+  const opened: Awaited<ReturnType<typeof openForPhone>>[] = [];
+  for (const asked of specs) {
+    let next = await openForPhone(asked);
+    const missing = missingSignIn(next.spec);
     if (missing && !(await signInOnPhone(missing.site))) throw new Error(`Sign in to ${missing.label} on this phone to download from it.`);
-    if (missing) await read([]);
+    if (missing) {
+      await read([]);
+      // Signed in, the site may say whose post it is.
+      next = await openForPhone(next.spec);
+    }
+    opened.push(next);
   }
   await mayShowNotification();
   const busy = new Set((phone.state ?? dirs).jobs.filter((job) => active.has(job.status)).map((job) => job.folder.toLowerCase()));
   const jobs: NewPhoneJob[] = [];
-  for (const asOf of specs) {
-    const spec = inKnownFolder(newTikTokSpec(asOf), { accounts: phone.accounts, files: phone.files, jobs: (phone.state ?? dirs).jobs });
+  for (const { spec: asOf, whose } of opened) {
+    const folders = { accounts: phone.accounts, files: phone.files, jobs: (phone.state ?? dirs).jobs };
+    const spec = whose ? inFolderOf(asOf, whose, folders) : inKnownFolder(newTikTokSpec(asOf), folders);
     const folder = folderNameFor(spec);
     // One download of an account at a time, as on the PC.
     if (busy.has(folder.toLowerCase())) continue;

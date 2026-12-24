@@ -12,6 +12,7 @@ const native = {
 vi.mock("react", () => ({ useSyncExternalStore: () => null }));
 vi.mock("react-native", () => ({ PermissionsAndroid: { PERMISSIONS: {}, request: vi.fn() }, Platform: { OS: "android", Version: 35 } }));
 vi.mock("./storage", () => ({ readDocNow: (_name: string, parse: (text: string | null) => unknown) => parse(null), writeDocNow: vi.fn() }));
+vi.mock("./open-link", () => ({ openForPhone: async (spec: unknown) => ({ spec }) }));
 vi.mock("../../modules/phone-downloads", () => ({
   phoneDownloadsAvailable: true,
   readPhoneState: () => native.readState(),

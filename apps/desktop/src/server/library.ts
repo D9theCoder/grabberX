@@ -20,6 +20,7 @@ import { renameInCheckHistory } from "@/server/update-priority";
 import { flushMediaIndex, invalidateMediaIndex, moveMediaIndex } from "@/server/media-index";
 import { forgetTree, moveTree, readTree } from "@/server/media-tree";
 import type { Tree } from "@/server/media-tree";
+import { openInput } from "@/server/open-link";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit, remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
@@ -272,18 +273,21 @@ export async function getAccountHint(input: { site: SiteId; account: string; fol
   const account = input.account.trim();
   if (account === "") return { kind: "empty" };
 
-  const validated = validateAccount(input.site, account);
+  const opened = await openInput({ ...input, account });
+  if (!opened.ok) return { kind: "invalid", message: opened.error };
+  const { site } = opened.spec;
+  const validated = validateAccount(site, opened.spec.account);
   if (!validated.ok) return { kind: "invalid", message: validated.message };
 
-  const override = input.folder?.trim();
+  const override = opened.spec.folder?.trim();
   if (override && !isValidFolderName(override)) return { kind: "invalid", message: FOLDER_NAME_MESSAGE };
-  const target = newTikTokSpec({ site: input.site, account: validated.account, ...(override ? { folder: override } : {}) });
+  const target = newTikTokSpec({ site, account: validated.account, ...(override ? { folder: override } : {}) });
   const initialFolder = folderNameFor(target);
   if (isReserved(initialFolder)) return { kind: "reserved", folder: initialFolder };
 
   const [settings, runs] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const resolved = await resolveDownloadFolder(
-    target,
+    opened.whose ?? target,
     settings.mediaRoot,
     runs,
   );

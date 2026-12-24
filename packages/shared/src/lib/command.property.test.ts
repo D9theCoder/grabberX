@@ -1,7 +1,7 @@
 import { describe } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { isoDay, jobSpec } from "@grabberx/shared/testing/arbitraries";
-import { browsedStep, buildCommand, checkSteps, formatCommand, pageStep, parallelBlock, probeArgv, stepTargetDirs, withoutHold, workerArgv, workerCount } from "./command";
+import { browsedStep, buildCommand, checkSteps, formatCommand, isTikTokStep, pageStep, parallelBlock, probeArgv, stepTargetDirs, tiktokStep, withoutHold, workerArgv, workerCount } from "./command";
 import { phoneSteps } from "./phone-downloads";
 import { folderNameFor, siteDef } from "./sites";
 import { DEFAULT_ADVANCED } from "./spec";
@@ -172,7 +172,7 @@ describe("the other forms of the same command", () => {
   holds("a phone gives files the same names and folders as the PC, but keeps its record in its own storage", [jobSpec], (spec) => {
     const dirs = { root: "/media", archives: "/data/archives", parts: "/data/parts" };
     const own = phoneSteps(spec, dirs);
-    const pc = buildCommand({ ...spec, advanced: { ...spec.advanced, parallel: undefined } }, SETTINGS);
+    const pc = buildCommand({ ...spec, advanced: { ...spec.advanced, parallel: undefined } }, SETTINGS).map((step) => (isTikTokStep(step) ? tiktokStep(step, folderNameFor(spec)) : step));
     return own.length === pc.length && own.every((argv, at) =>
       after(argv, "-o") === after(pc[at]!.argv, "-o") && after(argv, "--filter") === after(pc[at]!.argv, "--filter") &&
       after(argv, "--post-filter") === after(pc[at]!.argv, "--post-filter") && argv.at(-1) === pc[at]!.argv.at(-1) &&

@@ -17,6 +17,9 @@ import { clearHistory, deleteFromHistory } from "@/server/history";
 import { runQueue } from "@/server/run-queue";
 import { pruneThumbCache } from "@/server/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
+import { unopened } from "@grabberx/shared/lib/open-link";
+import type { OpenedLink } from "@grabberx/shared/lib/open-link";
+import { openLinkOnce } from "@/server/open-link";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { refreshScheduler } from "@/server/scheduler";
 import { setAccountPaused, updatePausedAccounts } from "@/server/settings-commands";
@@ -196,6 +199,12 @@ export async function accountHint(input: unknown): Promise<AccountHint> {
     console.error("grabberX: could not inspect the account.", error);
     return { kind: "empty" };
   }
+}
+
+/** Asks the site what a share link is of, or whose a post is (`unopened`), for the form that holds it. */
+export async function openLinkAction(url: unknown): Promise<OpenedLink> {
+  const asked = typeof url === "string" && url.length <= 2048 ? unopened(url) : null;
+  return asked ? openLinkOnce(asked.url) : { ok: false, reason: "gone" };
 }
 
 export async function runAgain(

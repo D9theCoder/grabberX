@@ -107,6 +107,30 @@ export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media" | "a
   };
 }
 
+const TIKTOK_POST = /^https:\/\/www\.tiktok\.com\/@[^/]*\/(?:video|photo)\/\d+/;
+const TIKTOK_STORIES = /^https:\/\/www\.tiktok\.com\/@[^/]+\/stories$/;
+
+/** Whether grabberX's own reader does a step better than gallery-dl: TikTok's stories, and one TikTok post, which can be a story. */
+export const isTikTokStep = ({ argv, workers }: Step): boolean =>
+  !workers && (TIKTOK_STORIES.test(argv.at(-1)!) || TIKTOK_POST.test(argv.at(-1)!));
+
+/**
+ * A step `isTikTokStep` knows, for `grabberx_tiktok.py` (ADR-47). Only the site can say whether one link is a story, so
+ * that reader marks it, and the folder and the archive go by the mark. `extractors` is left out on the phone, which has
+ * the reader built in.
+ */
+export function tiktokStep(step: Step, folder: string, extractors?: string): Step {
+  const url = step.argv.at(-1)!;
+  const own = step.argv.slice(0, -1);
+  if (TIKTOK_POST.test(url)) {
+    const at = own.findIndex((arg) => arg.startsWith("directory="));
+    const before = JSON.parse(own[at]!.slice("directory=".length)) as string[] | Record<string, string[]>;
+    own[at] = `directory=${JSON.stringify({ "locals().get('gx_story')": [folder, STORIES_FOLDER], ...(Array.isArray(before) ? { "": before } : before) })}`;
+    own.push("-o", `extractor.tiktok.archive-prefix=${storyArchivePrefix("tiktok").replace("story_", "{gx_story:?//}")}`);
+  }
+  return { ...step, argv: [...(extractors ? ["-X", extractors] : []), ...own, `tt:${url}`] };
+}
+
 /** A page step that takes the pictures of a page whose player no browser could start. */
 export function withoutHold({ label, argv }: Step): Step {
   return { label, argv: argv.filter((arg, at) => arg !== HOLD && argv[at + 1] !== HOLD) };
@@ -251,7 +275,7 @@ function argvOf(spec: JobSpec, settings: CommandSettings, url: string, files: st
     ...(advanced.noSkip ? ["--no-skip"] : []),
     ...flag("--proxy", advanced.proxy),
     "--no-colors",
-    ...cookieFlags(spec, settings),
+    ...cookieFlags(spec.advanced.cookies ?? settings.cookies),
     ...(spec.simulate ? ["--simulate"] : []),
     url,
   ];
@@ -303,11 +327,10 @@ export function probeArgv(spec: JobSpec, settings: Pick<Settings, "cookies">): s
   const proxy = flag("--proxy", spec.advanced.proxy);
   const first = spec.site === "tiktok" ? ["-o", "extractor.tiktok.tiktok-range=1"] : [];
   const url = spec.site === "tiktok" ? `${targetUrl(spec)}/posts` : targetUrl(spec);
-  return ["-j", "--range", "1", ...first, "--no-colors", ...cookieFlags(spec, settings), ...proxy, url];
+  return ["-j", "--range", "1", ...first, "--no-colors", ...cookieFlags(spec.advanced.cookies ?? settings.cookies), ...proxy, url];
 }
 
-function cookieFlags(spec: JobSpec, settings: Pick<Settings, "cookies">): string[] {
-  const cookies = spec.advanced.cookies ?? settings.cookies;
+export function cookieFlags(cookies: Settings["cookies"] | undefined): string[] {
   if (!cookies || cookies.browser === "none") return [];
   const profile = cookies.profile?.trim();
   return ["--cookies-from-browser", profile ? `${cookies.browser}:${profile}` : cookies.browser];

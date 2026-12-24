@@ -29,6 +29,8 @@ if (!externalBaseURL) {
   process.env.GATHER_TEST_RECYCLE_DIR ??= mkdtempSync(join(tmpdir(), "grabberx-e2e-bin-"));
   // No spec ever reaches Google. Nothing answers here but the stand-in one Drive spec starts.
   process.env.GATHER_DRIVE_API_BASE ??= `http://127.0.0.1:${port + 1}`;
+  // Nor any site a link is of: a spec that needs an answer has its own stand-in there.
+  process.env.GATHER_LINKS_BASE ??= `http://127.0.0.1:${port + 2}`;
   process.env.GATHER_DRIVE_TOKEN_URL ??= `http://127.0.0.1:${port + 1}/token`;
 } else if (!process.env.GATHER_MEDIA_ROOT) {
   throw new Error("Set GATHER_MEDIA_ROOT to the media folder of the server at E2E_BASE_URL.");

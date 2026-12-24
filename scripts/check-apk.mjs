@@ -13,7 +13,7 @@ const REQUIRED = {
 };
 
 /** The Python the phone's own downloads run (ADR-36, ADR-42), from the folders its build.gradle names. */
-const PYTHON = ["grabberx_engine.pyc", "grabberx_page.pyc"];
+const PYTHON = ["grabberx_engine.pyc", "grabberx_page.pyc", "grabberx_tiktok.pyc"];
 
 function filesIn(apk, wanted) {
   const end = apk.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));

@@ -59,7 +59,7 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
           )}
         >
           <SearchIcon className="size-4.5 flex-none text-ink-2" />
-          {definition.prefix && value ? (
+          {definition.prefix && value && !value.includes("/") ? (
             <span aria-hidden="true" className="-mr-2 text-[17px] text-ink-2">
               {definition.prefix}
             </span>

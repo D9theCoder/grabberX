@@ -36,7 +36,7 @@ describe("a shared link", () => {
 });
 
 describe("a pasted link", () => {
-  it("is one post on a named site's form until the name is edited, and stays as it is on the Other URL form", () => {
+  it("is one post on a named site's form until the name is edited, and on the Other URL form too", () => {
     const pasted = typeAccount(newForm(DEFAULTS), "https://www.instagram.com/p/abc/");
     expect(derive(pasted).spec).toMatchObject({ site: "url", folder: "instagram_posts" });
 
@@ -44,8 +44,7 @@ describe("a pasted link", () => {
 
     const form = typeAccount(newForm(DEFAULTS, "url"), "https://www.instagram.com/p/abc/");
 
-    expect(form.link).toBeNull();
-    expect(derive(form).spec.folder).toBeUndefined();
+    expect(derive(form).spec).toMatchObject({ site: "url", account: "https://www.instagram.com/p/abc/", folder: "instagram_posts" });
   });
 });
 

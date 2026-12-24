@@ -73,6 +73,12 @@ export function needsBrowser(line: string): boolean {
   return /^\[page\]\[(?:info|error)\] (?:A browser may see more|A browser has to|No photos or videos found|ChallengeError|HttpError: '403)/.test(line);
 }
 
+/**
+ * One try at a file that didn't work. gallery-dl has another address for most files and goes on to that, as it does with
+ * every Instagram story that is a video; a file no address worked for gets a line of its own, "Failed to download …".
+ */
+export const isFailedTry = (line: string): boolean => /^\[downloader\.[^\]]+\]\[error\]/.test(line);
+
 export function classifyError(line: string): ErrorKind | null {
   return ERROR_RULES.find(([, pattern]) => pattern.test(line))?.[0] ?? null;
 }

@@ -1,11 +1,10 @@
 /** Photos and videos of the phone's own, copied into the PC's library (ADR-45). The PC's rules are in `server/own-files.ts`. */
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { PhoneAccess, PhoneAction } from "@grabberx/shared/lib/mobile-actions";
-import { ownFolderProblem } from "@grabberx/shared/lib/own-files";
+import { checkTyped, ownFolderProblem } from "@grabberx/shared/lib/own-files";
 import type { TypedAccount } from "@grabberx/shared/lib/own-files";
 import { addedMessage, addFiles, canAdd } from "@grabberx/shared/lib/own-upload";
 import type { AddProgress, AddResult, OwnFile, OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
-import { validateAccount } from "@grabberx/shared/lib/sites";
 import { ApiError } from "./api";
 import type { ActionDone } from "./api";
 import { AWAY, needs } from "./runs";
@@ -66,7 +65,7 @@ export interface NewFolder {
 /** What is wrong with the form so far, by its field, and whether it can be saved. */
 export function checkNewFolder({ name, linked, account }: NewFolder, files: number): { name?: string; account?: string; ready: boolean } {
   const nameProblem = ownFolderProblem(name) ?? undefined;
-  const checked = linked && account.account.trim() ? validateAccount(account.site, account.account) : null;
+  const checked = linked && account.account.trim() ? checkTyped(account) : null;
   return {
     name: nameProblem,
     account: checked && !checked.ok ? checked.message : undefined,

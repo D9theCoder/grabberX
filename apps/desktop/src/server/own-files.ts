@@ -8,10 +8,10 @@ import { WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
-import { accountIdentity, accountName, OWN_PART_BYTES, ownFileName, ownFileTime } from "@grabberx/shared/lib/own-files";
+import { accountBehind, accountIdentity, accountName, OWN_PART_BYTES, ownFileName, ownFileTime } from "@grabberx/shared/lib/own-files";
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
-import { folderNameFor, followLink, validateAccount } from "@grabberx/shared/lib/sites";
+import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { folderKey } from "@/lib/update-spec";
@@ -26,6 +26,7 @@ import { claimFolders, claimForPhone } from "@/server/library-commands";
 import { invalidateMediaPathCache, mediaTargetPath, MediaPathError } from "@/server/media";
 import { dateInside } from "@/server/media-date";
 import { readTree } from "@/server/media-tree";
+import { openInput } from "@/server/open-link";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { runQueue } from "@/server/run-queue";
 import { getSettings, listRuns, retireFolderRuns, updatePausedAccounts } from "@/server/store";
@@ -49,7 +50,9 @@ export type OwnFolderAnswer = ActionResult<{ folder: string }> | { ok: false; er
 
 /** Whose folder it will be, or why it can't be. */
 async function sourceOf(linked: { site: AccountSource["site"]; account: string }): Promise<ActionResult<AccountSource>> {
-  const { site, account: raw } = followLink(linked.site, linked.account) ?? linked;
+  const opened = await openInput(linked);
+  if (!opened.ok) return opened;
+  const { site, account: raw } = accountBehind(opened.spec.site, opened.spec.account) ?? opened.spec;
   const valid = validateAccount(site, raw);
   if (!valid.ok) return { ok: false, error: valid.message };
   const source = { site, account: valid.account };
