@@ -1,7 +1,7 @@
 #!/bin/bash
 # Prepares a Claude Code cloud environment for grabberX. The environment's Setup script box only clones and runs this:
 #   git clone -q --depth 1 https://github.com/D9theCoder/grabberX.git /opt/gx/repo && bash /opt/gx/repo/scripts/cloud-setup.sh; exit 0
-# Untested as a whole. Network access needs the package managers, dl.google.com and cdn.playwright.dev.
+# Tried with GX_ANDROID=0 only. Network access needs the package managers, dl.google.com and cdn.playwright.dev.
 # A part that fails is logged to /var/log/gx-setup.log and never stops the session. Each part gets 270 seconds, since a
 # setup of much more than 5 minutes isn't cached.
 #
