@@ -12,8 +12,8 @@ export const ARTIFACTS = fileURLToPath(new URL("../.artifacts/", import.meta.url
 const OTHERS = ["github", "glass"];
 const apk = process.env.E2E_APK ?? fileURLToPath(new URL("../../dist/grabberX-x86_64.apk", import.meta.url));
 
-/** An account's card in the Library. */
-export const card = (account) => new RegExp(`^${account}, \\d+ files?$`);
+/** An account's card in the Library. The website it is from is said after its name, where that is known (`spokenAlbum`). */
+export const card = (account) => new RegExp(`^${account}(, [^,]+)?, \\d+ files?$`);
 export const TILE = /^(Photo|Video) [\w.-]+\.\w{3,4}(,|$)/;
 /** Newest month first, so the first album has the most in it. */
 export const FIRST_ALBUM = ACCOUNTS[0].name;
