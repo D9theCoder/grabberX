@@ -2,9 +2,10 @@
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
 import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
-import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
+import { folderNameFor, siteDef, siteForUrl } from "@grabberx/shared/lib/sites";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
+import { oldTikTokFolder } from "@grabberx/shared/lib/tiktok";
 import type { PhoneFile, PhoneJob } from "../../modules/phone-downloads";
 
 export interface PhoneFolders {
@@ -22,6 +23,22 @@ interface Known {
   layout?: JobSpec["layout"];
 }
 
+/** The site a file of this phone was noted down with; a TikTok file from before TikTok was a site has its address there. */
+export const siteOfFile = (site: string): SiteId => SITE_IDS.find((id) => id === site) ?? siteForUrl(`https://${site}/`)?.id ?? "url";
+
+/**
+ * The folder a TikTok account got while it was a pasted link, where a download of it, or of one of its posts, goes on when
+ * it is there. Null for any other site, and for a folder the person chose.
+ */
+export function oldFolderOf(spec: Pick<JobSpec, "site" | "account" | "folder">): string | null {
+  if (siteOfSpec(spec) !== "tiktok") return null;
+  const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
+  const named = spec.folder?.trim();
+  if (named && !(post && named === postFolderOf(post))) return null;
+  const account = post ? post.account?.input : spec.site === "tiktok" ? spec.account : undefined;
+  return account ? oldTikTokFolder(account) : null;
+}
+
 /** The account as the PC names it. */
 export const accountOnPc = (accounts: readonly PhoneAccount[], folder: string) =>
   accounts.find((account) => account.folder.toLowerCase() === folder.toLowerCase());
@@ -33,7 +50,7 @@ function knownFolder({ accounts, files, jobs }: PhoneFolders, folder: string): K
   // The oldest download decides, as on the PC. `jobs` come newest first.
   const job = [...jobs].reverse().find((entry) => entry.folder.toLowerCase() === key && !entry.spec.simulate && !isPostLinkRun(entry.spec));
   const file = job ? undefined : files.find((entry) => entry.folder.toLowerCase() === key);
-  const site = job ? siteOfSpec(job.spec) : file && (SITE_IDS.find((id) => id === file.site) ?? "url");
+  const site = job ? siteOfSpec(job.spec) : file && siteOfFile(file.site);
   if (!onPc && !site) return null;
   return { folder: onPc?.folder ?? job?.folder ?? file!.folder, ...(site ? { site } : {}) };
 }
@@ -45,8 +62,11 @@ function knownFolder({ accounts, files, jobs }: PhoneFolders, folder: string): K
 export function inKnownFolder(spec: JobSpec, folders: PhoneFolders): JobSpec {
   const folder = folderNameFor(spec);
   const known = knownFolder(folders, folder);
-  if (!known) return spec;
   const target = siteOfSpec(spec);
+  const old = known?.site === target ? null : oldFolderOf(spec);
+  const before = old ? knownFolder(folders, old) : null;
+  if (before?.site === "tiktok") return { ...spec, folder: before.folder, ...(before.layout ? { layout: before.layout } : {}) };
+  if (!known) return spec;
   // One post's link names its account's folder by itself, so that is no choice of the person's.
   const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
   const typed = post ? folder !== postFolderOf(post) : Boolean(spec.folder?.trim());

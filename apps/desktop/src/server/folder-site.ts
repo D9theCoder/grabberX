@@ -1,10 +1,11 @@
 import "server-only";
 import { stat } from "node:fs/promises";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
-import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { isPostLinkRun, postFolderOf, readSharedLink, storyOfLink } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder, mayBeSingle, SINGLES_FOLDER } from "@grabberx/shared/lib/singles";
 import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
+import { oldTikTokFolder } from "@grabberx/shared/lib/tiktok";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
 import { folderSource } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
@@ -44,7 +45,7 @@ async function readFolderSource(mediaRoot: string, folder: string, runs: readonl
     remembered: marks.source,
     shown: marks.site,
   });
-  const known = marks.gap ? { ...source, gap: marks.gap } : source;
+  const known = { ...source, ...(marks.gap ? { gap: marks.gap } : {}), ...(archive.stories ? { stories: true as const } : {}) };
   if (!marks.own) return known;
   return known.guessed || known.source?.account === undefined ? { ...known, source: undefined, guessed: false, own: true } : { ...known, own: true };
 }
@@ -113,6 +114,8 @@ export type DownloadFolderResolution =
  * - No explicit folder override: keeps `<username>` unless that folder already belongs to a different site,
  *   in which case it routes to `<username>_<site>` (reusing it if it already holds that site).
  * - One post's link goes beside the account's other files, or to that same `<username>_<site>`.
+ * - A TikTok account from when it was a pasted link goes on in the folder it has (`tiktok.com__<username>`), so its files
+ *   are never in two places.
  * - Explicit folder override: refuses if that folder already holds a different site's downloads.
  */
 export async function resolveDownloadFolder(
@@ -121,13 +124,22 @@ export async function resolveDownloadFolder(
   runs: readonly Run[],
 ): Promise<DownloadFolderResolution> {
   if (mayBeSingle(spec) && (await isKnownSingle(spec.account))) return { ok: true, folder: SINGLES_FOLDER };
-  const baseFolder = folderNameFor(spec);
   const targetSite = siteOfSpec(spec);
   // One post's link names its account's folder by itself (`postFolderOf`), so that is no choice of the user's.
   const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
-  const explicit = post ? folderKey(baseFolder) !== folderKey(postFolderOf(post)) : Boolean(spec.folder?.trim());
+  const tiktok = targetSite !== "tiktok" ? undefined : post ? post.account?.input : spec.site === "tiktok" ? spec.account : undefined;
+  const old = tiktok && oldTikTokFolder(tiktok);
+  const named = spec.folder?.trim();
+  // A phone from before TikTok was a site names a post's folder the old way, which is no choice of the user's either.
+  const own = post && (named ? folderKey(named) === folderKey(old ?? "") : post.name === "tiktok" || storyOfLink(spec) !== null);
+  const baseFolder = own ? postFolderOf(post) : folderNameFor(spec);
+  const explicit = post ? folderKey(baseFolder) !== folderKey(postFolderOf(post)) : Boolean(named);
   if (post && (explicit || !post.account)) return { ok: true, folder: baseFolder };
   const existing = await detectFolderSites(mediaRoot, baseFolder, runs);
+  if (old && !explicit && !(existing.exists && existing.primarySite === "tiktok")) {
+    const before = await detectFolderSites(mediaRoot, old, runs);
+    if (before.exists && before.sites.includes("tiktok")) return { ok: true, folder: old };
+  }
 
   const fits = (folder: FolderSiteInfo) => !folder.exists || (!folder.ownOnly && (folder.sites.length === 0 || folder.sites.includes(targetSite)));
   if (fits(existing) || (explicit && existing.ownOnly)) return { ok: true, folder: baseFolder };

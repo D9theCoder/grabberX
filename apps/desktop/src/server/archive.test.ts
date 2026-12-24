@@ -1,7 +1,7 @@
 import { stat, utimes } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { readArchiveTip } from "@/server/archive";
+import { readArchiveEvidence, readArchiveTip } from "@/server/archive";
 import { put, fileSandbox } from "@/test/kit";
 
 const box = fileSandbox();
@@ -25,6 +25,16 @@ async function makeArchive(folder: string, entries: string[]): Promise<string> {
   await write(file, entries, true);
   return file;
 }
+
+describe("stories in an archive", () => {
+  it("name the account's site, but are never its newest post", async () => {
+    await makeArchive("storied", ["instagram100", "instagramstory_999"]);
+    expect((await readArchiveTip(box.media, "storied"))?.instagramId).toBe("100");
+    expect(await readArchiveEvidence(box.media, "storied")).toMatchObject({ sites: ["instagram"], stories: true });
+    await makeArchive("posts-only", ["tiktok7300000000000000001_1_v1"]);
+    expect(await readArchiveEvidence(box.media, "posts-only")).toEqual({ sites: ["tiktok"], other: false });
+  });
+});
 
 describe("readArchiveTip", { timeout: 30_000 }, () => {
   it("reads each site's newest id without changing the archive, and again once gallery-dl has written to it", async () => {

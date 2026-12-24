@@ -1,6 +1,7 @@
 import { formatCount } from "./format";
 import { siteDef } from "./sites";
-import type { Run } from "./spec";
+import { CONTENT_LABELS, storiesNeedSignIn, storiesOf, takesPosts } from "./stories";
+import type { ErrorKind, Run } from "./spec";
 
 /** What the user reads when a run ends. Returns null while it is still going. */
 export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "danger"; text: string } | null {
@@ -12,7 +13,9 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
 
   switch (run.status) {
     case "done":
-      return run.counts.saved === 0 ? info("Up to date · nothing new since last run.") : null;
+      if (run.storyError) return danger(storyErrorText(run, run.storyError, site, host));
+      if (run.counts.saved > 0) return null;
+      return info(takesPosts(run.spec) ? "Up to date · nothing new since last run." : noStoriesText(run, label));
     case "stopped":
       return info("Stopped. Unfinished files were removed.");
     case "interrupted":
@@ -44,6 +47,24 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
     default:
       return null;
   }
+}
+
+const storyNames = (run: Run) => storiesOf(run.spec).map((kind) => CONTENT_LABELS[kind].toLowerCase()).join(" and ");
+
+/** The posts were saved; what kept the stories away is all there is to tell. */
+function storyErrorText(run: Run, kind: ErrorKind, site: string, host: string): string {
+  const what = `The posts are up to date, but not the ${storyNames(run)}: `;
+  if (kind === "auth") return `${what}${site} shows them only to someone who is signed in. Open ${host} in Firefox, sign in, then run again.`;
+  if (kind === "rateLimit") return `${what}${site} is limiting requests. The next update tries again.`;
+  return `${what}${site} didn't give them. The next update tries again, and the log has the details.`;
+}
+
+function noStoriesText(run: Run, site: string): string {
+  const none = `No new ${storyNames(run)}.`;
+  if (run.counts.skipped > 0) return none;
+  return storiesNeedSignIn(run.spec.site) && run.spec.advanced.cookies.browser === "none"
+    ? `${none} ${site} shows them only to someone who is signed in: choose your browser at Cookies from.`
+    : `${none} The account may have none right now.`;
 }
 
 export function isActiveStatus(status: Run["status"]): boolean {

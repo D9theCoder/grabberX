@@ -75,6 +75,15 @@ describe("what is said", () => {
     expect(syncLine(state({ problem: "old" }), at(2))).toMatchObject({ danger: true });
   });
 
+  it("says why a run has no stories, whose posts are up to date all the same", () => {
+    const both = { ...spec, site: "instagram" as const, content: ["stories" as const, "posts" as const] };
+    const lost = outcomeOf(job("1", { spec: both, reason: "[instagram][error] HTTP redirect to login page" }));
+    expect(lost).toMatchObject({ tone: "danger" });
+    expect(lost!.text).toMatch(/^The posts are up to date, but not the stories\. Instagram asked for a login/);
+    expect(outcomeOf(job("1", { spec: both, saved: 0 }))!.text).toMatch(/^Up to date/);
+    expect(outcomeOf(job("1", { spec: { ...both, content: ["stories"] }, saved: 0 }))!.text).toBe("No new stories. The account may have none right now.");
+  });
+
   it("offers to open the site only for a link that a browser may read", () => {
     const link = (reason: string, site: PhoneJob["spec"]["site"] = "url") => wantsBrowser(job("1", { status: "failed", reason, spec: { ...job("1").spec, site } }));
     expect(link("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toBe(true);

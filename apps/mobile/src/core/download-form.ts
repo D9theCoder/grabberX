@@ -8,21 +8,26 @@ import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneJob } from "../../modules/phone-downloads";
 import type { Listing } from "./listing";
 import { counted } from "./look";
+import { oldFolderOf } from "./phone-folder";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
-import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { isOnePostRun, isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
 import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
-import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import type { AccountHint, Advanced, Content, JobSpec, Layout, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { contentFor, defaultContent, storiesOf, withContent } from "@grabberx/shared/lib/stories";
+import { linkedSpec, modernSpec } from "@grabberx/shared/lib/tiktok";
 
 export const CAUGHT_UP_AFTER = 20;
 
-export type RunDefaults = Pick<Settings, "defaultMedia" | "cookies">;
+export type RunDefaults = Pick<Settings, "defaultMedia" | "cookies"> & Partial<Pick<Settings, "storyUpdates">>;
 
 export interface DownloadForm {
   spec: JobSpec;
   accountInput: string;
+  /** As chosen: a site that has none of it leaves it out, and going back to one that does brings it back. */
+  content: Content[];
   /** Set when what was pasted or shared is one post's link. */
   link: SharedLink | null;
   onlyPost: boolean;
@@ -36,6 +41,7 @@ export function newForm(defaults: RunDefaults, site: SiteId = "x"): DownloadForm
   return {
     spec: { ...createDefaultSpec(defaults), site },
     accountInput: "",
+    content: defaultContent(defaults.storyUpdates),
     link: null,
     onlyPost: true,
     datePreset: "all",
@@ -50,12 +56,26 @@ export function adoptDefaults(form: DownloadForm, previous: RunDefaults, next: R
   const sameCookies = advanced.cookies.browser === previous.cookies.browser && advanced.cookies.profile === previous.cookies.profile;
   return {
     ...form,
+    content: form.content.join() === defaultContent(previous.storyUpdates).join() ? defaultContent(next.storyUpdates) : form.content,
     spec: {
       ...form.spec,
       media: media === previous.defaultMedia ? next.defaultMedia : media,
       advanced: { ...advanced, cookies: sameCookies ? { ...next.cookies } : advanced.cookies },
     },
   };
+}
+
+/** The folder of an account from when TikTok was a pasted link (ADR-46). */
+const OLD_TIKTOK = /^tiktok\.com__(.+)$/i;
+const isOldTikTok = (folder: string) => OLD_TIKTOK.test(folder);
+
+/** The form for an account of the library. One whose folder isn't named after it keeps its account and its place. */
+export function formOfAccount(defaults: RunDefaults, folder: string, site: SiteId | undefined, specs: readonly JobSpec[]): DownloadForm {
+  const spec = specs.map(modernSpec).find((entry) => !isOnePostRun(entry));
+  const old = OLD_TIKTOK.exec(folder)?.[1];
+  const known = spec && (site === undefined || siteOfSpec(spec) === site) ? spec : old && (site === "tiktok" || site === "url") ? { site: "tiktok" as const, account: old } : { site: site ?? "x", account: folder };
+  const named = folderNameFor({ site: known.site, account: known.account }).toLowerCase() === folder.toLowerCase();
+  return { ...newForm(defaults, known.site), accountInput: known.account, folder: named ? "" : folder };
 }
 
 export function chooseSite(form: DownloadForm, site: SiteId): DownloadForm {
@@ -68,6 +88,7 @@ export function takeLink(form: DownloadForm, link: SharedLink): DownloadForm {
     ...form,
     link: link.post ? link : null,
     onlyPost: true,
+    content: link.account?.content ?? form.content,
     accountInput: link.account?.input ?? link.post?.url ?? link.url,
     spec: { ...form.spec, site: link.account?.site ?? "url" },
   };
@@ -80,7 +101,7 @@ export function typeAccount(form: DownloadForm, raw: string): DownloadForm {
   const link = pasted && site !== "url" ? readSharedLink(raw) : null;
   if (link?.post) return takeLink(form, link);
   const followed = pasted ? followLink(site, raw) : null;
-  if (followed) return { ...form, link: null, accountInput: followed.account, spec: { ...form.spec, site: followed.site } };
+  if (followed) return { ...form, link: null, accountInput: followed.account, content: followed.content ?? form.content, spec: { ...form.spec, site: followed.site } };
   const parsed = site !== "url" && /[/.]/.test(raw) ? validateAccount(site, raw) : null;
   return { ...form, link: null, accountInput: parsed?.ok ? parsed.account : raw };
 }
@@ -128,7 +149,12 @@ export function phoneHint(
   let folder = baseFolder;
   let collidedWith: { folder: string; site: SiteId } | undefined;
   const first = findSite(baseFolder);
-  if (!isPostLinkRun(specLike) && first.site && first.site !== targetSite) {
+  const old = first.site === targetSite ? null : oldFolderOf(specLike);
+  const before = old ? findSite(old) : {};
+  const beforeFolder = before.known?.folder ?? before.account?.folder;
+  if (beforeFolder !== undefined && (before.site === "tiktok" || before.site === "url")) {
+    folder = beforeFolder;
+  } else if (!isPostLinkRun(specLike) && first.site && first.site !== targetSite) {
     const existingFolder = first.known?.folder ?? first.account?.folder ?? baseFolder;
     if (target.folder?.trim()) {
       return {
@@ -169,8 +195,6 @@ export function phoneHint(
 /** The account behind a post, as a person would write it. */
 export function accountName(link: SharedLink): string {
   const { site, input } = link.account!;
-  // A TikTok account is its page's address, which ends in @name.
-  if (site === "url") return input.slice(input.lastIndexOf("/") + 1);
   const { prefix } = siteDef(site);
   return prefix === "@" || prefix === "u/" ? `${prefix}${input}` : input;
 }
@@ -213,6 +237,8 @@ export interface DerivedForm {
   folderError?: string;
   dateError?: string;
   singlePost: boolean;
+  /** What of the account it takes, where its site has it. */
+  content: Content[];
   caughtUp: boolean;
   caughtUpChanged: boolean;
   /** Why this run can't download in parallel; null when it can. */
@@ -239,8 +265,8 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
   const parallel = blocked === null && !singlePost ? form.spec.advanced.parallel : undefined;
   const target = post && !postId ? { site: "url" as const, account: post.post!.url } : { site: form.spec.site, account };
   const resolvedHintFolder =
-    !folder && (hint?.kind === "new" || hint?.kind === "exists") && hint.collidedWith ? hint.folder : undefined;
-  const spec: JobSpec = {
+    !folder && (hint?.kind === "new" || hint?.kind === "exists") && (hint.collidedWith || isOldTikTok(hint.folder)) ? hint.folder : undefined;
+  const whole: JobSpec = {
     ...form.spec,
     ...target,
     layout,
@@ -249,6 +275,8 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
     folder: badFolder ? undefined : folder || resolvedHintFolder || (post && !postId ? postFolderOf(post) : undefined),
     advanced: { ...form.spec.advanced, parallel, abortAfterSkipped: caughtUp && !singlePost ? CAUGHT_UP_AFTER : undefined },
   };
+  const content = contentFor(form.spec.site, form.content);
+  const spec = singlePost ? whole : withContent(whole, content);
   const named = account || (form.spec.site === "url" ? "https://example.com/" : siteDef(form.spec.site).placeholder);
   return {
     account,
@@ -256,6 +284,7 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
     folderError: badFolder,
     dateError: dateError(form),
     singlePost,
+    content,
     caughtUp,
     caughtUpChanged: caughtUp !== defaultCaughtUp,
     parallelBlock: blocked,
@@ -272,14 +301,24 @@ export const DOWNLOADS_OFF = "Downloads are off for this phone";
 /** Said once, where the form would be; the screen never repeats it. */
 export const DOWNLOADS_OFF_HOW = `On the PC, open Settings → Phones, choose this phone and turn on "${PHONE_PERMISSION_LABEL.canDownload}".`;
 
+export const PC_TOO_OLD_FOR_STORIES = "Update grabberX on the PC to download stories";
+
+/** A run as a PC from before TikTok was a site takes it: by the profile's address, into the folder that PC gives it. */
+export function specForOldPc<T extends Pick<JobSpec, "site" | "account" | "folder">>(spec: T): T {
+  if (isPostLinkRun(spec)) return { ...spec, folder: oldFolderOf(spec) ?? spec.folder };
+  const linked = linkedSpec(spec);
+  return linked === spec || spec.folder ? linked : { ...linked, folder: undefined };
+}
+
 /** Why Download is off; null when it can be pressed. */
-export function blockedReason(form: DownloadForm, derived: DerivedForm, hint: AccountHint | null, canDownload: boolean): string | null {
+export function blockedReason(form: DownloadForm, derived: DerivedForm, hint: AccountHint | null, canDownload: boolean, tooOldForStories = false): string | null {
   if (!canDownload) return DOWNLOADS_OFF;
   if (!form.accountInput.trim()) return "Enter an account first";
   if (derived.accountError) return "Fix the account first";
   if (hint?.kind === "reserved") return "Choose a different folder name in Options → Folder name";
   if (hint?.kind === "invalid") return hint.message;
   if (derived.folderError) return "Fix the folder name first";
+  if (tooOldForStories && storiesOf(derived.spec).length > 0) return PC_TOO_OLD_FOR_STORIES;
   return derived.dateError ?? null;
 }
 
@@ -292,7 +331,7 @@ export function hintLine(hint: AccountHint | null, accountError: string | undefi
   if (accountError) return { text: accountError, tone: "danger" };
   switch (hint?.kind) {
     case "exists": {
-      const place = hint.collidedWith ? ` in ${truncateMiddle(hint.folder, 32)}/` : "";
+      const place = hint.collidedWith || isOldTikTok(hint.folder) ? ` in ${truncateMiddle(hint.folder, 32)}/` : "";
       return {
         text: `✓ On disk${place} · ${counted(hint.files, "file")} · ${formatBytes(hint.bytes)}${hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : ""}`,
         tone: "quiet",

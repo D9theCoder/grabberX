@@ -159,6 +159,10 @@ holds("a phone says whether the PC is away, too old or has the switch off, and t
   else if (pc === "old") expect(why).toBe(TOO_OLD);
   else expect(why).toBe(pc === "on" ? null : 'Needs "Can add folders and files".');
   expect(whyNotAdd(false, NO_PHONE_ACCESS)).not.toBeNull();
+  // Only a PC that names both knows TikTok as a site, and stories.
+  expect(access.tooOldForStories).toBe(true);
+  const newer = await fetchAccess(session, async () => json(200, { ok: true, access: {}, knows: ["tiktok", "stories", "later"] }));
+  expect(newer.tooOldForStories).toBeUndefined();
 
   const { fetchImpl } = pcWith({ folders: ["here"] });
   const save = (folder: string, account: string, using = fetchImpl) => saveNewFolder(phoneWith(using).pc, { name: folder, linked: true, account: { site: "x", account } }, picked([1]));

@@ -1,10 +1,9 @@
 /** What the phone downloaded by itself, laid over the PC's list, so the library is one whichever of them has a file. */
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { SITE_IDS } from "@grabberx/shared/lib/spec";
-import type { SiteId } from "@grabberx/shared/lib/spec";
 import type { PhoneFile } from "../../modules/phone-downloads";
 import type { Listing } from "./listing";
+import { siteOfFile } from "./phone-folder";
 
 /** The originals on this phone, by file id. Read for every tile on screen, so it is a plain map and not state. */
 let held: ReadonlyMap<string, PhoneFile> = new Map();
@@ -46,7 +45,6 @@ function entryOf(file: PhoneFile): OfflineIndexFile | null {
 }
 
 const EMPTY: Listing = { version: "phone", fetchedAt: 0, accounts: [], files: [] };
-const siteOf = (site: string): SiteId => SITE_IDS.find((id) => id === site) ?? "url";
 
 /** The PC's list with the phone's own files in it. The same list when they add nothing. */
 export function mergePhoneFiles(listing: Listing | null, files: readonly PhoneFile[]): Listing | null {
@@ -80,7 +78,7 @@ export function mergePhoneFiles(listing: Listing | null, files: readonly PhoneFi
   for (const { entry, site } of extra) {
     const account = accounts.get(entry.account) ?? {
       folder: entry.account,
-      site: siteOf(site),
+      site: siteOfFile(site),
       layout: "byType" as const,
       imageCount: 0,
       videoCount: 0,

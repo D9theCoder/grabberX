@@ -11,6 +11,8 @@ const GONE: RegExp[] = [
   /(?<!your )\baccount (?:has been |was |is )?(?:suspended|deactivated|deleted|terminated|banned)\b/i,
   /\b(?:taken down|takedown)\b/i,
   /HttpError: '(?:410|451) /,
+  // TikTok's profile page, which gallery-dl reads itself: "https://www.tiktok.com/@alice: User account could not be found".
+  /^\[tiktok\]\[error\] \S+: User account could not be found/,
 ];
 
 /** A plain 404 counts only for a site grabberX doesn't know: on X and the others it is often an outdated API address. */

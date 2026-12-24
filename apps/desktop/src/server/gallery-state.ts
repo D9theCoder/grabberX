@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, removeAlbumPosts, sameAlbumName } from "@grabberx/shared/lib/albums";
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import type { AccountMarks, AccountSource, HistoryGap, ResumePoint } from "@grabberx/shared/lib/gallery";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { modernSource } from "@grabberx/shared/lib/tiktok";
 import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { ImportedMarks } from "@/lib/marks-import";
@@ -22,7 +24,6 @@ import { notifySyncChange } from "@/server/sync-bus";
 
 const RESUME_MIN_SECONDS = 5;
 const RESUME_END_FRACTION = 0.95;
-const SITES: readonly SiteId[] = ["x", "instagram", "bluesky", "pixiv", "reddit", "url"];
 
 interface Account {
   seenAt?: number;
@@ -87,9 +88,9 @@ function parseAlbums(value: unknown): Album[] {
 
 function parseSource(value: unknown): AccountSource | undefined {
   if (!isRecord(value)) return undefined;
-  const site = SITES.find((known) => known === value.site);
+  const site = SITE_IDS.find((known) => known === value.site);
   if (!site) return undefined;
-  return typeof value.account === "string" && value.account !== "" ? { site, account: value.account } : { site };
+  return typeof value.account === "string" && value.account !== "" ? modernSource({ site, account: value.account }) : { site };
 }
 
 function parseGap(value: unknown): HistoryGap | undefined {
@@ -103,7 +104,7 @@ function parseAccount(value: Record<string, unknown>): Account {
   if (isTime(value.openedAt)) account.openedAt = value.openedAt;
   const views = parseViewScore(value.views);
   if (views) account.views = views;
-  const site = SITES.find((known) => known === value.site);
+  const site = SITE_IDS.find((known) => known === value.site);
   if (site) account.site = site;
   const source = parseSource(value.source);
   if (source) account.source = source;

@@ -7,6 +7,7 @@ import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { formatEta, formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
+import { contentText } from "@grabberx/shared/lib/stories";
 import { counted } from "./look";
 import { isPhoneRun } from "./phone-runs";
 
@@ -29,6 +30,7 @@ const MEDIA_WORDS = { images: "Images", videos: "Videos", all: "Images and video
 /** What a run downloads and when, in one quiet line. */
 export function runLine(run: MobileRunSummary, now: number): string {
   const parts: string[] = [run.postId ? `Post ${run.postId}` : MEDIA_WORDS[run.media]];
+  if (run.content) parts.push(contentText(run));
   if (isPhoneRun(run.id)) parts.push("On this phone");
   if (run.simulate) parts.push("Preview");
   if (run.scheduled) parts.push("Scheduled");

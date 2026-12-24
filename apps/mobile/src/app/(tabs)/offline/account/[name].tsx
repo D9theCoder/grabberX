@@ -7,9 +7,10 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { filtersWith } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
-import { accountView, fileOfTile, FILTERS } from "../../../../core/library";
+import { accountView, fileOfTile, hasStories } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { counted } from "../../../../core/look";
 import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
@@ -58,11 +59,14 @@ export default function OfflineAccountScreen() {
   const top = useTopSpace();
   const tabScrolled = useTabScroll();
   const actions = useFileActions();
-  const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [filterChosen, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const viewer = useOpenViewer();
 
   const grouped = prefs.groupPosts;
+  const stories = hasStories(saved?.listing ?? null, name);
+  // The last story can go while only stories are shown.
+  const filter = filterChosen === "stories" && !stories ? "all" : filterChosen;
   const account = useMemo(() => saved?.listing.accounts.find((entry) => entry.folder === name) ?? null, [saved, name]);
   const singles = account?.websites;
   const view = useMemo(
@@ -162,7 +166,7 @@ export default function OfflineAccountScreen() {
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
       {totalFiles > 0 ? (
-        <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+        <GridTools<GalleryFilter> filters={filtersWith(stories)} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       ) : null}
     </View>
   );

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatBytes } from "@grabberx/shared/lib/format";
-import { PHONE_SIGN_IN } from "@grabberx/shared/lib/phone-downloads";
+import { PHONE_SIGN_IN, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { freeSyncedPhoneFiles, phoneDownloadsAvailable, setPhoneFilesOpen, signInOnPhone, signOutOnPhone, updatePhoneEngine } from "../../modules/phone-downloads";
 import { counted } from "../core/look";
@@ -49,7 +49,7 @@ export function PhoneDownloadsSettings() {
         {(Object.entries(PHONE_SIGN_IN) as [keyof typeof PHONE_SIGN_IN, string][]).map(([site, label]) => {
           const on = state.signedIn.includes(site);
           return (
-            <Row key={site} label={label} {...hinted(site, on ? "Signed in" : "Not signed in")}>
+            <Row key={site} label={label} {...hinted(site, on ? "Signed in" : signInIsOptional(site) ? "Not signed in. Only posts and stories that aren't open to everyone need it." : "Not signed in")}>
               <TextButton
                 label={on ? "Sign out" : "Sign in"}
                 accessibilityLabel={`${on ? "Sign out of" : "Sign in to"} ${label}`}

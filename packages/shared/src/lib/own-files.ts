@@ -2,6 +2,7 @@ import { mediaKindOf } from "./media-types";
 import { FOLDER_PATTERN, followLink, siteDef, validateAccount } from "./sites";
 import { linkUrl } from "./links";
 import type { AccountSource } from "./gallery";
+import type { FollowedLink } from "./sites";
 import type { SiteId } from "./spec";
 
 /** Files of the user's own, put into the library by hand on the PC or from a phone (ADR-45). */
@@ -53,10 +54,7 @@ export function ownFolderProblem(name: string): string | null {
   return folder !== "" && (!FOLDER_PATTERN.test(folder) || folder.endsWith(".")) ? "Use 1–64 letters, numbers, dots, dashes or _." : null;
 }
 
-export interface TypedAccount {
-  site: SiteId;
-  account: string;
-}
+export type TypedAccount = FollowedLink;
 
 /** What an account field holds after `raw` was typed or pasted over `before`. A pasted link brings its own site. */
 export function typedAccount(site: SiteId, before: string, raw: string): TypedAccount {
@@ -70,5 +68,5 @@ export function typedAccount(site: SiteId, before: string, raw: string): TypedAc
 /** An account as the messages call it: "@alice on X", or its address. */
 export function accountName({ site, account = "" }: AccountSource): string {
   if (site === "url") return account;
-  return site === "x" || site === "instagram" ? `@${account} on ${siteDef(site).label}` : `${account} on ${siteDef(site).label}`;
+  return siteDef(site).prefix === "@" ? `@${account} on ${siteDef(site).label}` : `${account} on ${siteDef(site).label}`;
 }

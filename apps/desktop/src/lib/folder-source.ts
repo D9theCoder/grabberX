@@ -1,6 +1,7 @@
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { siteDef, validateAccount } from "@grabberx/shared/lib/sites";
+import { oldTikTokFolder } from "@grabberx/shared/lib/tiktok";
 import type { AccountSource, HistoryGap } from "@grabberx/shared/lib/gallery";
 import type { Run, SiteId } from "@grabberx/shared/lib/spec";
 
@@ -11,6 +12,8 @@ export const CAUGHT_UP_AFTER = 20;
 export interface ArchiveEvidence {
   sites: readonly SiteId[];
   other: boolean;
+  /** Absent when it holds no stories. */
+  stories?: true;
 }
 
 export interface FolderEvidence {
@@ -35,6 +38,8 @@ export interface FolderSource {
   guessed: boolean;
   /** Posts that runs no longer in the history left out. */
   gap?: HistoryGap;
+  /** Its archive holds stories, so they were downloaded once, also when no run says so any more. */
+  stories?: true;
   /** The user made the folder for files of their own (ADR-45), so its name is never read as an account's. */
   own?: boolean;
 }
@@ -56,8 +61,13 @@ function isGuessedX({ spec, counts }: Run, folder: string): boolean {
   );
 }
 
+const isOldTikTok = (folder: string, account: string) => folder.toLowerCase().endsWith(oldTikTokFolder(account).toLowerCase());
+
 /** The account a folder is named after, or undefined when its name isn't one: grabberX adds to some and makes up others. */
 function accountFromName(site: SiteId, folder: string): string | undefined {
+  // "tiktok.com__alice", from when a TikTok account was a pasted link: grabberX's own name for it, so it says whose it is.
+  const old = site === "tiktok" ? /^(?:m\.)?tiktok\.com__([A-Za-z0-9._]{1,24})$/i.exec(folder)?.[1] : undefined;
+  if (old) return old;
   if (site === "url" || /^(x|instagram|tiktok|pixiv|reddit|bluesky)_posts$/.test(folder)) return undefined;
   // "alice_instagram" is Instagram's alice beside another alice, and "instagram.com_alice" a page's address.
   if (new RegExp(`_${site}(_\\d+)?$`, "i").test(folder)) return undefined;
@@ -99,7 +109,8 @@ export function folderSource({ folder, runs, archive, active = [], remembered, s
   if (spec) return { sites: ordered, source: { site: spec.site, account: spec.account }, guessed: false };
   if (remembered?.account !== undefined && settled === own) return { sites: ordered, source: remembered, guessed: false };
   // Its page was an "Other URL", whose address is not in the folder's name.
-  const account = shown === "url" && own !== "url" ? undefined : accountFromName(own, folder);
+  const named = accountFromName(own, folder);
+  const account = shown === "url" && own !== "url" && !(own === "tiktok" && named && isOldTikTok(folder, named)) ? undefined : named;
   const site = shown === "url" ? shown : own;
   return account === undefined
     ? { sites: ordered, source: { site }, guessed: false }

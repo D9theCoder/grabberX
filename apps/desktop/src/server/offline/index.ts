@@ -229,7 +229,7 @@ interface BuildOfflineIndexOptions {
 
 type OfflineIndexResult =
   | { notModified: true; etag: string; version: string }
-  | { notModified: false; etag: string; payload: OfflineIndexResponse };
+  | { notModified: false; etag: string; version: string; payload: OfflineIndexResponse };
 
 export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}): Promise<OfflineIndexResult> {
   const snapshot = await getOfflineIndexSnapshot();
@@ -258,5 +258,5 @@ export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}):
     });
     payload.removed = [...previous.byId.keys()].filter((id) => !snapshot.byId.has(id));
   }
-  return { notModified: false, etag, payload };
+  return { notModified: false, etag, version, payload };
 }

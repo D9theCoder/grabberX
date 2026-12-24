@@ -101,6 +101,7 @@ export function settingsOf(overrides: Partial<Settings> = {}): Settings {
     closeToTray: true,
     groupPosts: true,
     skipQuietAccounts: true,
+    storyUpdates: "account",
     removeEmptyAccounts: false,
     xList: "",
     thumbCacheMB: 1024,

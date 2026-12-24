@@ -114,13 +114,24 @@ object Sync {
     val behind = mutableSetOf<String>()
     var busy: String? = null
     var any = false
+    // A PC from before stories and TikTok refuses a run of them. It waits for the PC's update, and the others don't.
+    fun taken(job: Job, status: String): Boolean {
+      val answer = link.post("/m/api/phone/run", describe(store, job, status))
+      if (answer.status == 400 && isNew(job)) return false
+      check(answer)
+      return true
+    }
     for (job in store.unsyncedJobs()) {
       if (stopped()) return any
       val account = job.folder.lowercase()
       if (account in behind) continue
       val files = store.unsentOf(job.id)
       // First, so the PC knows there is a gap while files are still on their way (phone-sync.ts).
-      if (files.isNotEmpty()) check(link.post("/m/api/phone/run", describe(store, job, "arriving")))
+      if (files.isNotEmpty() && !taken(job, "arriving")) {
+        busy = "old"
+        behind.add(account)
+        continue
+      }
       for (file in files) {
         if (stopped()) return any
         val wait = sendFile(store, link, file)
@@ -131,13 +142,19 @@ object Sync {
         }
       }
       if (account in behind) continue
-      check(link.post("/m/api/phone/run", describe(store, job, job.status)))
+      if (!taken(job, job.status)) {
+        busy = "old"
+        behind.add(account)
+        continue
+      }
       store.setJob(job.id, "synced" to true)
       any = true
     }
     if (busy != null) throw Halt(busy)
     return any
   }
+
+  private fun isNew(job: Job): Boolean = JSONObject(job.spec).let { it.optString("site") == "tiktok" || it.has("content") }
 
   private fun describe(store: Store, job: Job, status: String): JSONObject {
     val counts = JSONObject().put("saved", job.saved).put("skipped", job.skipped).put("failed", job.failed)
@@ -151,6 +168,7 @@ object Sync {
       .put("startedAt", Instant.ofEpochMilli(start).toString())
       .put("endedAt", Instant.ofEpochMilli(end).toString())
       .put("diskFull", job.reason == "diskFull")
+      .apply { if (job.status == "done" && job.reason != null) put("storyFailed", true) }
       .put("log", tail(store.logOf(job.id)))
   }
 

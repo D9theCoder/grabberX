@@ -71,7 +71,7 @@ describe("what a file's name says of its post", () => {
   holds("the date is the one in the id, and the id begins the name", [datedSite, moment, low, fc.integer({ min: 1, max: 40 })], (site, ms, bits, part) => {
     const id = ID_OF[site](ms, bits).toString();
     const name = { x: `${id}_${part}.jpg`, instagram: `${id}_${id}.jpg`, tiktok: `${id}_${part} a title.jpg` }[site];
-    const info = postInfoOf(name, site === "tiktok" ? "url" : site)!;
+    const info = postInfoOf(name, site)!;
     return info.id === id && Math.abs(info.date!.getTime() - ms) < 1000 && name.startsWith(info.id);
   }, { runs: 300 });
 
@@ -84,8 +84,8 @@ describe("what a file's name says of its post", () => {
   });
 
   holds("a post's point comes from the archive of its own site, reposts only when they are downloaded", [profile, fc.boolean()], ({ site, account }, retweets) => {
-    const tip = { tweetId: "1", timelineId: "2", instagramId: "3", pixivId: "4" };
-    const expected = { x: retweets ? "2" : "1", instagram: "3", pixiv: "4", bluesky: undefined, reddit: undefined }[site];
+    const tip = { tweetId: "1", timelineId: "2", instagramId: "3", pixivId: "4", tiktokId: "5" };
+    const expected = { x: retweets ? "2" : "1", instagram: "3", pixiv: "4", tiktok: "5", bluesky: undefined, reddit: undefined }[site];
     return tipForSpec({ site, account, advanced: { ...DEFAULT_ADVANCED, retweets } }, tip) === expected;
   });
 });

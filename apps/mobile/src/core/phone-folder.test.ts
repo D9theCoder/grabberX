@@ -48,4 +48,21 @@ describe("inKnownFolder", () => {
       expect(inKnownFolder(link("pick"), { ...none, accounts: other }).folder).toBe("pick");
     }
   });
+
+  it("keeps a TikTok account from when it was a link in the folder it has, and gives a new one its plain username", () => {
+    const old = "tiktok.com__olga";
+    const video = spec("url", "https://www.tiktok.com/@olga/video/7300000000000000001", { folder: "olga" });
+    // As the PC says it, as a file on this phone was noted down, and as a run of this phone.
+    for (const folders of [
+      { ...none, accounts: [onPc(old, spec("tiktok", "olga", { folder: old }))] },
+      { ...none, files: [{ folder: old, site: "www.tiktok.com" }] },
+      { ...none, jobs: [{ folder: old, spec: spec("tiktok", "olga", { folder: old }) }] },
+    ]) {
+      expect(inKnownFolder(spec("tiktok", "olga"), folders).folder).toBe(old);
+      expect(inKnownFolder(video, folders).folder).toBe(old);
+      expect(inKnownFolder(spec("tiktok", "olga", { folder: "mine" }), folders).folder).toBe("mine");
+    }
+    expect(inKnownFolder(spec("tiktok", "olga"), none).folder).toBeUndefined();
+    expect(inKnownFolder(spec("tiktok", "olga"), { ...none, accounts: [onPc("olga", spec("instagram", "olga"))] }).folder).toBe("olga_tiktok");
+  });
 });

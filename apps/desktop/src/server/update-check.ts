@@ -12,6 +12,7 @@ import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site"
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
 import { siteDef } from "@grabberx/shared/lib/sites";
+import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, holdsNoAccount, runsForFolder } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
@@ -439,12 +440,15 @@ export class UpdateChecker {
           if (page === "check") report.errorKind = "browserCheck";
         }
         newFiles += report.newFiles;
+        // As in a download: stories that can't be read keep nothing from the posts.
+        const soft = isStory(steps[index]!.label) && takesPosts(spec) && report.failed && report.errorKind !== "rateLimit";
         await budget.spend(site, FIRST_PAGE + Math.floor(report.newFiles / POSTS_PER_PAGE));
         if (report.rateLimited) {
           await budget.limited(site, report.waitSeconds);
           limits.set(site, (limits.get(site) ?? 0) + 1);
         }
         const incomplete = report.rateLimited || report.timedOut || report.failed;
+        if (soft && newFiles < NEW_FILES_CAP) continue;
         if (newFiles >= NEW_FILES_CAP || (incomplete && newFiles > 0)) return { state: "stale", newFiles, more: true };
         if (report.rateLimited) return (limits.get(site) ?? 0) < LIMITS_PER_SITE ? LIMITED : unknown("rateLimit", REASONS.rateLimit!);
         if (report.timedOut) return unknown("timeout", "The site took too long to answer.");

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
-import type { LibraryEntry, RunEvent, Settings } from "@grabberx/shared/lib/spec";
+import type { LibraryEntry, RunEvent, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { checkSteps } from "@grabberx/shared/lib/command";
 import type { ProcessResult, StartProcessOptions } from "@/server/runner";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
@@ -31,6 +31,7 @@ function checker(
   folders: string[],
   script: (options: StartProcessOptions) => { events?: RunEvent[]; exitCode?: number } = () => ({}),
   active: string[] = [],
+  site: SiteId = "x",
 ) {
   const calls: StartProcessOptions[] = [];
   const time = { now: NOW, slept: [] as number[] };
@@ -50,7 +51,7 @@ function checker(
       return { pid: 1, done, stop: async () => {} };
     },
     listAccounts: async () => {
-      await rememberSources(folders.map((folder) => ({ folder, source: { site: "x", account: folder } })));
+      await rememberSources(folders.map((folder) => ({ folder, source: { site, account: folder } })));
       return folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry);
     },
     listRuns: async () => [],
@@ -112,6 +113,19 @@ describe("checkSteps", () => {
 });
 
 describe("UpdateChecker", () => {
+  it("still says what new posts there are when the stories can't be read", async () => {
+    settings = { ...settings, storyUpdates: "always" };
+    await putArchive(box.media, "acct", ["instagram100"]);
+    const { instance, calls } = checker(
+      ["acct"],
+      ({ argv }) => (argv.at(-1)!.includes("/stories/") ? { exitCode: 4, events: [{ t: "log", level: "error", line: "[instagram][error] HTTP redirect to login page" }] } : { events: [saved] }),
+      [],
+      "instagram",
+    );
+    expect(await resultsAfter(instance)).toMatchObject([{ folder: "acct", state: "stale", newFiles: 1 }]);
+    expect(calls.length).toBeGreaterThan(1);
+  });
+
   it("asks about an opened account by itself when its check is old, and keeps what it found for the page", async () => {
     await withPosts("acct");
     const { instance, calls, time } = checker(["acct"], () => ({ events: [saved, saved] }));

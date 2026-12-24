@@ -214,13 +214,13 @@ export function formatEta(seconds: number): string {
 
 /**
  * Sites whose profile count of media posts matches what a run finds. Instagram's doesn't (129 reported,
- * 91 in the feed), so its bar would end at 70%.
+ * 91 in the feed), so its bar would end at 70%. Stories are no part of any count.
  */
-const TOTAL_SITES: ReadonlySet<JobSpec["site"]> = new Set(["x"]);
+const TOTAL_SITES: ReadonlySet<JobSpec["site"]> = new Set(["x", "tiktok"]);
 
 export function totalEligible(spec: JobSpec): boolean {
   const { site, postId, media, dateFrom, dateTo, advanced } = spec;
-  if (!TOTAL_SITES.has(site) || postId || media !== "all" || dateFrom || dateTo || !advanced.replies) return false;
+  if (!TOTAL_SITES.has(site) || spec.content !== undefined || postId || media !== "all" || dateFrom || dateTo || !advanced.replies) return false;
   const { range, abortAfterSkipped, sincePostId, sinceTime, filesizeMin, filesizeMax } = advanced;
   return !(range || abortAfterSkipped || sincePostId || sinceTime || filesizeMin || filesizeMax);
 }
@@ -228,7 +228,10 @@ export function totalEligible(spec: JobSpec): boolean {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** gallery-dl `-j` prints `[[type, {metadata}], ...]`; X's `user.media_count` counts posts with media, not files. */
+/**
+ * gallery-dl `-j` prints `[[type, {metadata}], ...]`; X's `user.media_count` counts posts with media, not files. TikTok's
+ * count of the author's videos counts photo posts too.
+ */
 export function parseProbeTotal(output: string): number | undefined {
   let parsed: unknown;
   try {
@@ -239,16 +242,16 @@ export function parseProbeTotal(output: string): number | undefined {
   if (!Array.isArray(parsed)) return undefined;
   for (const entry of parsed) {
     const meta = Array.isArray(entry) ? entry.find(isRecord) : undefined;
-    for (const owner of [meta?.user, meta?.author]) {
-      const count = isRecord(owner) ? owner.media_count : undefined;
+    for (const [owner, field] of [[meta?.user, "media_count"], [meta?.author, "media_count"], [meta?.authorStats, "videoCount"]] as const) {
+      const count = isRecord(owner) ? owner[field] : undefined;
       if (typeof count === "number" && Number.isFinite(count) && count > 0) return Math.floor(count);
     }
   }
   return undefined;
 }
 
-/** The post of a file, from gallery-dl's default names: `{tweet_id}_{n}`, `{post_id}_{media_id}` or `{post_id}`. */
+/** The post of a file, from gallery-dl's default names: `{tweet_id}_{n}`, `{post_id}_{media_id}`, `{post_id}`, or TikTok's `{post_id}_{n} {title}`. */
 export function postIdOf(path: string): string | undefined {
   const name = path.split(/[\\/]/).pop() ?? "";
-  return /^(\d+)(?:_\d+)?\.[A-Za-z0-9]+$/.exec(name)?.[1];
+  return (/^(\d+)(?:_\d+)?\.[A-Za-z0-9]+$/.exec(name) ?? /^(\d{19})(?:_\d{1,3})? /.exec(name))?.[1];
 }

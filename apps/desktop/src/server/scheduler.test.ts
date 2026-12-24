@@ -18,6 +18,8 @@ interface Account {
   loved?: boolean;
   /** Time between its posts. */
   gap: number;
+  /** Its stories were downloaded, from Instagram. */
+  stories?: boolean;
 }
 
 /** Runs one pass and returns the accounts it updated, in order. */
@@ -33,7 +35,7 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
     saveState: async () => {},
     listAccounts: async () => Object.keys(accounts).map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
     listRuns: async () => [],
-    sourcesOf: async (_root, folders) => new Map(folders.map((folder) => [folderKey(folder), { sites: ["x"], source: { site: "x", account: folder }, guessed: false }])),
+    sourcesOf: async (_root, folders) => new Map(folders.map((folder) => [folderKey(folder), accounts[folder]!.stories ? { sites: ["instagram"], source: { site: "instagram", account: folder }, guessed: false, stories: true } : { sites: ["x"], source: { site: "x", account: folder }, guessed: false }])),
     readArchiveTip: async () => ({ tweetId: idAt(NOW - 2 * DAY).toString() }),
     readPostTimes: async (_root, folder) => Array.from({ length: 10 }, (_, i) => NOW - HOUR - i * accounts[folder]!.gap),
     checkHistory: async () => ({
@@ -64,6 +66,12 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
 const at = (ago: number): AccountCheck => ({ checkedAt: NOW - ago, directAt: NOW - ago });
 
 describe("a scheduled pass", () => {
+  it("asks daily for stories, however rarely the account posts, unless updates leave them out", async () => {
+    const accounts = { quiet: { checked: at(DAY), gap: 60 * DAY }, storied: { checked: at(DAY), gap: 60 * DAY, stories: true }, today: { checked: at(6 * HOUR), gap: 60 * DAY, stories: true } };
+    expect((await pass(accounts)).queued).toEqual(["storied"]);
+    expect((await pass(accounts, { storyUpdates: "never" })).queued).toEqual([]);
+  });
+
   it("updates the accounts that are due, most worth asking first, also by how often they are opened and by the X List", async () => {
     {
       const accounts = { daily: { checked: at(DAY), gap: DAY }, quiet: { checked: at(DAY), gap: 20 * DAY }, late: { checked: at(5 * DAY), gap: DAY }, fresh: { gap: DAY } };

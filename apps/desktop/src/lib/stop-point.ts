@@ -3,10 +3,11 @@ import type { HistoryGap } from "@grabberx/shared/lib/gallery";
 import { isOnePostRun } from "@grabberx/shared/lib/shared-link";
 import { siteOfSpec } from "@grabberx/shared/lib/site-split";
 import type { JobSpec, Run } from "@grabberx/shared/lib/spec";
+import { takesPosts } from "@grabberx/shared/lib/stories";
 import { checkpointFromIso, cutoffOf, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 
-/** A real run of the account as a whole: not a preview, one post, the newest files or a date window. */
+/** A real run of the account as a whole: not a preview, one post, the newest files or a date window. Of what, is another matter. */
 export function isWholeAccountRun(spec: JobSpec): boolean {
   const { simulate, dateFrom, dateTo, advanced } = spec;
   const narrowed = advanced.range !== undefined || dateFrom !== undefined || dateTo !== undefined;
@@ -72,8 +73,11 @@ function coverageOf(runs: readonly Run[], target: JobSpec, kept?: HistoryGap, do
   return now;
 }
 
-/** The folder's runs that could have put posts of `target`'s site in its archive, in the order they come. */
-const runsLike = (target: JobSpec, runs: readonly Run[]) => runs.filter((run) => !run.spec.simulate && siteOfSpec(run.spec) === siteOfSpec(target));
+/**
+ * The folder's runs that could have put posts of `target`'s site in its archive, in the order they come. One that took
+ * only stories says nothing about the posts.
+ */
+const runsLike = (target: JobSpec, runs: readonly Run[]) => runs.filter((run) => !run.spec.simulate && takesPosts(run.spec) && siteOfSpec(run.spec) === siteOfSpec(target));
 
 export interface StopPoint {
   /** Nothing is missing below the newest saved post, so the first files that are here already end the download. */
@@ -97,9 +101,9 @@ export function stopPoint(target: JobSpec, runs: readonly Run[], { archiveTip, g
 
 /** What `gallery.json` has to keep when the runs in `doomed` leave the history. */
 export function gapToKeep(runs: readonly Run[], doomed: ReadonlySet<string>, kept?: HistoryGap): HistoryGap | undefined {
-  const target = runs.find((run) => !run.spec.simulate && !isOnePostRun(run.spec))?.spec;
+  const target = runs.find((run) => !run.spec.simulate && takesPosts(run.spec) && !isOnePostRun(run.spec))?.spec;
   if (target) return coverageOf(runsLike(target, runs), target, kept, doomed).keep;
   // Single posts only: whatever the account has besides them was never asked for.
-  const last = runs.find((run) => doomed.has(run.id) && !run.spec.simulate && mayHaveSaved(run));
+  const last = runs.find((run) => doomed.has(run.id) && !run.spec.simulate && takesPosts(run.spec) && mayHaveSaved(run));
   return last ? { at: last.startedAt ?? "" } : kept;
 }

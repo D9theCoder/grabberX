@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { endMessage } from "./run-copy";
 import { folderNameFor } from "./sites";
-import type { Counts, Media, Run, RunProgress, RunStatus, SiteId, Step } from "./spec";
+import { SITE_IDS } from "./spec";
+import type { Content, Counts, Media, Run, RunProgress, RunStatus, SiteId, Step } from "./spec";
 
 const kind = z.enum(["image", "video", "both"], "Choose image, video, or both.");
 const pasted = (missing: string, tooLong = "That link is too long.") =>
@@ -10,7 +11,7 @@ const pasted = (missing: string, tooLong = "That link is too long.") =>
 export const remoteDownloadRequestSchema = z.discriminatedUnion("mode", [
   z.strictObject({
     mode: z.literal("account"),
-    site: z.enum(["x", "instagram", "bluesky", "pixiv", "reddit"]).optional(),
+    site: z.enum(SITE_IDS).exclude(["url"]).optional(),
     account: pasted("Enter an account.", "That handle is too long."),
     kind,
   }),
@@ -30,6 +31,8 @@ export interface MobileRunSummary {
   site: SiteId;
   postId?: string;
   media: Media;
+  /** Absent for a download of posts alone. */
+  content?: Content[];
   status: RunStatus;
   step?: Step["label"];
   stepIndex: number;
@@ -65,6 +68,7 @@ export function summarizeMobileRun(run: Run, position: number, hold?: string): M
     site: run.spec.site,
     postId: run.spec.postId,
     media: run.spec.media,
+    content: run.spec.content,
     status: run.status,
     step: run.steps[run.stepIndex]?.label,
     stepIndex: run.stepIndex,

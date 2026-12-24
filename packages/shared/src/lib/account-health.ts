@@ -1,5 +1,6 @@
 /** What the Library says is wrong with an account, read from its latest real run. */
-import type { AccountHealth, Run } from "./spec";
+import type { AccountHealth, ErrorKind, Run } from "./spec";
+import { takesPosts } from "./stories";
 
 /**
  * Null when the run says nothing is wrong. What the run learned about the account itself comes first; then why the
@@ -21,7 +22,12 @@ export function healthOf(
   return run.status === "done" && run.counts.failed > 0 ? "failed" : null;
 }
 
-export const ACCOUNT_HEALTHS = ["private", "missing", "suspended", "signIn", "limited", "failed"] as const satisfies readonly AccountHealth[];
+/** Why a run couldn't read the stories, whether it was after the posts too or only after them. */
+export function storyErrorOf(run: Pick<Run, "status" | "errorKind" | "storyError" | "spec">): ErrorKind | undefined {
+  return run.storyError ?? (run.status === "failed" && !takesPosts(run.spec) ? run.errorKind : undefined);
+}
+
+export const ACCOUNT_HEALTHS = ["private", "missing", "suspended", "signIn", "limited", "failed", "storySignIn"] as const satisfies readonly AccountHealth[];
 
 export interface HealthCopy {
   /** A row's status, a few words. */
@@ -50,6 +56,10 @@ export const HEALTH_COPY: Record<AccountHealth, HealthCopy> = {
   limited: {
     short: "Rate limited",
     long: "The site was limiting requests. The next update usually works.",
+  },
+  storySignIn: {
+    short: "Stories need sign-in",
+    long: "Its posts are up to date, but the site shows stories only to someone who is signed in. Sign in to it in the browser the PC takes cookies from, then update again.",
   },
   failed: {
     short: "Failed",

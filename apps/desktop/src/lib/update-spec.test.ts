@@ -211,3 +211,37 @@ describe("runs of one post's link", () => {
     }
   });
 });
+
+describe("stories in updates", () => {
+  const ig = (content?: JobSpec["content"], more: Partial<JobSpec> = {}) => jobSpec({ site: "instagram", ...(content ? { content } : {}), ...more });
+  const update = (runs: Run[], storyUpdates: "account" | "always" | "never" = "account") =>
+    buildUpdateSpec("username", ENTRY, runs, { ...SETTINGS, storyUpdates }, {});
+  const contentOf = (...args: Parameters<typeof update>) => {
+    const result = update(...args);
+    return result.ok ? (result.data.spec.content ?? ["posts"]) : result.error;
+  };
+
+  it("come along as the account's downloads took them, or as the setting says", () => {
+    const posts = run(at("01"), ig());
+    const stories = run(at("02"), ig(["stories"]));
+    expect(contentOf([posts])).toEqual(["posts"]);
+    expect(contentOf([posts], "always")).toEqual(["stories", "posts"]);
+    // Downloaded by themselves later: the posts are updated on, with the stories.
+    expect(contentOf([stories, posts])).toEqual(["stories", "posts"]);
+    expect(contentOf([stories, posts], "never")).toEqual(["posts"]);
+    expect(contentOf([stories])).toEqual(["stories"]);
+    expect(contentOf([stories], "never")).toMatch(/Only stories are saved/);
+    // Turned off in a later download of the posts.
+    expect(contentOf([run(at("03"), ig()), stories, posts])).toEqual(["posts"]);
+    // X has none.
+    expect(contentOf([run(at("01"), jobSpec())], "always")).toEqual(["posts"]);
+  });
+
+  it("say nothing about how the posts went", () => {
+    const failed = run(at("01"), ig(), { status: "failed", errorKind: "rateLimit" });
+    const stories = run(at("02"), ig(["stories"]), { counts: saved(4) });
+    expect(enrichLibraryEntry(ENTRY, [stories, failed])).toMatchObject({ lastRunFailed: true, upToDate: false });
+    const signIn = run(at("02"), ig(["stories", "posts"]), { storyError: "auth" });
+    expect(enrichLibraryEntry(ENTRY, [signIn])).toMatchObject({ lastRunFailed: false, health: "storySignIn" });
+  });
+});

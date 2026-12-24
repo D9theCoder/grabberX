@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import { rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { SITES } from "@grabberx/shared/lib/sites";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { storyArchivePrefix } from "@grabberx/shared/lib/stories";
 import { archiveTipFromEntries, postTimesFromEntries } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveEvidence } from "@/lib/folder-source";
@@ -22,9 +24,11 @@ interface ArchiveScan {
   sites: SiteId[];
   /** It also holds entries of sites it can't name. */
   other: boolean;
+  /** It holds stories or highlights. */
+  stories: boolean;
 }
 
-const NOTHING: ArchiveScan = { tip: undefined, postTimes: [], sites: [], other: false };
+const NOTHING: ArchiveScan = { tip: undefined, postTimes: [], sites: [], other: false, stories: false };
 
 const SITE_PREFIX_RANGES: ReadonlyArray<readonly [SiteId, string, string]> = [
   ["x", "twitter", "twittes"],
@@ -32,7 +36,7 @@ const SITE_PREFIX_RANGES: ReadonlyArray<readonly [SiteId, string, string]> = [
   ["bluesky", "bluesky", "blueskz"],
   ["pixiv", "pixiv", "pixiw"],
   ["reddit", "reddit", "reddiu"],
-  ["url", "tiktok", "tiktol"],
+  ["tiktok", "tiktok", "tiktol"],
   ["url", "fapello", "fapellp"],
 ];
 
@@ -73,8 +77,8 @@ export async function readPostTimes(mediaRoot: string, folder: string): Promise<
 
 /** What the archive says about whose folder it is in. */
 export async function readArchiveEvidence(mediaRoot: string, folder: string): Promise<ArchiveEvidence> {
-  const { sites, other } = await scanOf(mediaRoot, folder);
-  return { sites, other };
+  const { sites, other, stories } = await scanOf(mediaRoot, folder);
+  return { sites, other, ...(stories ? { stories: true as const } : {}) };
 }
 
 /** Drops any cached archive scan for `folder`, e.g. after splitting its archive. */
@@ -174,7 +178,9 @@ function scanArchive(file: string): ArchiveScan {
     }
     const named = SITE_PREFIX_RANGES.map(() => "(entry >= ? AND entry < ?)").join(" OR ");
     const other = db.prepare(`SELECT 1 FROM archive WHERE NOT (${named}) LIMIT 1`).get(...SITE_PREFIX_RANGES.flatMap(([, low, high]) => [low, high]));
-    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries), sites, other: other !== undefined };
+    // "instagramstory_…" (`storyArchivePrefix`): beside the ranges above, so no story counts as a post.
+    const stories = SITES.some((site) => site.stories.length > 0 && probe.get(storyArchivePrefix(site.id), `${storyArchivePrefix(site.id)}:`) !== undefined);
+    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries), sites, other: other !== undefined, stories };
   } catch {
     return NOTHING;
   } finally {

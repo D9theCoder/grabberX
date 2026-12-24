@@ -1,5 +1,5 @@
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
-import { healthOf } from "@grabberx/shared/lib/account-health";
+import { healthOf, storyErrorOf } from "@grabberx/shared/lib/account-health";
 import type { HistoryGap } from "@grabberx/shared/lib/gallery";
 import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -7,6 +7,7 @@ import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { isOnePostRun, isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
+import { contentOf, storiesOf, takesPosts, updateContent, withContent } from "@grabberx/shared/lib/stories";
 import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER, runsOfSource, siteOfSource } from "@/lib/folder-source";
@@ -97,16 +98,19 @@ export function enrichLibraryEntry(
   const sited = accountRuns.find((run) => !run.spec.simulate) ?? accountRuns[0];
   const site = sited?.spec.site ?? (latestAny ? (siteForUrl(latestAny.spec.account)?.id ?? "url") : undefined);
   const lastRunAt = newerIso(entry.lastRunAt, latest?.endedAt ?? latest?.startedAt);
-  const health = latest && healthOf(latest, isWholeAccountRun(latest.spec));
+  // A download of stories alone says nothing about the account's posts, so those keep the state they had.
+  const state = history.find((run) => !run.spec.simulate && takesPosts(run.spec)) ?? latest;
+  const stories = history.find((run) => !run.spec.simulate && storiesOf(run.spec).length > 0);
+  const health = (state && healthOf(state, isWholeAccountRun(state.spec))) ?? (stories && storyErrorOf(stories) === "auth" ? "storySignIn" : null);
 
   return {
     ...entry,
     ...(lastRunAt ? { lastRunAt } : {}),
     ...(site ? { site } : {}),
-    ...(latest ? { lastRunStatus: latest.status } : {}),
-    lastRunFailed: latest !== undefined && (latest.status === "failed" || latest.counts.failed > 0),
+    ...(state ? { lastRunStatus: state.status } : {}),
+    lastRunFailed: state !== undefined && (state.status === "failed" || state.counts.failed > 0),
     ...(health ? { health } : {}),
-    upToDate: !hasActive && latest?.status === "done" && latest.counts.failed === 0 && isWholeAccountRun(latest.spec),
+    upToDate: !hasActive && state?.status === "done" && state.counts.failed === 0 && isWholeAccountRun(state.spec),
   };
 }
 
@@ -128,7 +132,7 @@ export const holdsNoAccount = (folder: string, from: FolderSource | undefined): 
 
 /**
  * A Library "Update": the latest run's preferences without its one-off parts (preview, --range, dates,
- * --no-skip), plus a cutoff so it fetches only new posts.
+ * --no-skip), plus a cutoff so it fetches only new posts, and stories as the setting says.
  */
 export function buildUpdateSpec(
   folder: string,
@@ -152,7 +156,8 @@ export function buildUpdateSpec(
   }
   const realRuns = history.filter((run) => !run.spec.simulate);
   // A preview never downloads, but it is still the best record of where the account lives.
-  const previous = realRuns[0] ?? history[0];
+  const known = realRuns.length > 0 ? realRuns : history;
+  const previous = known.find((run) => takesPosts(run.spec)) ?? known[0];
 
   if (!previous) {
     // Its files name the site or nothing does: taking a folder that says nothing for X's account of that name would put
@@ -165,13 +170,21 @@ export function buildUpdateSpec(
       };
     }
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };
-    const own: JobSpec = { ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk };
+    const content = updateContent(source.site, from?.stories ? ["posts", "stories"] : ["posts"], settings.storyUpdates);
+    const own: JobSpec = withContent({ ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk }, content);
     const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
     const assumed = from?.guessed ? siteOfSource(source) : undefined;
     return carriedOver(base, stopPoint(base, all, { archiveTip, gap: from?.gap }), assumed);
   }
 
-  return carriedOver(previous.spec, previous.spec.simulate ? { caughtUp: false } : stopPoint(previous.spec, all, { archiveTip, gap: from?.gap }));
+  // What the last download of its posts took, and the stories that were downloaded by themselves since.
+  const since = known.slice(0, known.indexOf(previous) + 1);
+  const content = updateContent(previous.spec.site, since.flatMap((run) => contentOf(run.spec)), settings.storyUpdates);
+  if (content.length === 0) {
+    return { ok: false, error: `Only stories are saved in ${folder}, and updates leave those out (Settings → Downloads → Stories in updates).` };
+  }
+  const base = withContent(previous.spec, content);
+  return carriedOver(base, base.simulate ? { caughtUp: false } : stopPoint(base, all, { archiveTip, gap: from?.gap }));
 }
 
 function carriedOver(

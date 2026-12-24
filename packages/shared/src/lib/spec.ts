@@ -2,8 +2,13 @@ import type { z } from "zod";
 import type { ScheduleSettings } from "./schedule";
 import type { advancedSchema, jobSpecSchema } from "./spec-schema";
 
-export const SITE_IDS = ["x", "instagram", "bluesky", "pixiv", "reddit", "url"] as const;
+export const SITE_IDS = ["x", "instagram", "tiktok", "bluesky", "pixiv", "reddit", "url"] as const;
 export type SiteId = (typeof SITE_IDS)[number];
+
+/** What a download takes from an account, in the order they are downloaded: stories first, since they go away. */
+export const CONTENT = ["stories", "posts", "highlights"] as const;
+export type Content = (typeof CONTENT)[number];
+export type StoryKind = Exclude<Content, "posts">;
 
 /** The schemas are the definitions, so a setting cannot exist in a type and be refused at the door. */
 export type JobSpec = z.output<typeof jobSpecSchema>;
@@ -13,11 +18,14 @@ export type Layout = JobSpec["layout"];
 export type CookieBrowser = Advanced["cookies"]["browser"];
 
 export interface Step {
-  label: "images" | "videos" | "all";
+  label: "images" | "videos" | "all" | StoryKind;
   argv: string[];
   /** Parallel downloads: one argv per worker, each taking every Nth file. `argv` stays the single-process form. */
   workers?: string[][];
 }
+
+export const STORY_UPDATES = ["account", "always", "never"] as const;
+export type StoryUpdates = (typeof STORY_UPDATES)[number];
 
 export interface Settings {
   galleryDlPath: string;
@@ -38,6 +46,8 @@ export interface Settings {
   groupPosts: boolean;
   /** Automatic updates ask an account that rarely posts less often. */
   skipQuietAccounts: boolean;
+  /** Whether updates take stories: as each account was downloaded, always, or never. */
+  storyUpdates: StoryUpdates;
   /** Moves an account's folder to the Recycle Bin once its last photo or video is deleted in the app. */
   removeEmptyAccounts: boolean;
   /** The number of an X List that holds the user's accounts, so a check can ask for all of them at once; empty is off. */
@@ -96,6 +106,11 @@ export interface Run {
   endedAt?: string;
   exitCode?: number;
   errorKind?: ErrorKind;
+  /**
+   * Why its stories or highlights couldn't be read, on a run that took the posts too. The run itself is judged by the
+   * posts, so a sign-in that ran out never keeps an account from being up to date.
+   */
+  storyError?: ErrorKind;
   /** The run found the account gone and paused its updates. */
   pausedAccount?: boolean;
   /** Set only on a whole-account run that saved and skipped nothing. */
@@ -132,7 +147,7 @@ export interface AccountStats {
 export type DetectedLayout = "byType" | "byTypeYear" | "byMonth" | "flat" | "unknown";
 
 /** Why an account's updates aren't working, most specific first (see account-health.ts). */
-export type AccountHealth = AccountProblem | "signIn" | "limited" | "failed";
+export type AccountHealth = AccountProblem | "signIn" | "limited" | "failed" | "storySignIn";
 
 export interface LibraryEntry {
   folder: string;
@@ -142,6 +157,8 @@ export interface LibraryEntry {
   upToDate?: boolean;
   /** Site from the account's latest run history (absent for imported folders with no runs yet). */
   site?: SiteId;
+  /** The account's name on its site, where the runs or the files say it. */
+  account?: string;
   /** Present when this folder holds runs or archive entries from more than one site (primary/oldest site first). */
   mixedSites?: SiteId[];
   /** Status of the latest non-preview run for this folder, when known. */

@@ -46,4 +46,13 @@ describe("phoneUpdateSpec", () => {
     const link = spec({ site: "url", account: "https://x.com/alice/status/5" });
     expect(phoneUpdateSpec(null, [run({ spec: link })])).toBeNull();
   });
+
+  it("goes on with the stories an account's downloads took, which say nothing about its posts", () => {
+    const own = (content?: JobSpec["content"]) => run({ spec: spec({ site: "instagram", ...(content ? { content } : {}) }) });
+    const update = (runs: PhoneRunBefore[]) => phoneUpdateSpec(null, runs)!;
+    expect(update([own()]).content).toBeUndefined();
+    expect(update([own(["stories"]), own()])).toMatchObject({ content: ["stories", "posts"], advanced: { abortAfterSkipped: 20 } });
+    expect(update([own(["stories"])])).toMatchObject({ content: ["stories"] });
+    expect(update([own(["stories"])]).advanced.abortAfterSkipped).toBeUndefined();
+  });
 });

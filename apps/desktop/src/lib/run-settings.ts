@@ -2,6 +2,7 @@ import { workerCount } from "@grabberx/shared/lib/command";
 import { LAYOUT_LABELS, MEDIA_LABELS } from "@grabberx/shared/lib/form-helpers";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import type { Run } from "@grabberx/shared/lib/spec";
+import { contentText } from "@grabberx/shared/lib/stories";
 import { cutoffOf, cutoffSiteOf, isDateCutoff } from "@grabberx/shared/lib/twitter-id";
 
 const IMAGE_SIZE_LABELS = { orig: "Original", large: "Large", medium: "Medium" } as const;
@@ -27,6 +28,7 @@ export function settingsRows(run: Run): Array<[string, string]> {
     ["Account", spec.account],
     ["Post", postId && `https://x.com/${spec.account}/status/${postId}`],
     ["Folder", folderNameFor(spec)],
+    ["Content", siteDef(spec.site).stories.length > 0 && contentText(spec)],
     ["Media", MEDIA_LABELS[spec.media]],
     ["Dates", dateFrom || dateTo ? `${dateFrom ?? "…"} → ${dateTo ?? "…"}` : "All time"],
     ["Layout", LAYOUT_LABELS[layout.kind]],

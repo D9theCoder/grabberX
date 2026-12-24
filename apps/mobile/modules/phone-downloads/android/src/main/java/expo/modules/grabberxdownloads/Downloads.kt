@@ -89,6 +89,10 @@ object Downloads {
     val requests = AtomicInteger()
     @Volatile var limitedUntil = 0L
     val errors = LinkedHashSet<String>()
+    /** Set while stories are read in a run that takes the posts too: what goes wrong there is kept apart, as on the PC. */
+    @Volatile var storyErrors: LinkedHashSet<String>? = null
+    /** Why the run has no stories. Kept with the job at once, for a run that goes on after the app was closed. */
+    val lostStories = LinkedHashSet(job.reason?.lines().orEmpty())
     val browsed = store.browsedOf(job.id)
     var countsAt = 0L
     var log: BufferedWriter? = null
@@ -121,12 +125,19 @@ object Downloads {
           for (index in job.step until steps.size) {
             if (cut != null) break
             if (index > job.step) store.setJob(job.id, "step" to index)
+            storyErrors = if (isStory(steps[index]) && !steps.all(::isStory)) LinkedHashSet() else null
             var code = Engine.run(context, if (browsed.exists()) Engine.browsedStep(steps[index], browsed) else steps[index], cookies, this)
             if (code == Engine.UNSUPPORTED && cut == null) {
               synchronized(this) { log?.write("grabberX: gallery-dl doesn't know this site, so its page is read instead.\n") }
               code = Engine.run(context, Engine.pageStep(steps[index], job.spec), cookies, this)
             }
             if (code == Engine.STOPPED) break
+            val lost = storyErrors
+            if (code != 0 && lost != null && cut == null) {
+              lostStories.addAll(lost.ifEmpty { listOf("[grabberX][error] The stories couldn't be read.") })
+              store.setJob(job.id, "reason" to lostStories.joinToString("\n"))
+              continue
+            }
             if (code != 0) {
               status = "failed"
               break
@@ -153,6 +164,7 @@ object Downloads {
         null -> Unit
       }
       if (status == "failed" && reason == null) reason = errors.joinToString("\n").ifEmpty { null }
+      if (status == "done" || status == "queued") reason = lostStories.joinToString("\n").ifEmpty { null }
       saveCounts(true)
       store.setJob(job.id, "status" to status, "reason" to reason, "endedAt" to if (status == "queued") 0L else System.currentTimeMillis())
       if (status == "queued") return false
@@ -225,8 +237,9 @@ object Downloads {
         }
         // Not a failed file: the page is read next, and says so itself if it has nothing.
         "stderr" -> if (ERROR_LINE.containsMatchIn(text) && !text.startsWith(UNSUPPORTED_LINE)) {
-          failed.incrementAndGet()
-          if (errors.size < ERRORS_KEPT) errors.add(text.take(400))
+          val apart = storyErrors
+          if (apart == null) failed.incrementAndGet()
+          (apart ?: errors).let { if (it.size < ERRORS_KEPT) it.add(text.take(400)) }
         }
       }
       synchronized(this) { log?.write("$text\n") }
@@ -272,6 +285,9 @@ object Downloads {
       WorkService.refresh(context)
     }
   }
+
+  /** Whether a step reads stories or highlights, which have a mark of their own in the archive (`storyArchivePrefix`). */
+  private fun isStory(argv: List<String>) = argv.any { it.contains(".archive-prefix=") && it.endsWith("story_") }
 
   /** The arguments without "-T n", which ends a run after n files that are here already. */
   private fun withoutCaughtUp(argv: List<String>): List<String> {

@@ -1,5 +1,6 @@
 import { compareNames, postInfoOf } from "./post-info";
 import type { MediaKind } from "./media-types";
+import { isStoryPath } from "./stories";
 import type { SiteId } from "./spec";
 import type { ViewScore } from "./view-score";
 
@@ -24,7 +25,16 @@ export interface GalleryPost {
   postedAt: number;
 }
 
-export type GalleryFilter = "all" | "photos" | "videos" | "favorites";
+export type GalleryFilter = "all" | "photos" | "videos" | "stories" | "favorites";
+export const GALLERY_FILTERS: { value: GalleryFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "photos", label: "Photos" },
+  { value: "videos", label: "Videos" },
+  { value: "stories", label: "Stories" },
+  { value: "favorites", label: "Favorites" },
+];
+/** The filters an account's page offers: stories only where there are any. */
+export const filtersWith = (stories: boolean) => (stories ? GALLERY_FILTERS : GALLERY_FILTERS.filter(({ value }) => value !== "stories"));
 export type GallerySort = "newest" | "oldest";
 export type ThumbSize = "s" | "m" | "l";
 
@@ -161,6 +171,7 @@ export function filterItems(
 ): GalleryItem[] {
   if (filter === "all") return [...items];
   if (filter === "favorites") return items.filter((item) => favorites.has(postKeyOf(item, site)));
+  if (filter === "stories") return items.filter((item) => isStoryPath(item.path));
   const kind: MediaKind = filter === "photos" ? "image" : "video";
   return items.filter((item) => item.kind === kind);
 }

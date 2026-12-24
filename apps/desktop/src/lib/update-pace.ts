@@ -83,6 +83,10 @@ export function isDue(lastCheckedAt: number | undefined, wanted: number, scale: 
   return !isKnown(lastCheckedAt, now) || now - lastCheckedAt >= paceOf(wanted, scale) * SLACK;
 }
 
+/** A story is there for a day, so an account whose stories are wanted is asked daily, however rarely it posts. */
+export const isStoryDue = (lastCheckedAt: number | undefined, now: number): boolean =>
+  !isKnown(lastCheckedAt, now) || now - lastCheckedAt >= DAY_MS * SLACK;
+
 /** Stretches every pace by as much as it takes for these accounts to need no more than `perDay` checks a day. */
 export function scaleFor(wanted: readonly number[], perDay: number): number {
   const needs = (scale: number) => wanted.reduce((sum, each) => sum + DAY_MS / paceOf(each, scale), 0);

@@ -21,7 +21,8 @@ export function archiveEntrySite(entry: string): SiteId | null {
   if (entry.startsWith("bluesky")) return "bluesky";
   if (entry.startsWith("pixiv")) return "pixiv";
   if (entry.startsWith("reddit")) return "reddit";
-  if (entry.startsWith("tiktok") || entry.startsWith("fapello")) return "url";
+  if (entry.startsWith("tiktok")) return "tiktok";
+  if (entry.startsWith("fapello")) return "url";
   return null;
 }
 
@@ -40,6 +41,7 @@ export function sidecarCategorySite(category: unknown): SiteId | null {
     case "reddit":
       return "reddit";
     case "tiktok":
+      return "tiktok";
     case "fapello":
       return "url";
     default:
@@ -73,14 +75,7 @@ export function disambiguatedFolderName(base: string, site: SiteId, taken: Reado
 }
 
 /** Post/media identifiers extracted from a folder's `archive.sqlite3`, grouped by site. */
-export interface ArchiveSiteIds {
-  x: Set<string>;
-  instagram: Set<string>;
-  pixiv: Set<string>;
-  bluesky: Set<string>;
-  reddit: Set<string>;
-  url: Set<string>;
-}
+export type ArchiveSiteIds = Record<Exclude<SiteId, "url">, Set<string>>;
 
 /** Extracts site-scoped post/media IDs from gallery-dl archive entries for exact file matching. */
 export function extractArchiveSiteIds(entries: Iterable<string>): ArchiveSiteIds {
@@ -90,7 +85,7 @@ export function extractArchiveSiteIds(entries: Iterable<string>): ArchiveSiteIds
     pixiv: new Set(),
     bluesky: new Set(),
     reddit: new Set(),
-    url: new Set(),
+    tiktok: new Set(),
   };
   for (const entry of entries) {
     const tweet = parseTwitterArchiveEntry(entry);
@@ -98,7 +93,7 @@ export function extractArchiveSiteIds(entries: Iterable<string>): ArchiveSiteIds
       ids.x.add(tweet.tweetId.toString());
       continue;
     }
-    const ig = /^instagram(\d+)(?:_(\d+))?$/.exec(entry);
+    const ig = /^instagram(?:story_)?(\d+)(?:_(\d+))?$/.exec(entry);
     if (ig) {
       if (ig[1]) ids.instagram.add(ig[1]);
       if (ig[2]) ids.instagram.add(ig[2]);
@@ -121,15 +116,8 @@ export function extractArchiveSiteIds(entries: Iterable<string>): ArchiveSiteIds
       ids.reddit.add(rd[1].toLowerCase());
       continue;
     }
-    const tt = /^tiktok(\d+)_/.exec(entry);
-    if (tt?.[1]) {
-      ids.url.add(tt[1]);
-      continue;
-    }
-    const fp = /^fapello(?:photo|video)_.+_(\d+)$/.exec(entry);
-    if (fp?.[1]) {
-      ids.url.add(fp[1]);
-    }
+    const tt = /^tiktok(?:story_)?(\d+)_/.exec(entry);
+    if (tt?.[1]) ids.tiktok.add(tt[1]);
   }
   return ids;
 }
@@ -142,7 +130,8 @@ const PIXIV_STRICT_NAME = /^(\d{4,12})_p\d+\./;
 const BLUESKY_TID = /(?:^|_)([2-7a-z]{13})(?:_\d+)?\./;
 const REDDIT_PREFIX = /^reddit_/i;
 const REDDIT_SUBMISSION = /^(?:reddit_[^_]+_)?([a-z0-9]{5,10})(?:_|\.)/i;
-const TIKTOK_ID = /^(\d{19})(?:_\d{1,3})?\./;
+// "<post id> <title>.<ext>", and "<user id> @<name> [<file id>].<ext>" for the account's own picture.
+const TIKTOK_ID = /^(\d{5,25})(?:_\d{1,3})?[ .]/;
 
 function isPlausibleXSnowflake(id: string): boolean {
   try {
@@ -177,9 +166,9 @@ function matchByArchive(name: string, sites: ReadonlySet<SiteId>, archiveIds: Ar
     const id = REDDIT_SUBMISSION.exec(name)?.[1]?.toLowerCase();
     if (id && archiveIds.reddit.has(id)) hits.push("reddit");
   }
-  if (sites.has("url") && archiveIds.url.size > 0) {
+  if (sites.has("tiktok") && archiveIds.tiktok.size > 0) {
     const id = TIKTOK_ID.exec(name)?.[1];
-    if (id && archiveIds.url.has(id)) hits.push("url");
+    if (id && archiveIds.tiktok.has(id)) hits.push("tiktok");
   }
   return hits.length === 1 ? hits[0]! : null;
 }
@@ -202,8 +191,8 @@ function matchByPattern(name: string, sites: ReadonlySet<SiteId>): SiteId | null
   if (sites.has("reddit")) {
     if (REDDIT_PREFIX.test(name)) hits.push("reddit");
   }
-  if (sites.has("url")) {
-    if (postInfoOf(name, "url") !== null) hits.push("url");
+  if (sites.has("tiktok")) {
+    if (postInfoOf(name, "tiktok") !== null) hits.push("tiktok");
   }
   return hits.length === 1 ? hits[0]! : null;
 }

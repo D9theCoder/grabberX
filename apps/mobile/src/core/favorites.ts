@@ -9,7 +9,7 @@ import { filesByAccount, galleryItem } from "./library";
 import type { AccountView } from "./library";
 import type { Listing } from "./listing";
 
-export type FavoritesFilter = Exclude<GalleryFilter, "favorites">;
+export type FavoritesFilter = Exclude<GalleryFilter, "favorites" | "stories">;
 
 /** Sections by account, in either order, or every account's favorites together by month. */
 export type FavoritesOrder = "name" | "count" | "month";

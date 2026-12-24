@@ -102,6 +102,24 @@ describe("a phone's runs", () => {
     expect(saved).toMatchObject({ status: "done", phone: true, newestPostId: "1800000000000000001" });
   });
 
+  it("keeps why a run has no stories, and doesn't take a run of stories alone for one that read the posts", async () => {
+    await putArchive(box.media, "ivy", ["instagram100", "instagramstory_200"]);
+    const spec = { ...jobSpec({ site: "instagram", account: "ivy", content: ["stories", "posts"] }, DEFAULT_ADVANCED) };
+    const both = await sync.recordPhoneRun(run("done", { id: "ivy-1", spec, storyFailed: true, log: "[instagram][error] HTTP redirect to login page\n" }));
+    expect(both.status).toBe(200);
+    const saved = async (answer: typeof both) => store.getRun((answer.body as unknown as { runId: string }).runId);
+    expect(await saved(both)).toMatchObject({ status: "done", storyError: "auth", newestPostId: "100" });
+    const only = await sync.recordPhoneRun(run("done", { id: "ivy-2", spec: { ...spec, content: ["stories"] } }));
+    expect((await saved(only))?.newestPostId).toBeUndefined();
+  });
+
+  it("takes a TikTok run from a phone that still knows it as a link, into the same folder", async () => {
+    const spec = jobSpec({ site: "url", account: "https://www.tiktok.com/@kim" }, DEFAULT_ADVANCED);
+    const answer = await sync.recordPhoneRun(run("done", { id: "kim-1", spec }));
+    const saved = await store.getRun((answer.body as unknown as { runId: string }).runId);
+    expect(saved?.spec).toMatchObject({ site: "tiktok", account: "kim", folder: "tiktok.com__kim" });
+  });
+
   it("refuses a run the Download page would refuse", async () => {
     const bad = run("done", { spec: { ...run("done").spec, account: "../x" } });
     expect((await sync.recordPhoneRun(bad)).status).toBe(400);
@@ -126,6 +144,10 @@ describe("whose turn it is", () => {
     await sync.phoneLease("p1", { site: "x", state: "end" });
     await queue.runQueue.waitFor(waiting.id);
     expect(hold.phoneIsUsing("x")).toBe(false);
+
+    await sync.phoneLease("p1", { site: "www.tiktok.com", state: "going" });
+    expect(hold.phoneIsUsing("tiktok")).toBe(true);
+    await sync.phoneLease("p1", { site: "www.tiktok.com", state: "end" });
 
     hold.holdForPhone("p1", "x", 0);
     expect(hold.phoneIsUsing("x", hold.PHONE_HOLD_MS - 1)).toBe(true);

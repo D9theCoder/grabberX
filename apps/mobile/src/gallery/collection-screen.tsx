@@ -9,10 +9,11 @@ import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
 import type { GridTile } from "@grabberx/shared/gallery/sections";
 import { formatCount } from "@grabberx/shared/lib/format";
+import { GALLERY_FILTERS } from "@grabberx/shared/lib/gallery";
 import type { GallerySort } from "@grabberx/shared/lib/gallery";
 import { favoritesView } from "../core/favorites";
 import type { Favorites, FavoritesFilter, FavoritesOrder } from "../core/favorites";
-import { fileOfTile, FILTERS } from "../core/library";
+import { fileOfTile } from "../core/library";
 import type { GridRow } from "../core/library";
 import { counted } from "../core/look";
 import { useLibrary } from "../state/library-context";
@@ -48,7 +49,7 @@ import { Viewer } from "./viewer";
 type SectionRow = Extract<GridRow, { type: "month" }>;
 type BarAction = ComponentProps<typeof ActionBar>["actions"][number];
 
-const KINDS = FILTERS.filter((option): option is { value: FavoritesFilter; label: string } => option.value !== "favorites");
+const KINDS = GALLERY_FILTERS.filter((option): option is { value: FavoritesFilter; label: string } => option.value !== "favorites" && option.value !== "stories");
 
 const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;

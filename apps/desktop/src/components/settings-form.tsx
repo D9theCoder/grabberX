@@ -33,7 +33,9 @@ import { LOOKS, setLook, useLook, useTheme } from "@/lib/appearance";
 import type { Look, ThemePreference } from "@/lib/appearance";
 import { StartWithWindows } from "@/components/start-with-windows";
 import { useShell } from "@/lib/shell";
+import { STORY_UPDATES } from "@grabberx/shared/lib/spec";
 import type { CookieBrowser, Media, Settings } from "@grabberx/shared/lib/spec";
+import { STORY_UPDATE_HINTS, STORY_UPDATE_LABELS } from "@grabberx/shared/lib/stories";
 
 type FieldKey =
   | "galleryDlPath"
@@ -47,6 +49,7 @@ type FieldKey =
   | "groupPosts"
   | "minFreeGB"
   | "skipQuietAccounts"
+  | "storyUpdates"
   | "removeEmptyAccounts"
   | "xList";
 
@@ -516,6 +519,17 @@ export function SettingsForm({
           </Group>
 
           <AutomaticUpdatesForm initial={settings} />
+
+          <Group title="Stories">
+            <Row label="Stories in updates" saved={saved === "storyUpdates"} {...failure("storyUpdates", STORY_UPDATE_HINTS[settings.storyUpdates])}>
+              <Select
+                label="Stories in updates"
+                value={settings.storyUpdates}
+                onChange={(storyUpdates) => void save("storyUpdates", { storyUpdates })}
+                options={STORY_UPDATES.map((value) => ({ value, label: STORY_UPDATE_LABELS[value] }))}
+              />
+            </Row>
+          </Group>
 
           <Group
             title="Request limits"

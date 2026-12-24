@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { OWN_PART_BYTES } from "@grabberx/shared/lib/own-files";
+import { PHONE_KNOWS, PHONE_KNOWS_HEADER } from "@grabberx/shared/lib/mobile-actions";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import { writeArchiveFile } from "@/server/archive";
 import { createDriveKey } from "@/server/drive/keys";
@@ -348,6 +350,33 @@ describe("remote downloads via mobile hooks", () => {
       const badSite = { mode: "account", site: "url", account: "https://example.com/", kind: "both" };
       expect((await download(cookie, badSite)).status).toBe(400);
     }
+  });
+
+  it("tells a phone from before TikTok and stories what it always did, and takes its TikTok links as accounts", async () => {
+    const cookie = await pairPhone(true);
+    const knows = { [PHONE_KNOWS_HEADER]: PHONE_KNOWS.join(",") };
+    const ask = async <T>(path: string, headers: Record<string, string> = {}) => (await (await get(path, cookie, headers)).json()) as T;
+    await put(box.media, "new_phone/Video/1.mp4");
+    await putArchive(box.media, "new_phone", ["tiktok7300000000000000001_1_v1"]);
+    const link = "https://www.tiktok.com/@old_phone";
+    const started = await finished(await download(cookie, { mode: "run", spec: form({ layout: { kind: "byType" }, site: "url", account: link, folder: "tiktok.com__old_phone" }) }));
+    expect(started?.spec).toMatchObject({ site: "tiktok", account: "old_phone" });
+    expect(folderNameFor(started!.spec)).toBe("old_phone");
+
+    const newer = await download(cookie, { mode: "run", spec: form({ layout: { kind: "byType" }, site: "tiktok", account: "new_phone", content: ["stories", "posts"] }) }, knows);
+    expect((await finished(newer))?.steps.map(({ label }) => label)).toEqual(["stories", "images"]);
+
+    type Runs = { runs: { account: string; site: string; content?: string[] }[] };
+    const siteIn = ({ runs }: Runs, account: string) => runs.find((run) => run.account === account)?.site;
+    expect(siteIn(await ask<Runs>("/m/api/downloads"), "new_phone")).toBe("url");
+    expect(siteIn(await ask<Runs>("/m/api/downloads", knows), "new_phone")).toBe("tiktok");
+    expect((await ask<{ knows: string[] }>("/m/api/access", knows)).knows).toEqual([...PHONE_KNOWS]);
+
+    type Index = { version: string; accounts: { folder: string; site?: string }[]; full?: boolean };
+    const [before, after] = [await ask<Index>("/m/api/offline/index"), await ask<Index>("/m/api/offline/index", knows)];
+    const site = ({ accounts }: Index) => accounts.find(({ folder }) => folder === "new_phone")?.site;
+    expect([site(before), site(after)]).toEqual(["url", "tiktok"]);
+    expect(before.version).not.toBe(after.version);
   });
 
   it("answers the account hint for a paired phone, even without download permission", async () => {
@@ -832,7 +861,7 @@ describe("reads a phone's screens ask for", () => {
     expect((await get("/m/api/history/nope", cookie)).status).toBe(404);
 
     const settings = await getJson<{ settings: object; offline: object }>("/m/api/settings", cookie);
-    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "schedule"]);
+    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "schedule", "storyUpdates"]);
     // Older phone apps refuse the whole answer without these.
     expect(settings.offline).toMatchObject({ enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: expect.any(Number), onlyWhenPluggedIn: true });
 

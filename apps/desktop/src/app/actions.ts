@@ -3,6 +3,7 @@
 import { mkdir } from "node:fs/promises";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { AccountHint, ActionResult, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { attempt, refuse, succeed } from "@/app/attempt";
 import { classifyCookieCheck } from "@/lib/cookie-check";
@@ -148,7 +149,7 @@ export async function checkGalleryDl(): Promise<ActionResult<{ version: string }
 }
 
 const cookieCheckInput = z.object({
-  site: z.enum(["x", "instagram", "bluesky", "pixiv", "reddit", "url"]).optional(),
+  site: z.enum(SITE_IDS).optional(),
   account: z.string().optional(),
   // The browser this run will use, which Advanced can set apart from Settings.
   cookies: z
@@ -172,12 +173,14 @@ export async function checkCookies(input?: unknown): Promise<ActionResult<{ kind
   const site: SiteId = parsed.data.site ?? "x";
   const accountInput = parsed.data.account?.trim() ?? "";
   const validated = accountInput ? validateAccount(site, accountInput) : null;
+  // Without it TikTok lists the whole profile first.
+  const first = site === "tiktok" ? ["-o", "extractor.tiktok.tiktok-range=1"] : [];
   const probeUrl = validated?.ok ? siteDef(site).urlFor(validated.account) : `https://x.com/${PROBE_ACCOUNT}/media`;
   const profile = cookies.profile?.trim();
   const browser = profile ? `${cookies.browser}:${profile}` : cookies.browser;
   const result = await runGalleryDl(
     settings.galleryDlPath,
-    ["--simulate", "--range", "1", "--no-colors", "--cookies-from-browser", browser, probeUrl],
+    ["--simulate", "--range", "1", ...first, "--no-colors", "--cookies-from-browser", browser, probeUrl],
     COOKIE_CHECK_TIMEOUT_MS,
   );
   // The output can name the user's profile path, so only the classification leaves this function.

@@ -22,7 +22,9 @@ export function accountOfLink(url: string): TypedAccount | null {
   const link: SharedLink | null = readSharedLink(url);
   if (!link) return null;
   if (link.post) return { site: "url", account: link.post.url };
-  return link.account ? { site: link.account.site, account: link.account.input } : { site: "url", account: link.url };
+  if (!link.account) return { site: "url", account: link.url };
+  const { site, input, content } = link.account;
+  return { site, account: input, ...(content ? { content } : {}) };
 }
 
 /** Fills in the Download form when it is open already. */

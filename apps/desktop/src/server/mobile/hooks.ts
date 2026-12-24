@@ -13,7 +13,7 @@ import { gzipSync } from "node:zlib";
 import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
-import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
+import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, PHONE_KNOWS, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import { KIND_TO_MEDIA, remoteDownloadRequestSchema, remoteStopRequestSchema, summarizeMobileRun } from "@grabberx/shared/lib/mobile-downloads";
 import { KEPT_COPY_HEADER, OFFLINE_QUALITIES, offlinePresetId } from "@grabberx/shared/lib/offline";
@@ -64,11 +64,12 @@ import {
   peerOf,
   readSessionCookie,
   securityHeaders,
-  sendJson,
+  sendJson as sendAnswer,
   SESSION_COOKIE,
   WRONG_ORIGIN,
 } from "@/server/mobile/gateway";
 import type { GatewayHooks } from "@/server/mobile/gateway";
+import { forOlderPhone, isOlderPhone, newerTargets, olderVersion, plainVersion } from "@/server/mobile/older-phone";
 import { consumePairingToken } from "@/server/mobile/pairing";
 import type { CachedCopy } from "@/server/offline/cache";
 import { getCopyMaker } from "@/server/offline/copy-maker";
@@ -124,6 +125,9 @@ type Extra = Record<string, string | string[]>;
 const canDeviceUseDrive = (token: string) => deviceAccess(token).canUseDrive;
 const isHead = (req: IncomingMessage) => (req.method ?? "GET").toUpperCase() === "HEAD";
 const urlOf = (req: IncomingMessage) => new URL(req.url ?? "/", "http://gateway.invalid");
+/** The answers that go to a phone app from before TikTok was a site. */
+const older = new WeakSet<ServerResponse>();
+const sendJson: typeof sendAnswer = (res, status, body, ...rest) => sendAnswer(res, status, older.has(res) ? forOlderPhone(body) : body, ...rest);
 const fail = (res: ServerResponse, status: number, error: string, extra: Extra = {}, headOnly = false) =>
   sendJson(res, status, { ok: false, error }, extra, headOnly);
 const ifNoneMatchOf = (req: IncomingMessage) => req.headers["if-none-match"];
@@ -131,6 +135,7 @@ const ifNoneMatchOf = (req: IncomingMessage) => req.headers["if-none-match"];
 /** Every handler ends in an answer: whatever one throws becomes a 500 with a plain line. */
 function guard(failure: string, handle: Handler) {
   return (req: IncomingMessage, res: ServerResponse): void => {
+    if (isOlderPhone(req)) older.add(res);
     void handle(req, res).catch((error: unknown) => {
       console.error(`grabberX: ${failure}`, error);
       if (res.headersSent) res.destroy();
@@ -287,7 +292,7 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
       return result.ok ? ok({ folder: result.data.folder }) : { status: 409, body: result };
     }
     case "account.split": {
-      const result = await splitAccountFolder(action.account, action.targets);
+      const result = await splitAccountFolder(action.account, newerTargets(action.targets));
       return result.ok ? ok({ folder: result.data.source, split: result.data }) : refused(409, result.error);
     }
     case "account.delete": {
@@ -480,14 +485,14 @@ const onRun = read(async (url) => {
 /** Only the settings a phone may change are sent to it, never a path on the PC. */
 const onSettings = read(async () => {
   const [settings, copiesLimitMB] = await Promise.all([getSettings(), getCopiesLimitMB()]);
-  const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts } = settings;
+  const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates } = settings;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
     console.error("grabberX: could not read Google Drive for a phone.", error);
     return undefined;
   });
   return ok({
-    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts },
+    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates },
     // Only for a phone app from before the automatic offline copies were removed: it can't read the settings without it.
     offline: { enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: copiesLimitMB, onlyWhenPluggedIn: true },
     drive,
@@ -627,13 +632,16 @@ const onDownloadHint = read(async (url) => {
 });
 
 const onOfflineIndex = paired(async (req, res) => {
-  const result = await buildOfflineIndex({ ifNoneMatch: ifNoneMatchOf(req), since: urlOf(req).searchParams.get("since") });
+  const old = older.has(res);
+  const held = [ifNoneMatchOf(req)?.replace(/"/g, ""), urlOf(req).searchParams.get("since")].map((version) => (old && version ? plainVersion(version) : version));
+  const result = await buildOfflineIndex({ ifNoneMatch: held[0], since: held[1] });
+  const etag = old ? `"${olderVersion(result.version)}"` : result.etag;
   if (result.notModified) {
-    res.writeHead(304, { ...securityHeaders(), etag: result.etag, "cache-control": "no-cache" });
+    res.writeHead(304, { ...securityHeaders(), etag, "cache-control": "no-cache" });
     res.end();
     return;
   }
-  sendJson(res, 200, result.payload, { etag: result.etag, "cache-control": "no-cache" }, isHead(req));
+  sendJson(res, 200, old ? { ...result.payload, version: olderVersion(result.version) } : result.payload, { etag, "cache-control": "no-cache" }, isHead(req));
 });
 
 const NO_COPIES = { planned: 0, ready: 0, pending: 0, failed: 0, readyBytes: 0, pendingBytes: 0 };
@@ -1024,7 +1032,7 @@ export function createMobileHooks(): GatewayHooks {
     onFavoritesAccess: guard("Favorites couldn't be read.", read(async (_url, token) => ok({ canFavorite: canDeviceFavorite(token) }))),
     onFavoritesSet: guard("Favorites couldn't be saved.", write(MAX_FAVORITES_BODY_BYTES, onFavoritesSet, canDeviceFavorite, FAVORITES_FORBIDDEN)),
     // Every switch this phone has, so its screens offer only what it may do.
-    onAccess: guard("This phone's access couldn't be read.", read(async (_url, token) => ok({ access: deviceAccess(token), limits: PC_LIMITS_NOW }))),
+    onAccess: guard("This phone's access couldn't be read.", read(async (_url, token) => ok({ access: deviceAccess(token), limits: PC_LIMITS_NOW, knows: PHONE_KNOWS }))),
     onHistory: guard("History couldn't be read.", onHistory),
     onRun: guard("That run couldn't be read.", onRun),
     onSettings: guard("The PC's settings couldn't be read.", onSettings),

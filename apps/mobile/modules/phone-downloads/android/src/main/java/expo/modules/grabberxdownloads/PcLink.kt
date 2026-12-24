@@ -64,6 +64,8 @@ class PcLink private constructor(private val baseUrl: String, private val token:
     readTimeout = read
     instanceFollowRedirects = false
     setRequestProperty("Cookie", "gather_m=$token")
+    // PHONE_KNOWS in mobile-actions.ts: without it the PC answers as it did to phones from before TikTok and stories.
+    setRequestProperty("X-Grabberx-Knows", "tiktok,stories")
   }
 
   private fun call(path: String, read: Int, send: (HttpURLConnection) -> Unit): PcAnswer {

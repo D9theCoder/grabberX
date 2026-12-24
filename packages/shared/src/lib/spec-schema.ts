@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { AT_ONCE_MAX } from "./at-once";
 import { POST_ID } from "./links";
-import { SITE_IDS, X_DEFAULTS } from "./spec";
+import { CONTENT, SITE_IDS, X_DEFAULTS } from "./spec";
 import type { ActionResult, JobSpec } from "./spec";
-import { FOLDER_PATTERN, validateAccount } from "./sites";
+import { FOLDER_PATTERN, siteDef, validateAccount } from "./sites";
+import { contentOf, withContent } from "./stories";
 import { cutoffSiteOf, isDateCutoff } from "./twitter-id";
 
 /** A placeholder: {token}, {token[sub]} or {token:%fmt}. */
@@ -130,6 +131,8 @@ export const jobSpecSchema = z.strictObject({
   /** Overrides the <acct> folder name (reserved names, renames). */
   folder: folderName.optional(),
   media: z.enum(["images", "videos", "all"], "Pick images, videos or both."),
+  /** Absent: only the posts. */
+  content: z.array(z.enum(CONTENT, "Pick posts, stories or highlights.")).min(1, "Turn on posts or stories.").max(CONTENT.length).optional(),
   /** ISO yyyy-mm-dd */
   dateFrom: isoDateSchema.optional(),
   dateTo: isoDateSchema.optional(),
@@ -158,6 +161,10 @@ export function parseJobSpec(input: unknown): ActionResult<JobSpec> {
   if (postId !== undefined && site !== "x") return fail("Single-post downloads only support X.");
   const normalized = validateAccount(site, account);
   if (!normalized.ok) return fail(normalized.message);
+  const content = contentOf(parsed.data);
+  const stories = content.filter((kind) => kind !== "posts");
+  if (stories.some((kind) => !siteDef(site).stories.includes(kind))) return fail(`${siteDef(site).label} has no ${stories.join(" or ")} grabberX can download.`);
+  if (postId !== undefined && stories.length > 0) return fail("Single-post downloads can't take stories.");
   if (dateFrom && dateTo && dateFrom > dateTo) return fail("Start date is after end date.");
 
   const advanced = { ...parsed.data.advanced };
@@ -171,5 +178,5 @@ export function parseJobSpec(input: unknown): ActionResult<JobSpec> {
     delete advanced.sincePostId;
   }
 
-  return { ok: true, data: { ...parsed.data, account: normalized.account, advanced } };
+  return { ok: true, data: withContent({ ...parsed.data, account: normalized.account, advanced }, content) };
 }

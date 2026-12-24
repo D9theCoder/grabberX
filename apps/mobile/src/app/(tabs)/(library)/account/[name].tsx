@@ -7,12 +7,13 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { filtersWith } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { siteDef } from "@grabberx/shared/lib/sites";
-import { accountView, fileOfTile, filesByAccount, FILTERS } from "../../../../core/library";
+import { accountView, fileOfTile, filesByAccount, hasStories } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { keptAccountOf } from "../../../../core/keep";
 import { isPhoneOnly } from "../../../../core/phone-files";
@@ -88,7 +89,7 @@ export default function AccountScreen() {
   const skin = useTileSkin();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
-  const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [filterChosen, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [menu, setMenu] = useState(false);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
@@ -102,6 +103,9 @@ export default function AccountScreen() {
   }, [name, markOpened, markSeen]);
 
   const grouped = prefs.groupPosts;
+  const stories = hasStories(listing, name);
+  // The last story can go while only stories are shown.
+  const filter = filterChosen === "stories" && !stories ? "all" : filterChosen;
   const account = listing?.accounts.find((item) => item.folder === name);
   const view = useMemo(
     () => (listing ? accountView(listing, name, { filter, sort, grouped }) : null),
@@ -281,7 +285,7 @@ export default function AccountScreen() {
       <LargeTitle title={name} subtitle={subtitle} />
       {total.files > 0 ? (
         // Pinching the grid picks how many go across.
-        <GridTools<GalleryFilter> filters={FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+        <GridTools<GalleryFilter> filters={filtersWith(stories)} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       ) : null}
     </View>
   );

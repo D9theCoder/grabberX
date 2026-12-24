@@ -14,7 +14,7 @@ import { Notice } from "../ui/controls";
 import { type, useColors } from "../ui/theme";
 import { Text } from "../ui/text";
 
-export type Section = "signin" | "downloads" | "schedule" | "drive";
+export type Section = "signin" | "downloads" | "schedule" | "stories" | "drive";
 type Status = { section: Section; text: string; danger?: boolean };
 
 export interface PcSettingsForm {

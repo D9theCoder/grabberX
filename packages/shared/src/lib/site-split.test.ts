@@ -34,14 +34,16 @@ describe("siteOfSpec", () => {
     expect(archiveEntrySite("bluesky3kabc123_1")).toBe("bluesky");
     expect(archiveEntrySite("pixiv12345678_0")).toBe("pixiv");
     expect(archiveEntrySite("redditabc123_1")).toBe("reddit");
-    expect(archiveEntrySite("tiktok7300000000000000001_1")).toBe("url");
+    expect(archiveEntrySite("tiktok7300000000000000001_1")).toBe("tiktok");
+    expect(archiveEntrySite("tiktokstory_7300000000000000001_0_")).toBe("tiktok");
+    expect(archiveEntrySite("instagramstory_3400000000000000001")).toBe("instagram");
     expect(archiveEntrySite("fapellophoto_user_12345")).toBe("url");
     expect(archiveEntrySite("unknown_1")).toBeNull();
 
     expect(sidecarCategorySite("twitter")).toBe("x");
     expect(sidecarCategorySite("Instagram")).toBe("instagram");
     expect(sidecarCategorySite("bluesky")).toBe("bluesky");
-    expect(sidecarCategorySite("tiktok")).toBe("url");
+    expect(sidecarCategorySite("tiktok")).toBe("tiktok");
     expect(sidecarCategorySite("other")).toBeNull();
   });
 });
@@ -81,11 +83,13 @@ describe("classifyFileSite", () => {
     expect(classifyFileSite("12345678_p0.png", ["x", "pixiv"], EMPTY_IDS)).toBe("pixiv");
     expect(classifyFileSite("2025-05-01T12-00-00_3kabcdef23456_1.jpg", ["x", "bluesky"], EMPTY_IDS)).toBe("bluesky");
     expect(classifyFileSite("reddit_abc123_1.jpg", ["x", "reddit"], EMPTY_IDS)).toBe("reddit");
-    const ttIds = extractArchiveSiteIds(["tiktok7312345678901234567_1"]);
-    expect(classifyFileSite("7312345678901234567.mp4", ["x", "url"], ttIds)).toBe("url");
+    const ttIds = extractArchiveSiteIds(["tiktok7312345678901234567_1_", "tiktokstory_7312345678901234568_0_", "tiktok6800000000000000001_0_abc"]);
+    expect(classifyFileSite("7312345678901234567.mp4", ["x", "tiktok"], ttIds)).toBe("tiktok");
+    expect(classifyFileSite("7312345678901234568 a story.mp4", ["instagram", "tiktok"], ttIds)).toBe("tiktok");
+    expect(classifyFileSite("6800000000000000001 @alice [abc].jpg", ["x", "tiktok"], ttIds)).toBe("tiktok");
 
     expect(classifyFileSite("random_photo.jpg", candidates, EMPTY_IDS)).toBeNull();
-    // Single 19-digit ID without archive match is ambiguous between Instagram and TikTok (url).
-    expect(classifyFileSite("7312345678901234567.mp4", ["instagram", "url"], EMPTY_IDS)).toBeNull();
+    // Single 19-digit ID without archive match is ambiguous between Instagram and TikTok.
+    expect(classifyFileSite("7312345678901234567.mp4", ["instagram", "tiktok"], EMPTY_IDS)).toBeNull();
   });
 });

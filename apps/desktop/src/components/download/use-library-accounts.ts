@@ -9,6 +9,8 @@ import type { SiteId } from "@grabberx/shared/lib/spec";
 export interface LibraryAccount {
   folder: string;
   site?: SiteId;
+  /** Where it is known: a folder can have another name than its account. */
+  account?: string;
   lastRunAt?: string;
   /** Undefined until the folder has been read. */
   files?: number;
@@ -27,6 +29,7 @@ export function useLibraryAccounts(rows: readonly LibraryRow[]): LibraryAccount[
           return {
             folder: entry.folder,
             site: entry.site,
+            account: entry.account,
             lastRunAt: entry.lastRunAt,
             files: card ? card.images + card.videos : undefined,
             newCount: card?.newCount ?? 0,

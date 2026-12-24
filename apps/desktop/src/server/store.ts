@@ -10,7 +10,9 @@ import { z } from "zod";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { DEFAULT_SCHEDULE, MAX_INTERVAL_HOURS, MIN_INTERVAL_HOURS, type ScheduleState } from "@grabberx/shared/lib/schedule";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
+import { STORY_UPDATES } from "@grabberx/shared/lib/spec";
 import type { Run, Settings } from "@grabberx/shared/lib/spec";
+import { modernSpec } from "@grabberx/shared/lib/tiktok";
 import { runsOfSource } from "@/lib/folder-source";
 import { compareRunIds } from "@/lib/run-order";
 import { gapToKeep } from "@/lib/stop-point";
@@ -63,6 +65,7 @@ const settingsShape = z.object({
   closeToTray: z.boolean(),
   groupPosts: z.boolean(),
   skipQuietAccounts: z.boolean(),
+  storyUpdates: z.enum(STORY_UPDATES),
   removeEmptyAccounts: z.boolean(),
   xList: z
     .string()
@@ -298,6 +301,7 @@ function defaults(): Settings {
     closeToTray: true,
     groupPosts: true,
     skipQuietAccounts: true,
+    storyUpdates: "account",
     removeEmptyAccounts: false,
     xList: "",
     thumbCacheMB: 1024,
@@ -561,8 +565,9 @@ export async function getRun(id: string): Promise<Run | undefined> {
   if (cached?.stamp === stamp) return structuredClone(cached.run);
   const parsed = await readJson(file);
   if (!isRunRecord(parsed)) return undefined;
-  runCache.set(file, { stamp, run: structuredClone(parsed) });
-  return parsed;
+  const run = { ...parsed, spec: modernSpec(parsed.spec) };
+  runCache.set(file, { stamp, run: structuredClone(run) });
+  return run;
 }
 
 /** Ids of the stored run records, newest first. Reads the folder listing only, never a record. */

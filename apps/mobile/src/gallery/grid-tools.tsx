@@ -11,7 +11,7 @@ import { Capsule } from "../ui/header";
 import { CheckIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { IconButton, ripple } from "../ui/material";
-import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon } from "../ui/menu-icons";
+import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon, StoriesIcon } from "../ui/menu-icons";
 import { Text } from "../ui/text";
 import { materialType, space, useColors, useMaterial } from "../ui/theme";
 
@@ -20,6 +20,7 @@ const FILTER_ICONS: Record<GalleryFilter, (color: string) => ReactNode> = {
   all: (color) => <AllFilesIcon color={color} size={ICON} />,
   photos: (color) => <PhotoIcon color={color} size={ICON} />,
   videos: (color) => <FilmIcon color={color} size={ICON} />,
+  stories: (color) => <StoriesIcon color={color} size={ICON} />,
   favorites: (color) => <FavoriteIcon color={color} size={ICON} />,
 };
 const sortIcon = (sort: GallerySort, color: string) => (sort === "newest" ? <NewestIcon color={color} size={ICON} /> : <OldestIcon color={color} size={ICON} />);

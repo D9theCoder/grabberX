@@ -8,6 +8,7 @@ import { DATE_OPTIONS } from "@grabberx/shared/lib/form-helpers";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { findSharedLink } from "@grabberx/shared/lib/shared-link";
 import { SITES, siteDef } from "@grabberx/shared/lib/sites";
+import { CONTENT_LABELS, contentChoices, contentHint, toggled } from "@grabberx/shared/lib/stories";
 import type { AccountHint } from "@grabberx/shared/lib/spec";
 import {
   accountName,
@@ -18,11 +19,14 @@ import {
   deriveForm,
   DOWNLOADS_OFF,
   DOWNLOADS_OFF_HOW,
+  formOfAccount,
   hintLine,
   hintTarget,
+  PC_TOO_OLD_FOR_STORIES,
   newForm,
   phoneHint,
   queuedMessage,
+  specForOldPc,
   takeLink,
   typeAccount,
 } from "../../core/download-form";
@@ -102,7 +106,9 @@ export default function DownloadScreen() {
     if (!asked || !wanted) return;
     setSaid(false);
     setUnread(false);
-    setForm({ ...newForm(defaults, wantedSite), accountInput: wanted });
+    const own = (phone.state?.jobs ?? []).filter((job) => job.folder === wanted).map((job) => job.spec);
+    const plan = phone.accounts.find((entry) => entry.folder === wanted)?.spec;
+    setForm(formOfAccount(defaults, wanted, wantedSite, plan ? [plan, ...own] : own));
   }, [asked]);
 
   // A share starts a fresh form; nothing is downloaded until Download is pressed.
@@ -116,7 +122,9 @@ export default function DownloadScreen() {
   }, [shared]);
 
   const site = siteDef(form.spec.site);
-  const target = hintTarget(form);
+  const tooOld = !here && access.tooOldForStories === true;
+  const formTarget = hintTarget(form);
+  const target = formTarget && tooOld ? specForOldPc(formTarget) : formTarget;
   const hintKey = target ? `${target.site}|${target.account}|${target.folder ?? ""}` : "";
   const pcHint = target && remoteHint?.key === hintKey ? remoteHint.hint : null;
   const hint = here ? phoneHint(target, listing, phone.accounts, phone.state?.jobs ?? []) : pcHint;
@@ -140,6 +148,9 @@ export default function DownloadScreen() {
   }, [session, hintKey, runsChanged, here]);
 
   const derived = deriveForm(form, hint, defaults);
+  const choices = derived.singlePost ? [] : contentChoices(form.spec.site);
+  // On this phone a missing sign-in is said under the account, where Download then asks for it.
+  const hasSignIn = here || form.spec.advanced.cookies.browser !== "none";
   const canDownload = downloads.data?.canDownload ?? access.canDownload;
   /** Only the PC's own answer says so: until it has come, the form is shown as it always was. */
   const turnedOff = !here && downloads.data !== undefined && !canDownload;
@@ -151,7 +162,7 @@ export default function DownloadScreen() {
       : blockedReason(form, derived, hint, true)
     : !settings.data || !downloads.data
       ? "Reading from the PC…"
-      : blockedReason(form, derived, hint, canDownload);
+      : blockedReason(form, derived, hint, canDownload, tooOld);
   const off = reason !== null || loadError !== null || pc.busy !== null;
   const signIn = here && derived.account && !derived.accountError ? missingSignIn(derived.spec) : null;
   const found = noSite
@@ -184,7 +195,7 @@ export default function DownloadScreen() {
     setSaid(true);
     await pc.perform(
       simulate ? "preview" : "download",
-      (current) => (here ? startHere(simulate) : startRun(current, { ...derived.spec, simulate }).then(() => true)),
+      (current) => (here ? startHere(simulate) : startRun(current, { ...(tooOld ? specForOldPc(derived.spec) : derived.spec), simulate }).then(() => true)),
       (started) => (!here ? queuedMessage(derived, simulate) : started ? `${queuedMessage(derived, simulate).replace(/\.$/, "")} on this phone.` : `This phone is downloading ${derived.folderName} already.`),
     );
     if (!here) void downloads.reload();
@@ -287,6 +298,23 @@ export default function DownloadScreen() {
                   onChange={(media) => change((current) => ({ ...current, spec: { ...current.spec, media } }))}
                 />
               </Row>
+              {choices.length > 1
+                ? choices.map((kind) => {
+                    const on = derived.content.includes(kind);
+                    const said = tooOld && kind !== "posts" ? { text: `${PC_TOO_OLD_FOR_STORIES}.`, warns: true } : contentHint(kind, form.spec.site, hasSignIn);
+                    return (
+                      <SwitchRow
+                        key={kind}
+                        label={CONTENT_LABELS[kind]}
+                        hint={said?.text}
+                        tone={on && said?.warns ? "danger" : undefined}
+                        value={on}
+                        disabled={on ? derived.content.length === 1 : tooOld && kind !== "posts"}
+                        onChange={(next) => change((current) => ({ ...current, content: toggled(derived.content, kind, next) }))}
+                      />
+                    );
+                  })
+                : null}
               <SelectRow
                 label="Posted"
                 hint={derived.dateError}

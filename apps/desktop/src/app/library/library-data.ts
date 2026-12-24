@@ -38,6 +38,7 @@ export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
       const entry: LibraryEntry = {
         ...enriched,
         ...(site ? { site } : {}),
+        ...(from?.source?.account !== undefined && from.source.site !== "url" && from.source.site === site ? { account: from.source.account } : {}),
         ...(sites.length > 1 ? { mixedSites: sites } : {}),
         ...(holdsOwnFiles(from) ? { ownFiles: true } : {}),
       };

@@ -25,7 +25,7 @@ vi.mock("@grabberx/shared/lib/command", () => {
       `${settings.mediaRoot}/${spec.account}/${label === "videos" ? "Video" : "Image"}`,
     ],
     buildCommand: (spec: JobSpec) =>
-      ["images", "videos"].map((label) => ({ label, argv: [label, spec.account], workers: workersFor(spec, label) })),
+      (spec.content ? spec.content.map((kind) => (kind === "posts" ? "all" : kind)) : ["images", "videos"]).map((label) => ({ label, argv: [label, spec.account], workers: workersFor(spec, label) })),
   };
 });
 
@@ -154,6 +154,24 @@ function holdSaves(match: (run: { id: string; status: string; stepIndex: number 
 }
 
 describe("RunQueue", () => {
+  it("goes on to the posts when the stories can't be read, and says why it has none; stories alone fail like any download", async () => {
+    const start: StartProcess = (options) => {
+      const stories = options.argv[0] === "stories";
+      options.onEvent(stories ? { t: "log", level: "error", line: "[instagram][error] redirect to login page" } : { t: "file", kind: "saved", path: "a.jpg" });
+      return { pid: 1, done: Promise.resolve({ exitCode: stories ? 4 : 0 }), stop: async () => {} };
+    };
+    const queue = makeQueue(start);
+    const both = await queue.enqueue(spec("both", { site: "instagram", content: ["stories", "posts"] }));
+    await statusIs(queue, both, "done");
+    expect(queue.get(both.id)).toMatchObject({ storyError: "auth", counts: { saved: 1, failed: 0 } });
+    expect(await log(both)).toContain("The stories couldn't be read.");
+
+    const only = await queue.enqueue(spec("only", { site: "instagram", content: ["stories"] }));
+    await statusIs(queue, only, "failed");
+    expect(queue.get(only.id)).toMatchObject({ errorKind: "auth" });
+    expect(queue.get(only.id)?.storyError).toBeUndefined();
+  });
+
   it("runs the steps in order, accumulates counts and persists the run", async () => {
     const batches: RunEvent[][] = [
       [

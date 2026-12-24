@@ -3,6 +3,7 @@ import { readdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
+import { newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import type { AccountHint, AccountStats, DetectedLayout, Layout, LibraryEntry, SiteId } from "@grabberx/shared/lib/spec";
 import { resolveLayout } from "@/lib/update-spec";
 import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
@@ -276,12 +277,13 @@ export async function getAccountHint(input: { site: SiteId; account: string; fol
 
   const override = input.folder?.trim();
   if (override && !isValidFolderName(override)) return { kind: "invalid", message: FOLDER_NAME_MESSAGE };
-  const initialFolder = override || folderNameFor({ site: input.site, account: validated.account });
+  const target = newTikTokSpec({ site: input.site, account: validated.account, ...(override ? { folder: override } : {}) });
+  const initialFolder = folderNameFor(target);
   if (isReserved(initialFolder)) return { kind: "reserved", folder: initialFolder };
 
   const [settings, runs] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const resolved = await resolveDownloadFolder(
-    { site: input.site, account: validated.account, ...(override ? { folder: override } : {}) },
+    target,
     settings.mediaRoot,
     runs,
   );

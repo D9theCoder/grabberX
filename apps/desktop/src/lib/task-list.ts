@@ -60,7 +60,7 @@ export function summarizeTasks(runs: Run[], positionOf: (id: string) => number, 
   });
 }
 
-const STEP_WORDS: Record<Step["label"], string> = { images: "Images", videos: "Videos", all: "All media" };
+const STEP_WORDS: Record<Step["label"], string> = { images: "Images", videos: "Videos", all: "All media", stories: "Stories", highlights: "Highlights" };
 
 /** The quiet detail beside a task's status. */
 export function taskDetail(task: TaskSummary): string {

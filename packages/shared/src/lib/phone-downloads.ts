@@ -1,6 +1,7 @@
 import { buildCommand } from "./command";
 import { isOnePostRun, isPostLinkRun } from "./shared-link";
 import { folderNameFor } from "./sites";
+import { contentOf, takesPosts, withContent } from "./stories";
 import type { JobSpec, SiteId } from "./spec";
 
 /** What a phone that downloads by itself and the PC tell each other, and how the phone builds its downloads (ADR-36). */
@@ -22,10 +23,12 @@ export interface PhoneAccount {
 export type PhoneFileAnswer = { done: false; have: number } | { done: true; result: "added" | "had" | "kept" | "deleted" };
 
 /** Pixiv needs a login gallery-dl makes on a PC. */
-export const PHONE_SITES: readonly SiteId[] = ["x", "instagram", "bluesky", "reddit", "url"];
+export const PHONE_SITES: readonly SiteId[] = ["x", "instagram", "tiktok", "bluesky", "reddit", "url"];
 
-/** The sites a phone signs in to itself, and those that show nothing without it. */
-export const PHONE_SIGN_IN: Partial<Record<SiteId, string>> = { x: "X", instagram: "Instagram" };
+/** The sites a phone signs in to itself. */
+export const PHONE_SIGN_IN: Partial<Record<SiteId, string>> = { x: "X", instagram: "Instagram", tiktok: "TikTok" };
+/** Shows an account's posts and stories to anyone; signed in, a phone gets those that only followers or adults see too. */
+export const signInIsOptional = (site: SiteId): boolean => site === "tiktok";
 
 /** Where the phone keeps things, as its own code names them. */
 export interface PhoneDirs {
@@ -67,7 +70,7 @@ const isWhole = (spec: JobSpec) => !spec.simulate && !isOnePostRun(spec) && !spe
 function caughtUp(runs: readonly PhoneRunBefore[], target: JobSpec): boolean | null {
   let finished: true | null = null;
   for (const run of runs) {
-    if (run.spec.simulate) continue;
+    if (run.spec.simulate || !takesPosts(run.spec)) continue;
     const covers = run.spec.media === "all" || run.spec.media === target.media;
     if (run.status === "done" && isWhole(run.spec) && covers) {
       if (run.spec.advanced.abortAfterSkipped === undefined) return true;
@@ -92,7 +95,9 @@ const CAUGHT_UP_AFTER = 20;
  * download's settings. Null when there is nothing to go by.
  */
 export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBefore[]): JobSpec | null {
-  const latest = runs.find((run) => !run.spec.simulate && !isOnePostRun(run.spec))?.spec;
+  const own = runs.map((run) => run.spec).filter((spec) => !spec.simulate && !isOnePostRun(spec));
+  // Its stories come along once any of its downloads took them; a download of those alone says nothing about its posts.
+  const latest = own[0] && withContent(own.find(takesPosts) ?? own[0], own.flatMap(contentOf));
   // Where only posts by their id are on record, they still name the account.
   const post = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
   const base = plan ?? latest ?? (post && { ...post, media: "all" });

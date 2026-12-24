@@ -15,7 +15,9 @@ import { buildCommand, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { classifyError } from "@grabberx/shared/lib/parse-line";
+import { isHost } from "@grabberx/shared/lib/links";
 import { siteKey } from "@grabberx/shared/lib/request-site";
+import { takesPosts } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
 import { archiveStamp, readArchiveTip } from "@/server/archive";
 import { settleFolderSources } from "@/server/folder-site";
@@ -98,7 +100,9 @@ const leaseSchema = z.strictObject({
 export async function phoneLease(phone: string, body: unknown): Promise<Answer<{ go: boolean; reason?: string }>> {
   const parsed = leaseSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That request wasn't valid.");
-  const { site, state, requests, limitedFor } = parsed.data;
+  const { state, requests, limitedFor } = parsed.data;
+  // A phone from before TikTok was a site names it by its host.
+  const site = isHost(parsed.data.site, "tiktok.com") ? "tiktok" : parsed.data.site;
   if (requests > 0) await requestBudget.spend(site, requests);
   if (limitedFor) await requestBudget.limited(site, limitedFor);
   if (state === "end") {
@@ -123,6 +127,8 @@ const runSchema = z.strictObject({
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime(),
   diskFull: z.boolean().optional(),
+  /** The stories couldn't be read; the posts were. A phone from before stories never says it. */
+  storyFailed: z.boolean().optional(),
   log: z.string().max(256 * 1024).optional(),
 });
 
@@ -159,7 +165,7 @@ function errorKindOf(log: string): ErrorKind {
 export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
   const parsed = runSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That run wasn't valid.");
-  const { id, status, counts, startedAt, endedAt, diskFull, log } = parsed.data;
+  const { id, status, counts, startedAt, endedAt, diskFull, storyFailed, log } = parsed.data;
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
   const folder = folderNameFor(prepared.spec);
@@ -183,8 +189,9 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
     startedAt,
     endedAt,
     ...(errorKind ? { errorKind } : {}),
+    ...(storyFailed ? { storyError: before?.storyError ?? errorKindOf(log ?? "") } : {}),
   };
-  if (status === "done" && !spec.simulate && !spec.postId && cutoffSiteOf(spec) !== null) {
+  if (status === "done" && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
     const newest = tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
     if (newest) run.newestPostId = newest;
   }

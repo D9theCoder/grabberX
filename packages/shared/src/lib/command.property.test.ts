@@ -5,12 +5,17 @@ import { browsedStep, buildCommand, checkSteps, formatCommand, pageStep, paralle
 import { phoneSteps } from "./phone-downloads";
 import { folderNameFor, siteDef } from "./sites";
 import { DEFAULT_ADVANCED } from "./spec";
+import { contentOf, isStory, storiesOf, takesPosts, withContent } from "./stories";
 import type { JobSpec } from "./spec";
-import { cutoffOf, cutoffSiteOf } from "./twitter-id";
+import { archiveEntrySite } from "./site-split";
+import { archiveTipFromEntries, cutoffOf, cutoffSiteOf } from "./twitter-id";
 
 const SETTINGS = { mediaRoot: "D:\\Media Files", cookies: { browser: "firefox" as const } };
 const after = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1];
 const count = (argv: string[], flag: string) => argv.filter((arg) => arg === flag).length;
+
+const postsOnly = (spec: JobSpec) => withContent(spec, ["posts"]);
+const postSteps = (spec: JobSpec) => buildCommand(spec, SETTINGS).filter(({ label }) => !isStory(label));
 
 /** What PowerShell hands the program for a line of `formatCommand`: its quoting rules, without variables. */
 function powershell(command: string): string[] {
@@ -43,23 +48,23 @@ function powershell(command: string): string[] {
 describe("the command a download runs", () => {
   holds("it starts in the media folder, ends with the address, and keeps one record per account", [jobSpec], (spec) => {
     const folder = folderNameFor(spec);
-    return buildCommand(spec, SETTINGS).every(({ argv }) =>
+    return buildCommand(spec, SETTINGS).every(({ label, argv }) =>
       argv[0] === "-d" && argv[1] === "D:\\Media Files" &&
-      argv.at(-1) === siteDef(spec.site).urlFor(spec.account) &&
+      argv.at(-1) === (isStory(label) ? siteDef(spec.site).storyUrlFor!(label, spec.account) : siteDef(spec.site).urlFor(spec.account)) &&
       count(argv, "--download-archive") === 1 && after(argv, "--download-archive") === `D:\\Media Files/${folder}/archive.sqlite3` &&
       count(argv, "--filter") === 1 && count(argv, "--post-filter") <= 1 && count(argv, "--range") <= 1);
   }, { runs: 300 });
 
   holds("photos come before videos, each asked for once", [jobSpec], (spec) => {
-    const labels = buildCommand(spec, SETTINGS).map(({ label }) => label).join();
-    return spec.media === "all" ? labels === "all" || labels === "images,videos" : labels === spec.media;
+    const labels = postSteps(spec).map(({ label }) => label).join();
+    return !takesPosts(spec) ? labels === "" : spec.media === "all" ? labels === "all" || labels === "images,videos" : labels === spec.media;
   });
 
   holds("photos and videos walk the profile once, unless a limit would then count both together", [jobSpec], (spec) => {
     const { range, abortAfterSkipped } = spec.advanced;
     const stopsAtPost = cutoffSiteOf(spec) !== null && cutoffOf(spec) !== undefined;
     const one = spec.media === "all" && range === undefined && (abortAfterSkipped === undefined || stopsAtPost);
-    return (buildCommand(spec, SETTINGS)[0]!.label === "all") === one;
+    return (buildCommand(postsOnly(spec), SETTINGS)[0]!.label === "all") === one;
   }, { runs: 300 });
 
   holds("every option of X has the prefix without which gallery-dl drops it", [jobSpec], (spec) =>
@@ -67,7 +72,7 @@ describe("the command a download runs", () => {
     (spec.site !== "x" || buildCommand(spec, SETTINGS).every(({ argv }) => argv.includes("extractor.twitter.videos=true"))));
 
   holds("the last day asked for is part of the download", [jobSpec, isoDay], (spec, dateTo) => {
-    const [step] = buildCommand({ ...spec, dateFrom: undefined, dateTo }, SETTINGS);
+    const [step] = buildCommand({ ...postsOnly(spec), dateFrom: undefined, dateTo }, SETTINGS);
     return Date.parse(after(step!.argv, "--date-before")!) - Date.parse(dateTo) === 86_400_000;
   });
 
@@ -78,6 +83,36 @@ describe("the command a download runs", () => {
     const argv = [...buildCommand(spec, SETTINGS)[0]!.argv.slice(0, -1), "-o", `x=${odd}`, `https://a.example/${odd.replace(/\s/g, "")}`];
     return JSON.stringify(powershell(formatCommand(argv))) === JSON.stringify(["gallery-dl", ...argv]);
   }, { runs: 500 });
+});
+
+describe("stories beside the posts", () => {
+  holds("posts are downloaded exactly as they would be without the stories", [jobSpec.filter(takesPosts)], (spec) =>
+    JSON.stringify(postSteps(spec)) === JSON.stringify(buildCommand(postsOnly(spec), SETTINGS)));
+
+  holds("stories come first, since they go away, and highlights last", [jobSpec], (spec) => {
+    const order = buildCommand(spec, SETTINGS).map(({ label }) => (isStory(label) ? label : "posts")).filter((label, at, all) => label !== all[at - 1]);
+    return order.join() === contentOf(spec).join();
+  });
+
+  holds("nothing stops the listing of stories early, and they go to a folder of their own in any layout", [jobSpec], (spec) =>
+    buildCommand(spec, SETTINGS).filter(({ label }) => isStory(label)).every(({ argv }) =>
+      !argv.includes("--post-filter") && !argv.includes("-T") && !argv.includes("-P") && after(argv, "-o") === `directory=["${folderNameFor(spec)}","Stories"]`));
+
+  holds("a day is asked of each story, never of the whole listing", [jobSpec.filter((spec) => storiesOf(spec).length > 0)], (spec) => {
+    const dated: JobSpec = { ...spec, dateFrom: "2026-02-03", dateTo: "2026-02-28" };
+    return buildCommand(dated, SETTINGS).filter(({ label }) => isStory(label)).every(({ argv }) =>
+      !argv.includes("--date-after") && !argv.includes("--date-before") &&
+      argv[argv.indexOf("--filter") + 1]!.endsWith(" and date >= datetime(2026, 2, 3) and date < datetime(2026, 3, 1)"));
+  });
+
+  holds("a story in the archive names its site, and is never taken for the account's newest post", [fc.constantFrom("instagram" as const, "tiktok" as const), fc.stringMatching(/^[1-9]\d{18}$/)], (site, id) => {
+    const spec: JobSpec = { site, account: "name", content: ["stories"], media: "all", layout: { kind: "byType" }, simulate: false, advanced: DEFAULT_ADVANCED };
+    const prefix = buildCommand(spec, SETTINGS)[0]!.argv.find((arg) => arg.includes("archive-prefix="))!.split("=")[1]!;
+    const [post, story] = ["", prefix.slice(site.length)].map((mark) => `${site}${mark}${id}${site === "tiktok" ? "_0_" : ""}`) as [string, string];
+    return archiveEntrySite(story) === site && archiveTipFromEntries([story]) === undefined && archiveTipFromEntries([post]) !== undefined;
+  });
+
+  holds("a site without them never gets a step for them", [jobSpec], (spec) => storiesOf(spec).every((kind) => siteDef(spec.site).stories.includes(kind)));
 });
 
 describe("several downloads at once", () => {
@@ -101,8 +136,8 @@ describe("several downloads at once", () => {
     return (
       workers >= 1 && workers <= Math.min(Math.max(1, parallel), range) &&
       (workers === 1 || (parallelBlock(spec) === null && (spec.layout.kind === "byType" || spec.layout.kind === "flat"))) &&
-      steps.every((step) => (step.workers?.length ?? 1) === workers) &&
-      new Set(steps[0]!.workers?.map((argv) => argv.find((arg) => arg.startsWith("downloader.part-directory")))).size === (workers === 1 ? 0 : workers)
+      steps.every((step) => (step.workers?.length ?? 1) === (isStory(step.label) ? 1 : workers)) &&
+      new Set(steps.find(({ label }) => !isStory(label))?.workers?.map((argv) => argv.find((arg) => arg.startsWith("downloader.part-directory")))).size === (workers === 1 || !takesPosts(spec) ? 0 : workers)
     );
   }, { runs: 300 });
 
@@ -162,7 +197,7 @@ describe("the other forms of the same command", () => {
 
   holds("the count of an account's posts is asked for without touching its record", [jobSpec], (spec) => {
     const argv = probeArgv(spec, SETTINGS);
-    return argv[0] === "-j" && after(argv, "--range") === "1" && !argv.includes("--download-archive") && argv.at(-1) === siteDef(spec.site).urlFor(spec.account);
+    return argv[0] === "-j" && after(argv, "--range") === "1" && !argv.includes("--download-archive") && argv.at(-1)!.startsWith(siteDef(spec.site).urlFor(spec.account));
   });
 
   holds("one post of X is asked for by itself, with nothing that stops early", [fc.stringMatching(/^[1-9]\d{17}$/)], (postId) => {

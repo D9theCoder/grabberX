@@ -4,6 +4,8 @@ import type { ComponentProps, ReactNode } from "react";
 import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
+import { STORY_UPDATES } from "@grabberx/shared/lib/spec";
+import { STORY_UPDATE_HINTS, STORY_UPDATE_LABELS } from "@grabberx/shared/lib/stories";
 import { canSmooth } from "../../../modules/smooth-motion";
 import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../core/library";
 import { LOOKS } from "../../core/look";
@@ -319,6 +321,19 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
               />
             ) : null}
           </Group>
+
+          {read.settings.storyUpdates === undefined ? null : (
+            <Group title="Stories" status={statusOf("stories")}>
+              <SelectRow
+                label="Stories in updates"
+                hint={STORY_UPDATE_HINTS[read.settings.storyUpdates]}
+                value={read.settings.storyUpdates}
+                options={STORY_UPDATES.map((value) => ({ value, label: STORY_UPDATE_LABELS[value] }))}
+                disabled={locked}
+                onChange={(storyUpdates) => save("stories", { settings: { storyUpdates } })}
+              />
+            </Group>
+          )}
         </>
       ) : (
         unread

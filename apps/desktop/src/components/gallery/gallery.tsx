@@ -12,9 +12,10 @@ import { SelectIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
+import { filtersWith, ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
 import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, ThumbSize } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { isStoryPath } from "@grabberx/shared/lib/stories";
 
 export interface GalleryProps {
   account: string;
@@ -40,7 +41,10 @@ const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
 export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false, websites }: GalleryProps) {
-  const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [chosen, setFilter] = useState<GalleryFilter>("all");
+  const hasStories = useMemo(() => items.some((item) => isStoryPath(item.path)), [items]);
+  // The last story can be deleted while they are what is shown.
+  const filter = chosen === "stories" && !hasStories ? "all" : chosen;
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize, stepSize] = useThumbSize();
   const [viewing, setViewing] = useState(false);
@@ -155,12 +159,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             size="sm"
             value={filter}
             onChange={(value) => setFilter(value as GalleryFilter)}
-            options={[
-              { value: "all", label: "All" },
-              { value: "photos", label: "Photos" },
-              { value: "videos", label: "Videos" },
-              { value: "favorites", label: "Favorites" },
-            ]}
+            options={filtersWith(hasStories)}
           />
           <div className="flex flex-wrap items-center gap-3">
             <Segmented

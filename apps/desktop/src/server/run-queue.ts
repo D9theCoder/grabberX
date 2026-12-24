@@ -9,6 +9,7 @@ import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { AccountProblem, ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem } from "@/lib/account-gone";
+import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site";
 import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
@@ -139,6 +140,8 @@ interface ActiveRun {
   totalRefreshed?: boolean;
   /** Kinds seen so far, not the lines: a verbose run can log error lines without end. */
   errorKinds: Set<ErrorKind>;
+  /** Set while stories are read in a run that takes the posts too: what goes wrong there is kept apart (`Run.storyError`). */
+  storyErrors?: Set<ErrorKind>;
   /** The disk ran low, so the run was ended before it filled it. */
   lowSpace?: boolean;
   ticks: number;
@@ -578,6 +581,7 @@ export class RunQueue {
       // process starts once a stop was requested.
       if (active.stopRequested) break;
       const step = run.steps[index]!;
+      active.storyErrors = isStory(step.label) && takesPosts(run.spec) ? new Set() : undefined;
       const handle = await this.startStep(active, step);
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
@@ -585,6 +589,11 @@ export class RunQueue {
       const result = await handle.done;
       active.handle = undefined;
       if (step.workers) await this.removeWorkerParts(run, settings);
+      if (active.storyErrors && !active.stopRequested && !active.lowSpace && !result.spawnError && result.exitCode !== 0) {
+        run.storyError ??= pickErrorKind(active.storyErrors);
+        this.say(active, `The ${step.label} couldn't be read. The download goes on without them.`);
+        continue;
+      }
       if (result.exitCode !== null) run.exitCode = result.exitCode;
       if (active.stopRequested) break;
       if (active.unsupported === "found" && (await this.readPageInstead(active))) {
@@ -766,6 +775,12 @@ export class RunQueue {
       active.sincePage = 0;
       void this.deps.budget.spend(siteKey(run.spec), 1);
     }
+    if (active.storyErrors && event.t === "log") {
+      const kind = event.level === "error" ? classifyError(event.line) : null;
+      if (kind) active.storyErrors.add(kind);
+      this.publish(run.id, event);
+      return;
+    }
     if (event.t === "log" && event.level === "error" && active.unsupported !== "read" && classifyError(event.line) === "unsupported") {
       active.unsupported = "found";
       return;
@@ -797,11 +812,15 @@ export class RunQueue {
     } else if (event.t !== "log" && event.t !== "wait") {
       return;
     }
-    const { events } = this.feedOf(run.id);
+    this.publish(run.id, event);
+    if (counted) this.emitCounts(run);
+  }
+
+  private publish(id: string, event: RunEvent): void {
+    const { events } = this.feedOf(id);
     events.push(event);
     if (events.length > BUFFERED_EVENTS) events.splice(0, events.length - BUFFERED_EVENTS);
-    this.emit(run.id, event);
-    if (counted) this.emitCounts(run);
+    this.emit(id, event);
   }
 
   /** The size comes from the file itself: gallery-dl prints only the path. A file that cannot be read counts as 0 bytes. */
@@ -990,7 +1009,7 @@ export class RunQueue {
     if (active.problem && status !== "stopped" && coversWholeAccount(run.spec) && run.counts.saved === 0 && run.counts.skipped === 0) {
       run.accountProblem = active.problem;
     }
-    if (completed && !run.spec.simulate && !run.spec.postId && cutoffSiteOf(run.spec) !== null) {
+    if (completed && !run.spec.simulate && !run.spec.postId && takesPosts(run.spec) && cutoffSiteOf(run.spec) !== null) {
       const tip = await this.deps.readArchiveTip(settings.mediaRoot, folderNameFor(run.spec)).catch(() => undefined);
       const newest = tipForSpec(run.spec, tip);
       if (newest) run.newestPostId = newest;

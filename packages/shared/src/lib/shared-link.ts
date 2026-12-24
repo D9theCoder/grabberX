@@ -1,7 +1,7 @@
 /** What a link shared from another app points at: one post, a profile, or both. */
 import { isHost, linkUrl, pathSegments, POST_ID } from "./links";
-import { folderNameFor, validateAccount } from "./sites";
-import type { JobSpec, SiteId } from "./spec";
+import { folderNameFor, storiesLink, validateAccount } from "./sites";
+import type { Content, JobSpec, SiteId, StoryKind } from "./spec";
 
 type SharedSiteName = "x" | "instagram" | "tiktok" | "pixiv" | "reddit" | "bluesky";
 
@@ -11,7 +11,7 @@ export interface SharedLink {
   /** Null for any other page. */
   name: SharedSiteName | null;
   /** The profile behind the link, as the Download form takes it. */
-  account: { site: SiteId; input: string } | null;
+  account: { site: SiteId; input: string; content?: Content[] } | null;
   /** Set when the link is one post. `id` is set where the run can name the post by it (an X post with a handle). */
   post: { url: string; id: string | null } | null;
 }
@@ -43,6 +43,7 @@ function readInstagram(url: URL, [first = "", second = "", third = ""]: string[]
     if (second === "highlights") return third ? onlyPost(url) : NOTHING;
     return { account: second ? accountOf("instagram", second) : null, post: third ? postAt(url) : null };
   }
+  if (first === "s") return second ? onlyPost(url) : NOTHING;
   const account = first ? accountOf("instagram", url.toString()) : null;
   return { account, post: ["p", "reel", "tv"].includes(second) && third ? postAt(url) : null };
 }
@@ -51,7 +52,7 @@ function readTikTok(url: URL, [first = "", second = "", third = ""]: string[]): 
   // vm.tiktok.com and vt.tiktok.com are the app's short links to one video.
   if (/^v[mt]\./i.test(url.hostname) || first === "t") return onlyPost(url);
   if (!first.startsWith("@")) return NOTHING;
-  const account = accountOf("url", `https://www.tiktok.com/${first}`);
+  const account = accountOf("tiktok", first);
   return { account, post: (second === "video" || second === "photo") && third ? postAt(url) : null };
 }
 
@@ -97,10 +98,15 @@ export function readSharedLink(raw: string): SharedLink | null {
   const known = KNOWN.find(([, hosts]) => isHost(url.hostname.toLowerCase(), ...hosts));
   if (!known) return { url: url.toString(), name: null, ...NOTHING };
   const [name, , read] = known;
+  // A story shared from a highlight names itself only after the "?".
+  const story = name === "instagram" && pathSegments(url)[0] === "s" ? url.searchParams.get("story_media_id") : null;
   url.protocol = "https:";
-  url.search = "";
+  url.search = story && POST_ID.test(story) ? `?story_media_id=${story}` : "";
   url.hash = "";
-  return { url: url.toString(), name, ...read(url, pathSegments(url)) };
+  const found = read(url, pathSegments(url));
+  const stories = storiesLink(url);
+  if (stories && found.account) found.account.content = stories.content;
+  return { url: url.toString(), name, ...found };
 }
 
 /** The link in what an app shared: apps put their own words around it. A post wins, then a profile, then any link. */
@@ -121,6 +127,16 @@ export function postFolderOf(link: SharedLink): string {
 /** A run of one post's address as "Other URL". It says nothing about an account, so no update is built from it. */
 export function isPostLinkRun(spec: Pick<JobSpec, "site" | "account">): boolean {
   return spec.site === "url" && readSharedLink(spec.account)?.post != null;
+}
+
+/** The kind of story a link is of, when it is one story or one highlight. */
+export function storyOfLink(spec: Pick<JobSpec, "site" | "account">): StoryKind | null {
+  if (spec.site !== "url") return null;
+  const link = readSharedLink(spec.account);
+  if (link?.name !== "instagram" || !link.post) return null;
+  const [first, second] = pathSegments(new URL(link.post.url));
+  if (first === "s") return "highlights";
+  return first !== "stories" ? null : second === "highlights" ? "highlights" : "stories";
 }
 
 /** A run of one post, by its address or by its id. What it was asked for says nothing about how its account is updated. */

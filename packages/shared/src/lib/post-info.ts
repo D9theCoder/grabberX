@@ -64,7 +64,12 @@ export function postInfoOf(name: string, site?: SiteId): PostInfo | null {
     return id ? { id, date: null, url: `https://www.pixiv.net/artworks/${id}`, label: "Open on Pixiv" } : null;
   }
   if (site === "instagram") return instagramPost(name, INSTAGRAM_NAME);
-  // TikTok accounts come from a pasted link, so their site is only "url".
+  if (site === "tiktok") {
+    const post = tiktokPost(name);
+    // TikTok finds a post by its number, whoever's name stands before it.
+    return post && { ...post, url: `https://www.tiktok.com/@/video/${post.id}`, label: "Open on TikTok" };
+  }
+  // TikTok videos in the folder of a pasted link, and what a PC from before TikTok was a site says of its accounts.
   if (site === "url") return tiktokPost(name);
   if (site && site !== "x") return null;
   if (!site) {

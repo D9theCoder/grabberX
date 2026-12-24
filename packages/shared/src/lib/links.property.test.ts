@@ -20,6 +20,7 @@ const post = fc
     const path = {
       x: `https://x.com/${account}/status/${id}`,
       instagram: `https://www.instagram.com/p/${code}/`,
+      tiktok: `https://www.tiktok.com/@${account}/video/${id}`,
       bluesky: `https://bsky.app/profile/${account}/post/${code}`,
       pixiv: `https://www.pixiv.net/en/artworks/${id.slice(0, 9)}`,
       reddit: `https://www.reddit.com/r/pics/comments/${code}/title/`,
@@ -48,7 +49,7 @@ describe("accounts and links", () => {
 
   holds("a site's own page keeps that site's request limit when it is pasted as a link", [profile], ({ site, account }) => {
     const account_ = siteDef(site).urlFor(account);
-    return siteKey({ site: "url", account: account_ }) === site && countsRequests(site) === (site !== "bluesky") && siteForUrl(account_)?.parallel === siteDef(site).parallel;
+    return siteKey({ site: "url", account: account_ }) === site && countsRequests(site) === (site !== "bluesky" && site !== "tiktok") && siteForUrl(account_)?.parallel === siteDef(site).parallel;
   });
 
   holds("reading a shared link twice changes nothing, and it drops what follows the page", [fc.oneof(post.map(({ url }) => url), pageUrl, text)], (raw) => {

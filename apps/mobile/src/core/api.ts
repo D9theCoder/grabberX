@@ -6,7 +6,7 @@ import { phoneDriveGrantSchema } from "@grabberx/shared/lib/drive-remote";
 import type { PhoneDriveGrant } from "@grabberx/shared/lib/drive-remote";
 import type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
 import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
-import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
+import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH, PHONE_KNOWS, PHONE_KNOWS_HEADER } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
@@ -22,7 +22,7 @@ import type { PcStorage } from "@grabberx/shared/lib/storage";
 import { updateCheckStateSchema } from "@grabberx/shared/lib/update-check";
 import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
-import { SITE_IDS } from "@grabberx/shared/lib/spec";
+import { SITE_IDS, STORY_UPDATES } from "@grabberx/shared/lib/spec";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { driveCopyOf } from "./drive-files";
 import type { CopyProbe } from "./keep-engine";
@@ -115,7 +115,7 @@ export async function errorFrom(response: Response): Promise<ApiError> {
   return new ApiError("refused", body?.error ?? `The PC answered with an error (${response.status}).`, response.status, body?.field);
 }
 
-export const authHeaders = (session: Session): Record<string, string> => ({ cookie: `${COOKIE_NAME}=${session.token}` });
+export const authHeaders = (session: Session): Record<string, string> => ({ cookie: `${COOKIE_NAME}=${session.token}`, [PHONE_KNOWS_HEADER]: PHONE_KNOWS.join(",") });
 
 async function json<T>(response: Response): Promise<T> {
   if (!response.ok) throw await errorFrom(response);
@@ -183,11 +183,18 @@ export async function pair(link: string, fetchImpl: Fetch = fetch, appName = "gr
 export async function fetchAccess(session: Session, fetchImpl: Fetch = fetch): Promise<PhoneAccess> {
   return request(fetchImpl, `${session.baseUrl}/m/api/access`, { headers: authHeaders(session) }, REACH_TIMEOUT_MS, async (response) => {
     if (!response.ok) throw await errorFrom(response);
-    const body = (await response.json().catch(() => null)) as { access?: unknown; limits?: unknown } | null;
+    const body = (await response.json().catch(() => null)) as { access?: unknown; limits?: unknown; knows?: unknown } | null;
     // Something else answering at the PC's address (a hotel's sign-in page, say) is no PC: it must not take away what
     // the PC allowed, Google Drive above all, so it counts as the PC being out of reach.
     if (typeof body?.access !== "object" || body.access === null) throw new ApiError("unreachable", UNREACHABLE);
-    return { ...NO_PHONE_ACCESS, ...(body.access as Partial<PhoneAccess>), limits: parsePcLimits(body.limits), ...("canAddFiles" in body.access ? {} : { tooOldToAdd: true }) };
+    const knows = Array.isArray(body.knows) ? body.knows : [];
+    return {
+      ...NO_PHONE_ACCESS,
+      ...(body.access as Partial<PhoneAccess>),
+      limits: parsePcLimits(body.limits),
+      ...("canAddFiles" in body.access ? {} : { tooOldToAdd: true }),
+      ...(PHONE_KNOWS.every((word) => knows.includes(word)) ? {} : { tooOldForStories: true }),
+    };
   });
 }
 
@@ -467,6 +474,8 @@ const settingsSchema = z.object({
     }),
     // Missing from a PC that predates deleting folders.
     removeEmptyAccounts: z.boolean().optional(),
+    // Missing from a PC that predates stories.
+    storyUpdates: z.enum(STORY_UPDATES).optional().catch(undefined),
   }),
   // Missing from a PC that predates Google Drive on phones.
   drive: z
@@ -496,7 +505,7 @@ const settingsSchema = z.object({
     .optional(),
 });
 
-export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule"> & Partial<Pick<Settings, "removeEmptyAccounts">>;
+export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule"> & Partial<Pick<Settings, "removeEmptyAccounts" | "storyUpdates">>;
 
 export interface PcSettings {
   settings: PhoneSettings;

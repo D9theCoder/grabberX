@@ -157,6 +157,46 @@ describe("whose account a folder is", () => {
   });
 });
 
+describe("a TikTok account", () => {
+  const TT = "tiktok7300000000000000001_1_v1";
+  const page = (name: string) => `https://www.tiktok.com/@${name}`;
+  const named = (account: string, folder?: string) => ({ site: "tiktok" as const, account, ...(folder ? { folder } : {}) });
+  const video = (name: string, folder?: string) => ({ site: "url" as const, account: `${page(name)}/video/7300000000000000001`, ...(folder ? { folder } : {}) });
+
+  it("gets a folder of its plain username, and one of its videos goes there too", async () => {
+    expect(await resolveDownloadFolder(named("fresh"), box.media, [])).toMatchObject({ ok: true, folder: "fresh" });
+    expect(await resolveDownloadFolder(video("fresh"), box.media, [])).toMatchObject({ ok: true, folder: "fresh" });
+  });
+
+  it("goes on in the folder it had as a pasted link, and is updated there as TikTok's", async () => {
+    await account("tiktok.com__olga", [TT]);
+    await saveRun(runOf("o1", "url", page("olga"), 1));
+    const runs = await listRuns(100);
+    expect(runs.find(({ id }) => id === "o1")?.spec).toMatchObject({ site: "tiktok", account: "olga", folder: "tiktok.com__olga" });
+    expect(await resolveDownloadFolder(named("olga"), box.media, runs)).toMatchObject({ ok: true, folder: "tiktok.com__olga" });
+    expect(await resolveDownloadFolder(video("olga"), box.media, runs)).toMatchObject({ ok: true, folder: "tiktok.com__olga" });
+    // As a phone from before names it.
+    expect(await resolveDownloadFolder(video("olga", "tiktok.com__olga"), box.media, runs)).toMatchObject({ ok: true, folder: "tiktok.com__olga" });
+    expect(await resolveDownloadFolder(named("olga", "elsewhere"), box.media, runs)).toMatchObject({ ok: true, folder: "elsewhere" });
+    expect(await update("tiktok.com__olga")).toMatchObject({ ok: true, data: { spec: { site: "tiktok", account: "olga", folder: "tiktok.com__olga" } } });
+    await deleteRun("o1");
+    expect(await update("tiktok.com__olga")).toMatchObject({ ok: true, data: { spec: { site: "tiktok", account: "olga", folder: "tiktok.com__olga" } } });
+  });
+
+  it("stays in one folder once that was renamed to the plain username", async () => {
+    await account("rita", [TT]);
+    await saveRun(runOf("r1", "url", page("rita"), 1, { folder: "rita" }));
+    expect(await resolveDownloadFolder(named("rita"), box.media, await listRuns(100))).toMatchObject({ ok: true, folder: "rita" });
+    expect(await update("rita")).toMatchObject({ ok: true, data: { spec: { site: "tiktok", account: "rita", folder: "rita" } } });
+  });
+
+  it("gets a folder beside another site's account of that name", async () => {
+    await account("sam", [IG]);
+    await saveRun(runOf("s9", "instagram", "sam", 1));
+    expect(await resolveDownloadFolder(named("sam"), box.media, await listRuns(100))).toMatchObject({ ok: true, folder: "sam_tiktok" });
+  });
+});
+
 describe("one post's link", () => {
   const link = (folder?: string) => ({ site: "url" as const, account: "https://www.instagram.com/zoe/p/abc/", ...(folder ? { folder } : {}) });
 
@@ -168,5 +208,10 @@ describe("one post's link", () => {
     expect(await resolveDownloadFolder(link("my_own_pick"), box.media, runs)).toMatchObject({ ok: true, folder: "my_own_pick" });
     await account("zoe", [IG]);
     expect(await resolveDownloadFolder(link("zoe"), box.media, [])).toMatchObject({ ok: true, folder: "zoe" });
+  });
+
+  it("puts one story beside its account's other files", async () => {
+    const story = { site: "url" as const, account: "https://www.instagram.com/stories/nora/3400000000000000009/" };
+    expect(await resolveDownloadFolder(story, box.media, [])).toMatchObject({ ok: true, folder: "nora" });
   });
 });

@@ -1,18 +1,21 @@
 /** Random values of the kinds both apps pass around, for the property tests. */
 import { fc } from "./property";
 import type { GalleryItem } from "../src/lib/gallery";
+import { CONTENT } from "../src/lib/spec";
 import type { Advanced, JobSpec, Run, SiteId } from "../src/lib/spec";
+import { contentFor, withContent } from "../src/lib/stories";
 
 /** What the user may type as an account, by site. */
 export const HANDLES: Record<Exclude<SiteId, "url">, RegExp> = {
   x: /^[A-Za-z0-9_]{1,15}$/,
   instagram: /^[A-Za-z0-9_][A-Za-z0-9._]{0,29}$/,
+  tiktok: /^[A-Za-z0-9_][A-Za-z0-9._]{0,23}$/,
   bluesky: /^[a-z0-9-]{1,20}\.(bsky\.social|example\.com)$/,
   pixiv: /^\d{1,12}$/,
   reddit: /^[A-Za-z0-9_-]{1,20}$/,
 };
 
-export const namedSite = fc.constantFrom<Exclude<SiteId, "url">>("x", "instagram", "bluesky", "pixiv", "reddit");
+export const namedSite = fc.constantFrom<Exclude<SiteId, "url">>("x", "instagram", "tiktok", "bluesky", "pixiv", "reddit");
 
 export const profile = namedSite.chain((site) =>
   fc.record({ site: fc.constant(site), account: fc.stringMatching(HANDLES[site]) }),
@@ -61,14 +64,15 @@ export const jobSpec: fc.Arbitrary<JobSpec> = fc
     target: fc.oneof(profile, pageUrl.map((account) => ({ site: "url" as const, account }))),
     folder: maybe(fc.stringMatching(/^[A-Za-z0-9_-]{1,20}$/)),
     media: fc.constantFrom<JobSpec["media"]>("images", "videos", "all"),
+    content: fc.subarray([...CONTENT], { minLength: 1 }),
     dates: maybe(fc.tuple(isoDay, isoDay)),
     layout,
     simulate: fc.boolean(),
     advanced,
   })
-  .map(({ target, dates, ...rest }) => {
+  .map(({ target, dates, content, ...rest }) => {
     const [dateFrom, dateTo] = dates ? [...dates].sort() : [];
-    return defined({ ...target, ...rest, dateFrom, dateTo });
+    return withContent(defined({ ...target, ...rest, dateFrom, dateTo }), contentFor(target.site, content));
   });
 
 export const runStatus = fc.constantFrom<Run["status"]>("queued", "running", "stopping", "done", "failed", "stopped", "interrupted");

@@ -15,7 +15,8 @@ import org.json.JSONObject
 /** A site the phone can sign in to, and how to tell that it worked. */
 enum class SignInSite(val id: String, val label: String, val category: String, val start: String, val home: String, val proof: List<String>) {
   X("x", "X", "twitter", "https://x.com/i/flow/login", "https://x.com", listOf("auth_token", "ct0")),
-  INSTAGRAM("instagram", "Instagram", "instagram", "https://www.instagram.com/accounts/login/", "https://www.instagram.com", listOf("sessionid", "csrftoken"));
+  INSTAGRAM("instagram", "Instagram", "instagram", "https://www.instagram.com/accounts/login/", "https://www.instagram.com", listOf("sessionid", "csrftoken")),
+  TIKTOK("tiktok", "TikTok", "tiktok", "https://www.tiktok.com/login", "https://www.tiktok.com", listOf("sessionid"));
 
   companion object {
     fun of(id: String?): SignInSite? = entries.firstOrNull { it.id == id }

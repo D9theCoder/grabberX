@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findSharedLink, postFolderOf, readSharedLink } from "./shared-link";
+import { findSharedLink, postFolderOf, readSharedLink, storyOfLink } from "./shared-link";
+import { followLink } from "./sites";
 
 describe("readSharedLink", () => {
   it("picks the post out of the words around it, also one without a handle", () => {
@@ -29,7 +30,7 @@ describe("readSharedLink", () => {
     ["https://bsky.app/profile/name.bsky.social", "bluesky", "name.bsky.social"],
     ["https://www.pixiv.net/en/users/12345", "pixiv", "12345"],
     ["https://www.reddit.com/user/someone/", "reddit", "someone"],
-    ["https://www.tiktok.com/@some.one?_t=1", "url", "https://www.tiktok.com/@some.one"],
+    ["https://www.tiktok.com/@some.one?_t=1", "tiktok", "some.one"],
   ])("reads the profile %s", (raw, site, input) => {
     expect(readSharedLink(raw)).toMatchObject({ account: { site, input }, post: null });
   });
@@ -48,11 +49,46 @@ describe("readSharedLink", () => {
   });
 });
 
+describe("stories", () => {
+  it.each([
+    ["https://www.instagram.com/stories/some.one/", "instagram", ["stories"]],
+    ["https://www.instagram.com/some.one/highlights/", "instagram", ["highlights"]],
+    ["https://www.tiktok.com/@some.one/stories?lang=en", "tiktok", ["stories"]],
+  ])("reads whose stories %s shows, on the form too", (raw, site, content) => {
+    expect(readSharedLink(raw)).toMatchObject({ account: { site, input: "some.one", content }, post: null });
+    expect(followLink("x", raw)).toEqual({ site, account: "some.one", content });
+  });
+
+  it.each([
+    ["https://www.instagram.com/stories/some.one/3400000000000000000/", "stories"],
+    ["https://www.instagram.com/stories/highlights/18000000000000000/", "highlights"],
+    ["https://www.instagram.com/s/aGlnaGxpZ2h0OjE4?story_media_id=3400000000000000000&igsh=x", "highlights"],
+    ["https://www.instagram.com/p/AbC123/", null],
+    ["https://www.tiktok.com/@some.one/video/7300000000000000000", null],
+  ])("knows one story from a post: %s", (raw, kind) => {
+    const link = readSharedLink(raw)!;
+    expect(storyOfLink({ site: "url", account: link.post!.url })).toBe(kind);
+    expect(link.account?.content).toBeUndefined();
+  });
+
+  it("keeps which story of a highlight was shared, and drops the rest", () => {
+    expect(readSharedLink("https://www.instagram.com/s/aGlnaGxpZ2h0OjE4?igsh=x&story_media_id=34")!.url).toBe("https://www.instagram.com/s/aGlnaGxpZ2h0OjE4?story_media_id=34");
+  });
+
+  it("still downloads a TikTok video, or someone's reposts, by its address", () => {
+    for (const url of ["https://www.tiktok.com/@some.one/video/7300000000000000000", "https://www.tiktok.com/@some.one/reposts"]) {
+      expect(followLink("x", url)).toEqual({ site: "url", account: url });
+    }
+  });
+});
+
 describe("postFolderOf", () => {
   it.each([
     ["https://www.instagram.com/some.one/p/abc/", "some.one"],
     ["https://www.instagram.com/p/abc/", "instagram_posts"],
-    ["https://www.tiktok.com/@some.one/video/1", "tiktok.com__some.one"],
+    ["https://www.tiktok.com/@some.one/video/1", "some.one"],
+    ["https://www.instagram.com/stories/some.one/3400000000000000000/", "some.one"],
+    ["https://www.instagram.com/stories/highlights/18000000000000000/", "instagram_posts"],
     ["https://vm.tiktok.com/abc/", "tiktok_posts"],
   ])("puts %s in %s", (raw, folder) => {
     expect(postFolderOf(readSharedLink(raw)!)).toBe(folder);

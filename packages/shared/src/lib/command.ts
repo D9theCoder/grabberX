@@ -1,10 +1,12 @@
 import { AT_ONCE_MAX } from "./at-once";
-import type { Advanced, JobSpec, Layout, Settings, Step } from "./spec";
+import type { Advanced, JobSpec, Layout, Settings, Step, StoryKind } from "./spec";
 import { folderNameFor, siteDef, siteForUrl, VIDEO_EXTENSIONS } from "./sites";
+import { storyOfLink } from "./shared-link";
+import { contentOf, isStory, STORIES_FOLDER, storyArchivePrefix } from "./stories";
 import { cutoffOf, cutoffSiteOf, postFilterFlagsFor } from "./twitter-id";
 
 type CommandSettings = Pick<Settings, "mediaRoot" | "cookies">;
-type StepMedia = Step["label"];
+type StepMedia = Exclude<Step["label"], StoryKind>;
 
 /** gallery-dl 1.32.19 twitter defaults: retweets off, replies on. */
 const TWITTER_DEFAULTS = { retweets: false, replies: true };
@@ -42,9 +44,15 @@ function inOnePass(spec: JobSpec): boolean {
 }
 
 export function buildCommand(spec: JobSpec, settings: CommandSettings): Step[] {
+  const one = storyOfLink(spec);
+  if (one) return [{ label: one, argv: storyArgv(spec, settings, one) }];
   const labels: StepMedia[] = spec.media !== "all" ? [spec.media] : inOnePass(spec) ? ["all"] : ["images", "videos"];
-  return labels
-    .map((label) => withWorkers(spec, settings, { label, argv: argvFor(spec, settings, label) }));
+  return contentOf(spec).flatMap((kind): Step[] =>
+    kind === "posts"
+      ? labels.map((label) => withWorkers(spec, settings, { label, argv: argvFor(spec, settings, label) }))
+      // A handful of files at most, so one process.
+      : [{ label: kind, argv: storyArgv(spec, settings, kind) }],
+  );
 }
 
 /**
@@ -121,6 +129,7 @@ function withWorkers(spec: JobSpec, settings: CommandSettings, step: Step): Step
 
 /** The folders a step writes to, made before the workers start: gallery-dl fails if two create one at once. */
 export function stepTargetDirs(spec: JobSpec, settings: Pick<Settings, "mediaRoot">, label: Step["label"]): string[] {
+  if (isStory(label)) return [`${rootPrefixOf(settings.mediaRoot)}${folderNameFor(spec)}/${STORIES_FOLDER}`];
   const kinds = label === "all" ? (["images", "videos"] as const) : [label];
   const dirs = kinds.map((kind) => `${rootPrefixOf(settings.mediaRoot)}${directoryFor(spec.layout, folderNameFor(spec), kind).join("/")}`);
   return [...new Set(dirs)];
@@ -167,22 +176,65 @@ const flag = (name: string, value: string | number | undefined) => (value ? [nam
 
 function argvFor(spec: JobSpec, settings: CommandSettings, media: StepMedia): string[] {
   const site = siteDef(spec.site);
-  const folder = folderNameFor(spec);
-  const { advanced, postId, dateFrom, dateTo } = spec;
+  const { advanced, postId } = spec;
   const cutoffSite = postId ? null : cutoffSiteOf(spec);
   const cutoff = cutoffOf(spec);
   const onX = site.id === "x";
-  return [
-    "-d",
-    rootOf(settings.mediaRoot),
-    ...directoryFlags(spec.layout, folder, media),
+  return argvOf(spec, settings, targetUrl(spec), [
+    ...directoryFlags(spec.layout, folderNameFor(spec), media),
     ...site.mediaOptions(media),
-    "--download-archive",
-    `${rootPrefixOf(settings.mediaRoot)}${folder}/archive.sqlite3`,
+  ], [
     // gallery-dl reads a site's options only under "extractor.": without it they are accepted and do nothing.
     ...flag("-o", site.supportsSize && advanced.imageSize !== "orig" ? `extractor.twitter.size=["${advanced.imageSize}"]` : ""),
     ...flag("-o", onX && advanced.retweets !== TWITTER_DEFAULTS.retweets ? `extractor.twitter.retweets=${advanced.retweets}` : ""),
     ...flag("-o", onX && advanced.replies !== TWITTER_DEFAULTS.replies ? `extractor.twitter.replies=${advanced.replies}` : ""),
+  ], [
+    // Stop at the newest stored post before --filter drops other extensions, which would never count as skips.
+    ...(cutoffSite && cutoff ? postFilterFlagsFor(cutoffSite, cutoff) : []),
+    // -T stops child and parent extractors (Fapello, Pixiv, Reddit, ...); -A would only stop the child.
+    ...flag("-T", postId ? undefined : advanced.abortAfterSkipped?.toString()),
+  ]);
+}
+
+/**
+ * Stories or highlights. They have no end to look for, so nothing stops the listing early: a story that is here already
+ * says nothing about the next one. In the archive they are marked as stories, since the newest of them is newer than the
+ * account's newest post, and an update would otherwise skip the posts between the two. Dates are asked of each story:
+ * --date-after goes by a whole highlight's date, and ends the run at the first one that is older.
+ */
+function storyArgv(spec: JobSpec, settings: CommandSettings, kind: StoryKind): string[] {
+  const site = spec.site === "url" ? siteForUrl(spec.account)! : siteDef(spec.site);
+  const url = spec.site === "url" ? spec.account : site.storyUrlFor!(kind, spec.account);
+  const { dateFrom, dateTo, ...undated } = spec;
+  const [option, only] = site.mediaOptions(spec.media);
+  const files = [
+    only,
+    ...(dateFrom ? [`date >= ${pythonDate(dateFrom)}`] : []),
+    ...(dateTo ? [`date < ${pythonDate(nextDay(dateTo))}`] : []),
+  ].join(" and ");
+  return argvOf(undated, settings, url, [
+    "-o",
+    `directory=${JSON.stringify([folderNameFor(spec), STORIES_FOLDER])}`,
+    option!,
+    files,
+  ], [
+    "-o",
+    `extractor.${site.id}.archive-prefix=${storyArchivePrefix(site.id)}`,
+    // Newest first, so "only the newest files" are those.
+    ...(site.id === "instagram" ? ["-o", "extractor.instagram.order-files=desc"] : []),
+  ], []);
+}
+
+/** What every step has, around what is its own: where files go and which kinds, the site's options, and where it stops. */
+function argvOf(spec: JobSpec, settings: CommandSettings, url: string, files: string[], options: string[], stops: string[]): string[] {
+  const { advanced, dateFrom, dateTo } = spec;
+  return [
+    "-d",
+    rootOf(settings.mediaRoot),
+    ...files,
+    "--download-archive",
+    `${rootPrefixOf(settings.mediaRoot)}${folderNameFor(spec)}/archive.sqlite3`,
+    ...options,
     ...flag("--date-after", dateFrom),
     // gallery-dl's --date-before is exclusive; the UI's "To" day is inclusive.
     ...flag("--date-before", dateTo && nextDay(dateTo)),
@@ -193,10 +245,7 @@ function argvFor(spec: JobSpec, settings: CommandSettings, media: StepMedia): st
     ...flag("--limit-rate", advanced.limitRate),
     ...flag("--filesize-min", advanced.filesizeMin),
     ...flag("--filesize-max", advanced.filesizeMax),
-    // Stop at the newest stored post before --filter drops other extensions, which would never count as skips.
-    ...(cutoffSite && cutoff ? postFilterFlagsFor(cutoffSite, cutoff) : []),
-    // -T stops child and parent extractors (Fapello, Pixiv, Reddit, ...); -A would only stop the child.
-    ...flag("-T", postId ? undefined : advanced.abortAfterSkipped?.toString()),
+    ...stops,
     ...flag("--range", advanced.range === undefined ? undefined : `1-${advanced.range}`),
     ...(advanced.writeMetadata ? ["--write-metadata"] : []),
     ...(advanced.noSkip ? ["--no-skip"] : []),
@@ -204,9 +253,11 @@ function argvFor(spec: JobSpec, settings: CommandSettings, media: StepMedia): st
     "--no-colors",
     ...cookieFlags(spec, settings),
     ...(spec.simulate ? ["--simulate"] : []),
-    targetUrl(spec),
+    url,
   ];
 }
+
+const pythonDate = (isoDate: string) => `datetime(${isoDate.split("-").map(Number).join(", ")})`;
 
 function nextDay(isoDate: string): string {
   const [year, month, day] = isoDate.split("-").map(Number) as [number, number, number];
@@ -244,10 +295,15 @@ function directoryFor(layout: Layout, folder: string, media: "images" | "videos"
   }
 }
 
-/** One cheap `-j` call for the first item, to read the account's media count. It writes nothing and uses no archive. */
+/**
+ * One cheap `-j` call for the first item, to read the account's media count. It writes nothing and uses no archive.
+ * TikTok lists the whole profile before its first item unless its own option says how far to go.
+ */
 export function probeArgv(spec: JobSpec, settings: Pick<Settings, "cookies">): string[] {
   const proxy = flag("--proxy", spec.advanced.proxy);
-  return ["-j", "--range", "1", "--no-colors", ...cookieFlags(spec, settings), ...proxy, targetUrl(spec)];
+  const first = spec.site === "tiktok" ? ["-o", "extractor.tiktok.tiktok-range=1"] : [];
+  const url = spec.site === "tiktok" ? `${targetUrl(spec)}/posts` : targetUrl(spec);
+  return ["-j", "--range", "1", ...first, "--no-colors", ...cookieFlags(spec, settings), ...proxy, url];
 }
 
 function cookieFlags(spec: JobSpec, settings: Pick<Settings, "cookies">): string[] {

@@ -5,6 +5,7 @@ import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { compareNames, postInfoOf } from "@grabberx/shared/lib/post-info";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { isStoryPath } from "@grabberx/shared/lib/stories";
 import { compareViews, parseViewScore, viewScoreAt } from "@grabberx/shared/lib/view-score";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { Listing } from "./listing";
@@ -294,12 +295,14 @@ export interface AccountView {
 /** The file a tile shows: its post's first. */
 export const fileOfTile = (view: AccountView, tile: GridTile) => view.source.get(fileIdOf(tile.account, tile.post.items[0]!.path));
 
-export const FILTERS: { value: GalleryFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "photos", label: "Photos" },
-  { value: "videos", label: "Videos" },
-  { value: "favorites", label: "Favorites" },
-];
+const withStories = new WeakMap<readonly OfflineIndexFile[], boolean>();
+/** Whether an account has stories or highlights, which its page then offers to show alone. */
+export function hasStories(listing: Listing | null, folder: string): boolean {
+  const own = (listing && filesByAccount(listing).get(folder)) ?? NO_FILES;
+  let has = withStories.get(own);
+  if (has === undefined) withStories.set(own, (has = own.some((file) => isStoryPath(`${file.folder}/`))));
+  return has;
+}
 export const SORTS: { value: GallerySort; label: string }[] = [
   { value: "newest", label: "Newest" },
   { value: "oldest", label: "Oldest" },

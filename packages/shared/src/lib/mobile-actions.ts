@@ -12,8 +12,13 @@ export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | 
 /**
  * `limits` is how much the PC takes from this phone at once. A PC that can't be reached, or from before it said, leaves it out.
  * `tooOldToAdd`: the PC is from before it took files from a phone, so there is no switch to turn on there.
+ * `tooOldForStories`: it is from before TikTok was a site and stories could be downloaded (ADR-46).
  */
-export type PhoneAccess = Record<PhonePermission, boolean> & { limits?: PcLimits; tooOldToAdd?: boolean };
+export type PhoneAccess = Record<PhonePermission, boolean> & { limits?: PcLimits; tooOldToAdd?: boolean; tooOldForStories?: boolean };
+
+/** What this version understands that the ones before it didn't. A phone says so with each request, the PC with its access. */
+export const PHONE_KNOWS = ["tiktok", "stories"] as const;
+export const PHONE_KNOWS_HEADER = "x-grabberx-knows";
 
 export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
   canDownload: "Can start downloads",
@@ -55,6 +60,7 @@ export const phoneSettingsPatchSchema = z
     concurrency: z.unknown(),
     schedule: z.unknown(),
     removeEmptyAccounts: z.unknown(),
+    storyUpdates: z.unknown(),
   })
   .partial();
 

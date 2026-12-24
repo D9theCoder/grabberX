@@ -2,15 +2,17 @@ import "server-only";
 import { z } from "zod";
 import { parallelBlock } from "@grabberx/shared/lib/command";
 import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { JobSpec } from "@grabberx/shared/lib/spec";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
+import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { resolveFolderLayout } from "@/server/library";
 import { resolveDownloadFolder } from "@/server/folder-site";
 import { isReserved, isValidFolderName } from "@/server/paths";
 import { getSettings, listRuns } from "@/server/store";
 
 export const accountHintInput = z.object({
-  site: z.enum(["x", "instagram", "bluesky", "pixiv", "reddit", "url"]),
+  site: z.enum(SITE_IDS),
   account: z.string().max(2048),
   folder: z.string().max(64).optional(),
 });
@@ -30,12 +32,17 @@ type PreparedRun = { ok: true; spec: JobSpec } | { ok: false; error: string };
 // The desktop Run screen and a paired phone start runs through this one check, so a phone can never
 // queue anything the desktop form would refuse.
 export function prepareRunSpec(input: unknown): PreparedRun {
+  return checked(input, modernSpec);
+}
+
+/** `ofTikTok` says which account and folder a pasted TikTok profile means. */
+function checked(input: unknown, ofTikTok: (spec: JobSpec) => JobSpec): PreparedRun {
   const parsed = parseJobSpec(input);
   if (!parsed.ok) return { ok: false, error: parsed.error };
 
   const validated = validateAccount(parsed.data.site, parsed.data.account);
   if (!validated.ok) return { ok: false, error: validated.message };
-  const spec: JobSpec = { ...parsed.data, account: validated.account };
+  const spec = ofTikTok({ ...parsed.data, account: validated.account });
 
   let folder: string;
   try {
@@ -53,7 +60,7 @@ export function prepareRunSpec(input: unknown): PreparedRun {
 
 /** A new run from the desktop or phone form: the PC decides the folder and layout, whatever the client sent. */
 export async function prepareNewRunSpec(input: unknown): Promise<PreparedRun> {
-  const prepared = prepareRunSpec(input);
+  const prepared = checked(input, newTikTokSpec);
   if (!prepared.ok) return prepared;
   const [settings, runs] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const resolved = await resolveDownloadFolder(prepared.spec, settings.mediaRoot, runs);

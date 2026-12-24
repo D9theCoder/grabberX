@@ -4,6 +4,7 @@ import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import { siteDef } from "@grabberx/shared/lib/sites";
+import { CONTENT_LABELS, storiesOf, takesPosts } from "@grabberx/shared/lib/stories";
 import type { PhoneJob, PhoneState } from "../../modules/phone-downloads";
 import { counted } from "./look";
 
@@ -40,11 +41,17 @@ function failureOf(job: PhoneJob): string {
   }
 }
 
+const storyNames = (job: PhoneJob) => storiesOf(job.spec).map((kind) => CONTENT_LABELS[kind].toLowerCase()).join(" and ");
+
 export function outcomeOf(job: PhoneJob): { tone: "info" | "danger"; text: string } | null {
   if (job.status === "failed") return { tone: "danger", text: failureOf(job) };
   if (job.status === "stopped") return { tone: "info", text: "Stopped. The files it saved are kept." };
   if (job.status !== "done") return null;
-  if (job.saved === 0 && !job.spec.simulate) return { tone: "info", text: "Up to date. Nothing new since the last download." };
+  // Only a run whose posts went well and whose stories didn't ends well with a reason.
+  if (job.reason) return { tone: "danger", text: `The posts are up to date, but not the ${storyNames(job)}. ${failureOf(job)}` };
+  if (job.saved === 0 && !job.spec.simulate) {
+    return { tone: "info", text: takesPosts(job.spec) ? "Up to date. Nothing new since the last download." : `No new ${storyNames(job)}. The account may have none right now.` };
+  }
   return job.synced || job.spec.simulate ? null : { tone: "info", text: "Saved on this phone. It goes to your PC when it's in reach." };
 }
 
@@ -61,6 +68,7 @@ export function phoneRuns({ jobs: all, hold }: Pick<PhoneState, "jobs" | "hold">
       site: job.spec.site,
       postId: job.spec.postId,
       media: job.spec.media,
+      ...(job.spec.content ? { content: job.spec.content } : {}),
       status: job.status,
       stepIndex: job.step,
       steps: job.steps,

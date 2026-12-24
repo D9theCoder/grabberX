@@ -2,12 +2,13 @@
 import { useSyncExternalStore } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
 import { siteKey } from "@grabberx/shared/lib/request-site";
-import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec } from "@grabberx/shared/lib/phone-downloads";
+import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
+import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
@@ -50,12 +51,21 @@ function set(change: Partial<Phone>) {
   for (const listener of listeners) listener();
 }
 
+// Both hold what was written before TikTok was a site of its own (ADR-46).
+async function readState(): Promise<PhoneState> {
+  const state = await readPhoneState();
+  return { ...state, jobs: state.jobs.map((job) => ({ ...job, spec: modernSpec(job.spec) })) };
+}
+async function readAccounts(): Promise<PhoneAccount[]> {
+  return (await readPhoneAccounts()).map((account) => (account.spec ? { ...account, spec: modernSpec(account.spec) } : account));
+}
+
 async function read(what: readonly string[]) {
   try {
     const [state, files, accounts] = await Promise.all([
-      readPhoneState(),
+      readState(),
       what.includes("files") ? readPhoneFiles() : phone.files,
-      what.includes("accounts") ? readPhoneAccounts() : phone.accounts,
+      what.includes("accounts") ? readAccounts() : phone.accounts,
     ]);
     set({ state, files, accounts });
     dropCleared();
@@ -97,7 +107,7 @@ export function startPhoneRest(): Promise<void> {
   restStarted ??= (async () => {
     listen();
     try {
-      const [state, accounts] = await Promise.all([readPhoneState(), readPhoneAccounts()]);
+      const [state, accounts] = await Promise.all([readState(), readAccounts()]);
       set({ state, accounts, cleared: readDocNow(CLEARED, parseCleared) });
       dropCleared();
       // The phone's gallery can delete what it was shown; run in the background so startup never waits for external storage.
@@ -134,7 +144,7 @@ const onPc = (folder: string) => accountOnPc(phone.accounts, folder);
 export function missingSignIn(spec: Pick<JobSpec, "site" | "account">): { site: SiteId; label: string } | null {
   const site = siteKey(spec) as SiteId;
   const label = PHONE_SIGN_IN[site];
-  return label && !phone.state?.signedIn.includes(site) ? { site, label } : null;
+  return label && !signInIsOptional(site) && !phone.state?.signedIn.includes(site) ? { site, label } : null;
 }
 
 let asked = false;
@@ -213,7 +223,7 @@ async function queueOnPhone(specs: readonly JobSpec[], id?: string): Promise<str
   const busy = new Set((phone.state ?? dirs).jobs.filter((job) => active.has(job.status)).map((job) => job.folder.toLowerCase()));
   const jobs: NewPhoneJob[] = [];
   for (const asOf of specs) {
-    const spec = inKnownFolder(asOf, { accounts: phone.accounts, files: phone.files, jobs: (phone.state ?? dirs).jobs });
+    const spec = inKnownFolder(newTikTokSpec(asOf), { accounts: phone.accounts, files: phone.files, jobs: (phone.state ?? dirs).jobs });
     const folder = folderNameFor(spec);
     // One download of an account at a time, as on the PC.
     if (busy.has(folder.toLowerCase())) continue;

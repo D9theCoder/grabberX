@@ -13,7 +13,8 @@ import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import type { FolderSource } from "@/lib/folder-source";
-import { isDue, MIN_SCALE, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
+import { isDue, isStoryDue, MIN_SCALE, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
+import { storiesOf } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
@@ -245,7 +246,9 @@ export class Scheduler {
         await deps.remember?.(entry.folder, now);
         continue;
       }
-      if (listed === null && settings.skipQuietAccounts && dated && !isDue(known.checkedAt, wanted, scales.get(site)!, now)) continue;
+      // How often it posts says nothing about its stories, and those are gone after a day.
+      const storiesDue = storiesOf(built.data.spec).includes("stories") && isStoryDue(known.checkedAt, now);
+      if (listed === null && settings.skipQuietAccounts && dated && !storiesDue && !isDue(known.checkedAt, wanted, scales.get(site)!, now)) continue;
       try {
         const run = await deps.enqueue(built.data.spec, { scheduled: true });
         ids.push(run.id);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import { findSharedLink } from "@grabberx/shared/lib/shared-link";
-import { blockedReason, deriveForm, hintLine, hintTarget, newForm, phoneHint, queuedMessage, takeLink, typeAccount } from "./download-form";
-import type { RunDefaults } from "./download-form";
+import { blockedReason, deriveForm, formOfAccount, hintLine, hintTarget, newForm, PC_TOO_OLD_FOR_STORIES, phoneHint, queuedMessage, specForOldPc, takeLink, typeAccount } from "./download-form";
+import type { DownloadForm, RunDefaults } from "./download-form";
 
 const DEFAULTS: RunDefaults = { defaultMedia: "all", cookies: { browser: "firefox" } };
 
@@ -81,5 +81,65 @@ describe("multi-site folder collision hints", () => {
     expect(forcedHint?.kind).toBe("invalid");
     const derived = deriveForm(forcedForm, forcedHint, DEFAULTS);
     expect(blockedReason(forcedForm, derived, forcedHint, true)).toMatch(/already holds X/);
+  });
+});
+
+describe("TikTok", () => {
+  const plan = { site: "tiktok" as const, account: "olga", folder: "tiktok.com__olga", media: "all" as const, layout: { kind: "flat" as const }, advanced: { ...DEFAULT_ADVANCED }, simulate: false };
+  const known = [{ folder: "tiktok.com__olga", spec: plan, paused: false, stamp: "1" }];
+
+  it("takes a profile's link as the account, and one video beside its other files", () => {
+    const profile = typeAccount(newForm(DEFAULTS), "https://www.tiktok.com/@olga?lang=en");
+    expect(derive(profile)).toMatchObject({ folderName: "olga", spec: { site: "tiktok", account: "olga" } });
+    const video = shared("https://www.tiktok.com/@olga/video/7300000000000000001");
+    expect(derive(video)).toMatchObject({ singlePost: true, folderName: "olga", spec: { site: "url", folder: "olga" } });
+    expect(derive({ ...video, onlyPost: false }).spec).toMatchObject({ site: "tiktok", account: "olga" });
+  });
+
+  it("goes on in the folder an account had as a pasted link, one video of it too", () => {
+    for (const form of [typeAccount(newForm(DEFAULTS, "tiktok"), "olga"), shared("https://www.tiktok.com/@olga/video/7300000000000000001")]) {
+      const hint = phoneHint(hintTarget(form), null, known, []);
+      expect(hint).toMatchObject({ folder: "tiktok.com__olga", resolvedLayout: { kind: "flat" } });
+    }
+    const fresh = phoneHint(hintTarget(typeAccount(newForm(DEFAULTS, "tiktok"), "pia")), null, known, []);
+    expect(fresh).toMatchObject({ kind: "new", folder: "pia" });
+  });
+
+  it("is asked of an older PC the way that PC knows it, into the folder it has there", () => {
+    const { spec } = derive(typeAccount(newForm(DEFAULTS, "tiktok"), "olga"));
+    const asked = specForOldPc(spec);
+    expect(asked).toMatchObject({ site: "url", account: "https://www.tiktok.com/@olga" });
+    expect(asked.folder).toBeUndefined();
+    expect(specForOldPc({ ...spec, folder: "mine" }).folder).toBe("mine");
+    expect(specForOldPc(derive(shared("https://www.tiktok.com/@olga/video/7300000000000000001")).spec).folder).toBe("tiktok.com__olga");
+    const x = derive(typeAccount(newForm(DEFAULTS), "alice")).spec;
+    expect(specForOldPc(x)).toEqual(x);
+  });
+
+  it("opens the form for an account of the library, by its own name and in its own folder", () => {
+    const shown = ({ spec, accountInput, folder }: DownloadForm) => [spec.site, accountInput, folder];
+    expect(shown(formOfAccount(DEFAULTS, "tiktok.com__olga", "tiktok", [plan]))).toEqual(["tiktok", "olga", "tiktok.com__olga"]);
+    expect(shown(formOfAccount(DEFAULTS, "tiktok.com__olga", "url", []))).toEqual(["tiktok", "olga", "tiktok.com__olga"]);
+    expect(shown(formOfAccount(DEFAULTS, "alice", "x", []))).toEqual(["x", "alice", ""]);
+    expect(shown(formOfAccount(DEFAULTS, "alice_x", "x", [{ ...plan, site: "x", account: "alice", folder: "alice_x" }]))).toEqual(["x", "alice", "alice_x"]);
+  });
+});
+
+describe("stories", () => {
+  it("are part of a download where the site has them, and of none that is one post", () => {
+    const form = { ...typeAccount(newForm(DEFAULTS, "instagram"), "nora"), content: ["stories", "posts"] as DownloadForm["content"] };
+    expect(derive(form).spec.content).toEqual(["stories", "posts"]);
+    expect(derive({ ...form, spec: { ...form.spec, site: "x" } }).spec.content).toBeUndefined();
+    expect(derive({ ...shared("https://www.instagram.com/nora/p/abc/"), content: form.content }).spec.content).toBeUndefined();
+    expect(derive(typeAccount(newForm(DEFAULTS), "https://www.instagram.com/stories/nora/")).spec).toMatchObject({ site: "instagram", account: "nora", content: ["stories"] });
+    expect(newForm({ ...DEFAULTS, storyUpdates: "always" }).content).toEqual(["stories", "posts"]);
+  });
+
+  it("wait for an update of a PC that doesn't know them, and posts don't", () => {
+    const form = { ...typeAccount(newForm(DEFAULTS, "instagram"), "nora"), content: ["stories", "posts"] as DownloadForm["content"] };
+    expect(blockedReason(form, derive(form), null, true, true)).toBe(PC_TOO_OLD_FOR_STORIES);
+    expect(blockedReason(form, derive(form), null, true)).toBeNull();
+    const posts = { ...form, content: ["posts"] as DownloadForm["content"] };
+    expect(blockedReason(posts, derive(posts), null, true, true)).toBeNull();
   });
 });

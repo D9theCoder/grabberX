@@ -20,6 +20,7 @@ import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useRunStream } from "@/components/use-run-stream";
 import { isTerminalStatus } from "@/components/run-stream-reducer";
 import { buildCommand, formatCommand, parallelBlock, workerCount } from "@grabberx/shared/lib/command";
@@ -33,7 +34,8 @@ import { typedAccount } from "@grabberx/shared/lib/own-files";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
-import type { AccountHint, Advanced, JobSpec, Layout, Media, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { CONTENT_LABELS, contentChoices, contentFor, contentHint, defaultContent, toggled, withContent } from "@grabberx/shared/lib/stories";
+import type { AccountHint, Advanced, Content, JobSpec, Layout, Media, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT } from "@/lib/task-list";
 import { fetchTasks } from "@/components/task-bubble";
 
@@ -73,6 +75,14 @@ function hintText(hint: AccountHint, now: number): string | null {
   }
 }
 
+/** The form for an account of the library. One whose folder isn't named after it keeps its account and its place. */
+function ofLibrary(picked: { folder: string; site?: SiteId; account?: string }, fallback: SiteId) {
+  const site = picked.site ?? fallback;
+  const account = picked.account ?? picked.folder;
+  const named = folderNameFor({ site, account }).toLowerCase() === picked.folder.toLowerCase();
+  return { site, account, folder: named ? "" : picked.folder };
+}
+
 interface RunScreenProps {
   settings: Settings;
   galleryDlFound: boolean;
@@ -95,11 +105,20 @@ export function RunScreen({
   now,
 }: RunScreenProps) {
   const [fromLink] = useState(() => (initialLink ? accountOfLink(initialLink) : null));
+  const [fromLibrary] = useState(() => {
+    const entry = rows.find((row) => row.entry.folder === initialAccount)?.entry;
+    return entry?.account ? ofLibrary(entry, "x") : null;
+  });
   const glass = useGlass();
-  const [spec, setSpec] = useState<JobSpec>(() => ({ ...createDefaultSpec(settings), ...(fromLink ? { site: fromLink.site } : {}) }));
-  const [accountInput, setAccountInput] = useState(fromLink?.account ?? initialAccount);
+  const [spec, setSpec] = useState<JobSpec>(() => {
+    const site = (fromLink ?? fromLibrary)?.site;
+    return { ...createDefaultSpec(settings), ...(site ? { site } : {}) };
+  });
+  // As chosen: a site that has none of it leaves it out, and going back to one that does brings it back.
+  const [content, setContent] = useState<Content[]>(() => fromLink?.content ?? defaultContent(settings.storyUpdates));
+  const [accountInput, setAccountInput] = useState(fromLink?.account ?? fromLibrary?.account ?? initialAccount);
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
-  const [folderOverride, setFolderOverride] = useState("");
+  const [folderOverride, setFolderOverride] = useState(fromLink ? "" : (fromLibrary?.folder ?? ""));
   const [caughtUpChoice, setCaughtUpChoice] = useState<boolean | null>(null);
   const [remote, setRemote] = useState<{ key: string; hint: AccountHint } | null>(null);
   const [hintNonce, setHintNonce] = useState(0);
@@ -158,13 +177,18 @@ export function RunScreen({
       ? hint.folder
       : undefined;
 
-  const effectiveSpec: JobSpec = {
-    ...spec,
-    account,
-    layout,
-    folder: folderError ? undefined : folderTrimmed || autoFolder,
-    advanced: { ...spec.advanced, parallel, abortAfterSkipped: caughtUp ? CAUGHT_UP_AFTER : undefined },
-  };
+  const taken = contentFor(spec.site, content);
+  const choices = contentChoices(spec.site);
+  const effectiveSpec: JobSpec = withContent(
+    {
+      ...spec,
+      account,
+      layout,
+      folder: folderError ? undefined : folderTrimmed || autoFolder,
+      advanced: { ...spec.advanced, parallel, abortAfterSkipped: caughtUp ? CAUGHT_UP_AFTER : undefined },
+    },
+    taken,
+  );
 
   const previewAccount = account || (spec.site === "url" ? "https://example.com/" : site.placeholder);
   const previewSpec: JobSpec = { ...effectiveSpec, account: previewAccount };
@@ -253,6 +277,7 @@ export function RunScreen({
   function onAccountInput(raw: string) {
     const typed = typedAccount(spec.site, accountInput, raw);
     if (typed.site !== spec.site) patchSpec({ site: typed.site });
+    if (typed.content) setContent(typed.content);
     setAccountInput(typed.account);
   }
 
@@ -261,6 +286,7 @@ export function RunScreen({
     if (!linked) return;
     onNew();
     patchSpec({ site: linked.site });
+    if (linked.content) setContent(linked.content);
     setAccountInput(linked.account);
   });
   useEffect(() => {
@@ -326,6 +352,7 @@ export function RunScreen({
   function onNew() {
     setAccountInput("");
     setFolderOverride("");
+    setContent(defaultContent(settings.storyUpdates));
     setCaughtUpChoice(null);
     setError(null);
     setCookieCheck(null);
@@ -333,9 +360,10 @@ export function RunScreen({
   }
 
   function onPick(picked: LibraryAccount) {
-    patchSpec({ site: picked.site ?? spec.site });
-    setAccountInput(picked.folder);
-    setFolderOverride("");
+    const known = ofLibrary(picked, spec.site);
+    patchSpec({ site: known.site });
+    setAccountInput(known.account);
+    setFolderOverride(known.folder);
   }
 
   const cookieMessage = cookieCheck
@@ -435,6 +463,24 @@ export function RunScreen({
                   options={MEDIA_OPTIONS}
                 />
               </Row>
+              {choices.length > 1
+                ? choices.map((kind) => {
+                    const hint = contentHint(kind, spec.site, spec.advanced.cookies.browser !== "none");
+                    const on = taken.includes(kind);
+                    return (
+                      <Switch
+                        key={kind}
+                        className="min-h-11.5 px-3.5"
+                        label={CONTENT_LABELS[kind]}
+                        hint={hint?.text}
+                        hintTone={on && hint?.warns ? "danger" : "default"}
+                        checked={on}
+                        disabled={on && taken.length === 1}
+                        onChange={(next) => setContent(toggled(taken, kind, next))}
+                      />
+                    );
+                  })
+                : null}
               <Row label="Posted" hint={dateError} hintTone="danger">
                 <Select label="Posted" value={datePreset} onChange={onDatePreset} options={DATE_OPTIONS} />
               </Row>
