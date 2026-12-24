@@ -132,7 +132,8 @@ test("a link pasted or dropped on any page fills in the Download form and starts
   await drop(page, "https://x.com/e2e_dropped");
   await expect(account).toHaveValue("e2e_dropped");
   await drop(page, "https://x.com/e2e_dropped/status/2120165612320411776");
-  await expect(page.getByRole("combobox", { name: "Page URL" })).toHaveValue("https://x.com/e2e_dropped/status/2120165612320411776");
+  await expect(page.getByText("Only this post", { exact: true })).toBeVisible();
+  await expect(account).toHaveValue("e2e_dropped");
 
   // Pasting into a field is the field's own.
   await visit(page, "/library");
