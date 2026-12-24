@@ -61,6 +61,10 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A link anywhere in pasted text fills in its own account, and text without one does nothing | Tried | `account-input.property` |
 | An open page reloads at most twice for one version, and a second time only when the first brought back another | Tried | `refresh.property` |
 | A phone gives files the same names and folders as the PC | Tried | `command.property` |
+| Stories change nothing about how the posts are downloaded, nothing stops their listing early, and none is ever the account's newest post | Tried | `command.property`, `archive.test` |
+| Stories that can't be read never keep the posts from being downloaded | One example of each case | `run-queue.test`, `update-check.test` |
+| A TikTok account from when it was a pasted link goes on in the folder it has, on the PC and the phone, and a new one gets its plain username | Tried, and one example of each case | `tiktok.property`, `folder-site.test`, `phone-folder.test` |
+| A phone app from before TikTok and stories is told nothing it can't read | One example of each case | `hooks.test` |
 | A file a phone sends arrives whole or not at all, never over one that is here, and never back after it was deleted | Tried | `phone-sync.property` |
 | Every line gallery-dl prints is read, an error stays an error, and bytes are counted once | Tried, and on captured output | `run.property`, `parse-line` |
 | The request budget stays in its bounds, and no site is held for more than a day and a window, whatever the clock does | Proved | `arithmetic.py`, `lib.property` |

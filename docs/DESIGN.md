@@ -210,8 +210,9 @@ two buttons, then **Recent**.
 | # | Part | Control | Default | Notes |
 |---|---|---|---|---|
 | 1 | **Account** | A large field (52 px) with the site's prefix (`@`, `bsky.app/profile/`, …) | empty | Accepts a handle or a pasted profile URL; a link from another site switches the site. Typing lists matching library accounts with cover and file count; picking one fills the site too. |
-| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, Bluesky, Pixiv, Reddit, Other URL and the other supported sites. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field; it takes any page, also of a site gallery-dl doesn't know (ADR-42). |
+| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, TikTok, Bluesky, Pixiv, Reddit and Other URL. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field; it takes any page, also of a site gallery-dl doesn't know (ADR-42). |
 | 3 | **Media** | `Segmented`: All · Photos · Videos | All | "All" runs images first, then videos, in one job. |
+| | **Posts · Stories · Highlights** | A `Switch` row each | Posts | Only on a site that has them (Instagram, TikTok). The last one that is on can't be turned off. Without a sign-in to use, the line under Stories turns red and says that Instagram needs one. |
 | 4 | **Posted** | Pop-up menu: Any time · Last 30 days · This year · Custom range | Any time | Custom adds a **Between** row with two native date inputs. Both ends are optional. |
 | 5 | **Options** | A row that opens in place; its value reads "Defaults" or "n changed" | closed | See 5.5. |
 | 6 | **Terminal command** | A row that opens in place | closed | See 5.6. |
@@ -391,7 +392,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
   cutoff at the newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at
   the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
-  already-stored posts; after a failed or stopped update it still bounds the retry by the last completed run's
+  already-stored posts, with the account's stories if its downloads took them (Settings → Downloads → **Stories in updates**); after a failed or stopped update it still bounds the retry by the last completed run's
   checkpoint, and only walks the full account when no complete run exists yet.
 - `Update with limits…` (also a button on the account's page) opens a small dialog for an update that doesn't walk
   everything new: **Newest files** (1, 10, 50, 200 or a number; counts files already here, and each media step can
@@ -424,7 +425,7 @@ No folder browsing.
   "Updated 3 days ago". Opening an account whose last check is old for it asks the site by itself, and "12 to download"
   takes the place of "Updated …" when there is something. Nothing is downloaded.
 - **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Show** All · Photos · Videos ·
-  Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
+  Stories (only where the account has any) · Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
   280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
   All and Newest.
 - **New since your last visit** is the first section while Show is All and Sort is Newest and files were added
@@ -704,7 +705,7 @@ Content is one narrow column of groups.
 | Tab | Groups |
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder, Group a post's files and Remove empty accounts · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
-| Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
+| Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Stories** (Stories in updates: As downloaded, Always, Never) · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Storage | What grabberX stores besides the library, its limits and **Clear** (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
@@ -929,7 +930,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   while **Can change favorites** is off for this phone, where to turn it on. With the PC away the list stays browsable and
   can be changed; the PC is told when it answers (ADR-37).
 - **Download.** The desktop form's parts at touch size: the account field with its site menu and hint, then Media,
-  Posted and **Options** (the same rows as §5.5), with **Preview files** and **Download** (`Queue` while the account has
+  Posts, Stories and Highlights where the site has them, Posted and **Options** (the same rows as §5.5), with **Preview files** and **Download** (`Queue` while the account has
   a run) under the form. The ⋯ menu has **Clear the form**. **Running now** (or **Recent runs**) follows, and **See
   all** opens History. First comes **Run on** (PC or This phone), which is This phone by itself while the PC can't be reached;
   on the phone the form leaves out parallel downloads, metadata and the browser for cookies, and a site it isn't signed in

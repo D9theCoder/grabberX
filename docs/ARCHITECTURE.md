@@ -22,7 +22,7 @@ Verified against the running system on 2026-11-11: gallery-dl **1.32.19** at
 
 | # | Requirement |
 |---|---|
-| F1 | Pick a site (X first; Instagram, Bluesky, Pixiv, Reddit and "any URL" behind a beta flag) |
+| F1 | Pick a site (X first; Instagram, TikTok, Bluesky, Pixiv, Reddit and "any URL", some of them marked beta) |
 | F2 | Enter an account (handle or pasted profile URL) |
 | F3 | Choose media: images, videos, or all |
 | F4 | Optional date range (post date) |
@@ -104,7 +104,7 @@ validated `JobSpec`.
 
 ```ts
 // packages/shared/src/lib/spec.ts: shared, validated with zod on the server
-type SiteId = 'x' | 'instagram' | 'bluesky' | 'pixiv' | 'reddit' | 'url'
+type SiteId = 'x' | 'instagram' | 'tiktok' | 'bluesky' | 'pixiv' | 'reddit' | 'url'
 type Media = 'images' | 'videos' | 'all'
 type Layout =
   | { kind: 'byType' } | { kind: 'byTypeYear' } | { kind: 'byMonth' } | { kind: 'flat' }
@@ -1712,3 +1712,33 @@ which on many made-up inputs, with the bug each one would have caught.
   `expo-file-system`; a file that another app keeps in the cloud may not allow that, and is then passed over with the reason.
 - **Undone:** a folder that was made for files of which none arrived is taken back with `removeEmptiedFolder`.
 - **Revisit if:** files should wait on the phone for a PC that is away, or an added file should be matched to its post.
+
+### ADR-46: TikTok as a site of its own, and stories
+
+- **Context:** a TikTok account was a pasted link under "Other URL". Its folder was `tiktok.com__alice`, it had no filter, no hint, no count and no
+  place among the sites. Stories could not be downloaded at all, and they are gone after a day.
+- **Decision, TikTok:** `tiktok` is a `SiteId`. A new account is saved as `alice`, like any other, or as `alice_tiktok` when another site's account has
+  that name. One pasted video goes beside its account's files.
+- **What was there stays where it is.** `modernSpec` (`packages/shared/src/lib/tiktok.ts`) reads a recorded `url` download of a TikTok profile as one of the account, in the
+  folder it always had, wherever records are read: the PC's runs, `gallery.json`, the phone's jobs and accounts. Nothing on the disk is moved or
+  rewritten. `resolveDownloadFolder` looks for `tiktok.com__alice` before it makes `alice`, so an account is never split over two folders. Rename in the
+  Library gives such a folder the plain name, and everything follows it.
+- **Rejected:** renaming the old folders by itself. It would move files that Google Drive, kept copies and other programs know by their path,
+  without being asked.
+- **Decision, stories:** `JobSpec.content` says what a download takes: `posts`, `stories`, `highlights`. Without it, that is the posts, so every older record
+  means what it did. Each kind is a step of its own, stories first because they go away. `stories.ts` has the rules.
+- **Stories never touch what an update of the posts goes by.** They have a prefix of their own in the archive (`instagramstory_`, `tiktokstory_`): the newest
+  story is newer than the newest post, and an update that stopped at it would miss the posts between. A run of stories alone sets no
+  checkpoint (`newestPostId`), and gives the account neither "up to date" nor "failed". Their listing has no early stop. Dates are asked of each
+  story with `--filter`, since `--date-after` goes by a whole highlight's date.
+- **They fail softly.** Instagram shows stories only to someone who is signed in. When they can't be read, the posts are still downloaded, `Run.storyError` keeps
+  why, and the run and the account say so. Stories alone fail as any download does.
+- **Where they go:** `<account>/Stories/` in every layout. A folder tells them from posts without a record, for the gallery, a phone and Explorer alike. The gallery offers
+  **Stories** as a filter where there are any.
+- **Updates** take the stories an account's downloads took (**Stories in updates**: As downloaded, Always, Never). An account with stories is asked daily on the
+  schedule however rarely it posts (`isStoryDue`).
+- **Other sites:** gallery-dl reads no stories of Facebook or Threads, and of Snapchat only the ones saved on a public profile, never the day's. X, Bluesky, Reddit and Pixiv have none.
+- **Two versions at once:** the phone app ends with an error on a site it doesn't know. A phone says what it understands in `x-grabberx-knows`, and the PC with its access
+  (`PHONE_KNOWS`). An older phone is told of TikTok accounts as the links it knows (`server/mobile/older-phone.ts`). A newer phone asks an older PC the
+  old way, offers no stories there, and holds back its own TikTok and story runs until that PC is updated.
+- **Revisit if:** gallery-dl learns to read stories of another site: give its `SiteDef` a `stories` and a `storyUrlFor`.

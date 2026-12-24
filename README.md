@@ -25,6 +25,7 @@ copies or stores them. The phone app signs in by itself and keeps that session o
 ## Using it
 
 - **Download**: pick a site, enter an account (or paste a profile link), choose images, videos or both, and start.
+  Instagram and TikTok accounts can bring their stories too.
   Runs queue up, and Stop cancels cleanly.
 - **Library**: every account you have downloaded, as a photo and video gallery, with favorites and an **Update**
   button that fetches only what is new. Folders can be renamed or moved to the Recycle Bin from here, and **Find posts** searches captions and dates.
