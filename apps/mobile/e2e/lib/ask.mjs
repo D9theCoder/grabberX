@@ -10,11 +10,11 @@ export const THEMES = ["light", "dark"];
  */
 export const SCREENS = {
   library: ["library", "library-menu", "library-list", "library-selected"],
-  album: ["album", "album-scrolled", "album-menu", "album-select"],
+  album: ["album", "album-scrolled", "album-menu", "album-select", "album-stories"],
   photo: ["photo", "photo-menu"],
   video: ["video", "video-speed", "video-fullscreen"],
   favorites: ["favorites", "favorites-scrolled"],
-  download: ["download", "download-options"],
+  download: ["download", "download-options", "download-stories"],
   history: ["history", "run"],
   search: ["search"],
   settings: ["settings-general", "settings-look", "settings-downloads", "settings-motion", "settings-phone", "settings-storage", "settings-drive", "question"],

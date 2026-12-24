@@ -27,6 +27,7 @@ export const ACCOUNTS = [
   { name: "aurora", hue: 205, months: [4, 5, 6, 7, 8, 9, 10, 11], perMonth: 18, videos: 2 },
   { name: "harbor", hue: 20, months: [6, 7, 8], perMonth: 12, videos: 0 },
   { name: "meadow", hue: 110, months: [10], perMonth: 9, videos: 0 },
+  { name: "lumen", hue: 300, months: [5], perMonth: 8, videos: 0, site: "tiktok", stories: 5 },
 ];
 const SHAPES = [
   [1440, 1800],
@@ -35,6 +36,8 @@ const SHAPES = [
 ];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** A TikTok photo post as gallery-dl names it: its id has the time in front. */
+const tiktokName = (ms) => `${BigInt(Math.floor(ms / 1000)) << 32n}_01 Evening light [frame].jpg`;
 const snowflake = (ms) => ((BigInt(ms) - 1288834974657n) << 22n).toString();
 
 function hex(hue, saturation, lightness) {
@@ -72,7 +75,7 @@ function artwork(width, height, hue, title, number) {
 
 async function makeLibrary(media, ffmpeg) {
   const key = createHash("sha256")
-    .update(JSON.stringify({ v: 1, ACCOUNTS, SHAPES, hasFfmpeg: Boolean(ffmpeg) }))
+    .update(JSON.stringify({ v: 2, ACCOUNTS, SHAPES, hasFfmpeg: Boolean(ffmpeg) }))
     .digest("hex")
     .slice(0, 12);
   const cacheDir = join(tmpdir(), `grabberx-mobile-e2e-fixtures-${key}`);
@@ -100,11 +103,23 @@ async function makeLibrary(media, ffmpeg) {
       for (let i = 0; i < account.perMonth; i++) {
         const n = ++number;
         const date = new Date(Date.UTC(2026, month - 1, 1 + Math.floor((i * 27) / account.perMonth), 12, i));
-        const file = join(images, `${snowflake(date.getTime())}_1.jpg`);
+        const file = join(images, account.site === "tiktok" ? tiktokName(date.getTime()) : `${snowflake(date.getTime())}_1.jpg`);
         const [width, height] = SHAPES[n % SHAPES.length];
         jobs.push(async () => {
           const svg = artwork(width, height, (account.hue + month * 29) % 360, `${MONTH_NAMES[month - 1]} 2026`, n);
           await sharp(Buffer.from(svg)).jpeg({ quality: 90 }).toFile(file);
+          await utimes(file, date, date);
+        });
+      }
+    }
+    if (account.stories) {
+      const stories = join(media, account.name, "Stories");
+      await mkdir(stories, { recursive: true });
+      for (let i = 0; i < account.stories; i++) {
+        const date = new Date(Date.UTC(2026, account.months.at(-1) - 1, 20 + i, 19));
+        const file = join(stories, tiktokName(date.getTime()));
+        jobs.push(async () => {
+          await sharp(Buffer.from(artwork(1080, 1920, (account.hue + 180 + i * 20) % 360, "Story", i + 1))).jpeg({ quality: 90 }).toFile(file);
           await utimes(file, date, date);
         });
       }
@@ -140,7 +155,7 @@ async function makeLibrary(media, ffmpeg) {
   return jobs.length;
 }
 
-/** Sharing on, and two finished runs for History. */
+/** Sharing on, and three finished runs for History. */
 async function seedState(home, media, noGalleryDl, favorites) {
   const runs = join(home, "runs");
   await mkdir(runs, { recursive: true });
@@ -160,9 +175,9 @@ async function seedState(home, media, noGalleryDl, favorites) {
   // Resolved by load-app.mjs, which the suite imports first.
   const { createDefaultSpec } = await import("@grabberx/shared/lib/spec");
   const base = createDefaultSpec({ defaultMedia: "all", cookies: { browser: "firefox" } });
-  const record = (day, account, status, counts, extra = {}) => ({
+  const record = (day, account, status, counts, extra = {}, spec = {}) => ({
     id: `2026-12-${day}T09-14-02_${account}`,
-    spec: { ...base, account },
+    spec: { ...base, account, ...spec },
     steps: [{ label: "images", argv: ["--version"] }],
     status,
     stepIndex: 0,
@@ -174,6 +189,7 @@ async function seedState(home, media, noGalleryDl, favorites) {
   for (const item of [
     record("10", "aurora", "done", { saved: 146, skipped: 12, failed: 0 }, { exitCode: 0 }),
     record("09", "harbor", "failed", { saved: 4, skipped: 0, failed: 2 }, { exitCode: 1, errorKind: "rateLimit" }),
+    record("08", "lumen", "done", { saved: 13, skipped: 0, failed: 0 }, { exitCode: 0 }, { site: "tiktok", content: ["stories", "posts"] }),
   ]) {
     await write(join(runs, `${item.id}.json`), item);
     const lines = Array.from({ length: 40 }, (_, i) => `${media}\\${item.spec.account}\\Image\\file_${i + 1}.jpg`);

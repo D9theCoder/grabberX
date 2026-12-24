@@ -169,6 +169,13 @@ export async function tour({ device, pc }, ask, results = []) {
           await device.waitFor("Select items");
           for (const tile of inTheClear(await device.nodes(), PHOTO).slice(0, 2)) await device.tap(tile.x, tile.y);
           await shot("album-select");
+          await back();
+        }
+        if (wants("album-stories")) {
+          await device.shell(`am start -W -a android.intent.action.VIEW -d "grabberx:///account/lumen" ${PACKAGE}`);
+          await device.waitFor(/^Stories$/);
+          await device.tapOn(/^Stories$/);
+          await shot("album-stories", 1500);
         }
       });
 
@@ -223,11 +230,16 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.tapOn("Download");
         await device.waitFor("Download options");
         await shot("download", 1500);
-        if (!wants("download-options")) return;
-        await open(/^Options/);
-        await sleep(600);
-        await device.drag(0.4);
-        await shot("download-options");
+        if (wants("download-options")) {
+          await open(/^Options/);
+          await sleep(600);
+          await device.drag(0.4);
+          await shot("download-options");
+        }
+        if (!wants("download-stories")) return;
+        await device.shell(`am start -W -a android.intent.action.VIEW -d 'grabberx:///download?account=lumen&site=tiktok&asked=1' ${PACKAGE}`);
+        await device.waitFor("Stories");
+        await shot("download-stories", 1500);
       });
 
       await go(SCREENS.history, async ({ shot, wants }) => {

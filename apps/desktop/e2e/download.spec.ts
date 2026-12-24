@@ -1,4 +1,4 @@
-import { expect, expectNoCrash, heading, makeAccount, removeAccount, solidPng, test, visit } from "./helpers";
+import { expect, expectNoCrash, heading, makeAccount, removeAccount, solidPng, test, visit, withAccount } from "./helpers";
 
 test("the Download form fills from an account on disk, and offers parallel downloads only where they can work", async ({ page }) => {
   const account = "example-parallel-e2e.bsky.social";
@@ -39,6 +39,35 @@ test("the Download form fills from an account on disk, and offers parallel downl
     await removeAccount(account);
     await removeAccount("e2e_recent");
   }
+});
+
+test("the Download form offers stories where the site has them, and an account shows them by themselves", async ({ page }) => {
+  await visit(page, "/");
+  const field = page.getByRole("combobox", { name: "Account" });
+  const stories = page.getByRole("switch", { name: "Stories" });
+  await expect(stories).toHaveCount(0);
+
+  await page.getByRole("combobox", { name: "Site" }).click();
+  await page.getByRole("option", { name: "TikTok" }).click();
+  await field.fill("e2e_storied");
+  await expect(page.getByText(/will create e2e_storied\//)).toBeVisible();
+  const posts = page.getByRole("switch", { name: "Posts" });
+  await expect(posts).toBeChecked();
+  await expect(posts).toBeDisabled();
+  await stories.click();
+  await expect(stories).toBeChecked();
+  await expect(posts).toBeEnabled();
+  await expect(page.getByRole("switch", { name: "Highlights" })).toHaveCount(0);
+
+  const post = "7300000000000000001_01 a [x].png";
+  const story = "7300000000000000002_01 b [y].png";
+  await withAccount("e2e_storied", { [`Image/${post}`]: solidPng(), [`Stories/${story}`]: solidPng(90, 160) }, async () => {
+    await visit(page, "/library/e2e_storied");
+    await expect(page.locator("[data-tile-id]")).toHaveCount(2);
+    await page.getByRole("radio", { name: "Stories" }).click();
+    await expect(page.locator("[data-tile-id]")).toHaveCount(1);
+    await expectNoCrash(page);
+  });
 });
 
 test("the task bubble counts running and queued runs and lists them", async ({ page }) => {
