@@ -1,6 +1,7 @@
 import { accountSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
-import type { GalleryFilter, GalleryItem, GallerySort } from "@grabberx/shared/lib/gallery";
+import { storyViewOf } from "@grabberx/shared/lib/gallery";
+import type { GalleryFilter, GalleryItem, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { compareNames, postInfoOf } from "@grabberx/shared/lib/post-info";
@@ -295,13 +296,16 @@ export interface AccountView {
 /** The file a tile shows: its post's first. */
 export const fileOfTile = (view: AccountView, tile: GridTile) => view.source.get(fileIdOf(tile.account, tile.post.items[0]!.path));
 
-const withStories = new WeakMap<readonly OfflineIndexFile[], boolean>();
-/** Whether an account has stories or highlights, which its page then offers to show alone. */
-export function hasStories(listing: Listing | null, folder: string): boolean {
+const kindsOf = new WeakMap<readonly OfflineIndexFile[], { posts: boolean; stories: boolean }>();
+/** Whether an album offers to show its posts or its stories alone, and what it shows now. */
+export function albumStories(listing: Listing | null, folder: string, chosen: StoryView | null = null): ReturnType<typeof storyViewOf> {
   const own = (listing && filesByAccount(listing).get(folder)) ?? NO_FILES;
-  let has = withStories.get(own);
-  if (has === undefined) withStories.set(own, (has = own.some((file) => isStoryPath(`${file.folder}/`))));
-  return has;
+  let has = kindsOf.get(own);
+  if (!has) {
+    const isStory = (file: OfflineIndexFile) => isStoryPath(`${file.folder}/`);
+    kindsOf.set(own, (has = { posts: own.some((file) => !isStory(file)), stories: own.some(isStory) }));
+  }
+  return storyViewOf(has, listing?.accounts.find((account) => account.folder === folder)?.site, chosen);
 }
 export const SORTS: { value: GallerySort; label: string }[] = [
   { value: "newest", label: "Newest" },
@@ -311,13 +315,13 @@ export const SORTS: { value: GallerySort; label: string }[] = [
 export function accountView(
   listing: Listing,
   folder: string,
-  { filter = "all", sort = "newest", grouped = true }: { filter?: GalleryFilter; sort?: GallerySort; grouped?: boolean } = {},
+  { filter = "all", stories = "all", sort = "newest", grouped = true }: { filter?: GalleryFilter; stories?: StoryView; sort?: GallerySort; grouped?: boolean } = {},
 ): AccountView {
   const account = listing.accounts.find((candidate) => candidate.folder === folder);
   const site = account?.site;
   const own = filesByAccount(listing).get(folder) ?? NO_FILES;
   // The same object back means the grid has nothing to lay out or draw again.
-  const key = JSON.stringify([folder, site, filter, sort, grouped, account?.favorites, account?.websites]);
+  const key = JSON.stringify([folder, site, filter, stories, sort, grouped, account?.favorites, account?.websites]);
   const held = views.get(own);
   if (held?.key === key) return held.view;
   const source = new Map<string, OfflineIndexFile>();
@@ -332,6 +336,7 @@ export function accountView(
     site,
     items,
     filter,
+    stories,
     sort,
     favorites: new Set(account?.favorites),
     // "New since your last visit" is marked on the PC, and the listing doesn't carry it.

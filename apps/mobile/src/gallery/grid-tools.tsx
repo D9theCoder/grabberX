@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
-import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
+import { STORY_VIEWS } from "@grabberx/shared/lib/gallery";
+import type { GalleryFilter, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
 import { SORTS } from "../core/library";
 import { TextButton } from "../ui/controls";
 import { Segmented } from "../ui/group";
@@ -11,7 +12,7 @@ import { Capsule } from "../ui/header";
 import { CheckIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { IconButton, ripple } from "../ui/material";
-import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon, StoriesIcon } from "../ui/menu-icons";
+import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon } from "../ui/menu-icons";
 import { Text } from "../ui/text";
 import { materialType, space, useColors, useMaterial } from "../ui/theme";
 
@@ -20,7 +21,6 @@ const FILTER_ICONS: Record<GalleryFilter, (color: string) => ReactNode> = {
   all: (color) => <AllFilesIcon color={color} size={ICON} />,
   photos: (color) => <PhotoIcon color={color} size={ICON} />,
   videos: (color) => <FilmIcon color={color} size={ICON} />,
-  stories: (color) => <StoriesIcon color={color} size={ICON} />,
   favorites: (color) => <FavoriteIcon color={color} size={ICON} />,
 };
 const sortIcon = (sort: GallerySort, color: string) => (sort === "newest" ? <NewestIcon color={color} size={ICON} /> : <OldestIcon color={color} size={ICON} />);
@@ -28,6 +28,8 @@ const sortName = (sort: GallerySort) => SORTS.find((option) => option.value === 
 const other = (sort: GallerySort): GallerySort => (sort === "newest" ? "oldest" : "newest");
 
 interface Props<T extends GalleryFilter> {
+  /** An album with posts and stories shows either alone, or both. */
+  stories?: { view: StoryView; onView: (view: StoryView) => void };
   filters: readonly { value: T; label: string }[];
   filter: T;
   onFilter: (filter: T) => void;
@@ -35,10 +37,19 @@ interface Props<T extends GalleryFilter> {
   onSort: (sort: GallerySort) => void;
 }
 
-/** What a grid shows and in which order, on one line under its title. It scrolls away with the title. */
-export function GridTools<T extends GalleryFilter>(props: Props<T>) {
+/** What a grid shows and in which order, on one line under its title, with an album's posts or stories on one above it. It scrolls away with the title. */
+export function GridTools<T extends GalleryFilter>({ stories, ...props }: Props<T>) {
   const { material } = useLook();
-  return material ? <MaterialTools {...props} /> : <SegmentedTools {...props} />;
+  return (
+    <>
+      {stories ? (
+        <View style={[styles.inset, styles.stories]}>
+          <Segmented<StoryView> label="Posts and stories" value={stories.view} options={STORY_VIEWS} onChange={stories.onView} stretch />
+        </View>
+      ) : null}
+      {material ? <MaterialTools {...props} /> : <SegmentedTools {...props} />}
+    </>
+  );
 }
 
 /** The sort shares the filter's row, so it is drawn as icons; the words are what a screen reader says. */
@@ -126,6 +137,7 @@ function MaterialTools<T extends GalleryFilter>({ filters, filter, onFilter, sor
 const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.medium, gap: space.small },
   inset: { marginHorizontal: space.screen },
+  stories: { marginBottom: space.small },
   fill: { flex: 1 },
   chips: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },
   chip: { height: 32, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.screen, borderWidth: 1, borderRadius: 8, overflow: "hidden" },

@@ -7,13 +7,13 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
-import { filtersWith } from "@grabberx/shared/lib/gallery";
-import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
+import { GALLERY_FILTERS } from "@grabberx/shared/lib/gallery";
+import type { GalleryFilter, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { siteDef } from "@grabberx/shared/lib/sites";
-import { accountView, fileOfTile, filesByAccount, hasStories } from "../../../../core/library";
+import { accountView, albumStories, fileOfTile, filesByAccount } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { keptAccountOf } from "../../../../core/keep";
 import { isPhoneOnly } from "../../../../core/phone-files";
@@ -89,7 +89,8 @@ export default function AccountScreen() {
   const skin = useTileSkin();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
-  const [filterChosen, setFilter] = useState<GalleryFilter>("all");
+  const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [storyView, setStoryView] = useState<StoryView | null>(null);
   const [sort, setSort] = useState<GallerySort>("newest");
   const [menu, setMenu] = useState(false);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
@@ -103,13 +104,11 @@ export default function AccountScreen() {
   }, [name, markOpened, markSeen]);
 
   const grouped = prefs.groupPosts;
-  const stories = hasStories(listing, name);
-  // The last story can go while only stories are shown.
-  const filter = filterChosen === "stories" && !stories ? "all" : filterChosen;
+  const stories = albumStories(listing, name, storyView);
   const account = listing?.accounts.find((item) => item.folder === name);
   const view = useMemo(
-    () => (listing ? accountView(listing, name, { filter, sort, grouped }) : null),
-    [listing, name, filter, sort, grouped],
+    () => (listing ? accountView(listing, name, { filter, stories: stories.view, sort, grouped }) : null),
+    [listing, name, filter, stories.view, sort, grouped],
   );
   const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
@@ -285,7 +284,7 @@ export default function AccountScreen() {
       <LargeTitle title={name} subtitle={subtitle} />
       {total.files > 0 ? (
         // Pinching the grid picks how many go across.
-        <GridTools<GalleryFilter> filters={filtersWith(stories)} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
+        <GridTools<GalleryFilter> stories={stories.offered ? { view: stories.view, onView: setStoryView } : undefined} filters={GALLERY_FILTERS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
       ) : null}
     </View>
   );
@@ -406,7 +405,7 @@ export default function AccountScreen() {
                   ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{albumHeader}</View>}
                   ListEmptyComponent={
                     <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
-                      {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
+                      {total.files === 0 ? "No files here yet." : stories.view === "all" ? "Nothing matches this filter. Choose All to see every file." : `None of the ${stories.view} match this filter. Choose All to see every file.`}
                     </Text>
                   }
                   renderItem={renderRow}

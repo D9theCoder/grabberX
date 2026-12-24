@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { jobSpec } from "@grabberx/shared/testing/arbitraries";
-import { filterItems, filtersWith, toPosts } from "./gallery";
+import { accountSections, viewerFiles } from "../gallery/sections";
+import { GALLERY_FILTERS, itemsInView, STORY_VIEWS, storyViewOf, toPosts } from "./gallery";
 import type { GalleryItem } from "./gallery";
 import { endMessage } from "./run-copy";
 import { CONTENT, SITE_IDS, STORY_UPDATES } from "./spec";
 import type { Run } from "./spec";
 import { parseJobSpec } from "./spec-schema";
-import { choiceOf, chosenContent, contentFor, contentOf, toggled, updateContent, withContent, withUpdateContent } from "./stories";
+import { choiceOf, chosenContent, contentFor, contentOf, isStoryPath, toggled, updateContent, withContent, withUpdateContent } from "./stories";
 
 const content = fc.subarray([...CONTENT], { minLength: 1 });
 
@@ -53,12 +54,31 @@ describe("stories in the gallery", () => {
   const item = (path: string): GalleryItem => ({ path, name: path.split("/").at(-1)!, size: 1, mtimeMs: 1, addedAt: 1, kind: "image" });
   const items = ["Image/3400000000000000001.jpg", "Stories/3400000000000000002.jpg", "stories.jpg", "Image/Stories/1.jpg"].map(item);
 
-  it("are the files of the Stories folder, dated by their names like posts, and the filter is there only with any", () => {
-    expect(filterItems(items, "stories", new Set(), "instagram").map(({ path }) => path)).toEqual(["Stories/3400000000000000002.jpg"]);
-    expect(filterItems(items, "all", new Set(), "instagram")).toHaveLength(4);
+  it("are the files of the Stories folder, dated by their names like posts", () => {
+    expect(itemsInView(items, "stories").map(({ path }) => path)).toEqual(["Stories/3400000000000000002.jpg"]);
     expect(toPosts(items, "instagram")[1]!.postedAt).toBeGreaterThan(Date.UTC(2020, 0, 1));
-    expect(filtersWith(true).map(({ value }) => value)).toContain("stories");
-    expect(filtersWith(false).map(({ value }) => value)).not.toContain("stories");
+  });
+
+  const path = fc.tuple(fc.constantFrom("Image", "Video", "Stories", "stories", "Image/2025", "Stories/2025", ""), fc.integer({ min: 1, max: 40 })).map(([folder, n]) => `${folder ? `${folder}/` : ""}34000000000000000${10 + n}.jpg`);
+  const album = fc.uniqueArray(path, { maxLength: 12 }).map((paths) => paths.map(item));
+  const site = fc.constantFrom(undefined, ...SITE_IDS);
+  const chosen = fc.constantFrom(null, ...STORY_VIEWS.map(({ value }) => value));
+  const viewOf = (files: GalleryItem[], from: Parameters<typeof storyViewOf>[1], choice: Parameters<typeof storyViewOf>[2]) =>
+    storyViewOf({ posts: files.some((file) => !isStoryPath(file.path)), stories: files.some((file) => isStoryPath(file.path)) }, from, choice);
+
+  holds("an album with files never opens empty, whatever was chosen before its last post or story went", [album, site, chosen], (files, from, choice) =>
+    itemsInView(files, viewOf(files, from, choice).view).length > 0 || files.length === 0);
+
+  holds("only an album of a site with stories starts without them, and it offers to show them", [album, site], (files, from) => {
+    const { offered, view } = viewOf(files, from, null);
+    return itemsInView(files, view).length === files.length || (offered && view === "posts" && (from === "instagram" || from === "tiktok"));
+  });
+
+  holds("posts and stories are the whole album between them, and the viewer goes through what the grid shows", [album, site, fc.constantFrom(...GALLERY_FILTERS), fc.boolean()], (files, from, { value: filter }, grouped) => {
+    const shown = (stories: "posts" | "all" | "stories") =>
+      viewerFiles(accountSections({ account: "a", site: from, items: files, filter, stories, sort: "newest", favorites: new Set(), seenAt: 0, grouped })).map((file) => file.item.path);
+    const [posts, stories, all] = [shown("posts"), shown("stories"), shown("all")];
+    return stories.every(isStoryPath) && !posts.some(isStoryPath) && [...posts, ...stories].sort().join() === [...all].sort().join();
   });
 });
 

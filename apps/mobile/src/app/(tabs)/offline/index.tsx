@@ -9,7 +9,7 @@ import type { SharedValue } from "react-native-reanimated";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { tileSize } from "../../../core/grid-geometry";
-import { accountView, albumCards, COLUMN_CHOICES, LIST_SORTS, sortCards } from "../../../core/library";
+import { accountView, albumCards, albumStories, COLUMN_CHOICES, LIST_SORTS, sortCards } from "../../../core/library";
 import type { AlbumCard, LibrarySort } from "../../../core/library";
 import { counted } from "../../../core/look";
 import { AlbumCardView, PRESSED } from "../../../gallery/album-card";
@@ -72,7 +72,7 @@ export default function OfflineScreen() {
   media.current = { saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights };
   const ready = useCallback((card: AlbumCard) => {
     const { saved: current, grouped } = media.current;
-    if (current) accountView(current.listing, card.folder, { grouped });
+    if (current) accountView(current.listing, card.folder, { stories: albumStories(current.listing, card.folder).view, grouped });
   }, []);
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
     // Before the cover lifts off: a second tap's copy would take the first one's place and never land.

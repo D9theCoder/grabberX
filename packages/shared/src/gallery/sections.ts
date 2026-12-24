@@ -1,7 +1,7 @@
 import { visibleRows, justify } from "./layout";
 import type { Row } from "./layout";
-import { filterItems, groupByMonth, sortPosts, splitPosts, toPosts } from "../lib/gallery";
-import type { FavoriteGroup, GalleryFilter, GalleryItem, GalleryPost, GallerySort, ResumePoint } from "../lib/gallery";
+import { filterItems, groupByMonth, itemsInView, sortPosts, splitPosts, toPosts } from "../lib/gallery";
+import type { FavoriteGroup, GalleryFilter, GalleryItem, GalleryPost, GallerySort, ResumePoint, StoryView } from "../lib/gallery";
 import type { SiteId } from "../lib/spec";
 
 export interface GridTile {
@@ -47,8 +47,9 @@ export function fileIdOf(account: string, path: string): string {
 export function accountSections({
   account,
   site,
-  items,
+  items: every,
   filter,
+  stories = "all",
   sort,
   favorites,
   seenAt,
@@ -59,6 +60,8 @@ export function accountSections({
   site?: SiteId;
   items: readonly GalleryItem[];
   filter: GalleryFilter;
+  /** `storyViewOf` says what an album shows. */
+  stories?: StoryView;
   sort: GallerySort;
   /** Post keys. */
   favorites: ReadonlySet<string>;
@@ -68,6 +71,7 @@ export function accountSections({
   /** In Singles: the website of each file, by its path. */
   websites?: Readonly<Record<string, string>>;
 }): GridSection[] {
+  const items = itemsInView(every, stories);
   // An older PC tells none, and then Singles is laid out as any other account.
   if (websites && items.some((item) => websites[item.path])) {
     return websiteSections(filterItems(items, filter, favorites, site), websites, (own) => {

@@ -49,7 +49,7 @@ import { Viewer } from "./viewer";
 type SectionRow = Extract<GridRow, { type: "month" }>;
 type BarAction = ComponentProps<typeof ActionBar>["actions"][number];
 
-const KINDS = GALLERY_FILTERS.filter((option): option is { value: FavoritesFilter; label: string } => option.value !== "favorites" && option.value !== "stories");
+const KINDS = GALLERY_FILTERS.filter((option): option is { value: FavoritesFilter; label: string } => option.value !== "favorites");
 
 const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;

@@ -12,8 +12,8 @@ import { SelectIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { filtersWith, ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
-import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, ThumbSize } from "@grabberx/shared/lib/gallery";
+import { GALLERY_FILTERS, ROW_HEIGHT, STORY_VIEWS, storyViewOf } from "@grabberx/shared/lib/gallery";
+import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, StoryView, ThumbSize } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { isStoryPath } from "@grabberx/shared/lib/stories";
 
@@ -41,10 +41,11 @@ const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
 export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false, websites }: GalleryProps) {
-  const [chosen, setFilter] = useState<GalleryFilter>("all");
-  const hasStories = useMemo(() => items.some((item) => isStoryPath(item.path)), [items]);
-  // The last story can be deleted while they are what is shown.
-  const filter = chosen === "stories" && !hasStories ? "all" : chosen;
+  const [filter, setFilter] = useState<GalleryFilter>("all");
+  // A link to a story opens it among all of the album's files.
+  const [storyView, setStoryView] = useState<StoryView | null>(initialFile !== undefined && isStoryPath(initialFile) ? "all" : null);
+  const has = useMemo(() => ({ posts: items.some((item) => !isStoryPath(item.path)), stories: items.some((item) => isStoryPath(item.path)) }), [items]);
+  const stories = storyViewOf(has, site, storyView);
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize, stepSize] = useThumbSize();
   const [viewing, setViewing] = useState(false);
@@ -75,13 +76,14 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
         site,
         items,
         filter,
+        stories: stories.view,
         sort,
         favorites: new Set([...filterFavorites].map((id) => id.slice(account.length + 1))),
         seenAt,
         grouped,
         websites,
       }),
-    [account, site, items, filter, sort, filterFavorites, seenAt, grouped, websites],
+    [account, site, items, filter, stories.view, sort, filterFavorites, seenAt, grouped, websites],
   );
   // Its sections are the websites, so what is new has no section of its own there.
   const fresh = useMemo(() => (websites ? items.filter((item) => item.addedAt > seenAt).length : 0), [websites, items, seenAt]);
@@ -121,7 +123,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
       />
     ) : null}
     <MediaGrid
-      viewKey={`${filter}:${sort}`}
+      viewKey={`${stories.view}:${filter}:${sort}`}
       websites={websites}
       sections={sections}
       dimensions={dimensions}
@@ -149,18 +151,29 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             </Link>
           </>
         ) : (
-          "Nothing matches this filter. Choose All to see every file."
+          stories.view === "all" ? "Nothing matches this filter. Choose All to see every file." : `None of the ${stories.view} match this filter. Choose All to see every file.`
         )
       }
       toolbar={items.length === 0 ? undefined : ({ selecting, toggle }) => (
         <>
-          <Segmented
-            label="Show"
-            size="sm"
-            value={filter}
-            onChange={(value) => setFilter(value as GalleryFilter)}
-            options={filtersWith(hasStories)}
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            {stories.offered ? (
+              <Segmented
+                label="Posts and stories"
+                size="sm"
+                value={stories.view}
+                onChange={(value) => setStoryView(value as StoryView)}
+                options={STORY_VIEWS}
+              />
+            ) : null}
+            <Segmented
+              label="Show"
+              size="sm"
+              value={filter}
+              onChange={(value) => setFilter(value as GalleryFilter)}
+              options={GALLERY_FILTERS}
+            />
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <Segmented
               label="Sort by"
