@@ -1,11 +1,12 @@
 // A grabberX PC that exists only for one test run: a made-up library in a temporary folder, the app's own dev server
-// pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. Nothing here
+// pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. A phone talks only
+// HTTPS and trusts only the root in its pairing code (ADR-18), so the proxy has a certificate of that same root. Nothing here
 // touches the repo's .gather, its media folders or an installed grabberX.
 import { spawn, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
-import http from "node:http";
+import https from "node:https";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { pcCertificates } from "../load-app.mjs";
 import { sleep } from "./device.mjs";
 
 const run = promisify(execFile);
@@ -139,12 +141,21 @@ async function makeLibrary(media, ffmpeg) {
 }
 
 /** Sharing on, and two finished runs for History. */
-async function seedState(home, media, noGalleryDl) {
+async function seedState(home, media, noGalleryDl, favorites) {
   const runs = join(home, "runs");
   await mkdir(runs, { recursive: true });
   const write = (file, value) => writeFile(file, JSON.stringify(value, null, 2));
   await write(join(home, "settings.json"), { mediaRoot: media, galleryDlPath: noGalleryDl });
   await write(join(home, "mobile.json"), { enabled: true, autoOffAt: null });
+  if (favorites) {
+    const accounts = {};
+    for (const { name } of ACCOUNTS) {
+      const photos = (await readdir(join(media, name, "Image"))).filter((_, i) => i % 5 === 0);
+      const videos = await readdir(join(media, name, "Video")).catch(() => []);
+      accounts[name] = { favorites: [...photos, ...videos].map((file) => file.split("_")[0]), resume: {} };
+    }
+    await write(join(home, "gallery.json"), { baseline: Date.now(), accounts, albums: [] });
+  }
 
   // Resolved by load-app.mjs, which the suite imports first.
   const { createDefaultSpec } = await import("@grabberx/shared/lib/spec");
@@ -186,9 +197,11 @@ export class ThrowawayPc {
   /** Every request the phone has made, oldest first. */
   requests = [];
 
-  constructor(artifacts, log) {
+  /** `favorites`: every fifth photo and every video is one already. */
+  constructor(artifacts, log, { favorites = false } = {}) {
     this.artifacts = artifacts;
     this.log = log;
+    this.favorites = favorites;
   }
 
   async start() {
@@ -202,7 +215,7 @@ export class ThrowawayPc {
     this.log(`Making a throwaway library in ${this.root}`);
     const files = await makeLibrary(media, hasFfmpeg ? ffmpeg : null);
     const noGalleryDl = join(this.root, "no-gallery-dl.exe");
-    await seedState(this.home, media, noGalleryDl);
+    await seedState(this.home, media, noGalleryDl, this.favorites);
 
     const [port, gatewayPort, proxyPort] = await freePorts(3);
     Object.assign(this, { port, gatewayPort, proxyPort });
@@ -233,6 +246,12 @@ export class ThrowawayPc {
     await this.startProxy();
   }
 
+  /** The root the PC made when phone access was turned on. */
+  async #root() {
+    const { keyPem, certPem } = JSON.parse(await readFile(join(this.home, "mobile-ca.json"), "utf8"));
+    return { keyPem, certPem };
+  }
+
   async answering(url, timeout) {
     const end = Date.now() + timeout;
     for (;;) {
@@ -247,13 +266,16 @@ export class ThrowawayPc {
   }
 
   async startProxy() {
-    this.proxy = http.createServer((request, response) => {
+    const root = await this.#root();
+    const own = (await pcCertificates()).generateLeafCert(root, []);
+    // With the root behind it, as the PC sends it: the phone holds that one against its pin.
+    this.proxy = https.createServer({ key: own.keyPem, cert: own.certPem + root.certPem }, (request, response) => {
       // A PC that is off doesn't answer.
       if (this.unplugged) return void request.socket.destroy();
       const entry = { method: request.method, url: request.url, status: 0, at: Date.now() };
       this.requests.push(entry);
-      const upstream = http.request(
-        { host: "127.0.0.1", port: this.gatewayPort, method: request.method, path: request.url, headers: request.headers },
+      const upstream = https.request(
+        { host: "127.0.0.1", port: this.gatewayPort, ca: root.certPem, method: request.method, path: request.url, headers: request.headers },
         (answer) => {
           entry.status = answer.statusCode;
           response.writeHead(answer.statusCode, answer.headers);
@@ -289,13 +311,13 @@ export class ThrowawayPc {
     }
   }
 
-  /** A pairing link from there, pointed at the proxy. */
+  /** A pairing link from there, pointed at the proxy. Its last part is the pin of the root. */
   pairingLink() {
     return this.#onPhonesPage(async (page) => {
       await page.getByRole("button", { name: "Pair a phone" }).click();
       await page.getByRole("button", { name: "Show code" }).click();
       const link = new URL((await page.getByTestId("pairing-link").textContent()).trim());
-      return `http://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
+      return `https://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
     });
   }
 

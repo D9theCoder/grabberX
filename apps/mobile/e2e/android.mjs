@@ -5,21 +5,17 @@
  * phone's requests, the PC server's output and report.json land in e2e/.artifacts.
  */
 import "./load-app.mjs";
-import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { findOrStartDevice, matching, PACKAGE, sleep } from "./lib/device.mjs";
-import { ACCOUNTS, ThrowawayPc } from "./lib/pc.mjs";
+import { matching, PACKAGE, sleep } from "./lib/device.mjs";
+import { ACCOUNTS } from "./lib/pc.mjs";
+import { ARTIFACTS as artifacts, card, cleanUp, cleanups, enterText, openSession, pair, startUnpaired, TILE } from "./lib/session.mjs";
 import { PictureSite } from "./lib/site.mjs";
 
 const sharp = createRequire(new URL("../../desktop/package.json", import.meta.url))("sharp");
-const artifacts = fileURLToPath(new URL(".artifacts/", import.meta.url));
-const apk = process.env.E2E_APK ?? fileURLToPath(new URL("../dist/grabberX-x86_64.apk", import.meta.url));
 
 const MONTH = /^(January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d$/;
-const TILE = /^(Photo|Video) \d+_\d+\./;
 const TABS = ["Library", "Favorites", "Download", "History"];
 
 const log = (message) => console.log(`  ${message}`);
@@ -40,19 +36,41 @@ const only = (process.env.E2E_ONLY ?? "")
   .filter(Boolean);
 const wanted = (name) => only.length === 0 || /^(Pairs with|No crashes)/.test(name) || only.some((part) => name.toLowerCase().includes(part));
 
+/** How often a test that failed is tried again: 0 here, 1 on GitHub, whose emulator is slower. The report names what passed only then. */
+const RETRIES = Number(process.env.E2E_RETRIES ?? 0);
+
+/** Set where the emulator has no graphics card: what depends on when a frame comes says nothing there. */
+const SLOW = process.env.E2E_SLOW === "1";
+const TIMED = /^(Rapid open|Frame timing)/;
+/** How long a flick takes, ms. A slow emulator sees so little of a quick one that it takes it for a tap. */
+const FLICK = SLOW ? 300 : 80;
+
 async function test(name, body) {
   if (!wanted(name)) return;
-  console.log(`\n▶ ${name}`);
-  const started = Date.now();
-  try {
-    const detail = (await body()) ?? "";
-    results.push({ test: name, result: "PASS", seconds: Math.round((Date.now() - started) / 1000), detail });
-    console.log(`  ✓ ${detail}`);
-  } catch (error) {
-    results.push({ test: name, result: "FAIL", seconds: Math.round((Date.now() - started) / 1000), detail: error.message });
-    console.log(`  ✗ ${error.message}`);
-    await device.screenshot(join(artifacts, `failed-${results.length}.png`)).catch(() => {});
+  if (SLOW && TIMED.test(name)) {
+    results.push({ test: name, result: "SKIP", seconds: 0, detail: "Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e" });
+    return;
   }
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  const problems = [];
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    console.log(`\n▶ ${name}${attempt > 0 ? " (again)" : ""}`);
+    try {
+      // In a full run an earlier test has chosen it.
+      if (only.length > 0 && name.endsWith("(Liquid Glass)")) await chooseLook("Liquid Glass");
+      const detail = (await body()) ?? "";
+      const again = problems.length > 0 ? `On another try, after: ${problems.join("; ")}. ` : "";
+      results.push({ test: name, result: "PASS", seconds: seconds(), detail: `${again}${detail}` });
+      console.log(`  ✓ ${again}${detail}`);
+      return;
+    } catch (error) {
+      problems.push(error.message);
+      console.log(`  ✗ ${error.message}`);
+      await device.screenshot(join(artifacts, `failed-${results.length + 1}${attempt > 0 ? `-${attempt + 1}` : ""}.png`)).catch(() => {});
+    }
+  }
+  results.push({ test: name, result: "FAIL", seconds: seconds(), detail: problems.at(-1) });
 }
 
 const shot = async (name) => {
@@ -76,7 +94,6 @@ const tilesOf = (nodes) => matching(nodes, TILE);
 /** Tiles wholly between the toolbar and the tab bar. */
 const clearTiles = (nodes) => tilesOf(nodes).filter((tile) => tile.top > device.height * 0.13 && tile.bottom < device.height * 0.86);
 const tabsShown = (nodes) => TABS.filter((label) => nodes.some((node) => node.desc === label && node.y > device.height * 0.85));
-const card = (account) => new RegExp(`^${account}, \\d+ files?$`);
 const coversOf = (nodes) => ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]).filter(Boolean);
 const photoTiles = async () => clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
 const assertAlive = async (pid, message = "The app crashed or restarted.") => assert((await device.pid()) === pid, message);
@@ -131,20 +148,8 @@ async function assertOwnPictures(png, tiles) {
 }
 
 async function pairs() {
-  await device.shell(`pm clear ${PACKAGE}`);
-  await device.launch();
-  await device.waitFor("Pairing link", 60_000);
-  const link = await pc.pairingLink();
-  // A busy emulator can take the tap before the field is ready for the keys.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    await device.tapOn("Pairing link");
-    await sleep(1500);
-    await device.type(link);
-    if (await device.waitFor(link, 8_000).catch(() => null)) break;
-  }
-  await device.shell("input keyevent 66");
-  await device.waitFor(card("aurora"), 60_000);
-  await sleep(2500);
+  await startUnpaired(device);
+  await pair(device, pc);
   const png = await shot("01-library");
   const covers = coversOf(await device.nodes());
   assert(covers.length === ACCOUNTS.length, "Not every account is in the library.");
@@ -214,23 +219,22 @@ async function chooseLook(label) {
 
 /** The Library as a list: its tools, a menu, and the bar that takes the tab bar's place while accounts are chosen. */
 async function libraryList(look) {
-  const pid = await device.pid();
   await openApp();
+  const pid = await device.pid();
   await device.tapOn("List");
   try {
-    await device.waitFor(/^Sort: /);
+    await device.waitFor(/^Status/);
     await sleep(1200);
     await shot(`list-${look}`);
     let nodes = await device.nodes();
-    const round = ["Settings", "Library options", "Update all", ...(look === "glass" ? [/^Sort: /, /^Status/] : [])];
-    for (const label of round) {
+    for (const label of ["Settings", "Library options", /^Updates/]) {
       const button = matching(nodes, label)[0];
       assert(button, `${label} isn't on screen.`);
       assert(Math.abs(button.width - button.height) <= 1, `${label} is ${button.width} by ${button.height} px, not a square.`);
     }
     assertCleanText(nodes, `${look}, the list`);
 
-    await device.tapOn(/^Sort: /);
+    await device.tapOn("Library options");
     await device.waitFor(/^Sort accounts$/i);
     await sleep(900);
     await shot(`list-${look}-sort`);
@@ -252,6 +256,8 @@ async function libraryList(look) {
     assert(tabsShown(nodes).length === 4, "The tab bar didn't come back.");
   } finally {
     await device.tapOn("Grid").catch(() => {});
+    // The app writes it down in a moment. Restarted before that, it comes back as a list, and every later test looks for the grid.
+    await sleep(1500);
   }
   await assertAlive(pid);
   return `${look}: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it`;
@@ -354,7 +360,8 @@ const sameLabel = (a, b) =>
 
 /** Text drawn over other text, or past the screen's edge. The keyboard's keys are off the screen's own tree, so it must be closed. */
 function textProblems(nodes) {
-  const texts = nodes.filter((node) => node.text && node.width > 0 && node.height > 0 && node.bottom > 0 && node.top < device.height);
+  // A page longer than the screen goes on behind the tab bar, so the tabs' own words don't count.
+  const texts = nodes.filter((node) => node.text && node.width > 0 && node.height > 0 && node.bottom > 0 && node.top < device.height && !([...TABS, "Search"].includes(node.text) && node.y > device.height * 0.85));
   const problems = [];
   for (const [i, a] of texts.entries()) {
     if (a.left < 0 || a.right > device.width) problems.push(`"${a.text}" runs past the screen's edge (${a.left}..${a.right} of ${device.width})`);
@@ -437,12 +444,12 @@ async function assertStatusBarClear(look, name) {
   const title = pageTitle(nodes);
   assert(title && title.top < statusBar - 4 * device.density, `${name}: the page didn't scroll its title up to the status bar.`);
   const png = await shot(`download-${look}-${name}`);
-  // Away from the clock and the icons: whatever is drawn there must be the paper alone.
+  // Away from the clock and the icons. What went up there must be gone, or out of focus where the look blurs it (TopEdge in
+  // ui/screen.tsx): no edge as sharp as a letter's, which even under the wash of paper is over 40 of 255.
   const strip = { left: Math.round(device.width * 0.28), top: 2, width: Math.round(device.width * 0.17), height: Math.max(4, statusBar - 6) };
   const grey = await sharp(png).extract(strip).greyscale().raw().toBuffer();
-  const mean = grey.reduce((sum, value) => sum + value, 0) / grey.length;
-  const off = grey.reduce((most, value) => Math.max(most, Math.abs(value - mean)), 0);
-  assert(off <= 4, `${name}: the title shows through behind the status bar (${off.toFixed(0)} of 255 away from the paper).`);
+  const sharpest = grey.reduce((most, value, i) => (i % strip.width < 2 ? most : Math.max(most, Math.abs(value - grey[i - 2]))), 0);
+  assert(sharpest <= 12, `${name}: the title can still be read behind the status bar (its sharpest edge is ${sharpest} of 255).`);
 }
 
 async function downloadOn(look, dark, deep) {
@@ -474,8 +481,7 @@ async function downloadOn(look, dark, deep) {
   assertCleanText(nodes, what);
 
   if (deep) {
-    await device.tapOn("Account");
-    await device.type("kitaro_cos");
+    await enterText(device, "Account", "kitaro_cos");
     await device.waitFor(/^New account · will create kitaro_cos\/$/, 20_000);
     await sleep(500);
     await shot(`${tag}-typed`);
@@ -525,14 +531,21 @@ async function downloadLink(url, { here = false } = {}) {
     await sleep(700);
   }
   await press("Page URL", { up: true });
-  // Over whatever an earlier link left there.
-  await device.shell("input keycombination 113 29; input keyevent 67");
-  await device.type(url);
+  await enterText(device, "Page URL", url);
   if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
   await sleep(500);
-  // The page's title and the tab have the same word; the button is the lowest one above the tabs.
-  const button = matching(await device.nodes(), "Download").filter((node) => node.y < device.height * 0.85 && node.enabled).at(-1);
-  assert(button && button.top > device.height * 0.3, "There is no Download button.");
+  // A slow emulator can say the keyboard is there when it has just gone, and Back then leaves the page. It keeps what was typed.
+  if (matching(await device.nodes(), "Download options").length === 0) {
+    await device.tapOn("Download");
+    await device.waitFor("Download options");
+  }
+  // The page's title and the tab have the same word; the button is the lowest one above the tabs, and may be further down.
+  let button = null;
+  for (let i = 0; i < 5 && !button; i++) {
+    if (i > 0) await device.drag(0.2);
+    button = matching(await device.nodes(), "Download").filter((node) => node.top > device.height * 0.3 && node.bottom < device.height * 0.85 && node.enabled).at(-1);
+  }
+  assert(button, "There is no Download button.");
   await device.tap(button.x, button.y);
 }
 
@@ -557,7 +570,8 @@ async function ownDownloads() {
   await device.waitFor(/Saved here, then sent to your PC/, 40_000);
   await shot("own-01-run-on-phone");
   await downloadLink(site.url("small.jpg"));
-  await device.waitFor(/on this phone/, 60_000);
+  // What it says about it goes away by itself, on a slow emulator before it can be read; the field then says what is there.
+  await device.waitFor(/on this phone|On disk/, 60_000);
   await shot("own-02-queued");
   await device.until("the phone to fetch the picture", async () => site.served("small.jpg") > 0, 180_000);
   await device.tapOn("History");
@@ -608,21 +622,17 @@ async function ownDownloads() {
   const mark = pc.requests.length;
   pc.plug(true);
   await openApp();
-  const folders = ["127.0.0.1_small.jpg", "127.0.0.1_big.jpg"];
-  const onPc = (folder) => readdir(join(pc.media, folder, "Image")).then((names) => names.filter((name) => name.endsWith(".jpg")), () => []);
-  await device.until("both files to reach the PC", async () => (await Promise.all(folders.map(onPc))).every((names) => names.length === 1), 120_000, 1000);
-  for (const folder of folders) {
-    const [name] = await onPc(folder);
-    assert(site.isOwn(await readFile(join(pc.media, folder, "Image", name))), `${name} isn't the picture the site has.`);
-  }
+  // A link that gave one file has no account: the PC keeps those together in Singles (ADR-44).
+  const singles = join(pc.media, "Singles");
+  const onPc = () => readdir(join(singles, "Image")).then((names) => names.filter((name) => name.endsWith(".jpg")), () => []);
+  await device.until("both files to reach the PC", async () => (await onPc()).length === 2, 120_000, 1000);
+  for (const name of await onPc()) assert(site.isOwn(await readFile(join(singles, "Image", name))), `${name} isn't the picture the site has.`);
   await device.until("the run to be told to the PC", async () => pc.requests.slice(mark).filter((r) => r.url === "/m/api/phone/run" && r.status === 200).length >= 4, 60_000);
   const { DatabaseSync } = await import("node:sqlite");
-  for (const folder of folders) {
-    const ledger = new DatabaseSync(join(pc.media, folder, "archive.sqlite3"), { readOnly: true });
-    const entries = ledger.prepare("SELECT entry FROM archive").all();
-    ledger.close();
-    assert(entries.length === 1, `${folder}'s archive on the PC has ${entries.length} entries, not 1.`);
-  }
+  const ledger = new DatabaseSync(join(singles, "archive.sqlite3"), { readOnly: true });
+  const entries = ledger.prepare("SELECT entry FROM archive").all();
+  ledger.close();
+  assert(entries.length === 2, `The archive of Singles on the PC has ${entries.length} entries, not 2.`);
   const refused = pc.requests.slice(mark).filter((r) => r.url.startsWith("/m/api/phone/") && r.status >= 400);
   assert(refused.length === 0, `The PC refused ${refused.map((r) => `${r.status} ${r.url}`).join(", ")}`);
 
@@ -640,11 +650,12 @@ async function ownDownloads() {
   await shot("own-10-settings-synced");
   await device.tapOn("Delete this phone's copies of what the PC has");
   await sleep(700);
+  await device.still();
   await shot("own-11-free-up");
   await device.tapOn("Free up");
   await device.waitFor("Nothing yet.", 20_000);
   await openApp();
-  await device.tapOn(album);
+  await device.tapOn(/^Singles, 2 files/);
   await device.waitFor(TILE);
   await sleep(2500);
   await assertPictures(await shot("own-12-from-the-pc"), clearTiles(await device.nodes()));
@@ -692,7 +703,7 @@ async function monthsAndTabBar() {
     return pill[0]?.text ?? null;
   };
 
-  for (let i = 1; i <= 9; i++) {
+  for (let i = 1; i <= (SLOW ? 15 : 9); i++) {
     await device.drag(0.45);
     await sleep(500);
     pills.push(await inspect(`scrolling down, step ${i}`));
@@ -711,7 +722,7 @@ async function monthsAndTabBar() {
   const x = device.width / 2;
   let last = "";
   for (let i = 0; i < 20; i++) {
-    for (let flick = 0; flick < 2; flick++) await device.swipe(x, device.height * 0.75, x, device.height * 0.25, 80);
+    for (let flick = 0; flick < 2; flick++) await device.swipe(x, device.height * 0.75, x, device.height * 0.25, FLICK);
     await sleep(1200);
     const where = tilesOf(await device.nodes()).map((t) => `${t.desc}@${t.top}`).join();
     if (where === last) break;
@@ -724,8 +735,11 @@ async function monthsAndTabBar() {
   await shot("11-album-bottom");
 
   await device.drag(-0.3);
-  await sleep(800);
-  nodes = await device.nodes();
+  for (let look = 0; look < (SLOW ? 6 : 1); look++) {
+    await sleep(800);
+    nodes = await device.nodes();
+    if (tabsShown(nodes).length === 4) break;
+  }
   assert(tabsShown(nodes).length === 4, `The tab bar didn't come back on the way up: ${tabsShown(nodes)}`);
   await shot("12-album-scrolled-up");
   for (let i = 0; i < 20 && months(nodes).pills.length > 0; i++) {
@@ -1142,48 +1156,9 @@ async function noCrashes() {
   return "No crash, ANR or JavaScript error in logcat for the whole run";
 }
 
-const cleanups = [];
-async function cleanUp() {
-  for (const step of cleanups.splice(0).reverse()) await step().catch((error) => console.error(`Cleaning up: ${error.message}`));
-}
-process.once("SIGINT", () => void cleanUp().then(() => process.exit(130)));
-
-let setupFailed = false;
+let setupError = null;
 try {
-  await rm(artifacts, { recursive: true, force: true });
-  await mkdir(artifacts, { recursive: true });
-
-  device = await findOrStartDevice(log);
-  if (device.started) {
-    cleanups.push(async () => {
-      log("Shutting the emulator down");
-      await device.shutdown();
-    });
-  }
-  await device.ready();
-  log(`Device ${device.serial}, ${device.width}×${device.height}`);
-  if (existsSync(apk)) {
-    log(`Installing ${apk}`);
-    await device.adb("install", "-r", "-d", apk);
-  } else {
-    assert(
-      (await device.shell(`pm path ${PACKAGE} || true`)).includes("package:"),
-      `grabberX isn't installed and there is no APK at ${apk}. Build one: $env:GRABBERX_APK_ABI="x86_64"; npm run apk`,
-    );
-  }
-
-  pc = new ThrowawayPc(artifacts, log);
-  cleanups.push(async () => {
-    log("Stopping the throwaway PC");
-    await pc.stop();
-  });
-  await pc.start();
-  await device.adb("reverse", `tcp:${pc.proxyPort}`, `tcp:${pc.proxyPort}`);
-  cleanups.push(async () => {
-    await device.shell(`am force-stop ${PACKAGE}`);
-    await device.adb("reverse", "--remove", `tcp:${pc.proxyPort}`);
-  });
-  await device.clearLog();
+  ({ device, pc } = await openSession());
 
   await test("Pairs with the PC", pairs);
   assert(results[0].result === "PASS", "Nothing else can run without pairing.");
@@ -1207,7 +1182,7 @@ try {
   });
   await test("No crashes or ANRs", noCrashes);
 } catch (error) {
-  setupFailed = true;
+  setupError = error;
   console.error(`\n${error.stack}`);
 } finally {
   await cleanUp();
@@ -1220,8 +1195,8 @@ if (frameResults.length > 0) {
 if (latency) console.table([latency]);
 console.log("\nEnd to end");
 console.table(results);
-await writeFile(join(artifacts, "report.json"), JSON.stringify({ results, frames: frameResults, latency }, null, 2));
+await writeFile(join(artifacts, "report.json"), JSON.stringify({ results, frames: frameResults, latency, ...(setupError ? { error: setupError.message } : {}) }, null, 2));
 const failed = results.filter((r) => r.result === "FAIL").length;
-console.log(failed || setupFailed ? `${failed} of ${results.length} tests failed.` : `All ${results.length} tests passed.`);
+console.log(failed || setupError ? `${failed} of ${results.length} tests failed.` : `All ${results.filter((r) => r.result === "PASS").length} tests passed${results.some((r) => r.result === "SKIP") ? ", some left out" : ""}.`);
 console.log(`Screenshots and logs: ${artifacts}`);
-process.exit(failed || setupFailed ? 1 : 0);
+process.exit(failed || setupError ? 1 : 0);

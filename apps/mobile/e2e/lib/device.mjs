@@ -1,6 +1,7 @@
 // The Android device under test, driven through adb: its screen as a tree of nodes and as pixels, fingers, frame
 // timing and the log.
 import { execFile, spawn } from "node:child_process";
+import { closeSync, openSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -9,6 +10,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const sharp = createRequire(new URL("../../../desktop/package.json", import.meta.url))("sharp");
 export const PACKAGE = "com.grabberx.mobile";
+/** An emulator without a graphics card (E2E_SLOW) can take ten seconds over a screen, so every wait there may last longer. */
+const PATIENCE = process.env.E2E_SLOW === "1" ? 3 : 1;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SDK = process.env.ANDROID_HOME ?? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk");
@@ -18,8 +21,12 @@ const EMULATOR = join(SDK, "emulator", `emulator${EXE}`);
 
 const adbRaw = async (args, options = {}) => (await run(ADB, args, { maxBuffer: 64 * 1024 * 1024, timeout: 180_000, ...options })).stdout;
 
-/** The attached emulator, or one started from the AVD in E2E_AVD (default "gx"). E2E_SERIAL picks another device. */
-export async function findOrStartDevice(log) {
+/**
+ * The attached emulator, or one started from the AVD in E2E_AVD (default "gx"). E2E_SERIAL picks another device, and
+ * E2E_GPU how the emulator draws: "host" uses the PC's graphics card, "lavapipe" none. What the emulator says
+ * goes to `emulatorLog`, because it can stop by itself.
+ */
+export async function findOrStartDevice(log, emulatorLog) {
   const attached = (await adbRaw(["devices"]))
     .split("\n")
     .slice(1)
@@ -37,10 +44,12 @@ export async function findOrStartDevice(log) {
   const avd = process.env.E2E_AVD ?? "gx";
   log(`Starting the ${avd} emulator`);
   const window = process.env.E2E_WINDOW ? [] : ["-no-window"];
-  const child = spawn(EMULATOR, ["-avd", avd, "-port", "5554", "-gpu", "host", "-no-snapshot-save", "-no-boot-anim", "-no-audio", ...window], {
+  const output = openSync(emulatorLog, "w");
+  const child = spawn(EMULATOR, ["-avd", avd, "-port", "5554", "-gpu", process.env.E2E_GPU ?? "host", "-no-snapshot-save", "-no-boot-anim", "-no-audio", ...window], {
     detached: true,
-    stdio: "ignore",
+    stdio: ["ignore", output, output],
   });
+  closeSync(output);
   child.unref();
   return new Device("emulator-5554", true);
 }
@@ -236,7 +245,7 @@ export class Device {
   }
 
   async until(what, check, timeout = 20_000, every = 250) {
-    const end = Date.now() + timeout;
+    const end = Date.now() + timeout * PATIENCE;
     for (;;) {
       const result = await check().catch(() => false);
       if (result) return result;
@@ -356,6 +365,23 @@ export class Device {
     }
     if (file) await writeFile(file, png);
     return png;
+  }
+
+  /** Until the screen looks the same twice in a row: an emulator without a graphics card takes seconds over a menu or a push. */
+  async still(timeout = 12_000) {
+    const end = Date.now() + timeout;
+    for (let before = null; Date.now() < end; ) {
+      const { stdout } = await run(ADB, ["-s", this.serial, "exec-out", "screencap"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
+      if (before?.equals(stdout)) return;
+      before = stdout;
+      await sleep(350);
+    }
+  }
+
+  /** Whether it is still there. An emulator can stop by itself. */
+  async here() {
+    const devices = await adbRaw(["devices"], { timeout: 20_000 }).catch(() => "");
+    return devices.split("\n").some((line) => /^(\S+)\s+device\b/.exec(line)?.[1] === this.serial);
   }
 
   async launch() {
@@ -508,6 +534,8 @@ export class Device {
   }
 
   async clearLog() {
+    // Room for a whole run: Android keeps a few minutes unless told otherwise, and what went wrong is often older.
+    await this.adb("logcat", "-G", "16M").catch(() => {});
     await this.adb("logcat", "-b", "all", "-c").catch(() => {});
   }
 
@@ -526,6 +554,7 @@ export class Device {
   }
 
   async shutdown() {
+    if (!(await this.here())) return void this.#shell.close();
     await this.shell("svc power stayon false").catch(() => {});
     this.#shellReady = false;
     this.#shell.close();
