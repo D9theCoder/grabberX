@@ -36,6 +36,8 @@ const READ_HOOKS = {
   "/m/api/media/copy": ["media-copy", "onMediaCopy"],
   // For a phone that downloads by itself: what the PC has, so it fetches nothing twice.
   "/m/api/phone/accounts": ["phone-accounts", "onPhoneAccounts"],
+  // What the updates of an account get: posts, stories, highlights, photos, videos.
+  "/m/api/takes": ["takes", "onTakes"],
   "/m/api/phone/archive": ["phone-archive", "onPhoneArchive"],
   "/m/api/smooth": ["smooth", "onSmooth"],
   "/m/api/smooth/file": ["smooth-file", "onSmoothFile"],

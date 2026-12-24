@@ -46,7 +46,7 @@ export function useAccountActions({
   const menu = useContextMenu();
   const [paused, setPaused] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [limiting, setLimiting] = useState<string | null>(null);
+  const [limiting, setLimiting] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [splitting, setSplitting] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -159,7 +159,7 @@ export function useAccountActions({
       ...(updates
         ? ([
             { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
-            { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting(folder) },
+            { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting([folder]) },
           ] satisfies MenuEntry[])
         : []),
       ...(onPc ? [{ label: "Add files…", glassIcon: <PlusIcon />, onSelect: () => setAdding(folder) }] : []),

@@ -2,18 +2,20 @@ import "server-only";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
-import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { isOnePostRun, isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder, mayBeSingle, SINGLES_FOLDER } from "@grabberx/shared/lib/singles";
 import { baseOfDisambiguated, disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import { oldTikTokFolders } from "@grabberx/shared/lib/tiktok";
 import { SITE_IDS } from "@grabberx/shared/lib/spec";
+import { isSameTake, takeAfter } from "@grabberx/shared/lib/update-take";
+import type { SavedTake } from "@grabberx/shared/lib/update-take";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
-import { folderSource, isMistaken } from "@/lib/folder-source";
+import { askedForFolderName, folderSource, isMistaken } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
 import { folderKey, groupRunsByFolder, holdsOwnFiles, runsForFolder } from "@/lib/update-spec";
 import { readArchiveEvidence } from "@/server/archive";
-import { foldersOnRecord, peekAccountMarks, rememberSources } from "@/server/gallery-state";
+import { foldersOnRecord, peekAccountMarks, rememberSources, saveTakes } from "@/server/gallery-state";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
@@ -57,9 +59,17 @@ async function readFolderSource(mediaRoot: string, folder: string, runs: readonl
     shown: marks.site,
     beside: await hasNamesake(mediaRoot, folder),
   });
-  const known = { ...source, ...(marks.gap ? { gap: marks.gap } : {}), ...(archive.stories ? { stories: true as const } : {}) };
+  const take = marks.take && takeSince(marks.take, runsForFolder(folder, runs));
+  const known = { ...source, ...(take ? { take } : {}), ...(marks.gap ? { gap: marks.gap } : {}), ...(archive.stories ? { stories: true as const } : {}) };
   if (!marks.own) return known;
   return known.guessed || known.source?.account === undefined ? { ...known, source: undefined, guessed: false, own: true } : { ...known, own: true };
+}
+
+/** A download the user started later, with other choices, is the newer word on what the account's updates take. */
+function takeSince(saved: SavedTake, runs: readonly Run[]): SavedTake {
+  const since = runs.filter((run) => !run.spec.simulate && !isOnePostRun(run.spec) && !askedForFolderName(run) && Date.parse(run.startedAt ?? "") > saved.at);
+  const take = takeAfter(saved, since.map((run) => run.spec));
+  return isSameTake(take, saved) ? saved : { ...take, at: saved.at };
 }
 
 const activeIn = (folder: string) =>
@@ -84,6 +94,7 @@ export async function settleFolderSources(
   const result = new Map(known.map(({ folder, source }) => [folderKey(folder), source]));
   if (!save) return result;
   await resumeMistaken(known.map(({ folder, source }) => ({ folder, source, runs: history.get(folderKey(folder)) ?? [] })));
+  await saveTakes(known.flatMap(({ folder, source: { take } }) => (take ? [{ folder, take }] : []))).catch((error: unknown) => console.warn("grabberX: could not keep what an account's updates take.", error));
   await rememberSources(
     known.flatMap(({ folder, source: { source, guessed } }) =>
       // A name that only looks like the account is asked for again, so an update can say that it assumed it.

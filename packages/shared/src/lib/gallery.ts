@@ -2,6 +2,7 @@ import { compareNames, postInfoOf } from "./post-info";
 import type { MediaKind } from "./media-types";
 import { isStoryPath } from "./stories";
 import type { SiteId } from "./spec";
+import type { SavedTake } from "./update-take";
 import type { ViewScore } from "./view-score";
 
 export interface GalleryItem {
@@ -78,6 +79,8 @@ export interface AccountMarks {
   site?: SiteId;
   /** Whose folder it is, once that was settled. Run history is pruned, and this stays. */
   source?: AccountSource;
+  /** What its updates take, where the user set that. */
+  take?: SavedTake;
   gap?: HistoryGap;
   /** The user made the folder for files of their own (ADR-45). */
   own?: true;

@@ -2,7 +2,8 @@ import { identityStep } from "./account-id";
 import { buildCommand, isTikTokStep, tiktokStep } from "./command";
 import { isOnePostRun, isPostLinkRun } from "./shared-link";
 import { folderNameFor } from "./sites";
-import { chosenContent, takesPosts, withContent } from "./stories";
+import { choiceOf, chosenContent, takesPosts } from "./stories";
+import { isSameTake, mediaChoiceOf, takeAfter, withTake } from "./update-take";
 import { asksForFolderName, siteOfSpec } from "./site-split";
 import type { JobSpec, SiteId } from "./spec";
 
@@ -95,6 +96,13 @@ export const hasGap = (runs: readonly PhoneRunBefore[], target: JobSpec): boolea
 /** "Stop when caught up": how many files in a row that are here already end an update. */
 const CAUGHT_UP_AFTER = 20;
 
+/** The PC's plan with what was chosen on the phone since, of which the PC hasn't heard yet. */
+function withNews(plan: JobSpec, runs: readonly PhoneRunBefore[]): JobSpec {
+  const usual = { content: choiceOf(plan), media: mediaChoiceOf(plan) };
+  const now = takeAfter(usual, runs.filter((run) => !run.synced).map((run) => run.spec));
+  return isSameTake(usual, now) ? plan : withTake(plan, now);
+}
+
 /**
  * An update of one account on the phone: the PC's own plan for it, or, for an account only the phone has, the latest
  * download's settings. Null when there is nothing to go by.
@@ -102,13 +110,15 @@ const CAUGHT_UP_AFTER = 20;
 export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBefore[]): JobSpec | null {
   // One that got nothing may have asked for the folder's name, where that isn't the account's.
   const mistaken = (run: PhoneRunBefore) => run.status === "failed" && run.saved === 0 && asksForFolderName(run.spec) && runs.some((other) => !asksForFolderName(other.spec));
-  const own = runs.filter((run) => !mistaken(run)).map((run) => run.spec).filter((spec) => !spec.simulate && !isOnePostRun(spec));
+  const ownRuns = runs.filter((run) => !mistaken(run) && !run.spec.simulate && !isOnePostRun(run.spec));
+  const own = ownRuns.map((run) => run.spec);
   // A download of stories alone says nothing about its posts.
   const id = own[0] && own.find((spec) => spec.accountId !== undefined && spec.site === own[0]!.site && spec.account.toLowerCase() === own[0]!.account.toLowerCase())?.accountId;
-  const latest = own[0] && withContent(own.find(takesPosts) ?? own[0], chosenContent(own));
+  const model = own.find(takesPosts) ?? own[0];
+  const latest = model && withTake(model, { content: chosenContent(own), media: mediaChoiceOf(model) });
   // Where only posts by their id are on record, they still name the account.
   const post = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
-  const base = plan ?? latest ?? (post && { ...post, media: "all" });
+  const base = (plan && withNews(plan, ownRuns)) ?? latest ?? (post && { ...post, media: "all" });
   if (!base) return null;
   const advanced = { ...base.advanced, noSkip: false };
   if (plan) {

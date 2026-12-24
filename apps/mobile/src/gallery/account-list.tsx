@@ -30,13 +30,14 @@ import { Checkbox } from "../ui/checkbox";
 import { PrimaryButton, TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { Glass, GlassRow } from "../ui/glass";
+import { openScreen } from "../ui/go";
 import { SelectPill } from "../ui/group";
 import { Capsule, LargeTitle } from "../ui/header";
 import { CloseIcon, MoreIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { FilterChip, IconButton } from "../ui/material";
-import { FilterIcon, GlobeIcon, ReloadIcon } from "../ui/menu-icons";
+import { CalendarIcon, FilterIcon, GlobeIcon, ReloadIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { useHideTabs, useTabSpace } from "../ui/tab-space";
@@ -393,6 +394,11 @@ export function AccountList({
           count={chosen.length}
           busy={busy}
           onUpdate={() => void update(chosen, () => setSelected(new Set()))}
+          onLimits={() => {
+            if (updateBlocked) return pc.say(updateBlocked, true);
+            openScreen({ pathname: "/update-limits", params: { name: chosen.join(",") } });
+            setSelected(new Set());
+          }}
           onClear={() => setSelected(new Set())}
         />
       ) : null}
@@ -442,10 +448,10 @@ function Tool({
 const NO_LAYOUT = () => {};
 
 /**
- * What to do with the chosen accounts, in the tab bar's place: the way out, how many, and the update. Liquid Glass
+ * What to do with the chosen accounts, in the tab bar's place: the way out, how many, an update with limits and the update. Liquid Glass
  * floats the three over the list, Classic lays them on a toolbar, and Material on its bottom app bar.
  */
-function ChosenBar({ count, busy, onUpdate, onClear }: { count: number; busy: boolean; onUpdate: () => void; onClear: () => void }) {
+function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number; busy: boolean; onUpdate: () => void; onLimits: () => void; onClear: () => void }) {
   const colors = useColors();
   const { glass, material } = useLook();
   useHideTabs(true);
@@ -465,6 +471,7 @@ function ChosenBar({ count, busy, onUpdate, onClear }: { count: number; busy: bo
           <View style={styles.chosen}>
             <IconButton label="Clear selection" icon={(color) => <CloseIcon color={color} />} onPress={onClear} />
             <View style={styles.fill}>{words}</View>
+            <IconButton label="Update with limits" icon={(color) => <CalendarIcon color={color} />} disabled={busy} onPress={onLimits} />
             <PrimaryButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
           </View>
         ) : glass ? (
@@ -477,6 +484,7 @@ function ChosenBar({ count, busy, onUpdate, onClear }: { count: number; busy: bo
                 {words}
               </Glass>
               <Capsule>
+                <TextButton accessibilityLabel="Update with limits" icon={<CalendarIcon color={colors.ink} />} disabled={busy} onPress={onLimits} />
                 <TextButton label={label} accessibilityLabel={spoken} icon={<ReloadIcon color={colors.ink} />} disabled={busy} onPress={onUpdate} />
               </Capsule>
             </View>
@@ -485,7 +493,10 @@ function ChosenBar({ count, busy, onUpdate, onClear }: { count: number; busy: bo
           <View style={[styles.chosen, styles.between]}>
             <TextButton label="Clear" accessibilityLabel="Clear selection" onPress={onClear} />
             {words}
-            <TextButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
+            <View style={styles.chosenActions}>
+              <TextButton accessibilityLabel="Update with limits" icon={<CalendarIcon color={busy ? colors.ink3 : colors.accent} />} disabled={busy} onPress={onLimits} />
+              <TextButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
+            </View>
           </View>
         )}
       </SelectionBar>
@@ -609,6 +620,7 @@ const styles = StyleSheet.create({
   heading: { minHeight: TOUCH + 4, flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight },
   ruled: { borderBottomWidth: StyleSheet.hairlineWidth },
   chosen: { minHeight: TOUCH, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.small },
+  chosenActions: { flexDirection: "row", alignItems: "center" },
   between: { justifyContent: "space-between" },
   count: { fontWeight: "600", fontVariant: ["tabular-nums"] },
   countGlass: { height: TOUCH, justifyContent: "center", paddingHorizontal: space.screen },
