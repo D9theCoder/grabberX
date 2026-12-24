@@ -6,6 +6,7 @@ import { SMOOTH_ID } from "./smooth-cache";
 import { SITE_IDS } from "./spec";
 import { PC_CLEARABLE, PC_LIMITED } from "./storage";
 import { updateLimitSchema } from "./update-limits";
+import { takePatchSchema } from "./update-take";
 
 /** The switches in Settings → Phones; mirrors `DevicePermission` on the server. `canUseDrive` is no phone write's. */
 export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canAddFiles" | "canChangeSettings" | "canUseDrive";
@@ -76,9 +77,17 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("runs.stopAll") }),
   z.strictObject({ action: z.literal("runs.clearQueue") }),
   z.strictObject({ action: z.literal("runs.clearHistory") }),
-  // `limit`: only the newest files or a date window. An older PC refuses the field, so the phone says it needs an update.
-  z.strictObject({ action: z.literal("account.update"), account: folder, limit: updateLimitSchema.optional() }),
-  z.strictObject({ action: z.literal("accounts.update"), accounts: z.array(folder).min(1).max(1000).optional() }),
+  // `limit`: only the newest files or a date window. `take`: what to change about what it gets. An older PC refuses a
+  // field it doesn't know, so the phone says it needs an update.
+  z.strictObject({ action: z.literal("account.update"), account: folder, limit: updateLimitSchema.optional(), take: takePatchSchema.optional() }),
+  z.strictObject({
+    action: z.literal("accounts.update"),
+    accounts: z.array(folder).min(1).max(1000).optional(),
+    limit: updateLimitSchema.optional(),
+    take: takePatchSchema.optional(),
+  }),
+  // What the updates of these accounts get from now on. It starts none.
+  z.strictObject({ action: z.literal("accounts.take"), accounts: z.array(folder).min(1).max(1000), take: takePatchSchema }),
   z.strictObject({ action: z.literal("account.rename"), account: folder, to: folder }),
   // One folder per site, for a folder that holds more than one. `targets`: the new folders' names, by site.
   z.strictObject({ action: z.literal("account.split"), account: folder, targets: z.partialRecord(z.enum(SITE_IDS), folder).optional() }),
@@ -151,6 +160,7 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "runs.clearHistory": "canManageRuns",
   "account.update": "canDownload",
   "accounts.update": "canDownload",
+  "accounts.take": "canDownload",
   "account.rename": "canManageFiles",
   "account.split": "canManageFiles",
   "account.delete": "canManageFiles",

@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, removeAlbumPosts, sameAlbumName } from "@grabberx/shared/lib/albums";
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import type { AccountMarks, AccountSource, HistoryGap, ResumePoint } from "@grabberx/shared/lib/gallery";
-import { SITE_IDS } from "@grabberx/shared/lib/spec";
+import { CONTENT, SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { ACCOUNT_ID } from "@grabberx/shared/lib/account-id";
 import { modernSource } from "@grabberx/shared/lib/tiktok";
 import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
+import { isSameTake, MEDIA } from "@grabberx/shared/lib/update-take";
+import type { SavedTake } from "@grabberx/shared/lib/update-take";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { ImportedMarks } from "@/lib/marks-import";
 import { folderKey } from "@/lib/update-spec";
@@ -33,6 +35,7 @@ interface Account {
   views?: ViewScore;
   site?: SiteId;
   source?: AccountSource;
+  take?: SavedTake;
   gap?: HistoryGap;
   own?: true;
   favorites: Set<string>;
@@ -99,6 +102,14 @@ function parseSource(value: unknown): AccountSource | undefined {
   };
 }
 
+function parseTake(value: unknown): SavedTake | undefined {
+  if (!isRecord(value) || !isTime(value.at) || !Array.isArray(value.content)) return undefined;
+  const { content: said, at } = value as { content: unknown[]; at: number };
+  const content = CONTENT.filter((kind) => said.includes(kind));
+  const media = MEDIA.find((kind) => kind === value.media);
+  return content.length > 0 && media ? { content, media, at } : undefined;
+}
+
 function parseGap(value: unknown): HistoryGap | undefined {
   if (!isRecord(value) || typeof value.at !== "string") return undefined;
   return typeof value.since === "string" && /^\d+$/.test(value.since) ? { at: value.at, since: value.since } : { at: value.at };
@@ -114,6 +125,8 @@ function parseAccount(value: Record<string, unknown>): Account {
   if (site) account.site = site;
   const source = parseSource(value.source);
   if (source) account.source = source;
+  const take = parseTake(value.take);
+  if (take) account.take = take;
   const gap = parseGap(value.gap);
   if (gap) account.gap = gap;
   if (value.own === true) account.own = true;
@@ -160,10 +173,10 @@ function parseState(raw: string): State | null {
 
 function plain(state: State) {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, gap, own, favorites, resume }]) => [
+    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, take, gap, own, favorites, resume }]) => [
       key,
       // JSON leaves out what is undefined.
-      { seenAt, openedAt, views, site, source, gap, own, favorites: [...favorites], resume: Object.fromEntries(resume) },
+      { seenAt, openedAt, views, site, source, take, gap, own, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   return { baseline: state.baseline, accounts, albums: state.albums };
@@ -249,6 +262,7 @@ function marksOf(state: State, account: string): AccountMarks {
     ...(entry?.views === undefined ? {} : { views: entry.views }),
     ...(entry?.site === undefined ? {} : { site: entry.site }),
     ...(entry?.source === undefined ? {} : { source: entry.source }),
+    ...(entry?.take === undefined ? {} : { take: entry.take }),
     ...(entry?.gap === undefined ? {} : { gap: entry.gap }),
     ...(entry?.own ? { own: true } : {}),
     favorites: entry ? [...entry.favorites] : [],
@@ -305,6 +319,21 @@ export async function rememberSources(sources: ReadonlyArray<{ folder: string; s
     }
     return changed;
   }).catch((error: unknown) => console.warn("grabberX: could not remember which account a folder holds.", error));
+}
+
+/** Keeps what the updates of each folder take. One write for all that changed. */
+export async function saveTakes(takes: ReadonlyArray<{ folder: string; take: SavedTake }>): Promise<void> {
+  if (takes.length === 0) return;
+  await update((state) => {
+    let changed = false;
+    for (const { folder, take } of takes) {
+      const entry = accountOf(state, folder);
+      if (entry.take && entry.take.at === take.at && isSameTake(entry.take, take)) continue;
+      entry.take = take;
+      changed = true;
+    }
+    return changed;
+  });
 }
 
 /** Keeps what the runs that leave the history knew to be missing, or drops it where a later run got it. */
@@ -590,6 +619,10 @@ export async function importMarks(text: string): Promise<ImportedMarks | null> {
       }
       if (!ours.site && theirs.site) {
         ours.site = theirs.site;
+        changed = true;
+      }
+      if (!ours.take && theirs.take) {
+        ours.take = theirs.take;
         changed = true;
       }
       if (!ours.source && theirs.source) {

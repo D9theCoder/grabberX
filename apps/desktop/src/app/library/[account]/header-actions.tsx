@@ -104,7 +104,7 @@ export function HeaderActions({
         {message?.text}
       </p>
       <AddFilesDialog folder={adding ? account : null} onClose={() => setAdding(false)} onMessage={setMessage} />
-      <UpdateLimitDialog folder={limiting ? account : null} onClose={() => setLimiting(false)} onMessage={setMessage} />
+      <UpdateLimitDialog folders={limiting ? [account] : null} onClose={() => setLimiting(false)} onMessage={setMessage} />
       <DeleteFolderDialog folder={deleting ? account : null} size={size} onClose={() => setDeleting(false)} onDeleted={() => router.push("/library")} />
     </div>
   );

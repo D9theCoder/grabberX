@@ -4,12 +4,16 @@ import type { ActionResult, LibraryEntry, Run, RunStatus, Settings } from "@grab
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
+import { isSameTake, NOTHING_TAKEN, patchedTake, withTake } from "@grabberx/shared/lib/update-take";
+import type { AccountTake, SavedTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { activeSkipReason } from "@/lib/update-messages";
-import { buildUpdateSpec, folderKey, holdsNoAccount } from "@/lib/update-spec";
+import type { FolderSource } from "@/lib/folder-source";
+import { accountTake, buildUpdateSpec, folderKey, holdsNoAccount } from "@/lib/update-spec";
 import type { UpdateAccountData, UpdateAllResult, UpdateAssumed, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { movingFolders } from "@/server/folder-claims";
 import { settleFolderSources } from "@/server/folder-site";
+import { saveTakes } from "@/server/gallery-state";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
@@ -35,6 +39,8 @@ export interface QueueOptions {
   remote?: boolean;
   /** Only the newest files or a date window, instead of everything new (`@grabberx/shared/lib/update-limits`). */
   limit?: UpdateLimit;
+  /** What to change about what it takes, for good or for this once (`@grabberx/shared/lib/update-take`). */
+  take?: TakePatch;
   /** Leave out paused accounts. On by default when every folder is asked for. */
   skipPaused?: boolean;
 }
@@ -98,8 +104,8 @@ async function queueUpdate(folder: string, plan: UpdatePlan, options: QueueOptio
 
 export async function updateAccountFolder(folder: string, options: QueueOptions = {}): Promise<ActionResult<UpdateAccountData>> {
   if (typeof folder !== "string" || folder.trim() === "") return { ok: false, error: "This account isn't in the library." };
-  // Cheap refusal before the scan: an active run means there is nothing to queue.
-  if (runQueue.findActive(folder)) return { ok: false, error: alreadyActive(folder) };
+  // Cheap refusal before the scan: an active run means there is nothing to queue, unless there is a choice to keep.
+  if (runQueue.findActive(folder) && (!options.take || options.take.once)) return { ok: false, error: alreadyActive(folder) };
 
   let context: UpdateContext;
   try {
@@ -115,17 +121,70 @@ export async function updateAccountFolder(folder: string, options: QueueOptions 
 
   const archiveTip = await readArchiveTip(context.settings.mediaRoot, entry.folder);
   const from = (await settleFolderSources(context.settings.mediaRoot, [entry.folder], context.runs)).get(folderKey(entry.folder));
-  const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip, from });
-  if (!built.ok) return built;
-  const plan = limited(built.data, options.limit);
-  if (!plan.ok) return plan;
+  const planned = await planFor(entry, context, { archiveTip, from }, options);
+  if (!planned.ok) return planned;
+  const { plan, take } = planned.data;
+  if (take) await saveTakes([{ folder: entry.folder, take }]);
 
-  const queued = await queueUpdate(entry.folder, plan.data, options);
+  const queued = await queueUpdate(entry.folder, plan, options);
   if (!queued.ok) {
-    return { ok: false, error: queued.active ? alreadyActive(entry.folder) : "The update couldn't be started." };
+    return { ok: false, error: queued.active ? `${alreadyActive(entry.folder)}${take ? " The next one takes what you chose." : ""}` : "The update couldn't be started." };
   }
-  const assumedSite = built.data.assumedSite;
+  const assumedSite = plan.assumedSite;
   return { ok: true, data: assumedSite ? { runId: queued.runId, assumedSite } : { runId: queued.runId } };
+}
+
+/** An account's update with what was asked of it, and what is to be kept of that for the ones after it. */
+async function planFor(
+  entry: LibraryEntry,
+  { runs, settings }: UpdateContext,
+  known: { archiveTip?: Awaited<ReturnType<typeof readArchiveTip>>; from?: FolderSource },
+  { limit, take: patch }: QueueOptions,
+): Promise<ActionResult<{ plan: UpdatePlan; take?: SavedTake }>> {
+  let from = known.from;
+  let take: SavedTake | undefined;
+  const now = patch && accountTake(entry.folder, entry, runs, settings, from);
+  if (patch && now) {
+    const next = patchedTake(now.site, now, patch);
+    if (!next) return { ok: false, error: NOTHING_TAKEN };
+    if (!isSameTake(next, now)) {
+      const set = { ...next, at: Date.now() };
+      if (!patch.once) take = set;
+      from = { sites: [], guessed: false, ...from, take: set };
+    }
+  }
+  const built = buildUpdateSpec(entry.folder, entry, runs, settings, { ...known, from });
+  if (!built.ok) return built;
+  // For this once: the run says what the account takes otherwise, and the ones after it go by that.
+  const spec = patch?.once && now && from?.take ? withTake(built.data.spec, from.take, now.usual) : built.data.spec;
+  const plan = limited({ ...built.data, spec }, limit);
+  return plan.ok ? { ok: true, data: { plan: plan.data, ...(take ? { take } : {}) } } : plan;
+}
+
+/** What the updates of these folders take now. Leaves out the ones without an account to update. */
+export async function accountTakes(folders: readonly string[]): Promise<AccountTake[]> {
+  const context = await loadContext();
+  const wanted = new Set(folders.map(folderKey));
+  const entries = context.accounts.filter((entry) => !entry.remote && wanted.has(folderKey(entry.folder)));
+  const sources = await settleFolderSources(context.settings.mediaRoot, entries.map((entry) => entry.folder), context.runs);
+  return entries.flatMap((entry) => {
+    const take = accountTake(entry.folder, entry, context.runs, context.settings, sources.get(folderKey(entry.folder)));
+    return take ? [{ folder: entry.folder, site: take.site, content: take.content, media: take.media }] : [];
+  });
+}
+
+/** Changes what the updates of these folders take from now on, and starts none. */
+export async function changeTakes(folders: readonly string[], patch: TakePatch): Promise<ActionResult<{ changed: number }>> {
+  const now = await accountTakes(folders);
+  const at = Date.now();
+  const next = now.map((take) => ({ take, patched: patchedTake(take.site, take, patch) }));
+  if (next.some(({ patched }) => patched === null)) {
+    const without = next.filter(({ patched }) => patched === null).map(({ take }) => take.folder);
+    return { ok: false, error: now.length === 1 ? NOTHING_TAKEN : `Nothing would be left to take from ${without.slice(0, 3).join(", ")}${without.length > 3 ? ` and ${without.length - 3} more` : ""}.` };
+  }
+  const changed = next.flatMap(({ take, patched }) => (patched && !isSameTake(take, patched) ? [{ folder: take.folder, take: { ...patched, at } }] : []));
+  await saveTakes(changed);
+  return { ok: true, data: { changed: changed.length } };
 }
 
 /** The update narrowed to `limit`, checked again as any run is. */
@@ -173,26 +232,28 @@ export async function updateAccountFolders(
     // Before the spec is built: a folder that is already running is a harmless skip, even when grabberX
     // could not rebuild its spec.
     const running = runQueue.findActive(entry.folder);
-    if (running) {
+    if (running && !(options.take && !options.take.once)) {
       skipped.push({ folder: entry.folder, reason: activeSkipReason(running.status) });
       continue;
     }
 
     const archiveTip = await readArchiveTip(context.settings.mediaRoot, entry.folder);
-    const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip, from: sources.get(folderKey(entry.folder)) });
-    if (!built.ok) {
-      skipped.push({ folder: entry.folder, reason: built.error });
+    const planned = await planFor(entry, context, { archiveTip, from: sources.get(folderKey(entry.folder)) }, options);
+    if (!planned.ok) {
+      skipped.push({ folder: entry.folder, reason: planned.error });
       continue;
     }
+    const { plan, take } = planned.data;
+    if (take) await saveTakes([{ folder: entry.folder, take }]);
 
-    const queued = await queueUpdate(entry.folder, built.data, { remote: options.remote });
+    const queued = await queueUpdate(entry.folder, plan, { remote: options.remote });
     if (!queued.ok) {
       skipped.push({ folder: entry.folder, reason: queued.active ? activeSkipReason(queued.active) : "The update couldn't be started." });
       continue;
     }
 
     started += 1;
-    if (built.data.assumedSite) assumed.push({ folder: entry.folder, site: built.data.assumedSite });
+    if (plan.assumedSite) assumed.push({ folder: entry.folder, site: plan.assumedSite });
   }
 
   return { ok: true, data: { started, skipped, assumed } };

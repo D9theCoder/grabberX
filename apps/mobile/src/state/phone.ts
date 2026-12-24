@@ -11,6 +11,9 @@ import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
+import { mediaChoiceOf, NOTHING_TAKEN, patchedTake, withTake } from "@grabberx/shared/lib/update-take";
+import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
+import { choiceOf, contentOf } from "@grabberx/shared/lib/stories";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
 import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
 import { openForPhone } from "./open-link";
@@ -296,16 +299,36 @@ export interface UpdateAnswer {
   skipped?: number;
 }
 
-/** Updates of these accounts on the phone, or of all it knows but the paused ones. `limit` narrows each one. */
-export async function updateOnPhone(folders?: readonly string[], limit?: UpdateLimit): Promise<{ started: number; skipped: number; ids: string[] }> {
+const updateSpecOf = (folder: string) => phoneUpdateSpec(onPc(folder)?.spec ?? null, (phone.state?.jobs ?? []).filter((job) => job.folder === folder));
+
+/** What an update of these accounts on this phone gets, as `accountTakes` says it on the PC. */
+export async function takesOnPhone(folders: readonly string[]): Promise<AccountTake[]> {
   await startPhone();
-  const jobs = phone.state?.jobs ?? [];
+  return folders.flatMap((folder) => {
+    const spec = updateSpecOf(folder);
+    return spec ? [{ folder, site: spec.site, content: contentOf(spec), media: spec.media }] : [];
+  });
+}
+
+/** The update with what was asked of it. For this once, it says what the account gets otherwise. */
+function askedOf(spec: JobSpec, { limit, take }: { limit?: UpdateLimit; take?: TakePatch }): JobSpec {
+  let asked = spec;
+  if (take) {
+    const next = patchedTake(spec.site, { content: contentOf(spec), media: spec.media }, take);
+    if (!next) throw new Error(NOTHING_TAKEN);
+    asked = withTake(spec, next, take.once ? { content: choiceOf(spec), media: mediaChoiceOf(spec) } : next);
+  }
+  return limit ? applyUpdateLimit(asked, limit) : asked;
+}
+
+/** Updates of these accounts on the phone, or of all it knows but the paused ones, with what was `asked` of each. */
+export async function updateOnPhone(folders?: readonly string[], asked: { limit?: UpdateLimit; take?: TakePatch } = {}): Promise<{ started: number; skipped: number; ids: string[] }> {
+  await startPhone();
   const all = new Set([...phone.accounts.filter((account) => !account.paused).map((account) => account.folder), ...phone.files.map((file) => file.folder)]);
   const wanted = folders ?? [...all];
   const specs = wanted.flatMap((folder) => {
-    const runs = jobs.filter((job) => job.folder === folder);
-    const spec = phoneUpdateSpec(onPc(folder)?.spec ?? null, runs);
-    return spec && spec.site !== "pixiv" ? [limit ? applyUpdateLimit(spec, limit) : spec] : [];
+    const spec = updateSpecOf(folder);
+    return spec && spec.site !== "pixiv" ? [askedOf(spec, asked)] : [];
   });
   if (specs.length === 0) {
     throw new Error(

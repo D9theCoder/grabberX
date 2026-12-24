@@ -22,8 +22,10 @@ import type { PcStorage } from "@grabberx/shared/lib/storage";
 import { updateCheckStateSchema } from "@grabberx/shared/lib/update-check";
 import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
-import { SITE_IDS, STORY_UPDATES } from "@grabberx/shared/lib/spec";
+import { CONTENT, SITE_IDS, STORY_UPDATES } from "@grabberx/shared/lib/spec";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { MEDIA } from "@grabberx/shared/lib/update-take";
+import type { AccountTake } from "@grabberx/shared/lib/update-take";
 import { driveCopyOf } from "./drive-files";
 import type { CopyProbe } from "./keep-engine";
 import { applyIndex } from "./listing";
@@ -602,6 +604,16 @@ const accountStatesSchema = z.array(
 export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fetch): Promise<AccountState[] | null> {
   const parsed = accountStatesSchema.safeParse((await readRecords(session, "/m/api/account", fetchImpl)).body?.accounts);
   return parsed.success ? parsed.data : null;
+}
+
+const takesSchema = z.array(z.object({ folder: z.string(), site: z.enum(SITE_IDS), content: z.array(z.enum(CONTENT)), media: z.enum(MEDIA) }));
+
+/** What the updates of these accounts get now. Null from a PC too old to change it for one account. */
+export async function fetchTakes(session: Session, folders: readonly string[], fetchImpl: Fetch = fetch): Promise<AccountTake[] | null> {
+  // The address has a limit; past it the PC answers for all of them.
+  const query = folders.length > 40 ? "" : `?${folders.map((folder) => `account=${encodeURIComponent(folder)}`).join("&")}`;
+  const parsed = takesSchema.safeParse((await readRecords(session, `/m/api/takes${query}`, fetchImpl)).body?.takes);
+  return parsed.success ? parsed.data.filter(({ folder }) => folders.includes(folder)) : null;
 }
 
 export interface UpdatesState {

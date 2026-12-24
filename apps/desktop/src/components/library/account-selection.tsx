@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { deleteAccounts, restoreAccounts } from "@/app/library/actions";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { PauseIcon, PlayIcon, ReloadIcon } from "@/components/icons";
+import { ClockIcon, PauseIcon, PlayIcon, ReloadIcon } from "@/components/icons";
 import { offerUndo } from "@/components/library/folder-undo";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
 import { useGlass } from "@/components/look-provider";
@@ -23,6 +23,7 @@ export function AccountSelectionBar({
   onSelectAll,
   onClear,
   onUpdate,
+  onLimits,
   onPause,
   onDelete,
   onDone,
@@ -36,6 +37,7 @@ export function AccountSelectionBar({
   onSelectAll: () => void;
   onClear: () => void;
   onUpdate: () => void;
+  onLimits: () => void;
   onPause: () => void;
   onDelete: () => void;
   onDone: () => void;
@@ -60,6 +62,9 @@ export function AccountSelectionBar({
           <GlassButtonGroup material="clear">
             <GlassButtonGroupItem aria-label="Update" title="Update" disabled={!canUpdate || busy} onClick={onUpdate}>
               <ReloadIcon />
+            </GlassButtonGroupItem>
+            <GlassButtonGroupItem aria-label="Update with limits" title="Update with limits" disabled={!canUpdate || busy} onClick={onLimits}>
+              <ClockIcon />
             </GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label={pause} title={pause} disabled={none || busy} onClick={onPause}>
               {allPaused && !none ? <PlayIcon /> : <PauseIcon />}
@@ -91,6 +96,9 @@ export function AccountSelectionBar({
       <div className="ml-auto flex flex-wrap gap-1">
         <Button size="sm" icon={<ReloadIcon />} disabled={!canUpdate || busy} onClick={onUpdate}>
           Update
+        </Button>
+        <Button size="sm" icon={<ClockIcon />} disabled={!canUpdate || busy} onClick={onLimits}>
+          Update with limits
         </Button>
         <Button size="sm" icon={allPaused && !none ? <PlayIcon /> : <PauseIcon />} disabled={none || busy} onClick={onPause}>
           {pause}

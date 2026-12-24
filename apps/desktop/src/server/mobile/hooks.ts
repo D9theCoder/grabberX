@@ -42,7 +42,7 @@ import { setFavorites } from "@/server/gallery-state";
 import { clearHistory, deleteFromHistory, getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint, listAccounts } from "@/server/library";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
-import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { accountTakes, changeTakes, renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { etagOf, MediaPathError, parseRange, resolveMediaPath, statMediaFile } from "@/server/media";
 import { mediaAnswer } from "@/server/media-response";
 import {
@@ -280,12 +280,16 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
       return ok({ count: removed, ...(kept > 0 ? { kept } : {}) });
     }
     case "account.update": {
-      const result = await updateAccountFolder(action.account, { remote: true, limit: action.limit });
+      const result = await updateAccountFolder(action.account, { remote: true, limit: action.limit, take: action.take });
       return result.ok ? ok({ runId: result.data.runId }) : { status: 409, body: result };
     }
     case "accounts.update": {
-      const result = await updateAccountFolders(action.accounts, { remote: true });
+      const result = await updateAccountFolders(action.accounts, { remote: true, limit: action.limit, take: action.take });
       return result.ok ? ok({ started: result.data.started, skipped: result.data.skipped.length }) : { status: 500, body: result };
+    }
+    case "accounts.take": {
+      const result = await changeTakes(action.accounts, action.take);
+      return result.ok ? ok({ count: result.data.changed }) : { status: 409, body: result };
     }
     case "account.rename": {
       const result = await renameAccountFolder(action.account, action.to);
@@ -1045,6 +1049,10 @@ export function createMobileHooks(): GatewayHooks {
       write(MAX_BODY_BYTES, onDriveAccess, canDeviceUseDrive, phoneForbiddenMessage("canUseDrive")),
     ),
     onPhoneAccounts: guard("The PC's accounts couldn't be read.", onPhoneAccounts),
+    onTakes: guard("What updates get couldn't be read.", read(async (url) => {
+      const accounts = url.searchParams.getAll("account");
+      return ok({ takes: await accountTakes(accounts.length > 0 ? accounts : (await listAccounts()).map((entry) => entry.folder)) });
+    })),
     onPhoneArchive: guard("That account couldn't be read.", onPhoneArchive),
     onPhoneLease: guard(
       "That didn't work on the PC. Try again.",

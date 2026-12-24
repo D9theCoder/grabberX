@@ -36,6 +36,7 @@ const ROUTES: Record<string, string[]> = {
   access: ["GET /m/api/access"],
   act: ["POST /m/api/act"],
   "phone-accounts": ["GET /m/api/phone/accounts"],
+  takes: ["GET /m/api/takes"],
   "phone-archive": ["GET /m/api/phone/archive?account=alice"],
   "phone-lease": ["POST /m/api/phone/lease"],
   "phone-run": ["POST /m/api/phone/run"],

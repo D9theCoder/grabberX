@@ -138,6 +138,8 @@ export const jobSpecSchema = z.strictObject({
   content: z.array(z.enum(CONTENT, "Pick posts, stories or highlights.")).min(1, "Turn on posts or stories.").max(CONTENT.length).optional(),
   /** Only on an update that the setting for stories changed: what the person chose for the account. */
   ownContent: z.array(z.enum(CONTENT)).max(CONTENT.length).optional(),
+  /** Only on an update asked to take other files once: the files the account takes otherwise. */
+  ownMedia: z.enum(["images", "videos", "all"]).optional(),
   /** ISO yyyy-mm-dd */
   dateFrom: isoDateSchema.optional(),
   dateTo: isoDateSchema.optional(),

@@ -117,8 +117,8 @@ object Sync {
     // A PC from before stories and TikTok refuses a run of them. It waits for the PC's update, and the others don't.
     fun taken(job: Job, status: String): Boolean {
       var answer = link.post("/m/api/phone/run", describe(store, job, status))
-      // One from before accounts had a number refuses that, and takes the run without it.
-      if (answer.status == 400 && JSONObject(job.spec).has("accountId")) answer = link.post("/m/api/phone/run", describe(store, job, status, false))
+      // One from before these fields refuses them, and takes the run without.
+      if (answer.status == 400 && NEWER.any(JSONObject(job.spec)::has)) answer = link.post("/m/api/phone/run", describe(store, job, status, false))
       if (answer.status == 400 && isNew(job)) return false
       check(answer)
       return true
@@ -156,6 +156,9 @@ object Sync {
     return any
   }
 
+  /** What a run's settings can hold since the version after TikTok and stories. */
+  private val NEWER = listOf("accountId", "ownMedia")
+
   private fun isNew(job: Job): Boolean = JSONObject(job.spec).let { it.optString("site") == "tiktok" || it.has("content") || it.has("ownContent") }
 
   private fun describe(store: Store, job: Job, status: String, whole: Boolean = true): JSONObject {
@@ -164,7 +167,7 @@ object Sync {
     val start = job.startedAt.takeIf { it > 0 } ?: end
     return JSONObject()
       .put("id", job.id)
-      .put("spec", JSONObject(job.spec).apply { if (!whole) remove("accountId") })
+      .put("spec", JSONObject(job.spec).apply { if (!whole) NEWER.forEach(::remove) })
       .put("status", status)
       .put("counts", counts)
       .put("startedAt", Instant.ofEpochMilli(start).toString())

@@ -41,6 +41,7 @@ const FIELDS: { [Name in PhoneAction["action"]]: Omit<Extract<PhoneAction, { act
   "runs.stopAll": {},
   "runs.clearQueue": {},
   "runs.clearHistory": {},
+  "accounts.take": { accounts: ["alice"], take: { media: "images" } },
   "account.update": { account: "alice" },
   "accounts.update": {},
   "account.rename": { account: "alice", to: "bob" },

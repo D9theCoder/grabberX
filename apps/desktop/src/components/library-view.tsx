@@ -378,6 +378,7 @@ export function LibraryView({
           onSelectAll={() => setSelected(new Set([...selected, ...shown.map((row) => row.entry.folder)]))}
           onClear={() => setSelected(new Set())}
           onUpdate={() => actions.updateMany(updatable, "selected", endSelection)}
+          onLimits={() => actions.limit(updatable)}
           onPause={() => actions.pauseMany(chosenFolders, !chosenFolders.every(actions.isPaused))}
           onDelete={() => setDeletingMany(local)}
           onDone={endSelection}
@@ -397,7 +398,14 @@ export function LibraryView({
       />
       <AddFilesDialog folder={actions.adding} onClose={() => actions.addFiles(null)} onMessage={setMessage} />
       <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} />
-      <UpdateLimitDialog folder={actions.limiting} onClose={() => actions.limit(null)} onMessage={setMessage} />
+      <UpdateLimitDialog
+        folders={actions.limiting}
+        onClose={(done) => {
+          if (done && (actions.limiting?.length ?? 0) > 1) endSelection();
+          actions.limit(null);
+        }}
+        onMessage={setMessage}
+      />
       <SplitFolderDialog
         folder={actions.splitting}
         onClose={() => actions.split(null)}

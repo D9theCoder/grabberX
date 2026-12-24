@@ -7,7 +7,9 @@ import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { isOnePostRun, isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
 import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
-import { chosenContent, storiesOf, takesPosts, updateContent, withUpdateContent } from "@grabberx/shared/lib/stories";
+import { chosenContent, contentFor, storiesOf, takesPosts, updateContent } from "@grabberx/shared/lib/stories";
+import { mediaChoiceOf, withTake } from "@grabberx/shared/lib/update-take";
+import type { UpdateTake } from "@grabberx/shared/lib/update-take";
 import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER, isMistaken, runsOfSource, siteOfSource } from "@/lib/folder-source";
@@ -141,13 +143,53 @@ export function buildUpdateSpec(
   entry: LibraryEntry,
   runs: readonly Run[],
   settings: Settings,
-  /**
-   * `archiveTip`: the newest post IDs already stored in the folder's `archive.sqlite3`. `from`: whose folder it is
-   * (`settleFolderSources`). Every caller that can start or offer an update passes it: run history alone can't tell.
-   */
-  options: { archiveTip?: ArchiveTip; from?: FolderSource } = {},
+  options: UpdateOptions = {},
 ): ActionResult<UpdatePlan> {
+  const found = updateBase(folder, entry, runs, settings, options.from);
+  if (!found.ok) return found;
+  const { base, take, usual, assumedSite, all } = found.data;
+  if (take.content.length === 0) {
+    return { ok: false, error: `Only stories are saved in ${folder}, and updates leave those out (Settings → Downloads → Stories in updates).` };
+  }
   const { archiveTip, from } = options;
+  const spec = withTake(base, take, usual);
+  return carriedOver(spec, spec.simulate ? { caughtUp: false } : stopPoint(spec, all, { archiveTip, gap: from?.gap }), assumedSite);
+}
+
+/** What the folder's updates take now, and of which site. `usual` is what was chosen for it, without the setting for stories. Null when there is nothing to update. */
+export function accountTake(folder: string, entry: LibraryEntry, runs: readonly Run[], settings: Settings, from: FolderSource | undefined): (UpdateTake & { site: SiteId; usual: UpdateTake }) | null {
+  const found = updateBase(folder, entry, runs, settings, from);
+  return found.ok ? { ...found.data.take, site: found.data.base.site, usual: found.data.usual } : null;
+}
+
+export interface UpdateOptions {
+  /** The newest post IDs already stored in the folder's `archive.sqlite3`. */
+  archiveTip?: ArchiveTip;
+  /**
+   * Whose folder it is (`settleFolderSources`). Every caller that can start or offer an update passes it: run history
+   * alone can't tell.
+   */
+  from?: FolderSource;
+}
+
+interface UpdateBase {
+  base: JobSpec;
+  /** What the update takes. Nothing, where the setting leaves out all the account has. */
+  take: UpdateTake;
+  /** What was chosen for the account, where the setting for stories makes an update take more or less. */
+  usual: UpdateTake;
+  assumedSite?: SiteId;
+  /** The folder's runs, newest first. */
+  all: Run[];
+}
+
+function updateBase(
+  folder: string,
+  entry: LibraryEntry,
+  runs: readonly Run[],
+  settings: Settings,
+  from: FolderSource | undefined,
+): ActionResult<UpdateBase> {
   if (holdsSingles(folder, from)) return { ok: false, error: `${folder} holds single files from different pages, so there is nothing to update.` };
   if (holdsOwnFiles(from)) return { ok: false, error: `${folder} holds only your own files, so there is nothing to update.` };
   const all = runsForFolder(folder, runs);
@@ -173,20 +215,24 @@ export function buildUpdateSpec(
     }
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };
     const choice: Content[] = from?.stories ? ["stories", "posts"] : ["posts"];
-    const content = updateContent(source.site, choice, settings.storyUpdates);
-    const own: JobSpec = withUpdateContent({ ...createDefaultSpec(settings), site: source.site, account: source.account, ...(source.id ? { accountId: source.id } : {}), layout: onDisk }, content, choice);
+    const own: JobSpec = { ...createDefaultSpec(settings), site: source.site, account: source.account, ...(source.id ? { accountId: source.id } : {}), layout: onDisk };
     const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
     const assumed = from?.guessed ? siteOfSource(source) : undefined;
-    return carriedOver(base, stopPoint(base, all, { archiveTip, gap: from?.gap }), assumed);
+    return { ok: true, data: { base, ...takesOf(source.site, { content: choice, media: base.media }, settings, from), assumedSite: assumed, all } };
   }
 
-  const choice = chosenContent(known.map((run) => run.spec));
-  const content = updateContent(previous.spec.site, choice, settings.storyUpdates);
-  if (content.length === 0) {
-    return { ok: false, error: `Only stories are saved in ${folder}, and updates leave those out (Settings → Downloads → Stories in updates).` };
+  const base = ofSource(previous.spec, from?.source, folder);
+  const chosen = { content: chosenContent(known.map((run) => run.spec)), media: mediaChoiceOf(previous.spec) };
+  return { ok: true, data: { base, ...takesOf(base.site, chosen, settings, from), all } };
+}
+
+/** What was set for the account in the app stands above the setting for stories, which is for the accounts without it. */
+function takesOf(site: SiteId, chosen: UpdateTake, settings: Settings, from: FolderSource | undefined): Pick<UpdateBase, "take" | "usual"> {
+  if (from?.take) {
+    const take = { content: contentFor(site, from.take.content), media: from.take.media };
+    return { take, usual: take };
   }
-  const base = withUpdateContent(ofSource(previous.spec, from?.source, folder), content, choice);
-  return carriedOver(base, base.simulate ? { caughtUp: false } : stopPoint(base, all, { archiveTip, gap: from?.gap }));
+  return { take: { ...chosen, content: updateContent(site, chosen.content, settings.storyUpdates) }, usual: chosen };
 }
 
 /** A run's settings for the account as it is known now: its username may have changed since, and its number been seen. */

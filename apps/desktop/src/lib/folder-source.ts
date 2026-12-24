@@ -4,6 +4,7 @@ import { siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { oldTikTokFolder } from "@grabberx/shared/lib/tiktok";
 import type { AccountSource, HistoryGap } from "@grabberx/shared/lib/gallery";
 import type { Run, SiteId } from "@grabberx/shared/lib/spec";
+import type { SavedTake } from "@grabberx/shared/lib/update-take";
 
 /** "Stop when caught up": gallery-dl stops after this many files the account already has (DESIGN §6). */
 export const CAUGHT_UP_AFTER = 20;
@@ -42,6 +43,8 @@ export interface FolderSource {
   gap?: HistoryGap;
   /** Its archive holds stories, so they were downloaded once, also when no run says so any more. */
   stories?: true;
+  /** What its updates take, where the user set that, with what was downloaded since. */
+  take?: SavedTake;
   /** The user made the folder for files of their own (ADR-45), so its name is never read as an account's. */
   own?: boolean;
 }

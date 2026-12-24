@@ -9,13 +9,15 @@ import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { ActionResult, SiteId } from "@grabberx/shared/lib/spec";
 import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
+import { takePatchSchema } from "@grabberx/shared/lib/update-take";
+import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import type { JumpTarget } from "@/lib/quick-jump";
 import { resultsOf, staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
-import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { accountTakes, changeTakes, renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { albumSummaries, peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { planTidy, tidySingles } from "@/server/singles";
@@ -23,17 +25,47 @@ import { updateChecker } from "@/server/update-check";
 
 // The logic lives in src/server/library-commands.ts, which the phone's gateway shares; these only refresh the pages.
 
-/** `limit` narrows the run to the newest files or a date window; see `@grabberx/shared/lib/update-limits`. */
-export async function updateAccount(folder: string, limit?: unknown): Promise<ActionResult<UpdateAccountData>> {
-  let checked: UpdateLimit | undefined;
-  if (limit !== undefined) {
-    const parsed = updateLimitSchema.safeParse(limit);
-    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Those limits don't work." };
-    checked = parsed.data;
-  }
-  const result = await updateAccountFolder(folder, { limit: checked });
+interface Asked {
+  limit?: UpdateLimit;
+  take?: TakePatch;
+}
+
+const askedSchema = z.strictObject({ limit: updateLimitSchema.optional(), take: takePatchSchema.optional() });
+
+function askedOf(value: unknown): ActionResult<Asked> {
+  const parsed = askedSchema.safeParse(value ?? {});
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Those limits don't work." };
+}
+
+/** `limit` narrows the run to the newest files or a date window, and `take` changes what it takes (`@grabberx/shared/lib/update-limits`, `update-take`). */
+export async function updateAccount(folder: string, asked?: Asked): Promise<ActionResult<UpdateAccountData>> {
+  const checked = askedOf(asked);
+  if (!checked.ok) return checked;
+  const result = await updateAccountFolder(folder, checked.data);
   if (result.ok) revalidatePath("/history");
   return result;
+}
+
+/** What the updates of these accounts take now. */
+export async function readTakes(folders: unknown): Promise<ActionResult<AccountTake[]>> {
+  try {
+    return { ok: true, data: await accountTakes(foldersSchema.catch([]).parse(folders)) };
+  } catch (error) {
+    console.error("grabberX: could not read what updates take.", error);
+    return { ok: false, error: "The library couldn't be read." };
+  }
+}
+
+/** Changes what the updates of these accounts take, and starts none. */
+export async function saveTakesOf(folders: unknown, take: unknown): Promise<ActionResult<{ changed: number }>> {
+  const patch = takePatchSchema.safeParse(take);
+  if (!patch.success) return { ok: false, error: "Those choices don't work." };
+  try {
+    return await changeTakes(foldersSchema.catch([]).parse(folders), patch.data);
+  } catch (error) {
+    console.error("grabberX: could not keep what updates take.", error);
+    return { ok: false, error: "The choice couldn't be saved. Try again." };
+  }
 }
 
 export interface MoveAccountData {
@@ -146,11 +178,13 @@ export async function updateAll(): Promise<ActionResult<UpdateAllResult>> {
 }
 
 /** Queues updates for a chosen subset of library folders (or all folders when `folders` is omitted). */
-export async function updateSelected(folders: string[]): Promise<ActionResult<UpdateAllResult>> {
+/** `asked` as in `updateAccount`, for each of them. */
+export async function updateSelected(folders: string[], asked?: Asked): Promise<ActionResult<UpdateAllResult>> {
   if (!Array.isArray(folders) || folders.length === 0) {
     return { ok: false, error: "Choose at least one account to update." };
   }
-  return updateFolders(folders);
+  const checked = askedOf(asked);
+  return checked.ok ? updateFolders(folders, checked.data) : checked;
 }
 
 export async function startUpdateCheck(): Promise<UpdateCheckState> {
@@ -185,7 +219,7 @@ export async function updateStale(): Promise<ActionResult<UpdateAllResult>> {
 
 async function updateFolders(
   only?: readonly string[],
-  options?: { skipPaused: boolean },
+  options?: { skipPaused?: boolean } & Asked,
 ): Promise<ActionResult<UpdateAllResult>> {
   const result = await updateAccountFolders(only, options);
   if (result.ok && result.data.started > 0) revalidatePath("/history");
