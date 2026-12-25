@@ -230,6 +230,8 @@ impl Network {
                     Format::Rgba8 => vk::Format::R8G8B8A8_UNORM,
                     Format::R8 => vk::Format::R8_UNORM,
                     Format::Rgba16F => vk::Format::R16G16B16A16_SFLOAT,
+                    Format::R16F => vk::Format::R16_SFLOAT,
+                    Format::Rg16F => vk::Format::R16G16_SFLOAT,
                 };
                 self.images.push(gpu.image(texture.width, texture.height, format)?);
             }
@@ -241,17 +243,17 @@ impl Network {
                 std::ptr::write_unaligned(made.at.cast(), quality.constants(buffer, 0.5));
                 self.constants.insert(buffer as u8, made);
             }
-            self.build_pipelines(gpu, quality.performance, cache, code)?;
+            self.build_pipelines(gpu, quality, cache, code)?;
             self.build_sets(gpu, null_descriptors)
         }
     }
 
     /// One pipeline per shader, with the bindings the translator gives them.
-    unsafe fn build_pipelines(&mut self, gpu: &Gpu, performance: bool, cache: vk::PipelineCache, code: &dyn Fn(u32) -> Result<Vec<u32>>) -> Result<()> {
+    unsafe fn build_pipelines(&mut self, gpu: &Gpu, quality: Quality, cache: vk::PipelineCache, code: &dyn Fn(u32) -> Result<Vec<u32>>) -> Result<()> {
         // SAFETY: as in `build`.
         unsafe {
             let device = &gpu.device;
-            let ids: Vec<u32> = shaders(performance).map(|(id, _)| id).collect();
+            let ids: Vec<u32> = shaders(quality.version, quality.performance).into_iter().map(|(id, _)| id).collect();
             for step in self.plan.source.iter().chain(&self.plan.between).flatten() {
                 if self.built.contains_key(&step.shader) {
                     continue;
@@ -290,12 +292,14 @@ impl Network {
         // SAFETY: as in `build`.
         unsafe {
             let device = &gpu.device;
-            let count = self.plan.source.iter().chain(&self.plan.between).map(Vec::len).sum::<usize>() as u32;
+            let steps = || self.plan.source.iter().chain(&self.plan.between).flatten();
+            let count = steps().count() as u32;
+            let room = |ty, needs: fn(&Step) -> usize| vk::DescriptorPoolSize { ty, descriptor_count: steps().map(needs).sum::<usize>() as u32 };
             let sizes = [
-                vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: count },
-                vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: count * 2 },
-                vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: count * 12 },
-                vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_IMAGE, descriptor_count: count * 8 },
+                room(vk::DescriptorType::UNIFORM_BUFFER, |step| usize::from(step.buffer.is_some())),
+                room(vk::DescriptorType::SAMPLER, |step| step.samplers.len()),
+                room(vk::DescriptorType::SAMPLED_IMAGE, |step| step.inputs.len()),
+                room(vk::DescriptorType::STORAGE_IMAGE, |step| step.outputs.len()),
             ];
             self.pool = device
                 .create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(count).pool_sizes(&sizes), None)
@@ -348,7 +352,18 @@ impl Network {
         self.images.iter().chain([&self.empty]).map(|image| image.image)
     }
 
-    /// Records what runs for source frame `turn` (mod `PERIOD`).
+    /// Records the blacking out of what carries over from frame to frame, for after a first frame.
+    pub unsafe fn record_clear_state(&self, gpu: &Gpu, command: vk::CommandBuffer) {
+        for &index in &self.plan.state {
+            // SAFETY: `command` is recording, and every image is in the general layout.
+            unsafe {
+                gpu.barrier(command);
+                gpu.device.cmd_clear_color_image(command, self.images[index].image, vk::ImageLayout::GENERAL, &vk::ClearColorValue::default(), &[whole()]);
+            }
+        }
+    }
+
+    /// Records what runs for source frame `turn` (mod the plan's period).
     pub unsafe fn record_source(&self, gpu: &Gpu, command: vk::CommandBuffer, turn: usize) {
         // SAFETY: `command` is recording, and `build` made a set for every step.
         unsafe { self.record(gpu, command, &self.plan.source[turn], &self.source[turn]) }

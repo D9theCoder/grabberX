@@ -9,9 +9,9 @@ internal object LsfgNative {
     System.loadLibrary("grabberx_lsfg")
   }
 
-  /** `outputs` is how many frames can be made and not yet given back. */
+  /** `version` is "3.1" or "4", which `shaders` must hold. `outputs` is how many frames can be made and not yet given back. */
   @JvmStatic
-  external fun create(width: Int, height: Int, flowScale: Float, performance: Boolean, outputs: Int, shaders: String, cache: String): Long
+  external fun create(width: Int, height: Int, version: String, flowScale: Float, performance: Boolean, outputs: Int, shaders: String, cache: String): Long
 
   @JvmStatic
   external fun attach(handle: Long): IntArray

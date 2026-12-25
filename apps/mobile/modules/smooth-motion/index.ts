@@ -18,6 +18,8 @@ export interface SmoothOptions {
   engine?: "svpflow" | "lsfg";
   /** The file of the user's own LSFG shaders, as the PC translated them. */
   lsfgShaders?: string;
+  /** The version of LSFG those are. */
+  lsfgVersion?: "3.1" | "4";
   lsfgFlowScale?: number;
   lsfgPerformance?: boolean;
 }

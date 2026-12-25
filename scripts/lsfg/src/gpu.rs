@@ -209,6 +209,13 @@ impl Gpu {
         }
     }
 
+    /// Makes a picture shaders write black.
+    pub fn clear(&self, texture: &Tex) {
+        let Some(uav) = &texture.uav else { return };
+        // SAFETY: the view is live, and no pass has it bound for reading when the next one starts.
+        unsafe { self.context.ClearUnorderedAccessViewFloat(uav, &[0.0; 4]) };
+    }
+
     pub fn copy(&self, to: &ID3D11Texture2D, from: &Tex) {
         // SAFETY: both textures have the same size and format.
         unsafe { self.context.CopyResource(to, &from.texture) };

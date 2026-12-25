@@ -12,7 +12,21 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** How much of the network a tier runs. */
-private data class LsfgQuality(val flowScale: Float, val performance: Boolean)
+internal data class LsfgQuality(val flowScale: Float, val performance: Boolean)
+
+/** The lightest tier a version of LSFG steps down to while it plays. */
+internal fun lsfgMaxTier(version: String) = if (version == "4") 3 else 2
+
+/**
+ * What tier `tier` runs of what was asked for. 3.1 steps down to its lighter network first; 4 has none, so it only
+ * measures motion on less of the picture, which is where most of its time goes.
+ */
+internal fun lsfgTier(version: String, flowScale: Float, performance: Boolean, tier: Int): LsfgQuality = when {
+  version == "4" -> LsfgQuality(minOf(flowScale, floatArrayOf(1f, 0.5f, 0.35f, 0.25f)[tier]), false)
+  tier == 0 -> LsfgQuality(flowScale, performance)
+  tier == 1 -> LsfgQuality(minOf(flowScale, 0.5f), true)
+  else -> LsfgQuality(minOf(flowScale, 0.35f), true)
+}
 
 /** An opened LSFG for one picture size and quality, and the textures it shares with OpenGL. */
 private class Lsfg(val handle: Long, val width: Int, val height: Int, val tier: Int) {
@@ -117,19 +131,12 @@ internal class LsfgShaderProgram(
    */
   private fun places(): Int = (2 * ceil(1 / step).toInt() + 2).coerceIn(MIN_PLACES, 2 * MAX_PER_SOURCE + 2)
 
-  private fun quality(tier: Int): LsfgQuality {
-    val own = LsfgQuality(options.lsfgFlowScale.toFloat(), options.lsfgPerformance)
-    return when (tier) {
-      0 -> own
-      1 -> LsfgQuality(minOf(own.flowScale, 0.5f), true)
-      else -> LsfgQuality(minOf(own.flowScale, 0.35f), true)
-    }
-  }
+  private fun quality(tier: Int) = lsfgTier(options.lsfgVersion, options.lsfgFlowScale.toFloat(), options.lsfgPerformance, tier)
 
   /** The next tier that draws something lighter than `tier` does. */
-  private fun lighterThan(tier: Int): Int? = ((tier + 1)..MAX_TIER).firstOrNull { quality(it) != quality(tier) }
+  private fun lighterThan(tier: Int): Int? = ((tier + 1)..lsfgMaxTier(options.lsfgVersion)).firstOrNull { quality(it) != quality(tier) }
 
-  private fun learnedKey(out: Double) = "$workWidth x $workHeight ${out.roundToInt()} ${options.lsfgFlowScale} ${options.lsfgPerformance}"
+  private fun learnedKey(out: Double) = "$workWidth x $workHeight ${out.roundToInt()} ${options.lsfgVersion} ${options.lsfgFlowScale} ${options.lsfgPerformance}"
 
   private fun initialTier(out: Double): Int {
     // A file is made at the settings asked for, however slow they were for playing.
@@ -142,7 +149,7 @@ internal class LsfgShaderProgram(
     val (w, h) = workWidth to workHeight
     val quality = quality(tier)
     val places = places()
-    return open(tier) { LsfgNative.create(w, h, quality.flowScale, quality.performance, places, options.lsfgShaders, pipelineCache) }
+    return open(tier) { LsfgNative.create(w, h, options.lsfgVersion, quality.flowScale, quality.performance, places, options.lsfgShaders, pipelineCache) }
   }
 
   /** The engine for this video, or null while frames go through as they are. */
@@ -314,7 +321,6 @@ internal class LsfgShaderProgram(
   private companion object {
     const val HOLD = 1
     const val KEPT = 6
-    const val MAX_TIER = 2
     const val MIN_PLACES = 16
     /** The most frames made of one source frame, which only slow motion reaches. */
     const val MAX_PER_SOURCE = 20

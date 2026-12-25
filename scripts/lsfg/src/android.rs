@@ -17,7 +17,7 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jintArray, jlong};
 
 use phone::Engine;
-use plan::Quality;
+use plan::{Quality, Version};
 
 fn throw(env: &mut JNIEnv, message: &str) {
     let _ = env.throw_new("java/lang/IllegalStateException", message);
@@ -45,6 +45,7 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_create(
     _class: JClass,
     width: jint,
     height: jint,
+    version: JString,
     flow_scale: jfloat,
     performance: jboolean,
     outputs: jint,
@@ -57,7 +58,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_create(
             throw(env, "bad paths");
             return 0;
         };
-        let quality = Quality { flow_scale: flow_scale.clamp(0.25, 1.0), performance: performance != 0, hdr: false, first_iteration: false };
+        let Some(version) = text(&version).and_then(|version| Version::parse(version.to_str()?)) else {
+            throw(env, "bad LSFG version");
+            return 0;
+        };
+        let quality = Quality { version, flow_scale: flow_scale.clamp(0.25, 1.0), performance: performance != 0, hdr: false, first_iteration: false };
         match Engine::new(width.max(64) as u32, height.max(64) as u32, quality, outputs.clamp(1, 64) as usize, &shaders, &cache) {
             Ok(engine) => Box::into_raw(Box::new(engine)) as jlong,
             Err(error) => {

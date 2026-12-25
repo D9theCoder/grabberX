@@ -29,7 +29,7 @@ use std::time::Instant;
 use convert::Converter;
 use gpu::{Gpu, Result};
 use graph::Generator;
-use plan::Quality;
+use plan::{Quality, Version};
 
 /// Frames being drawn while the processor reads an older one, so neither waits for the other.
 const IN_FLIGHT: usize = 3;
@@ -65,7 +65,7 @@ fn parse_args() -> Result<Args> {
     let mut values = std::env::args_os().skip(1);
     let (mut dll, mut size, mut rate, mut out_rate, mut frames) = (None, None, None, None, None);
     let (mut first_input, mut start_output, mut matrix, mut timing, mut adapter) = (0, 0, None, false, 0);
-    let mut quality = Quality { flow_scale: 0.75, performance: false, hdr: false, first_iteration: false };
+    let mut quality = Quality { version: Version::Lsfg31, flow_scale: 0.75, performance: false, hdr: false, first_iteration: false };
     let mut ffmpeg = None;
     let mut gpu_time = false;
     while let Some(flag) = values.next() {
@@ -98,6 +98,7 @@ fn parse_args() -> Result<Args> {
                     "--flow-scale" => {
                         quality.flow_scale = value.parse().ok().filter(|scale| (0.25..=1.0).contains(scale)).ok_or_else(bad)?;
                     }
+                    "--lsfg" => quality.version = Version::parse(&value).ok_or_else(bad)?,
                     "--matrix" => matrix = Some(value),
                     "--gpu" => adapter = value.parse().map_err(|_| bad())?,
                     _ => return Err(format!("unknown argument {flag}")),
@@ -199,13 +200,7 @@ fn run() -> Result<()> {
 
     let mut newest_frame = frames.recv().map_err(|_| "the video could not be decoded")?;
     let mut previous_frame = Arc::clone(&newest_frame);
-    // The network looks three frames back, so the first frame stands in for the ones before it.
-    for turn in 0..3 {
-        if turn < 2 {
-            converter.rgb(&gpu, &newest_frame, generator.next_input());
-        }
-        generator.push(&gpu);
-    }
+    generator.start(&gpu, |input| converter.rgb(&gpu, &newest_frame, input));
     let started = Instant::now();
     let timer = args.gpu_time.then(|| gpu.timer()).transpose()?;
     let (mut in_seconds, mut out_seconds) = (0.0, 0.0);
@@ -275,7 +270,8 @@ fn run() -> Result<()> {
     }
     let seconds = started.elapsed().as_secs_f64();
     if args.timing {
-        eprintln!("lsfg: {} on {}: {sources} source and {drawn_count} drawn frames in {seconds:.2} s", if args.quality.performance { "performance" } else { "quality" }, gpu.adapter);
+        let mode = if args.quality.performance { "performance" } else { "quality" };
+        eprintln!("lsfg: {} {mode} on {}: {sources} source and {drawn_count} drawn frames in {seconds:.2} s", args.quality.version.name(), gpu.adapter);
     }
     if timer.is_some() {
         let per = |total: f64, count: usize| total * 1000.0 / count.max(1) as f64;
@@ -286,24 +282,47 @@ fn run() -> Result<()> {
     pipes::finish(encoder, decoder, stop.load(Ordering::Relaxed))
 }
 
-/// `--dll PATH --dump FOLDER` writes the shaders out as `<id>.dxbc`, for the translator that readies them for a phone.
+/// `--dll PATH --dump FOLDER [--lsfg 3.1|4]` writes one version's shaders out as `<id>.dxbc`, for the translator that
+/// readies them for a phone.
 fn dump(args: &[OsString]) -> Option<Result<()>> {
-    let after = |flag: &str| args.iter().position(|value| value == flag).and_then(|at| args.get(at + 1)).map(PathBuf::from);
-    let folder = after("--dump")?;
-    Some(after("--dll").ok_or_else(|| "--dll is required".into()).and_then(|dll| {
-        let mut ids: Vec<u32> = plan::shaders(false).chain(plan::shaders(true)).map(|(id, _)| id).collect();
-        ids.sort_unstable();
-        ids.dedup();
+    let after = |flag: &str| args.iter().position(|value| value == flag).and_then(|at| args.get(at + 1));
+    let folder = PathBuf::from(after("--dump")?);
+    let write = || {
+        let dll = PathBuf::from(after("--dll").ok_or("--dll is required")?);
+        let version = after("--lsfg").map_or(Some(Version::Lsfg31), |value| Version::parse(value.to_str()?)).ok_or("bad --lsfg")?;
+        let ids = plan::shader_ids(version);
         for (id, code) in ids.iter().zip(dll::shaders(&dll, &ids)?) {
             std::fs::write(folder.join(format!("{id}.dxbc")), code).map_err(|error| format!("cannot write a shader: {error}"))?;
         }
         Ok(())
-    }))
+    };
+    Some(write())
+}
+
+/// `--dll PATH --versions` prints the LSFG versions whose shaders this Lossless.dll has, one a line, and nothing for one
+/// whose shaders have changed.
+fn versions(args: &[OsString]) -> Option<Result<()>> {
+    args.iter().find(|value| *value == "--versions")?;
+    let dll = args.iter().position(|value| value == "--dll").and_then(|at| args.get(at + 1)).map(PathBuf::from);
+    let found = |dll: &PathBuf| {
+        // Told apart from a DLL that has neither, which is an answer.
+        std::fs::metadata(dll).map_err(|error| format!("cannot read {}: {error}", dll.display()))?;
+        for version in [Version::Lsfg31, Version::Lsfg4] {
+            let wanted: Vec<(u32, [usize; 4])> = [false, true].iter().flat_map(|&performance| plan::shaders(version, performance)).collect();
+            let ids: Vec<u32> = wanted.iter().map(|&(id, _)| id).collect();
+            let same = dll::shaders(dll, &ids).is_ok_and(|codes| codes.iter().zip(&wanted).all(|(code, &(_, layout))| gpu::layout_of(code) == Ok(layout)));
+            if same {
+                println!("{}", version.name());
+            }
+        }
+        Ok(())
+    };
+    Some(dll.ok_or_else(|| "--dll is required".into()).and_then(|dll| found(&dll)))
 }
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let result = dump(&args).unwrap_or_else(run);
+    let result = dump(&args).or_else(|| versions(&args)).unwrap_or_else(run);
     if let Err(error) = &result {
         eprintln!("lsfg: {error}");
     }

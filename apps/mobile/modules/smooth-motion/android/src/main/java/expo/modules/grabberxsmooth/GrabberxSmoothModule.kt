@@ -42,6 +42,8 @@ class SmoothOptions : Record {
   @Field var engine: String = "svpflow"
   /** The file of the user's LSFG shaders, as the PC translated them. */
   @Field var lsfgShaders: String = ""
+  /** The version of LSFG those are: "3.1", or "4", which has no `lsfgPerformance`. */
+  @Field var lsfgVersion: String = "3.1"
   @Field var lsfgFlowScale: Double = 0.75
   @Field var lsfgPerformance: Boolean = true
 }

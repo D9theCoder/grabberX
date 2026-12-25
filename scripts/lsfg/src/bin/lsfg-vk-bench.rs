@@ -1,8 +1,8 @@
 //! A proof and a stopwatch for the phone: runs the plan of `plan.rs` on Vulkan, with shaders already translated to
 //! SPIR-V by `translate/translate.cpp`. It runs on the PC too, to compare its frames with Direct3D's.
 //!
-//! `lsfg-vk-bench --spv DIR --in frames.rgba --size WxH [--out out.rgba] [--flow-scale F] [--performance]
-//!  [--t 0.5[,...]] [--loops N]`: for each pair of source frames it draws one frame per `t`.
+//! `lsfg-vk-bench --spv DIR --in frames.rgba --size WxH [--out out.rgba] [--lsfg 3.1|4] [--flow-scale F]
+//!  [--performance] [--t 0.5[,...]] [--loops N]`: for each pair of source frames it draws one frame per `t`.
 
 #[path = "../plan.rs"]
 mod plan;
@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use ash::vk;
-use plan::{Buffer, PERIOD, Plan, Quality};
+use plan::{Buffer, Plan, Quality, Version};
 use vulkan::{Gpu, Network, Result, fail, layers, whole};
 
 struct Args {
@@ -32,7 +32,7 @@ struct Args {
 fn parse_args() -> Result<Args> {
     let mut values = std::env::args().skip(1);
     let (mut spv, mut input, mut output, mut size, mut loops) = (None, None, None, None, 1);
-    let mut quality = Quality { flow_scale: 0.5, performance: false, hdr: false, first_iteration: false };
+    let mut quality = Quality { version: Version::Lsfg31, flow_scale: 0.5, performance: false, hdr: false, first_iteration: false };
     let mut times = vec![0.5];
     while let Some(flag) = values.next() {
         if flag == "--performance" {
@@ -49,6 +49,7 @@ fn parse_args() -> Result<Args> {
                 let (w, h) = value.split_once('x').ok_or_else(bad)?;
                 size = Some((w.parse().map_err(|_| bad())?, h.parse().map_err(|_| bad())?));
             }
+            "--lsfg" => quality.version = Version::parse(&value).ok_or_else(bad)?,
             "--flow-scale" => quality.flow_scale = value.parse().map_err(|_| bad())?,
             "--t" => times = value.split(',').map(|t| t.parse().map_err(|_| bad())).collect::<Result<_>>()?,
             "--loops" => loops = value.parse().map_err(|_| bad())?,
@@ -76,6 +77,7 @@ fn run() -> Result<()> {
         return Err("need at least two frames".into());
     }
     let plan = Plan::new(width, height, args.quality);
+    let (period, first_pushes) = (plan.period(), plan.first_pushes);
 
     // SAFETY: one thread, every handle made here and used while it lives; the process ends without freeing them.
     unsafe {
@@ -132,7 +134,7 @@ fn run() -> Result<()> {
         };
         let mut source = Vec::new();
         let mut between = Vec::new();
-        for turn in 0..PERIOD as usize {
+        for turn in 0..period as usize {
             source.push(record(&|commands| timed(commands, &|| net.record_source(&gpu, commands, turn)))?);
             between.push(record(&|commands| timed(commands, &|| net.record_between(&gpu, commands, turn)))?);
         }
@@ -150,6 +152,7 @@ fn run() -> Result<()> {
                 device.cmd_clear_color_image(commands, image, vk::ImageLayout::GENERAL, &vk::ClearColorValue::default(), &[whole()]);
             }
         })?;
+        let clear_state = record(&|commands| net.record_clear_state(&gpu, commands))?;
         let region = [vk::BufferImageCopy::default()
             .image_subresource(layers())
             .image_extent(vk::Extent3D { width, height, depth: 1 })];
@@ -189,14 +192,14 @@ fn run() -> Result<()> {
         let push = |frame: &[u8], count: &mut u64| -> Result<f64> {
             std::ptr::copy_nonoverlapping(frame.as_ptr(), upload.at.cast::<u8>(), frame_bytes);
             submit(uploads[(*count % 2) as usize])?;
-            submit(source[(*count % PERIOD) as usize])?;
+            submit(source[(*count % period) as usize])?;
             *count += 1;
             elapsed()
         };
-        // The network looks three frames back, so the first stands in for the ones before it.
-        for _ in 0..3 {
+        for _ in 0..first_pushes {
             push(frames[0], &mut count)?;
         }
+        submit(clear_state)?;
         let (mut in_ms, mut out_ms) = (Vec::new(), Vec::new());
         let started = Instant::now();
         for turn in 0..args.loops {
@@ -206,7 +209,7 @@ fn run() -> Result<()> {
                     for buffer in [Buffer::Plain, Buffer::FirstGamma, Buffer::FirstDelta] {
                         std::ptr::write_unaligned(net.constants[&(buffer as u8)].at.cast(), args.quality.constants(buffer, t));
                     }
-                    submit(between[((count - 1) % PERIOD) as usize])?;
+                    submit(between[((count - 1) % period) as usize])?;
                     out_ms.push(elapsed()?);
                     // Reading back is only for checking; the phone's player keeps the frame on the card.
                     if turn == 0 && let Some(file) = output.as_mut() {

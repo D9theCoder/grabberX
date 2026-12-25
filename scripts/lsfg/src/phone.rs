@@ -12,7 +12,7 @@ use ash::vk;
 
 use crate::cut::is_cut;
 use crate::egl::{Buffer as Shared, Egl, Image as EglImage};
-use crate::plan::{self, Buffer, PERIOD, Plan, Quality};
+use crate::plan::{self, Buffer, Plan, Quality};
 use crate::vulkan::{self, Gpu, HostBuffer, Image, Network, Result, fail, layers, whole};
 
 /// Source frames' pictures being copied in at once: one being read while the next is drawn, and one to spare.
@@ -322,17 +322,18 @@ impl Engine {
         unsafe { self.gpu.device.wait_for_fences(&[self.turns[turn].fence], true, 500_000_000).map_err(fail("the card stopped answering")) }
     }
 
-    /// Takes in the source frame just drawn into input `slot`. `prime` starts afresh, standing the frame in for the two
+    /// Takes in the source frame just drawn into input `slot`. `prime` starts afresh, standing the frame in for the ones
     /// before it, which the network also looks at. Returns the frame's number.
     pub fn push(&mut self, slot: usize, prime: bool) -> Result<u64> {
         let egl = self.egl.ok_or("not attached")?;
         // Closed by itself on every way out until Vulkan takes it.
         // SAFETY: the descriptor is new and nobody else's.
         let mut descriptor = egl.fence().map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
-        for _ in 0..if prime { 3 } else { 1 } {
+        let times = if prime { self.net.plan.first_pushes } else { 1 };
+        for time in 1..=times {
             let number = self.pushes;
             let at = (number % RING as u64) as usize;
-            let turn = (number % PERIOD) as usize;
+            let turn = (number % self.net.plan.period()) as usize;
             // SAFETY: the turn's buffers are used again only after its fence, waited for here.
             unsafe {
                 let Turn { command, fence, semaphore, .. } = self.turns[at];
@@ -373,6 +374,9 @@ impl Engine {
                 let region = [vk::BufferImageCopy::default().image_subresource(layers()).image_extent(vk::Extent3D { width: THUMB.0, height: THUMB.1, depth: 1 })];
                 self.gpu.device.cmd_copy_image_to_buffer(command, self.small.image, vk::ImageLayout::GENERAL, self.turns[at].thumb.buffer, &region);
                 self.net.record_source(&self.gpu, command, turn);
+                if prime && time == times {
+                    self.net.record_clear_state(&self.gpu, command);
+                }
                 self.gpu.device.end_command_buffer(command).map_err(fail("record"))?;
                 self.gpu.device.reset_fences(&[fence]).map_err(fail("fence"))?;
                 let commands = [command];
@@ -400,7 +404,7 @@ impl Engine {
         unsafe {
             let ready = self.free.iter().position(|&slot| self.gpu.device.get_fence_status(self.outputs[slot].fence) == Ok(true));
             let Some(slot) = ready.and_then(|at| self.free.remove(at)) else { return Ok(None) };
-            let turn = ((self.pushes - 1) % PERIOD) as usize;
+            let turn = ((self.pushes - 1) % self.net.plan.period()) as usize;
             let Output { command, fence, .. } = self.outputs[slot];
             let target = self.outputs[slot].picture.image;
             self.begin(command)?;

@@ -1,12 +1,40 @@
-//! The order LSFG 3.1's shaders run in and what each one reads and writes, without any graphics API, so that the PC's
-//! Direct3D and the phone's Vulkan run the same plan.
+//! The order LSFG's shaders run in and what each one reads and writes, without any graphics API, so that the PC's
+//! Direct3D and the phone's Vulkan run the same plan. LSFG 3.1's is in this file, LSFG 4's in `plan4.rs`.
 //!
-//! The shaders carry no description of this. It follows the framegen library of lsfg-vk 1.0.0 (MIT licence, copyright
-//! 2025 lsfg-vk; see LICENSE.lsfg-vk.txt). Later versions of that project are under another licence: don't copy them.
+//! LSFG 3.1's shaders carry no description of this. It follows the framegen library of lsfg-vk 1.0.0 (MIT licence,
+//! copyright 2025 lsfg-vk; see LICENSE.lsfg-vk.txt). Later versions of that project are under another licence: don't
+//! copy them.
+
+#[path = "plan4.rs"]
+mod v4;
 
 const LEVELS: usize = 7;
 /// Three frames of history times two input slots: after this many source frames the bindings repeat.
-pub const PERIOD: u64 = 6;
+const PERIOD: u64 = 6;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Version {
+    Lsfg31,
+    Lsfg4,
+}
+
+impl Version {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "3.1" => Some(Self::Lsfg31),
+            "4" => Some(Self::Lsfg4),
+            _ => None,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lsfg31 => "3.1",
+            Self::Lsfg4 => "4",
+        }
+    }
+}
 
 /// A shader's resource id in the DLL and its `[constant buffers, samplers, inputs, outputs]`, per variant.
 struct Spec(u32, [usize; 4], u32, [usize; 4]);
@@ -49,18 +77,32 @@ const GENERATE: usize = 25;
 
 #[derive(Clone, Copy)]
 pub struct Quality {
+    pub version: Version,
     /// The size motion is searched at, as a share of the video's.
     pub flow_scale: f32,
+    /// LSFG 3.1's lighter shaders. LSFG 4 has none.
     pub performance: bool,
     /// Lossless Scaling's HDR support: tells the shaders the colours are not ordinary ones.
     pub hdr: bool,
-    /// Tell the coarsest level it has no earlier estimate. lsfg-vk 1.0.0 never does.
+    /// Tell LSFG 3.1's coarsest level it has no earlier estimate. lsfg-vk 1.0.0 never does.
     pub first_iteration: bool,
 }
 
 /// The resource id and binding counts of each shader, in the order [`Step::shader`] counts them.
-pub fn shaders(performance: bool) -> impl Iterator<Item = (u32, [usize; 4])> {
-    SHADERS.iter().map(move |spec| if performance { (spec.2, spec.3) } else { (spec.0, spec.1) })
+pub fn shaders(version: Version, performance: bool) -> Vec<(u32, [usize; 4])> {
+    match version {
+        Version::Lsfg31 => SHADERS.iter().map(|spec| if performance { (spec.2, spec.3) } else { (spec.0, spec.1) }).collect(),
+        Version::Lsfg4 => v4::SHADERS.to_vec(),
+    }
+}
+
+/// The resource ids of every shader `version` may run, each once.
+#[allow(dead_code)]
+pub fn shader_ids(version: Version) -> Vec<u32> {
+    let mut ids: Vec<u32> = [false, true].iter().flat_map(|&performance| shaders(version, performance)).map(|(id, _)| id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,6 +110,8 @@ pub enum Format {
     Rgba8,
     R8,
     Rgba16F,
+    R16F,
+    Rg16F,
 }
 
 #[derive(Clone, Copy)]
@@ -96,10 +140,12 @@ pub enum Buffer {
     FirstDelta,
 }
 
-/// What the shaders read from their one constant buffer.
-#[repr(C)]
+/// What the shaders read from their one constant buffer, as either version lays it out.
+pub type Constants = [u32; 12];
+
+/// LSFG 3.1's layout. LSFG 4's is written out in [`Quality::constants`].
 #[derive(Clone, Copy, Default)]
-pub struct Constants {
+struct Constants31 {
     input_offset: [u32; 2],
     first_iteration: u32,
     first_iteration_s: u32,
@@ -109,22 +155,45 @@ pub struct Constants {
     /// Where the frame drawn lies between the two sources, 0 to 1.
     timestamp: f32,
     ui_threshold: f32,
-    pad: [u32; 3],
+}
+
+impl From<Constants31> for Constants {
+    fn from(from: Constants31) -> Self {
+        [
+            from.input_offset[0],
+            from.input_offset[1],
+            from.first_iteration,
+            from.first_iteration_s,
+            from.advanced_colour_kind,
+            from.hdr,
+            from.resolution_inverse_scale.to_bits(),
+            from.timestamp.to_bits(),
+            from.ui_threshold.to_bits(),
+            0,
+            0,
+            0,
+        ]
+    }
 }
 
 impl Quality {
     /// What `buffer` holds while drawing the frame `t` of the way from one source frame to the next.
     pub fn constants(self, buffer: Buffer, t: f32) -> Constants {
         let (advanced_colour_kind, hdr) = if self.hdr { (2, 1) } else { (0, 0) };
-        let base = Constants { advanced_colour_kind, hdr, resolution_inverse_scale: 1.0 / self.flow_scale, ui_threshold: 0.5, ..Default::default() };
-        let first = u32::from(self.first_iteration);
-        match buffer {
-            Buffer::Still => base,
-            Buffer::Middle => Constants { timestamp: 0.5, ..base },
-            Buffer::Plain => Constants { timestamp: t, ..base },
-            Buffer::FirstGamma => Constants { timestamp: t, first_iteration: first, ..base },
-            Buffer::FirstDelta => Constants { timestamp: t, first_iteration_s: first, ..base },
+        let inverse = 1.0 / self.flow_scale;
+        if self.version == Version::Lsfg4 {
+            return [0, 0, advanced_colour_kind, hdr, inverse.to_bits(), t.to_bits(), 0, 0, 0, 0, 0, 0];
         }
+        let base = Constants31 { advanced_colour_kind, hdr, resolution_inverse_scale: inverse, ui_threshold: 0.5, ..Default::default() };
+        let first = u32::from(self.first_iteration);
+        let chosen = match buffer {
+            Buffer::Still => base,
+            Buffer::Middle => Constants31 { timestamp: 0.5, ..base },
+            Buffer::Plain => Constants31 { timestamp: t, ..base },
+            Buffer::FirstGamma => Constants31 { timestamp: t, first_iteration: first, ..base },
+            Buffer::FirstDelta => Constants31 { timestamp: t, first_iteration_s: first, ..base },
+        };
+        chosen.into()
     }
 }
 
@@ -143,10 +212,14 @@ pub struct Plan {
     /// The two newest source frames, RGBA.
     pub inputs: [usize; 2],
     pub output: usize,
-    /// What to run for source frame `n`, at `n % PERIOD`.
+    /// What to run for source frame `n`, at `n % period`.
     pub source: Vec<Vec<Step>>,
-    /// What to run for a frame drawn after source frame `n`, at `n % PERIOD`.
+    /// What to run for a frame drawn after source frame `n`, at `n % period`.
     pub between: Vec<Vec<Step>>,
+    /// How often the first frame goes in, standing in for the ones before it that the network also looks at.
+    pub first_pushes: usize,
+    /// Textures that carry something from frame to frame. They are black again once a first frame is in.
+    pub state: Vec<usize>,
 }
 
 struct Textures(Vec<Texture>);
@@ -205,6 +278,18 @@ fn step(shader: usize, buffer: Option<Buffer>, samplers: &'static [Sampler], inp
 
 impl Plan {
     pub fn new(width: u32, height: u32, quality: Quality) -> Self {
+        match quality.version {
+            Version::Lsfg31 => Self::lsfg31(width, height, quality),
+            Version::Lsfg4 => v4::plan(width, height, quality.flow_scale),
+        }
+    }
+
+    /// After this many source frames the bindings repeat.
+    pub fn period(&self) -> u64 {
+        self.source.len() as u64
+    }
+
+    fn lsfg31(width: u32, height: u32, quality: Quality) -> Self {
         let mut textures = Textures(Vec::new());
         let inputs = [textures.one(width, height, Format::Rgba8), textures.one(width, height, Format::Rgba8)];
         let output = textures.one(width, height, Format::Rgba8);
@@ -326,10 +411,72 @@ impl Plan {
             between.push(steps);
         }
 
-        debug_assert!(source.iter().chain(&between).flatten().all(|step| {
-            let declared = shaders(quality.performance).nth(step.shader).map(|(_, layout)| layout);
-            declared == Some([usize::from(step.buffer.is_some()), step.samplers.len(), step.inputs.len(), step.outputs.len()])
-        }));
-        Self { textures: textures.0, inputs, output, source, between }
+        Self { textures: textures.0, inputs, output, source, between, first_pushes: 3, state: Vec::new() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every plan the settings can ask for, over the sizes a video can have.
+    fn plans() -> impl Iterator<Item = (Quality, (u32, u32), Plan)> {
+        let kinds = [(Version::Lsfg31, false), (Version::Lsfg31, true), (Version::Lsfg4, false)];
+        let sizes = [(64, 64), (65, 97), (360, 640), (854, 480), (1280, 720), (1920, 1080), (1080, 1920), (3840, 2160), (7680, 64), (7680, 7680)];
+        kinds.into_iter().flat_map(move |(version, performance)| {
+            sizes.into_iter().flat_map(move |size| {
+                [0.25, 0.35, 0.5, 0.75, 1.0].into_iter().map(move |flow_scale| {
+                    let quality = Quality { version, flow_scale, performance, hdr: false, first_iteration: false };
+                    (quality, size, Plan::new(size.0, size.1, quality))
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn every_step_binds_what_its_shader_declares() {
+        for (quality, size, plan) in plans() {
+            let shaders = shaders(quality.version, quality.performance);
+            for step in plan.source.iter().chain(&plan.between).flatten() {
+                let (id, [buffers, samplers, inputs, outputs]) = shaders[step.shader];
+                assert_eq!([buffers, inputs, outputs], [usize::from(step.buffer.is_some()), step.inputs.len(), step.outputs.len()], "shader {id} at {size:?}");
+                // A step may bind a sampler its shader doesn't ask for.
+                assert!(samplers <= step.samplers.len(), "shader {id}");
+                assert!(step.groups.0 > 0 && step.groups.1 > 0, "shader {id} at {size:?}");
+            }
+        }
+    }
+
+    /// Direct3D says nothing and writes nothing when a texture is an output twice, or an input as well.
+    #[test]
+    fn no_step_writes_a_texture_twice_or_reads_what_it_writes() {
+        for (quality, size, plan) in plans() {
+            for step in plan.source.iter().chain(&plan.between).flatten() {
+                for (at, output) in step.outputs.iter().enumerate() {
+                    assert!(!step.outputs[..at].contains(output), "shader {} of LSFG {} at {size:?}", step.shader, quality.version.name());
+                    assert!(!step.inputs.contains(&Some(*output)), "shader {} of LSFG {} at {size:?}", step.shader, quality.version.name());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_shader_is_used() {
+        for (quality, (width, height), plan) in plans() {
+            let mut used = vec![false; shaders(quality.version, quality.performance).len()];
+            plan.source.iter().chain(&plan.between).flatten().for_each(|step| used[step.shader] = true);
+            let unused: Vec<u32> = shaders(quality.version, quality.performance).iter().zip(&used).filter(|(_, used)| !**used).map(|((id, _), _)| *id).collect();
+            // The eighth level and up, which LSFG 4 needs only for a large picture, have a mipmap shader of their own.
+            let small = quality.version == Version::Lsfg4 && width.min(height) as f32 * quality.flow_scale <= 512.0;
+            assert_eq!(unused, if small { vec![402] } else { vec![] }, "LSFG {} at {width}x{height}, flow {}", quality.version.name(), quality.flow_scale);
+        }
+    }
+
+    /// Only what the first and the last shader of LSFG 4 read depends on the time, so more frames cost almost nothing.
+    #[test]
+    fn lsfg_4_draws_each_frame_with_one_shader() {
+        for (_, _, plan) in plans().filter(|(quality, ..)| quality.version == Version::Lsfg4) {
+            assert!(plan.between.iter().all(|steps| steps.len() == 1));
+        }
     }
 }
