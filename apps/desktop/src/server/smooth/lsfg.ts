@@ -5,6 +5,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { bundleName, LSFG_VERSIONS, replacedBundles } from "@grabberx/shared/lib/lsfg";
+import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
 import type { LsfgStatus } from "@grabberx/shared/lib/smooth-cache";
 import { devRoot } from "@/server/dev-root";
 import { envLsfg, isPackaged } from "@/server/env";
@@ -51,8 +53,9 @@ export function findLosslessDll(chosen: string): string | null {
   return folders.map((dir) => join(/*turbopackIgnore: true*/ dir, "Lossless.dll")).find((file) => existsSync(/*turbopackIgnore: true*/ file)) ?? null;
 }
 
-export function lsfgStatus(chosen: string): LsfgStatus {
-  return { built: lsfgToolsDir() !== null, dll: findLosslessDll(chosen) };
+export async function lsfgStatus(chosen: string): Promise<LsfgStatus> {
+  const [built, dll] = [lsfgToolsDir() !== null, findLosslessDll(chosen)];
+  return { built, dll, versions: built && dll !== null ? await lsfgVersions(dll) : [] };
 }
 
 /** Changes when Lossless Scaling is updated, so a copy made with the old shaders isn't taken for one made now. */
@@ -65,45 +68,78 @@ export function dllStamp(path: string): string {
   }
 }
 
+const VERSIONS_KEY = Symbol.for("gather.smooth.lsfg-versions");
+type Known = { stamp: string; versions: Promise<LsfgVersion[]> } | undefined;
+
+/** The versions whose shaders are in this DLL, looked up once for each version of the file. */
+export function lsfgVersions(dll: string): Promise<LsfgVersion[]> {
+  const holder = globalThis as unknown as Record<symbol, Known>;
+  const stamp = `${dll}|${dllStamp(dll)}`;
+  const known = holder[VERSIONS_KEY];
+  if (known?.stamp === stamp) return known.versions;
+  const versions = readVersions(dll).catch((error: unknown): LsfgVersion[] => {
+    console.error("grabberX: could not see which versions of LSFG are in Lossless.dll.", error);
+    if (holder[VERSIONS_KEY]?.versions === versions) holder[VERSIONS_KEY] = undefined;
+    // As before there was a choice. Running it says what is wrong; 4 is never taken for granted.
+    return ["3.1"];
+  });
+  holder[VERSIONS_KEY] = { stamp, versions };
+  return versions;
+}
+
+async function readVersions(dll: string): Promise<LsfgVersion[]> {
+  const tools = lsfgToolsDir();
+  if (tools === null) return [];
+  const { stdout } = await promisify(execFile)(join(/*turbopackIgnore: true*/ tools, LSFG_HELPER), ["--dll", dll, "--versions"], { windowsHide: true, timeout: 20_000 });
+  const lines = stdout.split(/\r?\n/);
+  return LSFG_VERSIONS.filter((version) => lines.includes(version));
+}
+
 /** Raised when the way shaders are translated or packed changes, so phones fetch them again. */
 const BUNDLE_FORMAT = 1;
 
 export interface ShaderBundle {
-  /** Names the DLL it came from; a phone that holds the same one needs no download. */
+  /** Names the version and the DLL it came from; a phone that holds the same one needs no download. */
   id: string;
   path: string;
 }
 
-const BUNDLE_KEY = Symbol.for("gather.smooth.lsfg-bundle");
-type Holder = { stamp: string; bundle: Promise<ShaderBundle> } | undefined;
+const BUNDLES_KEY = Symbol.for("gather.smooth.lsfg-bundles");
+type Bundles = Map<LsfgVersion, { stamp: string; bundle: Promise<ShaderBundle> }>;
 
-/** The DLL's shaders translated for a phone's Vulkan, made once for each version of the DLL. */
-export function lsfgShaderBundle(dll: string): Promise<ShaderBundle> {
-  const holder = globalThis as unknown as Record<symbol, Holder>;
+/** The DLL's shaders of one version translated for a phone's Vulkan, made once for each version of the DLL. */
+export function lsfgShaderBundle(dll: string, version: LsfgVersion): Promise<ShaderBundle> {
+  const bundles = ((globalThis as unknown as Record<symbol, Bundles | undefined>)[BUNDLES_KEY] ??= new Map());
   const stamp = `${dll}|${dllStamp(dll)}`;
-  const held = holder[BUNDLE_KEY];
+  const held = bundles.get(version);
   if (held?.stamp === stamp) return held.bundle;
-  const bundle = makeBundle(dll);
-  holder[BUNDLE_KEY] = { stamp, bundle };
+  const bundle = makeBundle(dll, version);
+  bundles.set(version, { stamp, bundle });
   // A failure is tried again the next time, not remembered.
   bundle.catch(() => {
-    if (holder[BUNDLE_KEY]?.bundle === bundle) holder[BUNDLE_KEY] = undefined;
+    if (bundles.get(version)?.bundle === bundle) bundles.delete(version);
   });
   return bundle;
 }
 
-async function makeBundle(dll: string): Promise<ShaderBundle> {
+/** 3.1's is what it was before there was a choice, so a phone that holds those shaders isn't sent them again. */
+export function bundleId(dll: Buffer, version: LsfgVersion): string {
+  const what = version === "3.1" ? `${BUNDLE_FORMAT}\n` : `${BUNDLE_FORMAT}\n${version}\n`;
+  return createHash("sha1").update(what).update(dll).digest("hex").slice(0, 16);
+}
+
+async function makeBundle(dll: string, version: LsfgVersion): Promise<ShaderBundle> {
   const tools = lsfgToolsDir();
   if (tools === null || !existsSync(join(/*turbopackIgnore: true*/ tools, TRANSLATOR))) throw new Error("This build can't prepare LSFG for a phone.");
-  const id = createHash("sha1").update(`${BUNDLE_FORMAT}\n`).update(await readFile(/*turbopackIgnore: true*/ dll)).digest("hex").slice(0, 16);
+  const id = bundleId(await readFile(/*turbopackIgnore: true*/ dll), version);
   const dir = join(gatherHome(), "lsfg-shaders");
-  const path = join(dir, `${id}.bin`);
+  const path = join(dir, bundleName(version, id));
   if (existsSync(path)) return { id, path };
   await mkdir(dir, { recursive: true });
   const work = await mkdtemp(join(dir, "making-"));
   try {
     const run = promisify(execFile);
-    await run(join(/*turbopackIgnore: true*/ tools, LSFG_HELPER), ["--dll", dll, "--dump", work], { windowsHide: true, timeout: 60_000 });
+    await run(join(/*turbopackIgnore: true*/ tools, LSFG_HELPER), ["--dll", dll, "--lsfg", version, "--dump", work], { windowsHide: true, timeout: 60_000 });
     const ids = (await readdir(work)).filter((name) => name.endsWith(".dxbc")).map((name) => Number(name.slice(0, -5)));
     ids.sort((a, b) => a - b);
     // Flush-only: a phone's card may not keep denormal numbers, and on the PC it changes no pixel.
@@ -121,9 +157,7 @@ async function makeBundle(dll: string): Promise<ShaderBundle> {
     await rm(work, { recursive: true, force: true }).catch(() => {});
   }
   // Shaders of an earlier version of the DLL are of no further use.
-  for (const name of await readdir(dir)) {
-    if (name.endsWith(".bin") && name !== `${id}.bin`) await rm(join(dir, name), { force: true }).catch(() => {});
-  }
+  for (const name of replacedBundles(await readdir(dir), version, id)) await rm(join(dir, name), { force: true }).catch(() => {});
   return { id, path };
 }
 

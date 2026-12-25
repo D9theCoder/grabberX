@@ -6,8 +6,10 @@ import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { revokeAllDevices } from "@/server/mobile/devices";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
+import { findLosslessDll, lsfgToolsDir } from "@/server/smooth/lsfg";
+import { saveSmoothSettings } from "@/server/smooth/settings";
 import { smoothToolsDir } from "@/server/smooth/stream";
-import { fileSandbox } from "@/test/kit";
+import { fileSandbox, put } from "@/test/kit";
 import { hasFfmpeg, makeClip } from "@/test/video";
 
 vi.mock("server-only", () => ({}));
@@ -45,6 +47,31 @@ afterAll(async () => {
   resetPairingState();
   await revokeAllDevices();
   await gateway.close();
+});
+
+describe("the LSFG shaders a phone is given", () => {
+  const ask = async (search: string) => {
+    const answer = await get(`/m/api/smooth/lsfg${search}`);
+    return { status: answer.status, body: (await answer.json()) as { id?: string; version?: string; error?: string } };
+  };
+
+  it("are refused by name when the version is unknown, or not in the PC's Lossless.dll", async () => {
+    expect(await ask("?version=9")).toMatchObject({ status: 400, body: { error: expect.stringContaining("Update grabberX on your PC") } });
+    if (lsfgToolsDir() === null) return;
+    await saveSmoothSettings({ lsfgDll: await put(box.root, "old/Lossless.dll", "no shaders in here") });
+    expect(await ask("?version=4")).toMatchObject({ status: 404, body: { error: expect.stringContaining("has no LSFG 4.") } });
+    expect(await ask("")).toMatchObject({ status: 404, body: { error: expect.stringContaining("has no LSFG 3.1.") } });
+  });
+
+  it.skipIf(lsfgToolsDir() === null || findLosslessDll("") === null)("are 3.1's for a phone that names no version, and 4's only for one that asks for them", { timeout: 120_000 }, async () => {
+    await saveSmoothSettings({ engine: "lsfg", lsfgVersion: "4" });
+    const [old, four] = [await ask(""), await ask("?version=4")];
+    expect([old.body.version, four.body.version]).toEqual(["3.1", "4"]);
+    expect(old.body.id).not.toBe(four.body.id);
+    const shaders = async (search: string) => Buffer.from(await (await get(`/m/api/smooth/lsfg${search}`)).arrayBuffer()).readUInt32LE(8);
+    expect([await shaders("?bundle=1"), await shaders("?version=3.1&bundle=1"), await shaders("?version=4&bundle=1")]).toEqual([48, 48, 32]);
+    expect((await ask("")).body.id).toBe(old.body.id);
+  });
 });
 
 describe("smooth motion for a phone", () => {

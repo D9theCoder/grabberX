@@ -18,6 +18,8 @@ import {
 import { screenRate } from "@/components/screen-rate";
 import { ALGORITHM_CHOICES, ALGORITHMS, INTERPOLATION_TARGETS, TARGET_LABELS } from "@grabberx/shared/lib/interpolation";
 import type { AlgorithmChoice, InterpolationTarget } from "@grabberx/shared/lib/interpolation";
+import { lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
+import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
 import { cn } from "@/lib/cn";
 
 const PANEL = [
@@ -28,7 +30,9 @@ const PANEL = [
 ].join(" ");
 
 /** The kit's rows are one line high; these carry a second line that says what the choice does. */
-const TALL_ROW = "!h-auto min-h-10 shrink-0 py-1.5 !whitespace-normal";
+const TALL_ROW = "!h-auto min-h-10 shrink-0 py-1.5 !whitespace-normal data-[disabled]:text-on-stage/60";
+
+const LSFG_OF: Partial<Record<AlgorithmChoice, LsfgVersion>> = { lsfg: "3.1", lsfg4: "4" };
 
 type View = "main" | "algorithm" | "method" | "rate";
 
@@ -42,9 +46,9 @@ function Words({ label, hint }: { label: string; hint?: string }) {
   );
 }
 
-function Choice({ value, label, hint }: { value: string; label: string; hint?: string }) {
+function Choice({ value, label, hint, disabled }: { value: string; label: string; hint?: string; disabled?: boolean }) {
   return (
-    <GlassMenuRadioItem value={value} closeOnSelect={false} className={TALL_ROW}>
+    <GlassMenuRadioItem value={value} disabled={disabled} closeOnSelect={false} className={TALL_ROW}>
       <Words label={label} hint={hint} />
     </GlassMenuRadioItem>
   );
@@ -107,9 +111,12 @@ function Pages({ choice, smooth, onSmooth, onChoose }: { choice: SmoothChoice; s
     <div ref={root} className="flex flex-col">
       {view === "algorithm" ? (
         <Choices title="Algorithm" value={choice.algorithm} onChoose={(algorithm) => onChoose({ algorithm: algorithm as AlgorithmChoice })} onBack={back}>
-          {ALGORITHM_CHOICES.filter((entry) => entry.id !== "lsfg" || choice.lsfg || choice.algorithm === "lsfg").map((entry) => (
-            <Choice key={entry.id} value={entry.id} label={entry.label} hint={entry.hint} />
-          ))}
+          {ALGORITHM_CHOICES.filter((entry) => !(entry.id in LSFG_OF) || choice.lsfg.length > 0 || choice.algorithm === entry.id).map((entry) => {
+            // Shown with the reason where only the other version works, so it isn't looked for in vain.
+            const version = LSFG_OF[entry.id];
+            const missing = version !== undefined && choice.lsfg.length > 0 && !choice.lsfg.includes(version);
+            return <Choice key={entry.id} value={entry.id} label={entry.label} hint={missing ? lsfgNotInDll(version) : entry.hint} disabled={missing} />;
+          })}
         </Choices>
       ) : view === "method" ? (
         <Choices title="Method" value={String(choice.method)} onChoose={(method) => onChoose({ method: Number(method) })} onBack={back}>

@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
-import { chooseLook, expect, makeAccount, mediaPath, removeAccount, stored, test } from "./helpers";
+import type { Locator, Page } from "@playwright/test";
+import { chooseLook, expect, makeAccount, mediaPath, OTHER_LOOKS, removeAccount, stored, test } from "./helpers";
 
 // Playwright's own Chromium can't play H.264; Edge ships with Windows and decodes it as the desktop app does.
 test.use({ channel: "msedge" });
@@ -14,6 +14,7 @@ const account = "example_smooth_e2e";
 const long = "Video/1800000000000000001_1.mp4";
 const repo = join(__dirname, "..", "..", "..");
 const ffmpeg = join(repo, "build", "ffmpeg", "ffmpeg.exe");
+const lsfgBuilt = existsSync(join(repo, "build", "lsfg", "bin", "grabberx-lsfg.exe"));
 const ready = existsSync(ffmpeg) && existsSync(join(repo, "build", "svpflow", "bin", "grabberx-smooth.exe"));
 
 test.skip(!ready, "Needs `npm run fetch:ffmpeg` and `npm run build:svpflow`.");
@@ -266,6 +267,92 @@ test("slow motion asks for more frames, and the player's motion menu changes how
   await row(/^Method/).click();
   await choice(/^23 · Fewest halos/).click();
   await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
+});
+
+const settingsFile = () => join(process.env.GATHER_HOME!, "interpolation.json");
+const version = (panel: Locator, name: "3.1" | "4") => panel.getByRole("radiogroup", { name: "LSFG version" }).getByRole("radio", { name, exact: true });
+
+test("LSFG has a version to choose: 3.1 until 4 is chosen, with only the settings that version has", async ({ page }) => {
+  // As it was saved before LSFG 4: no version in it.
+  await writeFile(settingsFile(), JSON.stringify({ engine: "lsfg", lsfgPerformance: true, lsfgFlowScale: 0.5, target: "60" }));
+  const panel = await motionPanel(page);
+  const performance = panel.getByRole("switch", { name: "Performance mode" });
+  await expect(version(panel, "3.1")).toBeChecked();
+  await expect(performance).toBeChecked();
+
+  const before = await version(panel, "4").boundingBox();
+  await version(panel, "4").click();
+  await expect(version(panel, "4")).toBeChecked();
+  await expect(performance).toHaveCount(0);
+  await expect(panel.getByRole("combobox", { name: "Motion detail" })).toContainText("50%");
+  // What was pressed stays under the pointer.
+  expect(await version(panel, "4").boundingBox()).toEqual(before);
+  await expect.poll(async () => (await stored("interpolation.json")).lsfgVersion).toBe("4");
+  await page.reload();
+  await expect(version(panel, "4")).toBeChecked();
+
+  // A Lossless.dll that hasn't got the version says so beside the choice.
+  if (lsfgBuilt) {
+    const dll = join(process.env.GATHER_HOME!, "Lossless.dll");
+    await writeFile(dll, "no shaders in here");
+    const path = panel.getByLabel("Lossless.dll");
+    await path.fill(dll);
+    await path.press("Enter");
+    await expect(panel.getByText("This copy of Lossless Scaling has no LSFG 4. Update Lossless Scaling to use it.")).toBeVisible();
+    await path.fill("");
+    await path.press("Enter");
+    await expect(panel.getByText("This copy of Lossless Scaling has no LSFG 4.")).toHaveCount(0);
+  }
+
+  await version(panel, "3.1").click();
+  await expect(performance).toBeChecked();
+  await expect.poll(async () => (await stored("interpolation.json")).lsfgVersion).toBe("3.1");
+  await panel.getByRole("radio", { name: "open-svpflow" }).click();
+  await expect(panel.getByRole("radiogroup", { name: "LSFG version" })).toHaveCount(0);
+  await expect.poll(async () => (await stored("interpolation.json")).engine).toBe("svpflow");
+});
+
+for (const look of OTHER_LOOKS) {
+  test(`the version of LSFG can be chosen, in ${look}`, async ({ page }) => {
+    await writeFile(settingsFile(), JSON.stringify({ engine: "lsfg", target: "60" }));
+    await chooseLook(page, look);
+    const panel = await motionPanel(page);
+    await expect(version(panel, "3.1")).toBeChecked();
+    await version(panel, "4").click();
+    await expect(version(panel, "4")).toBeChecked();
+    await expect(panel.getByText("Performance mode")).toHaveCount(0);
+    await expect.poll(async () => (await stored("interpolation.json")).lsfgVersion).toBe("4");
+    await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
+  });
+}
+
+test("the player's motion menu switches between LSFG 3.1 and 4 while a video plays, and a kept copy says which made it", async ({ page }) => {
+  test.slow();
+  const short = "Video/1800000000000000003_1.mp4";
+  makeVideo(short, 6);
+  await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
+  await open(page, short);
+  await turnOn(page);
+  const dialog = dialogOf(page);
+  await dialog.getByRole("button", { name: "Motion settings" }).click();
+  const picker = dialog.getByRole("menu", { name: "Motion settings" });
+  await picker.getByRole("menuitem", { name: /^Algorithm/ }).click();
+  await expect(picker.getByRole("menuitemradio", { name: /^Block search/ })).toBeVisible();
+  const choice = (name: RegExp) => picker.getByRole("menuitemradio", { name });
+  // Not offered at all without the user's own Lossless Scaling.
+  test.skip((await choice(/^LSFG/).count()) === 0, "Needs `npm run build:lsfg` and Lossless Scaling.");
+  const madeWith = async () => {
+    const answer = await (await page.request.get("/api/smooth/library")).json();
+    return (answer.library.items as { path: string; state: string; madeWith: string }[]).filter((item) => item.path === short && item.state === "saved").map((item) => item.madeWith);
+  };
+  for (const [name, made] of [[/^LSFG 3\.1/, "LSFG 3.1 100%, 60 fps"], [/^LSFG 4/, "LSFG 4 100%, 60 fps"]] as const) {
+    await choice(name).click();
+    await expect(choice(name)).toBeChecked();
+    await expect.poll(madeWith, { timeout: 30_000 }).toContain(made);
+    await src(page).toMatch(/^blob:|api\/smooth\/file/);
+    await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
+  }
+  await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
 });
 
 // The kit's stylesheet for menus arrives with the first glass menu opened and stays for the life of the page, so the

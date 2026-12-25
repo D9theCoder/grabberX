@@ -1,7 +1,8 @@
 //! The order LSFG 4's shaders run in and what each one reads and writes.
 //!
-//! Read from the shaders themselves: their named slots, the coordinates they sample at and what they add up. The number
-//! of levels, the sizes and the slots were then compared with what lsfg-vk 2.1.0 does; no code of it is used here.
+//! Read from the shaders themselves: their named slots, the coordinates they sample at and what they add up. What they
+//! don't tell was taken from how lsfg-vk 2.1.0 behaves, without its code: the most levels, which of them search for a
+//! second motion, where 432 goes and which motion carries the scores (ADR-50).
 //!
 //! LSFG 4 does nearly all its work once per source frame, for both directions of time at once. Only the last shader
 //! reads where the drawn frame lies, so every further frame between the same two is almost free. There is one set of

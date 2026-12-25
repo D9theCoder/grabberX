@@ -47,6 +47,8 @@ import type {
   OptionValue,
   SizeLimit,
 } from "@grabberx/shared/lib/interpolation";
+import { LSFG_HINTS, LSFG_VERSIONS, lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
+import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
 import { SMOOTH_LISTED, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
 import type { LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
@@ -201,8 +203,9 @@ export function SmoothSettingsForm({
     // Only what changed: the size limit is set in Storage, and this form's copy of it can be old.
     enqueue(key, latestCache, setCache, { ...latestCache.current, [key]: value }, () => saveSmoothCacheAction({ [key]: value }), reload);
 
-  function setDll(lsfgDll: string) {
-    patch("lsfgDll", { lsfgDll });
+  /** A path to Lossless.dll or a version of LSFG, and then what is found with it. */
+  function patchLsfg(change: Partial<Pick<InterpolationSettings, "lsfgDll" | "lsfgVersion">>) {
+    patch(Object.keys(change)[0]!, change);
     // Behind the save, so what it looks for is the path just given.
     queue.current = queue.current.then(async () => {
       const result = await lsfgStatusAction();
@@ -224,6 +227,7 @@ export function SmoothSettingsForm({
   const groups = OPTION_GROUPS.filter((group) => (nvof ? !SEARCH_GROUPS.has(group) : group !== NVOF_GROUP));
   const searching = settings.engine === "svpflow";
   const quality = lsfgQuality(settings);
+  const missesVersion = lsfg.built && lsfg.dll !== null && !lsfg.versions.includes(settings.lsfgVersion);
   const unavailable = searching && !available ? "Smooth motion isn't part of this build." : settings.engine === "lsfg" && !lsfg.built ? "LSFG isn't part of this build." : null;
   function option(field: OptionField) {
     const value = settings.values[field.id];
@@ -276,6 +280,22 @@ export function SmoothSettingsForm({
             options={named(ENGINES, ENGINE_LABELS)}
           />
         </Row>
+        {searching ? null : (
+          <Row
+            label="LSFG version"
+            hint={missesVersion ? lsfgNotInDll(settings.lsfgVersion) : LSFG_HINTS[settings.lsfgVersion]}
+            hintTone={missesVersion ? "danger" : undefined}
+            saved={saved === "lsfgVersion"}
+          >
+            <Segmented
+              label="LSFG version"
+              size="sm"
+              value={settings.lsfgVersion}
+              onChange={(value) => patchLsfg({ lsfgVersion: value as LsfgVersion })}
+              options={[...LSFG_VERSIONS]}
+            />
+          </Row>
+        )}
         {searching ? (
           <Row label="Quality" saved={saved === "preset"}>
             <Segmented
@@ -347,7 +367,7 @@ export function SmoothSettingsForm({
                 onChange={(value) => patch("lsfgFlowScale", { lsfgFlowScale: Number(value) })}
               />
             </Row>
-            {toggle("lsfgPerformance", "Performance mode", "Lossless Scaling's lighter network: faster, a little less exact.", quality.performance)}
+            {settings.lsfgVersion === "3.1" ? toggle("lsfgPerformance", "Performance mode", "Lossless Scaling's lighter network: faster, a little less exact.", quality.performance) : null}
             <DraftRow
               wide
               label="Lossless.dll"
@@ -357,7 +377,7 @@ export function SmoothSettingsForm({
               value={settings.lsfgDll}
               enter="save"
               onCommit={(path) => {
-                if (path.trim() !== latest.current.lsfgDll) setDll(path.trim());
+                if (path.trim() !== latest.current.lsfgDll) patchLsfg({ lsfgDll: path.trim() });
               }}
             />
           </>

@@ -14,7 +14,9 @@ export const DEFAULT_PHONE_SPEED_LIMIT: PhoneSpeedLimit = 480;
 /** What a phone app from before the setting was given, and still is. */
 const UNSAID_SPEED_LIMIT = 240;
 
-const METHODS = ["search", "nvof", "lsfg"] as const satisfies readonly AlgorithmChoice[];
+// LSFG 4 is a method of its own, not a field beside "lsfg": a PC from before it refuses a method it doesn't know, but
+// would leave out a field it doesn't know and answer with 3.1.
+const METHODS = ["search", "nvof", "lsfg", "lsfg4"] as const satisfies readonly AlgorithmChoice[];
 /** A phone app from before RIFE and EMA-VFI went still asks for them, and gets the block search. */
 const GONE_METHODS = ["rife", "ema"] as const;
 const isGone = (method: string): method is (typeof GONE_METHODS)[number] => (GONE_METHODS as readonly string[]).includes(method);

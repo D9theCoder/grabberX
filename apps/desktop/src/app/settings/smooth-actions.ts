@@ -2,12 +2,13 @@
 
 import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, INTERPOLATION_TARGETS, methodOf, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings, InterpolationTarget } from "@grabberx/shared/lib/interpolation";
+import { lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
+import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
 import type { LsfgStatus, SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { removeCopy, saveCacheSettings } from "@/server/smooth/cache";
 import { cancelJob } from "@/server/smooth/jobs";
-import { findLosslessDll, LSFG_MISSING, lsfgStatus } from "@/server/smooth/lsfg";
-import { toolsDirFor } from "@/server/smooth/stream";
+import { LSFG_MISSING, lsfgStatus } from "@/server/smooth/lsfg";
 import { getSmoothSettings, saveSmoothSettings } from "@/server/smooth/settings";
 
 async function answer<T>(work: () => Promise<T>, otherwise: string): Promise<ActionResult<T>> {
@@ -26,15 +27,15 @@ export interface SmoothChoice {
   algorithm: AlgorithmChoice;
   method: number;
   target: InterpolationTarget;
-  /** Whether this PC can run LSFG, so it is offered only where it works. */
-  lsfg: boolean;
+  /** The versions of LSFG this PC can run, so one is offered only where it works. */
+  lsfg: LsfgVersion[];
 }
 
-const choiceOf = (settings: InterpolationSettings): SmoothChoice => ({
+const choiceOf = async (settings: InterpolationSettings): Promise<SmoothChoice> => ({
   algorithm: algorithmOf(settings),
   method: methodOf(settings),
   target: settings.target,
-  lsfg: toolsDirFor({ engine: "lsfg", lsfgDll: settings.lsfgDll }) !== null,
+  lsfg: (await lsfgStatus(settings.lsfgDll)).versions,
 });
 
 /** For the Motion page, after the path to Lossless.dll is changed. */
@@ -52,8 +53,12 @@ export async function chooseSmoothAction(change: { algorithm?: string; method?: 
   return answer(async () => {
     let settings = await getSmoothSettings();
     const algorithm = ALGORITHM_CHOICES.find((entry) => entry.id === change.algorithm);
-    if (algorithm?.id === "lsfg" && findLosslessDll(settings.lsfgDll) === null) throw new Error(LSFG_MISSING);
     if (algorithm) settings = withAlgorithm(settings, algorithm.id);
+    if (algorithm && settings.engine === "lsfg") {
+      const { dll, versions } = await lsfgStatus(settings.lsfgDll);
+      if (dll === null) throw new Error(LSFG_MISSING);
+      if (!versions.includes(settings.lsfgVersion)) throw new Error(lsfgNotInDll(settings.lsfgVersion));
+    }
     if (ALGORITHMS.some((entry) => entry.value === change.method)) settings = withMethod(settings, change.method!);
     const target = INTERPOLATION_TARGETS.find((entry) => entry === change.target);
     if (target) settings = { ...settings, target };

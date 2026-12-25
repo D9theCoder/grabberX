@@ -113,9 +113,9 @@ describe("smooth motion", () => {
 
   holds("choosing an algorithm or a method is choosing that one", [fc.constantFrom(...ALGORITHM_CHOICES.map(({ id }) => id)), fc.constantFrom(1, 2, 11, 13, 21, 22, 23)], (id, method) => algorithmOf(withAlgorithm(DEFAULT_INTERPOLATION, id)) === id && methodOf(withMethod(DEFAULT_INTERPOLATION, method)) === method);
 
-  holds("a phone picks its own algorithm, rate and matching; the rest stays the PC's, and gone algorithms get the block search", [fc.constantFrom("search", "nvof", "lsfg", "rife", "ema"), target, fc.constantFrom("0", "1"), fc.option(fc.constantFrom("240", "480", "600", "999"), { nil: undefined }), screen], (method, wanted, match, limit, hz) => {
+  holds("a phone picks its own algorithm, rate and matching; the rest stays the PC's, and gone algorithms get the block search", [fc.constantFrom("search", "nvof", "lsfg", "lsfg4", "rife", "ema"), target, fc.constantFrom("0", "1"), fc.option(fc.constantFrom("240", "480", "600", "999"), { nil: undefined }), screen, fc.constantFrom("3.1", "4")], (method, wanted, match, limit, hz, lsfgVersion) => {
     const ask = phoneSmoothSchema.parse({ account: "a", path: "b.mp4", method, target: wanted, match, screen: "120", ...(limit ? { limit } : {}) });
-    const own = phoneSmoothSettings({ ...DEFAULT_INTERPOLATION, preset: "best", size: "full" }, ask);
+    const own = phoneSmoothSettings({ ...DEFAULT_INTERPOLATION, lsfgVersion, preset: "best", size: "full" }, ask);
     const shown = phoneTarget(wanted, hz);
     return algorithmOf(own) === (method === "rife" || method === "ema" ? "search" : method) && own.preset === "best" && own.size === "full" && own.matchSpeed === (match === "1") && phoneSpeedLimit(ask) <= 600 && (["x2", "screen"].includes(shown) || Number(shown) <= hz);
   });

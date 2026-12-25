@@ -171,6 +171,7 @@ export function helperArgs(libs: string, plan: SmoothPlan, span: Span, settings:
     const quality = lsfgQuality(settings);
     return [
       "--dll", settings.lsfgDll,
+      "--lsfg", settings.lsfgVersion,
       ...frames,
       "--out-fps", `${plan.output.num}/${plan.output.den}`,
       "--matrix", colourOf(plan),

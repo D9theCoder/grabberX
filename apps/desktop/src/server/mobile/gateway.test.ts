@@ -25,7 +25,7 @@ const ROUTES: Record<string, string[]> = {
   "smooth-info": ["GET /m/api/smooth/info?path=a"],
   "smooth-stream": ["GET /m/api/smooth/stream?path=a"],
   "smooth-make": ["POST /m/api/smooth/make"],
-  "smooth-lsfg": ["GET /m/api/smooth/lsfg?bundle=1"],
+  "smooth-lsfg": ["GET /m/api/smooth/lsfg", "GET /m/api/smooth/lsfg?bundle=1", "GET /m/api/smooth/lsfg?version=4&bundle=1"],
   duplicates: ["GET /m/api/duplicates", "HEAD /m/api/duplicates"],
   "downloads-status": ["GET /m/api/downloads", "HEAD /m/api/downloads"],
   "downloads-start": ["POST /m/api/downloads"],
@@ -65,7 +65,7 @@ const ROUTES: Record<string, string[]> = {
     // Read-only endpoints take no writes.
     ...["history", "history/abc", "settings", "account", "post"].flatMap((path) => [`POST /m/api/${path}`, `DELETE /m/api/${path}`]),
     "GET /m/api/history/a/b", "GET /m/api/history/%2e%2e", "POST /m/api/smooth", "DELETE /m/api/smooth", "POST /m/api/smooth/file",
-    "DELETE /m/api/smooth/file", "GET /m/api/smooth/make", "POST /m/api/smooth/stream", "POST /m/api/smooth/lsfg",
+    "DELETE /m/api/smooth/file", "GET /m/api/smooth/make", "POST /m/api/smooth/stream", "POST /m/api/smooth/lsfg", "GET /m/api/smooth/lsfg/4",
     "POST /m/api/access", "GET /m/api/act", "POST /m/api/act/../downloads", "DELETE /m/api/favorites", "POST /m/api/favorites/all",
     "DELETE /m/api/downloads", "PUT /m/api/downloads", "GET /m/api/pair", "GET /m/api/downloads/stop", "POST /m/api/downloads/hint",
     "GET /m/api/other", "POST /m/api/offline/index", "POST /m/api/offline/plan", "DELETE /m/api/offline/plan",

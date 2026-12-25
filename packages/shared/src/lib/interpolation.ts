@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LSFG_HINTS, LSFG_LABELS, LSFG_VERSIONS } from "./lsfg";
 
 /** Smooth motion settings, shared by the PC and the phone. An unset option isn't sent, so open-svpflow's default applies. */
 
@@ -225,11 +226,15 @@ export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", 
 
 export const LSFG_FLOW_SCALES = [0.25, 0.5, 0.75, 1] as const;
 
-/** A phone's card takes the lighter network at three quarters of the picture; the PC's has time for everything. */
-export function lsfgQuality(settings: Pick<InterpolationSettings, "lsfgFlowScale" | "lsfgPerformance">, device: SmoothDevice = "pc") {
+/**
+ * A phone's card takes the lighter network at three quarters of the picture; the PC's has time for everything. LSFG 4
+ * has no lighter network, so a phone measures its motion on half the picture instead.
+ */
+export function lsfgQuality(settings: Pick<InterpolationSettings, "lsfgVersion" | "lsfgFlowScale" | "lsfgPerformance">, device: SmoothDevice = "pc") {
+  const v4 = settings.lsfgVersion === "4";
   return {
-    flowScale: settings.lsfgFlowScale ?? (device === "phone" ? 0.75 : 1),
-    performance: settings.lsfgPerformance ?? device === "phone",
+    flowScale: settings.lsfgFlowScale ?? (device === "phone" ? (v4 ? 0.5 : 0.75) : 1),
+    performance: !v4 && (settings.lsfgPerformance ?? device === "phone"),
   };
 }
 
@@ -259,9 +264,11 @@ const extraSchema = z
 
 export const interpolationSettingsSchema = z.object({
   engine: oneOf(ENGINES, "svpflow"),
+  /** Settings from before LSFG 4 have none, and stay with 3.1. */
+  lsfgVersion: oneOf(LSFG_VERSIONS, "3.1"),
   /** Null follows the device: the whole picture on the PC, three quarters on a phone. */
   lsfgFlowScale: z.number().min(0.25).max(1).nullable().catch(null).default(null),
-  /** LSFG's lighter network. Null follows the device: off on the PC, on on a phone. */
+  /** LSFG 3.1's lighter network; 4 has none. Null follows the device: off on the PC, on on a phone. */
   lsfgPerformance: z.boolean().nullable().catch(null).default(null),
   /** Where the user's own Lossless.dll is, when it isn't where Steam or its installer puts it. The PC's only. */
   lsfgDll: z.string().max(500).catch("").default(""),
@@ -356,17 +363,20 @@ export function speedFps(settings: Pick<InterpolationSettings, "target">, source
 export const ALGORITHM_CHOICES = [
   { id: "search", label: "Block search", hint: "Plays while it is made." },
   { id: "nvof", label: "NVIDIA Optical Flow", hint: "Plays while it is made, on an NVIDIA card." },
-  { id: "lsfg", label: "Lossless Scaling", hint: "Plays while it is made, with your copy of Lossless Scaling." },
+  // The name LSFG 3.1 had while it was the only one, which phones and saved choices still use.
+  { id: "lsfg", label: LSFG_LABELS["3.1"], hint: `From your copy of Lossless Scaling. ${LSFG_HINTS["3.1"]}` },
+  { id: "lsfg4", label: LSFG_LABELS["4"], hint: `From your copy of Lossless Scaling. ${LSFG_HINTS["4"]}` },
 ] as const;
 export type AlgorithmChoice = (typeof ALGORITHM_CHOICES)[number]["id"];
 
-export function algorithmOf(settings: Pick<InterpolationSettings, "engine" | "motion">): AlgorithmChoice {
-  return settings.engine === "svpflow" ? settings.motion : settings.engine;
+export function algorithmOf(settings: Pick<InterpolationSettings, "engine" | "motion" | "lsfgVersion">): AlgorithmChoice {
+  if (settings.engine === "svpflow") return settings.motion;
+  return settings.lsfgVersion === "4" ? "lsfg4" : "lsfg";
 }
 
 export function withAlgorithm(settings: InterpolationSettings, choice: AlgorithmChoice): InterpolationSettings {
   if (choice === "search" || choice === "nvof") return { ...settings, engine: "svpflow", motion: choice };
-  return { ...settings, engine: choice };
+  return { ...settings, engine: "lsfg", lsfgVersion: choice === "lsfg4" ? "4" : "3.1" };
 }
 
 export function methodOf(settings: InterpolationSettings): number {

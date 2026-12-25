@@ -96,7 +96,7 @@ const WRITES: Write[] = [
 ];
 const READS = [
   "/m/api/access", "/m/api/history", `/m/api/history/${runId}`, "/m/api/settings", "/m/api/storage", "/m/api/account", "/m/api/post?account=alice&path=Image%2F1_1.jpg",
-  "/m/api/smooth", "/m/api/smooth/file?key=a", "/m/api/smooth/info?account=alice&path=a", "/m/api/smooth/stream?account=alice&path=a", "/m/api/smooth/lsfg", "/m/api/duplicates",
+  "/m/api/smooth", "/m/api/smooth/file?key=a", "/m/api/smooth/info?account=alice&path=a", "/m/api/smooth/stream?account=alice&path=a", "/m/api/smooth/lsfg", "/m/api/smooth/lsfg?version=4&bundle=1", "/m/api/duplicates",
   "/m/api/downloads", "/m/api/downloads/hint?site=x&account=alice", "/m/api/favorites?account=alice", "/m/api/phone/accounts", "/m/api/phone/archive?account=alice",
   "/m/api/offline/index", "/m/api/offline/plan", "/m/api/offline/thumb?account=alice&path=Image%2F1_1.jpg", "/m/api/offline/file?account=alice&path=Image%2F1_1.jpg",
   "/m/api/media/copy?account=alice&path=Image%2F1_1.jpg", "/api/media?account=alice&path=Image%2F1_1.jpg",

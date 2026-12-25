@@ -53,6 +53,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     getCacheSettings(),
     smoothLibrary(),
   ]);
+  const lsfg = await lsfgStatus(smooth.lsfgDll);
   // When Drive sync is off, never instantiate the Drive engine or touch Drive state.
   const driveStatus: Promise<DriveStatus | null> = drive.enabled
     ? getDriveEngine()
@@ -80,7 +81,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <SmoothSettingsForm
             initial={smooth}
             available={smoothToolsDir() !== null}
-            initialLsfg={lsfgStatus(smooth.lsfgDll)}
+            initialLsfg={lsfg}
             initialCache={smoothCache}
             initialLibrary={smoothVideos}
           />

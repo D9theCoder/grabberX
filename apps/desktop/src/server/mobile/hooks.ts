@@ -12,6 +12,7 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { gzipSync } from "node:zlib";
 import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
+import { LSFG_VERSIONS, lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, PHONE_KNOWS, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
@@ -91,7 +92,7 @@ import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } fro
 import { cancelJob, enqueueForPhone } from "@/server/smooth/jobs";
 import { postMetadataFor } from "@/server/post-metadata";
 import { openLiveSmooth } from "@/server/smooth/live";
-import { findLosslessDll, lsfgShaderBundle } from "@/server/smooth/lsfg";
+import { findLosslessDll, lsfgShaderBundle, lsfgVersions } from "@/server/smooth/lsfg";
 import { smoothLibrary } from "@/server/smooth/overview";
 import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf, speedOf } from "@/server/smooth/screen";
@@ -857,13 +858,19 @@ const onSmoothInfo = read(async (url) => {
 
 /**
  * The user's own LSFG shaders, translated for a phone. `?bundle=1` sends them; without it, only which ones there are,
- * so a phone that holds the same ones downloads nothing.
+ * so a phone that holds the same ones downloads nothing. `?version=4` asks for LSFG 4's. A phone from before it asks for
+ * no version and must get 3.1's; the answer names its version, which a PC from before it doesn't.
  */
 const onSmoothLsfg = paired(async (req, res) => {
+  const params = urlOf(req).searchParams;
+  const asked = params.get("version") ?? "3.1";
+  const version = LSFG_VERSIONS.find((entry) => entry === asked);
+  if (!version) return fail(res, 400, "Update grabberX on your PC to use this version of LSFG.", {}, isHead(req));
   const dll = findLosslessDll((await getSmoothSettings()).lsfgDll);
   if (dll === null) return fail(res, 404, "Lossless Scaling wasn't found on the PC.", {}, isHead(req));
-  const bundle = await lsfgShaderBundle(dll);
-  if (urlOf(req).searchParams.get("bundle") !== "1") return sendJson(res, 200, { ok: true, id: bundle.id }, {}, isHead(req));
+  if (!(await lsfgVersions(dll)).includes(version)) return fail(res, 404, lsfgNotInDll(version), {}, isHead(req));
+  const bundle = await lsfgShaderBundle(dll, version);
+  if (params.get("bundle") !== "1") return sendJson(res, 200, { ok: true, id: bundle.id, version }, {}, isHead(req));
   const { size } = await stat(bundle.path);
   serveFileRange(req, res, { path: bundle.path, size, contentType: "application/octet-stream" }, { "cache-control": "no-store" });
 });

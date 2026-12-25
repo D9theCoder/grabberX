@@ -61,7 +61,11 @@ describe("smooth stream planning", () => {
       const after = (flag: string) => args[args.indexOf(flag) + 1];
       expect(after("--dll")).toBe("C:\\Lossless.dll");
       expect([after("--fps"), after("--out-fps"), after("--flow-scale"), after("--matrix")]).toEqual(["30/1", "60/1", "0.5", "smpte170m"]);
+      expect(after("--lsfg")).toBe("3.1");
       expect(args).toContain("--performance");
+      const four = helperArgs("libs", plan, spanOf(plan, 0), { ...lsfg, lsfgVersion: "4" });
+      expect(four[four.indexOf("--lsfg") + 1]).toBe("4");
+      expect(four).not.toContain("--performance");
       expect(args).not.toContain("--libs");
     }
   });

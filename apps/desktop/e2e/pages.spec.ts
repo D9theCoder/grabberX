@@ -13,6 +13,7 @@ const PAGES = [
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/settings?tab=downloads", "Settings"],
+  ["/settings?tab=motion", "Settings"],
   ["/settings?tab=storage", "Settings"],
   ["/settings/videos", "Processed videos"],
 ] as const;

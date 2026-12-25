@@ -2,6 +2,8 @@ import { z } from "zod";
 import { formatBytes } from "./format";
 import { ENGINE_LABELS, lsfgQuality, PRESET_LABELS } from "./interpolation";
 import type { InterpolationSettings } from "./interpolation";
+import { LSFG_LABELS } from "./lsfg";
+import type { LsfgVersion } from "./lsfg";
 
 /** Smoothed videos kept on the PC, so they play at once the next time. */
 export const smoothCacheSchema = z.object({
@@ -63,20 +65,21 @@ export interface SmoothLibrary {
   limitBytes: number;
 }
 
-/** Whether this PC can run LSFG: the app's program for it, and the user's own Lossless.dll. */
+/** Whether this PC can run LSFG: the app's program for it, the user's own Lossless.dll, and the versions in that. */
 export interface LsfgStatus {
   built: boolean;
   dll: string | null;
+  versions: LsfgVersion[];
 }
 
 export function madeWith(settings: InterpolationSettings, fps: number): string {
-  const { engine } = settings;
+  const { engine, lsfgVersion } = settings;
   let how: string;
   if (engine === "lsfg") {
     const { performance, flowScale } = lsfgQuality(settings);
-    how = `${performance ? "performance " : ""}${Math.round(flowScale * 100)}%`;
-  } else how = PRESET_LABELS[settings.preset];
-  return `${ENGINE_LABELS[engine]} ${how}, ${Math.round(fps * 100) / 100} fps`;
+    how = `${LSFG_LABELS[lsfgVersion]} ${performance ? "performance " : ""}${Math.round(flowScale * 100)}%`;
+  } else how = `${ENGINE_LABELS[engine]} ${PRESET_LABELS[settings.preset]}`;
+  return `${how}, ${Math.round(fps * 100) / 100} fps`;
 }
 
 /** The name a saved copy is downloaded under, plain enough for any file system and HTTP header. */
