@@ -18,13 +18,14 @@ import {
   TARGET_LABELS,
 } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/shared/lib/interpolation";
+import { LSFG_HINTS, LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import { keepsPlayedCopies, savesPhoneCopies } from "../../modules/smooth-motion";
 import { isCharging, isUnmetered } from "../../modules/system";
 import type { CopyWinner } from "../core/smooth-copies";
 import { useLibrary, useMedia } from "../state/library-context";
-import { syncLsfg, useLsfg } from "../state/lsfg";
+import { LSFG_WAITS, syncLsfg, useLsfg, usePcLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
 import { screenRateLine, setSmooth, useSmooth } from "../state/smooth";
 import { retryPhoneCopies, stopPhoneCopies, usePhoneCopiesLine } from "../state/phone-copies";
@@ -103,15 +104,17 @@ export function SmoothSettings() {
   const lsfg = !pc && settings.engine === "lsfg";
   /** open-svpflow makes the frames, on this phone. */
   const searching = !pc && !lsfg;
-  const shaders = useLsfg();
+  const lsfgVersion = settings.lsfgVersion;
+  const shaders = useLsfg(lsfgVersion);
   const { session } = useLibrary();
   const { away } = useMedia();
   const quality = lsfgQuality(settings, "phone");
+  const pcProblem = usePcLsfg(away ? null : session, pc && pcMethod === "lsfg4" ? "4" : null);
 
   // Also on opening this screen, so an update of Lossless Scaling on the PC reaches the phone.
   useEffect(() => {
-    if (lsfg && session && !away) void syncLsfg(session).then(() => videoPlayers.drain());
-  }, [lsfg, session, away]);
+    if (lsfg && session && !away) void syncLsfg(session, lsfgVersion).then(() => videoPlayers.drain());
+  }, [lsfg, lsfgVersion, session, away]);
 
   function changeWho(next: Partial<Smooth>) {
     setSmooth(next);
@@ -175,7 +178,7 @@ export function SmoothSettings() {
         {pc ? (
           <SelectRow
             label="Algorithm"
-            hint={ALGORITHM_CHOICES.find((entry) => entry.id === pcMethod)?.hint}
+            hint={pcProblem ?? ALGORITHM_CHOICES.find((entry) => entry.id === pcMethod)?.hint}
             value={pcMethod}
             options={ALGORITHM_CHOICES.map((entry) => ({ value: entry.id, label: entry.label, hint: entry.hint }))}
             onChange={(value) => changeWho({ pcMethod: value })}
@@ -195,15 +198,23 @@ export function SmoothSettings() {
         )}
         {lsfg ? (
           <>
+            <Row label="LSFG version" hint={LSFG_HINTS[lsfgVersion]}>
+              <Segmented
+                label="LSFG version"
+                value={lsfgVersion}
+                options={LSFG_VERSIONS.map((value) => ({ value, label: value }))}
+                onChange={(value) => change({ lsfgVersion: value })}
+              />
+            </Row>
             <Row
               label="Lossless Scaling"
               hint={
                 shaders.path
                   ? "Ready. It runs your own copy of Lossless Scaling, prepared by your PC."
-                  : ((away ? null : shaders.error) ?? (shaders.fetching && !away ? "Getting it ready on your PC…" : "Your PC has to be reachable once."))
+                  : ((away ? null : shaders.error) ?? (shaders.fetching && !away ? "Getting it ready on your PC…" : LSFG_WAITS))
               }
             >
-              {shaders.path || shaders.fetching || !session || away ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session)} />}
+              {shaders.path || shaders.fetching || !session || away ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session, lsfgVersion).then(() => videoPlayers.drain())} />}
             </Row>
             <SelectRow
               label="Motion detail"
@@ -212,12 +223,14 @@ export function SmoothSettings() {
               options={LSFG_FLOW_SCALES.map((value) => ({ value: String(value), label: value === 1 ? "Full" : `${value * 100}%` }))}
               onChange={(value) => change({ lsfgFlowScale: Number(value) })}
             />
-            <SwitchRow
-              label="Performance mode"
-              hint="The lighter network: faster, a little less exact."
-              value={quality.performance}
-              onChange={(lsfgPerformance) => change({ lsfgPerformance })}
-            />
+            {lsfgVersion === "3.1" ? (
+              <SwitchRow
+                label="Performance mode"
+                hint="The lighter network: faster, a little less exact."
+                value={quality.performance}
+                onChange={(lsfgPerformance) => change({ lsfgPerformance })}
+              />
+            ) : null}
           </>
         ) : searching ? (
           <Row label="Quality">

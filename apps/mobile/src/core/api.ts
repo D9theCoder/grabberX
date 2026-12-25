@@ -9,6 +9,8 @@ import type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
 import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH, PHONE_KNOWS, PHONE_KNOWS_HEADER } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
+import { LSFG4_OLD_PC } from "@grabberx/shared/lib/lsfg";
+import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
 import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile, OfflineIndexResponse, OfflineQuality } from "@grabberx/shared/lib/offline";
@@ -725,6 +727,8 @@ export async function fetchPhoneSmooth(session: Session, ask: PhoneSmoothAsk, sp
   const { status, body } = await readRecords(session, `/m/api/smooth/info?${query.toString()}`, fetchImpl);
   // A PC that knows the route says why in its answer; an older one has nothing to say.
   if (status === 404 && body === null) return null;
+  // A PC from before LSFG 4 refuses the method, without saying why.
+  if (status === 400 && ask.method === "lsfg4") return { ok: false, error: LSFG4_OLD_PC };
   return readable(phoneSmoothInfoSchema, body);
 }
 
@@ -734,16 +738,24 @@ export function smoothStreamSource(session: Session, ask: PhoneSmoothAsk, speed:
   return { uri: `${session.baseUrl}/m/api/smooth/stream?${query.toString()}`, headers: authHeaders(session) };
 }
 
-/** Which LSFG shaders the PC can give this phone: their name, why it has none, or null from a PC too old to have any. */
-export async function fetchLsfgShaders(session: Session, fetchImpl: Fetch = fetch): Promise<{ id: string } | { error: string } | null> {
-  const { status, body } = await readRecords(session, "/m/api/smooth/lsfg", fetchImpl);
-  if (status === 404 && body === null) return null;
-  const parsed = z.object({ ok: z.literal(true), id: z.string().regex(/^[0-9a-f]{16}$/) }).safeParse(body);
-  if (parsed.success) return { id: parsed.data.id };
-  return { error: typeof body?.error === "string" ? body.error : UNREADABLE };
+/** 3.1 is asked for without a version, which a PC from before LSFG 4 understands too. */
+const lsfgPath = (version: LsfgVersion, query: Record<string, string> = {}) => {
+  const params = new URLSearchParams({ ...(version === "3.1" ? {} : { version }), ...query }).toString();
+  return `/m/api/smooth/lsfg${params ? `?${params}` : ""}`;
+};
+
+/** Which LSFG shaders of `version` the PC can give this phone: their name, or why it has none. */
+export async function fetchLsfgShaders(session: Session, version: LsfgVersion, fetchImpl: Fetch = fetch): Promise<{ id: string } | { error: string }> {
+  const { status, body } = await readRecords(session, lsfgPath(version), fetchImpl);
+  if (status === 404 && body === null) return { error: "Update grabberX on your PC to use LSFG." };
+  const parsed = z.object({ ok: z.literal(true), id: z.string().regex(/^[0-9a-f]{16}$/), version: z.string().optional() }).safeParse(body);
+  if (!parsed.success) return { error: typeof body?.error === "string" ? body.error : UNREADABLE };
+  // A PC from before LSFG 4 reads no version and answers with 3.1's.
+  if ((parsed.data.version ?? "3.1") !== version) return { error: LSFG4_OLD_PC };
+  return { id: parsed.data.id };
 }
 
-export const lsfgShadersSource = (session: Session) => ({ uri: `${session.baseUrl}/m/api/smooth/lsfg?bundle=1`, headers: authHeaders(session) });
+export const lsfgShadersSource = (session: Session, version: LsfgVersion) => ({ uri: `${session.baseUrl}${lsfgPath(version, { bundle: "1" })}`, headers: authHeaders(session) });
 
 type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
 

@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
 import { ALGORITHM_CHOICES, ALGORITHMS, INTERPOLATION_TARGETS, methodOf, TARGET_LABELS, withMethod } from "@grabberx/shared/lib/interpolation";
+import { LSFG_HINTS, LSFG_LABELS, LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
 import { containRect } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
@@ -38,7 +39,7 @@ import { useDrive } from "../state/drive";
 import { isWholeHere, useKept, wholeSource } from "../state/keep";
 import { useLibrary } from "../state/library-context";
 import { useCoversApp } from "../state/viewing";
-import { syncLsfg, useLsfg } from "../state/lsfg";
+import { LSFG_WAITS, syncLsfg, useLsfg } from "../state/lsfg";
 import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
 import { usePhoneSmoothed } from "../state/phone-copies";
@@ -72,7 +73,6 @@ import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurfac
 import { viewerTitle, ViewerDetails } from "./viewer-info";
 
 /** The black between two pages while swiping. */
-const LSFG_LABEL = "Lossless Scaling";
 const PAGE_GAP = 16;
 /** Behind the controls of a full screen video, whose picture can be any color. */
 const OVER_VIDEO = "rgba(0,0,0,0.6)";
@@ -266,7 +266,8 @@ export function Viewer({
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
   const lsfg = smooth.settings.engine === "lsfg";
-  const shaders = useLsfg().path;
+  const lsfgVersion = smooth.settings.lsfgVersion;
+  const shaders = useLsfg(lsfgVersion);
   const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
   const resume = useRef<Resume | null>(null);
   const copy = copyFor(data);
@@ -310,7 +311,7 @@ export function Viewer({
   // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
   const onPhone = smoothPlan.smoothOnPhone;
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
-  const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders.path}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const heldId = smoothPlan.useCached ? cachedId : null;
   const heldClip = useMemo(() => (session && heldId !== null ? savedCopyClip(session, heldId) : null), [session, heldId]);
   const original = heldClip ?? plain;
@@ -848,16 +849,19 @@ export function Viewer({
           checked: !lsfg && method === entry.value,
           run: () => changeSmooth({ on: true, settings: withMethod({ ...smooth.settings, engine: "svpflow" }, entry.value) }),
         })),
-        {
-          key: "lsfg",
-          label: LSFG_LABEL,
-          hint: lsfg && !shaders ? "Getting it ready on your PC…" : "Your copy of Lossless Scaling, prepared by your PC.",
-          checked: lsfg,
-          run: () => {
-            changeSmooth({ on: true, settings: { ...smooth.settings, engine: "lsfg" } });
-            void syncLsfg(session).then(() => videoPlayers.drain());
-          },
-        },
+        ...LSFG_VERSIONS.map((version) => {
+          const checked = lsfg && lsfgVersion === version;
+          return {
+            key: `lsfg ${version}`,
+            label: LSFG_LABELS[version],
+            hint: checked && !shaders.path ? (shaders.fetching ? "Getting it ready on your PC…" : (shaders.error ?? LSFG_WAITS)) : `From your copy of Lossless Scaling. ${LSFG_HINTS[version]}`,
+            checked,
+            run: () => {
+              changeSmooth({ on: true, settings: { ...smooth.settings, engine: "lsfg", lsfgVersion: version } });
+              void syncLsfg(session, version).then(() => videoPlayers.drain());
+            },
+          };
+        }),
       ];
 
   return (
@@ -1165,7 +1169,7 @@ export function Viewer({
                       ) : null}
                       <SheetRow
                         label={showingPhoneMethods ? "Method" : "Algorithm"}
-                        hint={showingPhoneMethods ? (lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
+                        hint={showingPhoneMethods ? (lsfg ? LSFG_LABELS[lsfgVersion] : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
                         icon={TuneIcon}
                         onPress={() => setMenuView("method")}
                       />

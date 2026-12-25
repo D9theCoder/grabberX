@@ -3,6 +3,7 @@ import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
 import { ALGORITHM_CHOICES, ALGORITHMS, engineOptions, interpolationSettingsSchema, lsfgQuality, methodOf } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import { LSFG_LABELS } from "@grabberx/shared/lib/lsfg";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
@@ -97,7 +98,7 @@ export function exportOptions(): SmoothOptions | null {
 /** What made a copy this phone smoothed itself, as the list of smoothed videos shows it. */
 export function phoneMadeWith(): string {
   const { settings } = read();
-  const method = settings.engine === "lsfg" && lsfgShaders() ? "LSFG" : (ALGORITHMS.find((entry) => entry.value === methodOf(settings))?.label ?? "Smooth motion");
+  const method = settings.engine === "lsfg" && lsfgShaders(settings.lsfgVersion) ? LSFG_LABELS[settings.lsfgVersion] : (ALGORITHMS.find((entry) => entry.value === methodOf(settings))?.label ?? "Smooth motion");
   return `${method}, on this phone`;
 }
 
@@ -112,12 +113,13 @@ function optionsOf(settings: InterpolationSettings, speed: number, maxFps: numbe
   if (target === 0 && 2 / speed <= 1 + 1e-6) return null;
   const maxShort = settings.size === "full" ? 0 : Number(settings.size);
   // Until the PC has sent its shaders, open-svpflow stands in.
-  const shaders = settings.engine === "lsfg" ? lsfgShaders() : null;
+  const shaders = settings.engine === "lsfg" ? lsfgShaders(settings.lsfgVersion) : null;
   if (shaders) {
     const quality = lsfgQuality(settings, "phone");
     return {
       engine: "lsfg",
       lsfgShaders: shaders,
+      lsfgVersion: settings.lsfgVersion,
       lsfgFlowScale: quality.flowScale,
       lsfgPerformance: quality.performance,
       superOpt: "{}",

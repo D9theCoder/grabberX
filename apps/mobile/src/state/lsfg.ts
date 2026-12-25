@@ -1,9 +1,11 @@
 /**
  * The LSFG shaders of the user's own Lossless Scaling, as their PC translated them for this phone: fetched once for each
- * version of it, kept in the app's own folder, and deleted on unpair.
+ * version of LSFG and of Lossless Scaling, kept side by side in the app's own folder, and deleted on unpair.
  */
 import { Directory, File, Paths } from "expo-file-system";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { bundleName, bundleVersion, LSFG_VERSIONS, replacedBundles } from "@grabberx/shared/lib/lsfg";
+import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
 import { fetchLsfgShaders, lsfgShadersSource } from "../core/api";
 import type { Session } from "../core/api";
 
@@ -15,28 +17,38 @@ export interface LsfgState {
   error: string | null;
 }
 
+/** Said while a version is chosen that this phone hasn't been given yet. */
+export const LSFG_WAITS = "Your PC has to be reachable once. Until then open-svpflow smooths videos.";
+
 const folder = () => new Directory(Paths.document, "lsfg");
 const nativePath = (file: File) => decodeURIComponent(file.uri.replace(/^file:\/\//, ""));
 
-function held(): string | null {
+function held(version: LsfgVersion): string | null {
   try {
-    const found = folder().exists ? folder().list().find((entry): entry is File => entry instanceof File && entry.name.endsWith(".bin")) : undefined;
+    const files = folder().exists ? folder().list() : [];
+    const found = files.find((entry): entry is File => entry instanceof File && entry.name.endsWith(".bin") && bundleVersion(entry.name) === version);
     return found ? nativePath(found) : null;
   } catch {
     return null;
   }
 }
 
-let current: LsfgState | null = null;
-let running: Promise<void> | null = null;
+const current = new Map<LsfgVersion, LsfgState>();
+const running = new Map<LsfgVersion, Promise<void>>();
 /** Raised by unpairing, so a fetch still out keeps nothing. */
 let generation = 0;
 const listeners = new Set<() => void>();
 
-const read = () => (current ??= { path: held(), fetching: false, error: null });
+function read(version: LsfgVersion): LsfgState {
+  const known = current.get(version);
+  if (known) return known;
+  const first: LsfgState = { path: held(version), fetching: false, error: null };
+  current.set(version, first);
+  return first;
+}
 
-function change(next: Partial<LsfgState>) {
-  current = { ...read(), ...next };
+function change(version: LsfgVersion, next: Partial<LsfgState>) {
+  current.set(version, { ...read(version), ...next });
   for (const listener of listeners) listener();
 }
 
@@ -45,22 +57,22 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export const useLsfg = () => useSyncExternalStore(subscribe, read);
+export const useLsfg = (version: LsfgVersion) => useSyncExternalStore(subscribe, () => read(version));
 
-export const lsfgShaders = () => read().path;
+export const lsfgShaders = (version: LsfgVersion) => read(version).path;
 
-async function fetchShaders(session: Session, mine: number): Promise<void> {
-  const answer = await fetchLsfgShaders(session);
+async function fetchShaders(session: Session, version: LsfgVersion, mine: number): Promise<void> {
+  const answer = await fetchLsfgShaders(session, version);
   if (mine !== generation) return;
-  if (answer === null) throw new Error("Update grabberX on your PC to use LSFG.");
   if ("error" in answer) throw new Error(answer.error);
   const directory = folder();
   directory.create({ intermediates: true, idempotent: true });
-  const file = new File(directory, `${answer.id}.bin`);
+  const name = bundleName(version, answer.id);
+  const file = new File(directory, name);
   if (!file.exists) {
-    const { uri, headers } = lsfgShadersSource(session);
+    const { uri, headers } = lsfgShadersSource(session, version);
     // Named as whole only once it is, so half a download is never read.
-    const part = new File(directory, `${answer.id}.part`);
+    const part = new File(directory, name.replace(/\.bin$/, ".part"));
     await File.downloadFileAsync(uri, part, { headers, idempotent: true });
     if (mine !== generation) {
       if (part.exists) part.delete();
@@ -68,38 +80,61 @@ async function fetchShaders(session: Session, mine: number): Promise<void> {
     }
     await part.move(file);
   }
-  for (const entry of directory.list()) {
-    if (entry instanceof File && entry.name !== `${answer.id}.bin`) entry.delete();
-  }
-  change({ path: held(), error: null });
+  const files = directory.list().filter((entry): entry is File => entry instanceof File);
+  const old = new Set(replacedBundles(files.map((entry) => entry.name), version, answer.id));
+  for (const entry of files) if (old.has(entry.name)) entry.delete();
+  change(version, { path: held(version), error: null });
 }
 
-/** Brings the phone's shaders up to the PC's. Never rejects: what went wrong is in the state. */
-export function syncLsfg(session: Session): Promise<void> {
-  if (running) return running;
+/** Brings the phone's shaders of `version` up to the PC's. Never rejects: what went wrong is in the state. */
+export function syncLsfg(session: Session, version: LsfgVersion): Promise<void> {
+  const already = running.get(version);
+  if (already) return already;
   const mine = generation;
-  change({ fetching: true });
-  running = fetchShaders(session, mine)
+  change(version, { fetching: true });
+  const sync = fetchShaders(session, version, mine)
     .catch((error: unknown) => {
       // The ones already held still work without the PC.
-      if (mine === generation && !read().path) change({ error: error instanceof Error ? error.message : "The shaders couldn't be fetched." });
+      if (mine === generation && !read(version).path) change(version, { error: error instanceof Error ? error.message : "The shaders couldn't be fetched." });
     })
     .finally(() => {
       if (mine === generation) {
-        running = null;
-        change({ fetching: false });
+        running.delete(version);
+        change(version, { fetching: false });
       }
     });
-  return running;
+  running.set(version, sync);
+  return sync;
+}
+
+/** Why the PC can't run `version` itself, for beside the choice; null while it can, or nothing is known. */
+export function usePcLsfg(session: Session | null, version: LsfgVersion | null): string | null {
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    setProblem(null);
+    if (!session || version === null) return;
+    let gone = false;
+    fetchLsfgShaders(session, version).then(
+      (answer) => {
+        if (!gone && "error" in answer) setProblem(answer.error);
+      },
+      // Out of reach, which the app says elsewhere.
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [session, version]);
+  return problem;
 }
 
 export function forgetLsfg(): void {
   generation += 1;
-  running = null;
+  running.clear();
   try {
     if (folder().exists) folder().delete();
   } catch (error) {
     console.warn("Couldn't delete the LSFG shaders.", error);
   }
-  change({ path: null, fetching: false, error: null });
+  for (const version of LSFG_VERSIONS) change(version, { path: null, fetching: false, error: null });
 }
