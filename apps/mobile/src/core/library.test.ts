@@ -59,6 +59,17 @@ describe("albumCards", () => {
     expect(next[0]!.files).toBe(4);
   });
 
+  it("shows the newest post and not a newer story, which still counts as new", () => {
+    const list = listing();
+    const insta = { ...list, accounts: list.accounts.map((entry) => ({ ...entry, site: "instagram" as const })) };
+    const story = { ...file("a", 20), id: "a/Stories/1.jpg", folder: "Stories", filename: "1.jpg", mtime: Date.UTC(2030, 0, 1) };
+    const before = albumCards(insta)[0]!;
+    const after = albumCards({ ...insta, files: [...insta.files, story] })[0]!;
+    expect(after.cover?.id).toBe(before.cover?.id);
+    expect(isNewAlbum(after, seenAlbums([before]))).toBe(true);
+    expect(albumCards({ ...insta, files: [story] })[0]!.cover?.id).toBe(story.id);
+  });
+
   it("round-trips compact v2 listing serialization and still reads legacy v1 JSON", () => {
     const list = listing();
     list.files[0] = { ...list.files[0]!, width: 1440, height: 1800 };

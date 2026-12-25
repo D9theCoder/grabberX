@@ -51,6 +51,17 @@ export function storyViewOf(has: { posts: boolean; stories: boolean }, site: Sit
   if (!has.posts || !has.stories) return { offered: false, view: "all" };
   return { offered: true, view: chosen ?? (site !== undefined && siteDef(site).stories.length > 0 ? "posts" : "all") };
 }
+
+/**
+ * What an album's cover is chosen from: its posts where the site has stories, as those are what it opens on, and all of
+ * it where there is nothing else.
+ */
+export function coverChoices<T>(entries: readonly T[], site: SiteId | undefined, pathOf: (entry: T) => string): readonly T[] {
+  if (site === undefined || siteDef(site).stories.length === 0) return entries;
+  const posts = entries.filter((entry) => !isStoryPath(pathOf(entry)));
+  return posts.length > 0 ? posts : entries;
+}
+
 export type GallerySort = "newest" | "oldest";
 export type ThumbSize = "s" | "m" | "l";
 

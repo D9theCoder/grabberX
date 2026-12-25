@@ -14,7 +14,7 @@ import { useGlass } from "@/components/look-provider";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { GALLERY_FILTERS, ROW_HEIGHT, STORY_VIEWS, storyViewOf } from "@grabberx/shared/lib/gallery";
+import { coverChoices, GALLERY_FILTERS, ROW_HEIGHT, STORY_VIEWS, storyViewOf } from "@grabberx/shared/lib/gallery";
 import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, StoryView, ThumbSize } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { isStoryPath } from "@grabberx/shared/lib/stories";
@@ -127,7 +127,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
     );
   }
 
-  const newest = items.find((item) => item.kind === "image");
+  const newest = coverChoices(items.filter((item) => item.kind === "image"), site, (item) => item.path)[0];
 
   return (
     <>

@@ -1,7 +1,7 @@
 import type { NamedAlbum } from "@grabberx/shared/lib/album-name";
 import { accountSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
-import { storyViewOf } from "@grabberx/shared/lib/gallery";
+import { coverChoices, storyViewOf } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GalleryItem, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
@@ -123,7 +123,7 @@ export function galleryItem(file: OfflineIndexFile): GalleryItem {
 }
 
 /** One pass per account: sorting 20,000 files with a locale-aware compare is far too slow on a phone. */
-function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): Newest {
+function newestOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): Newest {
   let cover: OfflineIndexFile | undefined;
   let coverKey = "";
   let coverAt = -Infinity;
@@ -141,6 +141,13 @@ function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): 
     }
   }
   return cover ? { cover, at: coverAt, key: coverKey } : {};
+}
+
+/** A story counts as something new, but the cover is of the newest post. */
+function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): Newest {
+  const newest = newestOf(files, site);
+  const choices = coverChoices(files, site, (file) => offlineRelPath(file.folder, file.filename));
+  return choices.length === files.length ? newest : { ...newest, cover: newestOf(choices, site).cover };
 }
 
 /** An account's newest post: its first file, and when it was posted (the file's time where the name has none). */

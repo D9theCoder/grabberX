@@ -2,7 +2,7 @@ import "server-only";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
-import { sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
+import { coverChoices, sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
 import type { Album } from "@grabberx/shared/lib/albums";
 import type { AccountCard, AccountMarks, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
@@ -234,7 +234,7 @@ export async function getAccountCard(account: string, site?: SiteId, { readOnly 
     newCount: 0,
     favoriteCount: favorites.size === 0 ? 0 : posts.filter((post) => favorites.has(post.key)).length,
     ...(marks.openedAt === undefined ? {} : { openedAt: marks.openedAt }),
-    covers: posts.slice(0, COVERS).map((post) => post.items[0]!),
+    covers: coverChoices(posts, site, (post) => post.items[0]!.path).slice(0, COVERS).map((post) => post.items[0]!),
   };
   for (const item of items) {
     card.bytes += item.size;

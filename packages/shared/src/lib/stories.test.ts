@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { jobSpec } from "@grabberx/shared/testing/arbitraries";
 import { accountSections, viewerFiles } from "../gallery/sections";
-import { GALLERY_FILTERS, itemsInView, STORY_VIEWS, storyViewOf, toPosts } from "./gallery";
+import { coverChoices, GALLERY_FILTERS, itemsInView, STORY_VIEWS, storyViewOf, toPosts } from "./gallery";
 import type { GalleryItem } from "./gallery";
 import { endMessage } from "./run-copy";
 import { CONTENT, SITE_IDS, STORY_UPDATES } from "./spec";
@@ -72,6 +72,11 @@ describe("stories in the gallery", () => {
   holds("only an album of a site with stories starts without them, and it offers to show them", [album, site], (files, from) => {
     const { offered, view } = viewOf(files, from, null);
     return itemsInView(files, view).length === files.length || (offered && view === "posts" && (from === "instagram" || from === "tiktok"));
+  });
+
+  holds("a cover is a file the album opens on, and only an empty album has none", [album, site], (files, from) => {
+    const cover = coverChoices(files, from, (file) => file.path)[0];
+    return cover === undefined ? files.length === 0 : cover === itemsInView(files, viewOf(files, from, null).view)[0];
   });
 
   holds("posts and stories are the whole album between them, and the viewer goes through what the grid shows", [album, site, fc.constantFrom(...GALLERY_FILTERS), fc.boolean()], (files, from, { value: filter }, grouped) => {
