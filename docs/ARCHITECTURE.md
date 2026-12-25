@@ -1149,12 +1149,12 @@ which on many made-up inputs, with the bug each one would have caught.
   - Phone: the PC translates the shaders to SPIR-V (dxbc-spirv, MIT) and sends them once per DLL version. The player
     shares hardware buffers between OpenGL and Vulkan, so no frame passes through the processor. Source frames go out
     one frame late; a frame not drawn in time is left out; a card that keeps missing steps down to lighter settings.
-  - The order of the passes follows lsfg-vk 1.0.0 (MIT). Versions from 2.0 are CC BY-NC-ND and are not used.
+  - The order of 3.1's passes follows lsfg-vk 1.0.0 (MIT). Versions from 2.0 are CC BY-NC-ND: none of their code is used.
 - **Measured** (animation clips, VMAF): level with open-svpflow Best at double the rate, slightly ahead from 4x.
   RTX 4060 Laptop, 1080p: 30 to 240 fps runs just over real time. iQOO 12, 1080p, 30 to 120: 11 ms of 33 at the
   phone's default (three quarters, performance), 23 ms at three quarters quality, 34 ms at full quality.
-- **Consequences:** needs Lossless Scaling installed on the PC, and only LSFG 3.1 is supported: no MIT source describes
-  the older ones. The phone needs the PC once. Nothing taken from the DLL may be committed or packaged.
+- **Consequences:** needs Lossless Scaling installed on the PC, and of the versions in it only 3.1 and 4 (ADR-50) are
+  supported: no MIT source describes the older ones. The phone needs the PC once. Nothing taken from the DLL may be committed or packaged.
 - **Revisit if:** a Lossless Scaling update changes the shaders' numbers or bindings; the helper then says so.
 
 ### ADR-26: One npm workspace with the apps in `apps/` and their shared code in a package
@@ -1808,3 +1808,39 @@ which on many made-up inputs, with the bug each one would have caught.
   **claude** with **IG** only when its account is on record as `claude` (`album-name.ts`). Someone who is really called `claude_instagram` keeps all of it. A search finds both names.
 - **No folder is renamed, moved or merged** for this. Drive, kept copies and other programs know them by their path.
 - **Two versions at once:** an older PC names no account in its answers, and the phone says that the PC has to be updated.
+
+### ADR-50: LSFG 4 beside LSFG 3.1, chosen by the user
+
+- **Context:** Lossless Scaling now also holds LSFG 4, shaders 401 to 432 of the same `Lossless.dll`. It draws a cleaner picture but is another network, with
+  other settings and another cost. People are used to 3.1 and have copies made with it.
+- **Decision:** both stay. `lsfgVersion` (`"3.1"` or `"4"`) is a setting beside `engine: "lsfg"`, on the PC and on the phone. It is `"3.1"` until the user
+  chooses, so nothing changes for anybody by updating, and 3.1 is not on its way out.
+- **What 4 has:** flow scale (**Motion detail**), as 3.1. One set of weights, so no **Performance mode**: `lsfgQuality` gives none and neither app shows the switch. What was
+  set for 3.1 is kept for the way back. On a phone 4 measures motion on half the picture unless set otherwise, and steps down by measuring on less (`lsfgTier`).
+- **Never one under the other's name:**
+  - The helper lists the versions in a DLL (`--versions`). One that isn't there is said beside the choice, and `describeSmooth` refuses it.
+  - Between phone and PC, 4 is a method of its own (`lsfg4`), not a field beside `lsfg`. An older PC refuses a method it doesn't know, but would skip an unknown field and send 3.1.
+  - `GET /m/api/smooth/lsfg` without `?version=` is 3.1's, for phones from before. Its answer names the version. An older PC's doesn't, so the phone asks for an update of the PC.
+  - Until a phone has the shaders of the version chosen, open-svpflow smooths, as it did for 3.1, and the setting says so.
+- **What is kept is kept apart:** the key of a saved copy names the version for 4 only, so 3.1's keys are what they were. Shader files are one for each version
+  (`lsfg.ts` in `packages/shared`): a new one replaces only its own, on the PC and on the phone, and unpairing deletes all.
+- **The order of the passes** (`scripts/lsfg/src/plan4.rs`, used by Direct3D, Vulkan and the phone): read from the shaders' slots, coordinates and constants, then
+  tried on frames held out of real videos. Swapping the two directions of time costs 7 dB, the motions of one direction 1 to 2, the inputs of the mask for still parts 4.
+  Four things the shaders don't tell were taken as facts from lsfg-vk 2.1.0 (CC BY-NC-ND, https://git.lsfg-vk.dev/lsfg-vk), without its code: at most 10
+  levels, a second motion on the finest three only, where shader 432 goes, and which motion carries the scores to the next frame. The last is worth under 0.1 dB either way.
+- **How it works:** a pyramid of 6 to 10 levels. For each level, from coarse to fine and for both directions of time at once: motion, on the finest three a second motion, and a score of how far to trust each.
+  A mask of what stands still is carried from frame to frame. Only the last shader knows where the drawn frame lies, so further frames between the same two are nearly free.
+- **Measured** on four camera clips and a test pattern, every second frame held out (mean, full motion detail), RTX 4060 Laptop, 1080p:
+
+  | | Blend | LSFG 3.1 | LSFG 4 |
+  | --- | --- | --- | --- |
+  | 2x: PSNR, SSIM, VMAF | 28.5, 0.849, 60.8 | 31.2, 0.921, 79.8 | 31.7, 0.930, 81.9 |
+  | 4x: PSNR, SSIM, VMAF | 26.0, 0.799, 42.5 | 28.8, 0.875, 63.1 | 28.9, 0.887, 61.9 |
+  | Card time for each source frame, and each frame drawn | | 1.4 ms + 2.3 ms | 5.0 ms + 0.8 ms |
+  | 6.4 s of 30 fps video at 2x, 4x, 8x | | 0.68, 1.38, 2.57 s | 0.82, 1.32, 2.05 s |
+
+  So 4 costs more at 2x and less from 4x on. At 4x its VMAF is a little lower on two clips of crowds and water.
+  Its textures take 75 MB at 1080p against 67 MB for 3.1, and at the phone's defaults 38 MB against 42 MB.
+- **Consequences:** the same limits as ADR-25. One texture bound to two outputs of a pass makes Direct3D drop them all, so outputs nobody reads get a texture each; a test
+  of the plan guards this. Not measured on a phone yet: the tiers and the phone's default are set from the PC's numbers.
+- **Revisit if:** a phone shows that half the picture is too much or too little, or a Lossless Scaling update changes the shaders.

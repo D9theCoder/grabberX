@@ -714,7 +714,7 @@ Content is one narrow column of groups.
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder, Group a post's files and Remove empty accounts · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Stories** (Stories in updates: As downloaded, Always, Never) · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
-| Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
+| Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` and the engine's own rows (LSFG: `LSFG version`, 3.1 or 4, right under the engine, whose line says what the version is good at, or in red that this copy of Lossless Scaling hasn't got it; `Motion detail`; `Performance mode` with 3.1 only; `Lossless.dll`) · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Storage | What grabberX stores besides the library, its limits and **Clear** (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
 | Drive | **Google Drive (Experimental)** (below) |
@@ -1005,10 +1005,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   240, 360, 480 (as it comes) or 600. It holds for both **Made on** choices. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
   bottom sheet with a several-line field that says what's wrong before Save. **Start over** resets them all after asking.
   The phone keeps its own settings and has no NVIDIA Optical Flow. **Half-size motion search** is on unless switched off.
+  With LSFG as the engine, **LSFG version** (3.1 or 4) comes first, then whether its shaders are here, or what to do on the PC to get them; **Performance mode** is
+  there with 3.1 only. The viewer's **Method** lists LSFG 3.1 and LSFG 4 after open-svpflow's methods.
   A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
   then as it is.
   **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
-  Optical Flow, Lossless Scaling), **Frame rate** and **Match playback speed** with its limit, and the
+  Optical Flow, LSFG 3.1, LSFG 4), **Frame rate** and **Match playback speed** with its limit, and the
   viewer's menu has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
   NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds.
   Anything that stops the PC doing it is said the same way, and the original plays.

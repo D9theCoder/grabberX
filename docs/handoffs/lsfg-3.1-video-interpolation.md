@@ -1,5 +1,7 @@
 # Handoff: LSFG 3.1 Video Interpolation (Desktop + Android, BYO `Lossless.dll`)
 
+> History. What was built is in ADR-25, and LSFG 4 beside 3.1 in ADR-50 of `docs/ARCHITECTURE.md`.
+
 ## Goal
 
 Add an opt-in **Lossless Scaling Frame Generation (LSFG 3.1)** engine to **grabberX** for both **Windows Desktop** and **Android Mobile**, using the user's own locally installed `Lossless.dll` without training or shipping any model weights.

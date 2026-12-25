@@ -112,6 +112,18 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A post's files, key and date stay the same however the page is sorted, grouped or filtered | Tried | `grid.property` |
 | Two pictures at most 4 bits apart are always found together | Proved | `arithmetic.py`, `look.property` |
 
+### Smooth motion
+
+| Rule | How sure | Where |
+| --- | --- | --- |
+| A copy made with LSFG 3.1 before there was a choice is still found, and LSFG 4 never gets it | Tried | `request.property` |
+| Settings from before LSFG 4 stay with 3.1 and lose nothing; 4 never runs in performance mode | Tried | `lsfg.property` |
+| The shaders of LSFG 3.1 and 4 lie side by side, and a new file replaces only its own version's | Tried | `lsfg.property` |
+| The phone never takes one version's shaders for the other's, whatever the PC's age, and has none after unpairing | Tried | `lsfg.property` (the phone) |
+| A phone app and a PC of different ages never make one version under the other's name | Tried | `lsfg.property` (the phone) |
+| A Lossless.dll without the version chosen is refused by name; a phone that names no version gets 3.1's shaders | One example of each version, with the real programs | `lsfg.test`, `hooks.smooth.test` |
+| No pass of LSFG binds one texture to two outputs or reads what it writes, and every shader is used | Tried on 10 sizes at 5 flow scales | `plan.rs` (`cargo test`) |
+
 ### Google Drive
 
 | Rule | How sure | Where |

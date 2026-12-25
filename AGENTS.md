@@ -299,10 +299,13 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - **LSFG** (ADR-25) runs the shaders in the user's own `Lossless.dll`. Never commit, package or log the DLL, its DXBC,
   the translated SPIR-V or anything taken from them. `npm run build:lsfg` builds the PC helper and the shader translator
   into `build/lsfg/bin` (needs Rust, git and Visual Studio's C++ tools; packaged as `resources\lsfg`, `GATHER_LSFG`);
-  `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). The pass graph in
-  `scripts/lsfg/src/plan.rs` follows lsfg-vk **1.0.0** (MIT); don't copy later lsfg-vk code, which has another licence.
+  `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). The pass graph of 3.1
+  in `scripts/lsfg/src/plan.rs` follows lsfg-vk **1.0.0** (MIT); don't copy later lsfg-vk code, which has another licence.
   `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names; change both together. A phone gets the shaders
   from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair.
+- **LSFG has two versions, 3.1 and 4** (ADR-50, `scripts/lsfg/src/plan4.rs`), both supported and chosen by the user (`lsfgVersion`, 3.1 unless set). Never run or name one as the
+  other: without a version `/m/api/smooth/lsfg` is 3.1's, and between phone and PC 4 is the method `lsfg4`. 4 has no performance mode. Ask `lsfgQuality`, never the raw settings.
+  The cache key of 3.1 must stay as it is (`request.property.test.ts`). `grabberx-lsfg --dll PATH --versions` says which versions a DLL has.
 - Changing what shapes a smoothed picture means changing `baseOf` in `apps/desktop/src/server/smooth/request.ts`, or an old copy is
   served for the new settings.
 
