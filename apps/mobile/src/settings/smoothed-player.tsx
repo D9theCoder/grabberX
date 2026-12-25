@@ -6,16 +6,16 @@ import { useVideoPlayer } from "expo-video";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ViewInstance } from "react-native";
-import { GestureDetector, useExclusiveGestures, useTapGesture } from "react-native-gesture-handler";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 import type { Session } from "../core/api";
 import { smoothedRows } from "../gallery/cache-smoothed";
 import { STAGE_TOUCH, StageRound } from "../gallery/stage-button";
 import { useFullscreen } from "../gallery/use-fullscreen";
+import { useViewerGestures } from "../gallery/use-viewer-gestures";
 import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "../gallery/video";
 import { bufferFor, savedCopyClip } from "../state/media-ready";
 import { useCopyState, useKeepPlayed } from "../state/smooth-copies";
@@ -37,6 +37,7 @@ const OVER_VIDEO = "rgba(0,0,0,0.6)";
 const BARS = { duration: 200, easing: EASE_OUT };
 /** How long the controls stay over a playing video in full screen. */
 const BARS_MS = 3000;
+const nothing = () => {};
 
 export function SmoothedPlayer({
   session,
@@ -62,7 +63,8 @@ export function SmoothedPlayer({
 }) {
   useCoversApp();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const screen = useWindowDimensions();
+  const [stage, setStage] = useState({ width: screen.width, height: screen.height });
   const { glass, material, solid } = useLook();
   const { field } = useShape();
   const cacheState = useCopyState(item.id);
@@ -146,22 +148,30 @@ export function SmoothedPlayer({
     });
   }
 
-  const doubleTap = useTapGesture({
-    numberOfTaps: 2,
-    maxDelay: 250,
-    onDeactivate: (event) => {
-      if (event.canceled) return;
-      if (event.x < width / 3) scheduleOnRN(skip, -1);
-      else if (event.x > (width * 2) / 3) scheduleOnRN(skip, 1);
-      else scheduleOnRN(toggle);
-    },
+  // The viewer's own gestures with a single page, so a pinch and a drag move this video as they move one there.
+  const motion = useViewerGestures({
+    count: 1,
+    startIndex: 0,
+    size: stage,
+    aspect: size && size.height > 0 ? size.width / size.height : stage.width / stage.height,
+    video: true,
+    onIndex: nothing,
+    onTap,
+    onSkip: skip,
+    onToggle: toggle,
+    onDismiss: () => motion.restore(),
+    onSwipeUp: nothing,
+    onZoomSettled: nothing,
   });
-  const tap = useTapGesture({
-    onDeactivate: (event) => {
-      if (!event.canceled) scheduleOnRN(onTap);
-    },
-  });
-  const taps = useExclusiveGestures(doubleTap, tap);
+  const { x, y, scale } = motion;
+  const zoomStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }] }));
+  // Full screen can turn the screen, so a zoom from before would be aimed at the wrong place.
+  const wasFull = useRef(full);
+  useEffect(() => {
+    if (wasFull.current === full) return;
+    wasFull.current = full;
+    motion.unzoom();
+  }, [full]);
 
   const menuUsed = useRef(false);
   if (menu) menuUsed.current = true;
@@ -208,10 +218,18 @@ export function SmoothedPlayer({
             </MenuAnchor>
           </View>
 
-          <View style={[styles.fill, styles.clip]}>
-            <GestureDetector gesture={taps}>
+          <View
+            style={[styles.fill, styles.clip]}
+            onLayout={(event) => {
+              const { width, height } = event.nativeEvent.layout;
+              setStage((current) => (current.width === width && current.height === height ? current : { width, height }));
+            }}
+          >
+            <GestureDetector gesture={motion.gesture}>
               <View collapsable={false} style={StyleSheet.absoluteFill}>
-                <VideoSurface player={player} />
+                <Animated.View style={[StyleSheet.absoluteFill, zoomStyle]}>
+                  <VideoSurface player={player} />
+                </Animated.View>
               </View>
             </GestureDetector>
             <Buffering player={player} seeking={false} />

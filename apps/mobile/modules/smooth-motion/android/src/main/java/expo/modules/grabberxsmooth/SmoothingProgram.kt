@@ -186,6 +186,110 @@ internal class Opening<O : Any>(val tier: Int, private val close: (O) -> Unit) {
   }
 }
 
+/**
+ * Whether an engine keeps up with the video, judged by how many of its frames were drawn in time. Apart from Android so
+ * it can be tested. `now` is a clock in nanoseconds.
+ */
+internal class Pacing(private val now: () -> Long = System::nanoTime) {
+  private var watched = 0
+  var hits = 0
+    private set
+  var misses = 0
+    private set
+  private var slowWindows = 0
+  private var warmUntil = Long.MIN_VALUE
+  private var jumped = false
+  private var restingSince: Long? = null
+  private var restNs = REST_NS
+
+  /** True for a while after the load was found too much for the lightest settings, when frames go through as they are. */
+  val resting: Boolean get() = restingSince?.let { now() - it < restNs } ?: false
+
+  fun hit() {
+    hits++
+  }
+
+  fun miss() {
+    misses++
+  }
+
+  fun reset() {
+    clearWindow()
+    slowWindows = 0
+  }
+
+  /** An engine just put in place: judged only once it has had `warmNs` to get going. */
+  fun adopted(warmNs: Long) {
+    reset()
+    warm(warmNs)
+  }
+
+  /** A seek, which gives a video found too heavy another go at once. */
+  fun jumped() {
+    reset()
+    wake()
+    jumped = true
+  }
+
+  /**
+   * A source frame came in. After a seek they first come as fast as they are decoded, not as fast as they are shown, so
+   * frames are missed that would be drawn in time a moment later. Counted from the first frame, which can take a while.
+   */
+  fun arrived() {
+    if (!jumped) return
+    jumped = false
+    warm(SEEK_NS)
+  }
+
+  /** Too heavy even at the lightest settings: smoothing rests, each time twice as long, as what was slow may pass. */
+  fun rest() {
+    reset()
+    restNs = if (restingSince == null) REST_NS else minOf(restNs * 2, MAX_REST_NS)
+    restingSince = now()
+  }
+
+  /** Forgets that the load was too much. */
+  fun wake() {
+    restingSince = null
+  }
+
+  /**
+   * Judges the frames of the last window of source frames, or at once when `stalled`: null while the engine keeps up,
+   * otherwise whether it fell behind badly enough to be remembered. An engine still warming up isn't judged.
+   */
+  fun judge(stalled: Boolean): Boolean? {
+    if (now() < warmUntil) {
+      clearWindow()
+      return null
+    }
+    if (++watched < WINDOW && !stalled) return null
+    val total = hits + misses
+    val missRate = if (total == 0) 0.0 else misses.toDouble() / total
+    val slow = stalled || (misses >= 3 && missRate >= 0.12)
+    clearWindow()
+    slowWindows = if (slow) slowWindows + 1 else 0
+    return if (slow) missRate >= 0.25 || slowWindows >= 2 else null
+  }
+
+  private fun warm(ns: Long) {
+    warmUntil = maxOf(warmUntil, now() + ns)
+  }
+
+  private fun clearWindow() {
+    watched = 0
+    hits = 0
+    misses = 0
+  }
+
+  companion object {
+    /** Source frames per adaptive check window (~0.4 s at 60 fps, ~0.8 s at 30 fps). */
+    const val WINDOW = 24
+    const val SEEK_NS = 1_000_000_000L
+    const val REST_NS = 10_000_000_000L
+    const val MAX_REST_NS = 5 * 60 * 1_000_000_000L
+  }
+}
+
 /** A frame on its way out: at `timeUs`, after source frame `source`. */
 internal open class Tick(val source: Long, val timeUs: Long)
 
@@ -216,9 +320,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected var opening: Opening<O>? = null
   protected var replacing: Opening<O>? = null
   protected var broken = false
-  /** True after the load was found too much for the lightest settings. */
-  protected var pausedForLoad = false
-    private set
+  private val pacing = Pacing()
+  protected val pausedForLoad get() = pacing.resting
 
   private var width = 0
   private var height = 0
@@ -237,13 +340,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   /** Only every `stride`th of the frames wanted is made when even the lightest tier is too heavy. */
   protected var stride = 1
-  private var watched = 0
-  protected var hits = 0
-    private set
-  protected var misses = 0
-    private set
-  private var slowWindows = 0
-  private var warmUntil = 0L
+  protected val hits get() = pacing.hits
+  protected val misses get() = pacing.misses
 
   protected var nextIndex = 0L
   protected var nextFrame = 0L
@@ -301,6 +399,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
     if (!offline && gate.active) LiveSmoothing.mark()
+    pacing.arrived()
     guard(presentationTimeUs) {
       configure(inputTexture.width, inputTexture.height)
       meter.add(presentationTimeUs)
@@ -347,7 +446,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     free.addAll(used)
     used.clear()
     restart(resetTimestamps = true)
-    pausedForLoad = false
+    pacing.jumped()
     wanting = false
     ending = false
     inputListener.onFlush()
@@ -416,7 +515,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     drop()
     close()
     meter.reset()
-    pausedForLoad = false
+    pacing.wake()
     for (texture in kept.map { it.texture } + spareTextures) texture.release()
     kept.clear()
     spareTextures.clear()
@@ -545,8 +644,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   /** An engine just put in place: judged only once it has had `warmNs` to get going. */
   protected fun adopt(warmNs: Long) {
     stride = 1
-    resetPacing()
-    warmUntil = System.nanoTime() + warmNs
+    pacing.adopted(warmNs)
     nextIndex += 1000
     starting = true
   }
@@ -568,8 +666,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected fun enterPassthrough() {
     drainToSourceTicks()
     close()
-    pausedForLoad = true
-    resetPacing()
+    pacing.rest()
   }
 
   protected fun close() {
@@ -601,49 +698,21 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   /** Whether half as many frames would still be at least twice the video's. `step`: source frames per smoothed one. */
   protected fun canThin(step: Double): Boolean = step * stride * 2 <= 0.5 + 1e-6
 
-  protected fun resetPacing() {
-    watched = 0
-    hits = 0
-    misses = 0
-    slowWindows = 0
-  }
+  protected fun resetPacing() = pacing.reset()
 
   protected fun hit() {
-    if (!ending) hits++
+    if (!ending) pacing.hit()
   }
 
   protected fun miss() {
-    if (!ending) misses++
+    if (!ending) pacing.miss()
   }
 
-  /**
-   * Judges the frames of the last window of source frames, or at once when `stalled`: null while the engine keeps up,
-   * otherwise whether it fell behind badly enough to be remembered. An engine still warming up isn't judged.
-   */
-  protected fun judge(stalled: Boolean): Boolean? {
-    // Making a file waits for every frame, so nothing is ever too slow.
-    if (offline) return null
-    if (System.nanoTime() < warmUntil) {
-      watched = 0
-      hits = 0
-      misses = 0
-      return null
-    }
-    if (++watched < WINDOW && !stalled) return null
-    val total = hits + misses
-    val missRate = if (total == 0) 0.0 else misses.toDouble() / total
-    val slow = stalled || (misses >= 3 && missRate >= 0.12)
-    watched = 0
-    hits = 0
-    misses = 0
-    slowWindows = if (slow) slowWindows + 1 else 0
-    return if (slow) missRate >= 0.25 || slowWindows >= 2 else null
-  }
+  /** As [Pacing.judge]. Making a file waits for every frame, so nothing is ever too slow then. */
+  protected fun judge(stalled: Boolean): Boolean? = if (offline) null else pacing.judge(stalled)
 
   protected companion object {
     const val OUTPUTS = 8
-    /** Source frames per adaptive check window (~0.4 s at 60 fps, ~0.8 s at 30 fps). */
-    const val WINDOW = 24
     const val STALLED_MISSES = 12
     /** How long a tier found too slow is remembered: a hot phone or a busy moment is forgotten after a while. */
     const val CAP_NS = 5 * 60 * 1_000_000_000L
