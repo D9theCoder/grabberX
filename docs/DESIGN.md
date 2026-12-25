@@ -374,7 +374,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   goes (counting stops at 100, shown as `100+`). Albums carry each account's count as a blue badge on the corner. An account leaves the list once a download is queued for it.
   While a site needs a rest the line reads "Checked 12 of 40. Goes on at 14:32, when X takes more requests." and the check
   goes on by itself. A download held back says why in the task list: "Waiting for X until 14:32", "Waiting for disk space".
-- **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
+- **Grid** (default): square covers of the newest post, and of a story only where an Instagram or TikTok album has nothing else (about 168 px, rounded), then the name and "n files"
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. Right-click, or the ⋯ button
@@ -855,7 +855,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   leaves the screen.
 - **Library.** A **Grid** / **List** switch leads the header, remembered. Its sort is Last opened, Last updated, Most viewed
   (§6.1, scored on the phone), Name or Size, and in List also Files. **Grid** is 2, 4 or 6 albums across (pinch;
-  remembered; two at first): a square cover of the newest post, its name, and the file count with the site's tag (§6.1), which six across
+  remembered; two at first): a square cover of the newest post (never a story while there is a post), its name, and the file count with the site's tag (§6.1), which six across
   leaves to the screen reader; there the whole folder name is shown instead. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
   `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Update settings…,
@@ -1008,7 +1008,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   With LSFG as the engine, **LSFG version** (3.1 or 4) comes first, then whether its shaders are here, or what to do on the PC to get them; **Performance mode** is
   there with 3.1 only. The viewer's **Method** lists LSFG 3.1 and LSFG 4 after open-svpflow's methods.
   A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
-  then as it is.
+  then as it is. The first second after a seek is not judged. A video played as it is gets another try after 10 seconds, then after
+  twice as long each time up to 5 minutes, and at once after a seek.
   **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
   Optical Flow, LSFG 3.1, LSFG 4), **Frame rate** and **Match playback speed** with its limit, and the
   viewer's menu has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
@@ -1019,7 +1020,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   without the PC; it reads `Caching 40%` on the way (tap to stop) and then **Cached** (tap to remove it). **Save to
   Photos** puts a file in the phone's photos for other apps, as `<name>_smooth.mp4`. Settings → Motion's processed videos
   have the same two under each video, and there the file keeps the PC's own name (`<name>_<what made it>.mp4`). They play
-  in the app's own player, with the viewer's controls, skips and full screen. With the PC away the list shows the cached
+  in the app's own player, with the viewer's controls, skips, pinch zoom and full screen. With the PC away the list shows the cached
   ones, and the viewer plays a cached one where smooth motion on the PC is on, or where the phone has nothing else of the
   video. What the PC is making as it plays has no file yet, so it has nothing to keep, as on the PC. Settings → Motion → **Cache played videos** (on by default) keeps each of the PC's saved copies whole once it has
   played for a few seconds, from the pieces already fetched to play it, under a limit of its own (2 GB unless changed),

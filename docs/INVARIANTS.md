@@ -111,6 +111,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The library, its archives, the keys and the records can't be cleared in Storage | Tried | `look.property` |
 | A post's files, key and date stay the same however the page is sorted, grouped or filtered | Tried | `grid.property` |
 | Two pictures at most 4 bits apart are always found together | Proved | `arithmetic.py`, `look.property` |
+| An album's cover is never a story while it has a post, on the PC and the phone | Tried | `stories.test`, `library.test` (the phone) |
 
 ### Smooth motion
 
@@ -122,6 +123,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The phone never takes one version's shaders for the other's, whatever the PC's age, and has none after unpairing | Tried | `lsfg.property` (the phone) |
 | A phone app and a PC of different ages never make one version under the other's name | Tried | `lsfg.property` (the phone) |
 | A Lossless.dll without the version chosen is refused by name; a phone that names no version gets 3.1's shaders | One example of each version, with the real programs | `lsfg.test`, `hooks.smooth.test` |
+| On the phone frames missed right after a seek never make smooth motion lighter or stop it, an engine that stays too slow is still noticed, and smoothing that stopped always tries again | Tried: waits up to 10 s, bursts of 1 to 60 frames | `PacingTest.kt` (Gradle) |
 | No pass of LSFG binds one texture to two outputs or reads what it writes, and every shader is used | Tried on 10 sizes at 5 flow scales | `plan.rs` (`cargo test`) |
 
 ### Google Drive
@@ -278,6 +280,8 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.18 | Leaving Settings on the phone always ended in the Library, never where it was opened | Rule: `way-back.property` |
 | f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
 | e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |
+| after 1.2.25 | Smooth motion on the phone stopped after some seeks while its button stayed on | Rule: `PacingTest.kt` (Gradle) |
+| after 1.2.25 | A processed video in Settings couldn't be zoomed | None: drawn by the phone. It uses the viewer's own gestures |
 | f3aa77d8, a6885d74, ae7efb36, 597f97f0 | Crashes and starts of smooth motion | None: native code on a phone's graphics card |
 
 ### The desktop's screens
