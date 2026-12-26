@@ -88,7 +88,8 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
   the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules under the video
   (§6.4), floating over it only in full screen. The selection's actions are a floating bar over the grid.
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
-  glass stands still. Without WebGL2 the controls keep a plain CSS look.
+  glass stands still. Without WebGL2, or where no graphics card draws the page (Remote
+  Desktop, a virtual machine), the controls keep a plain CSS look.
 - **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
   **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more),
   **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, edge bending, color fringe, magnify,

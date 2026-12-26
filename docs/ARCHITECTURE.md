@@ -812,7 +812,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
-  frame cap that keeps to 60 fps on any screen and four smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
+  frame cap that keeps to 60 fps on any screen and five smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
   kit's as well (`PaneDialog`): its edge, buttons and motion on solid ground, as the page showed through the words of a clear pane. A part inside
@@ -835,6 +835,10 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   nobody announced. On Windows, Direct3D takes more than half a minute for the one with a face, and the next page can't draw until it is done. So
   these two are never made, and a dialog's program is made apart from the page's. With an empty shader cache, on an RTX 4060, the Library's first glass
   went from 7.5 s to 4.2 s and the next page's from 24.6 s to 0.2 s. Glass nobody announced waits for its own, small program.
+- **Without a graphics card** (Remote Desktop, a virtual machine, hardware acceleration off, CI) the browser runs the shader on the processor.
+  Hybrid's took it about 20 s, in which the Library stood still. The kit's plain CSS look is used there instead (`lib/software-gl.ts`), as it is where
+  there is no WebGL2: 0.3 s. The driver's name tells: Chromium ignores `failIfMajorPerformanceCaveat` for SwiftShader. The Glass settings change
+  little there.
 - **Build:** the kit is not written for `noUncheckedIndexedAccess`. `npm run typecheck` runs `scripts/typecheck.mjs`,
   which ignores errors inside the kit's folder only, `next build` reads `apps/desktop/tsconfig.build.json`, and lint skips the
   folder.

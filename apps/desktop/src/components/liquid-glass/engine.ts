@@ -1,4 +1,5 @@
 import { createFrameCap } from '@/lib/frame-cap'
+import { onGraphicsCard } from '@/lib/software-gl'
 
 // Liquid Glass engine — one shared WebGL2 context that draws every glass surface on the
 // page and copies each result into the surface's own 2D <canvas>, so a page full of
@@ -2390,7 +2391,7 @@ void main() {
 
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
-  const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
+  const gl = onGraphicsCard(glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false }))
   if (!gl) return null
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)

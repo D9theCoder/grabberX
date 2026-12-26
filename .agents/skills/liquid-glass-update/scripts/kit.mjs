@@ -17,6 +17,9 @@ const frameCap = (next) => `    if (tooSoon(now, last)) {
 `;
 const TOO_SOON = "  const tooSoon = createFrameCap()\n";
 const FRAME = "  const frame = (now: number) => {\n    raf = 0\n    if (dead) return\n";
+/** How the kit opens WebGL. */
+const CONTEXT = "glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })";
+
 const TICK = "  function tick(now: number) {\n    raf = 0\n";
 
 /**
@@ -30,7 +33,7 @@ const CUSTOM = [
     edits: [
       {
         find: "// Liquid Glass engine — one shared WebGL2 context",
-        replace: "import { createFrameCap } from '@/lib/frame-cap'\n\n// Liquid Glass engine — one shared WebGL2 context",
+        replace: "import { createFrameCap } from '@/lib/frame-cap'\nimport { onGraphicsCard } from '@/lib/software-gl'\n\n// Liquid Glass engine — one shared WebGL2 context",
       },
       { find: FRAME, replace: TOO_SOON + FRAME + frameCap("frame") },
     ],
@@ -39,7 +42,7 @@ const CUSTOM = [
     name: "frame cap (createFrameCap)",
     file: "controls/glass/runtime.ts",
     edits: [
-      { find: "import { HANDED_ON, LIGHT, stepSpring", replace: "import { createFrameCap } from '@/lib/frame-cap'\nimport { HANDED_ON, LIGHT, stepSpring" },
+      { find: "import { HANDED_ON, LIGHT, stepSpring", replace: "import { createFrameCap } from '@/lib/frame-cap'\nimport { onGraphicsCard } from '@/lib/software-gl'\nimport { HANDED_ON, LIGHT, stepSpring" },
       { find: TICK, replace: TOO_SOON + TICK + frameCap("tick") },
     ],
   },
@@ -60,6 +63,16 @@ const CUSTOM = [
       { find: "  const LAST = [EVERY, EVERY & ~FACED]\n", replace: "  // (Ours: none. Direct3D takes over half a minute for the one with a face, and the next page waits for it.)\n  const LAST: number[] = []\n" },
       { find: "        const alike = needs.filter((need) => (need & PARTS.face) === face)\n", replace: "        // (Ours: what only opens later has a program of its own, or the page's glass waits seconds for it.)\n        const alike = needs.filter((need) => (need & PARTS.face) === face && !(need & PARTS.frame))\n" },
     ],
+  },
+  {
+    name: "the plain CSS look without a graphics card (onGraphicsCard)",
+    file: "engine.ts",
+    edits: [{ find: `const gl = ${CONTEXT}`, replace: `const gl = onGraphicsCard(${CONTEXT})` }],
+  },
+  {
+    name: "the plain CSS look without a graphics card (onGraphicsCard)",
+    file: "controls/glass/runtime.ts",
+    edits: [{ find: `const context = ${CONTEXT}`, replace: `const context = onGraphicsCard(${CONTEXT})` }],
   },
   {
     name: "glass={false} on GlassButtonGroup",

@@ -112,6 +112,36 @@ for (const look of ["glass", "shadcn"] as const) {
   });
 }
 
+/** Says that a graphics card draws, so that the glass is drawn in WebGL here too. */
+const claimGraphicsCard = (page: Page) =>
+  page.addInitScript(() => {
+    const real = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (name: number) {
+      return name === 0x9246 ? "a graphics card" : (real.call(this, name) as unknown);
+    };
+  });
+
+test("glass is plain without a graphics card, and both types are drawn with one", async ({ page, context, baseURL }) => {
+  // The browser of these tests draws on the processor, which takes the shader many seconds.
+  test.setTimeout(240_000);
+  const problems: string[] = [];
+  page.on("console", (message) => /shader failed|failed to compile/.test(message.text()) && problems.push(message.text()));
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
+  await visit(page, "/settings?tab=motion");
+  const drawn = page.locator("[data-glass-ready]");
+  await expect(page.locator("[data-glass-host]").first()).toBeVisible();
+  await expect(drawn).toHaveCount(0);
+
+  await claimGraphicsCard(page);
+  for (const surface of ["hybrid", "liquid"]) {
+    await context.addCookies([{ name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! }]);
+    await page.goto("/settings?tab=motion");
+    await expect(drawn.first(), surface).toBeVisible({ timeout: 90_000 });
+  }
+  expect(problems).toEqual([]);
+});
+
 test("the glass settings are there in Liquid Glass only, and are kept", async ({ page, context, baseURL }) => {
   const style = page.getByRole("radiogroup", { name: "Style" });
   await visit(page, "/settings");

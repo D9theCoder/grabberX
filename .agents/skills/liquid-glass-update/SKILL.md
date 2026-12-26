@@ -14,6 +14,7 @@ What is ours:
 | Where | What | If it is lost |
 | --- | --- | --- |
 | `engine.ts`, `controls/glass/runtime.ts` | the frame cap (`createFrameCap` from `apps/desktop/src/lib/frame-cap.ts`) | "Match display refresh rate" does nothing |
+| `engine.ts`, `controls/glass/runtime.ts` | no WebGL glass without a graphics card (`onGraphicsCard` from `apps/desktop/src/lib/software-gl.ts`) | There, and on CI, each page stands still for up to 20 s |
 | `glass-button-group.tsx` | `glass={false}` | The video player's buttons draw glass over the video |
 | `engine.ts` | a face can magnify | **Magnify** does nothing on Hybrid |
 | `engine.ts` | no program with every part (`LAST` is empty), and a dialog's program apart from the page's | On Windows, with an empty shader cache, the first glass comes seconds later and the next page waits half a minute |
@@ -23,7 +24,7 @@ What is ours:
 | `packages/shared/src/lib/glass-settings.ts` (outside the kit) | `tuneFace`, for the fields of `GlassFace` in `engine.ts` | The settings don't reach Hybrid. Compare the fields after an update |
 | `tint={CLEAR_TINT}` on clear glass (outside the kit) | No cover over text of the kit's own, on Liquid | Glass over text blurs, with the blur set to 0 |
 
-The exact text of the first five is `CUSTOM` in `scripts/kit.mjs`. That list is the source of truth: a new change to a kit
+The exact text of the first six is `CUSTOM` in `scripts/kit.mjs`. That list is the source of truth: a new change to a kit
 file goes there too, or the next update removes it.
 
 ## Steps

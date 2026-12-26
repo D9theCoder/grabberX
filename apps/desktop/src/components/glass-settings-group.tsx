@@ -66,7 +66,7 @@ export function GlassSettingsGroup() {
   return (
     <Group title="Glass">
       <Preview />
-      <Row label="Glass type" info="Hybrid blurs what is behind it, so words on it stay easy to read. Liquid shows it sharp and bends it more.">
+      <Row label="Glass type" info="Hybrid blurs what is behind it, so words on it stay easy to read. Liquid shows it sharp and bends it more. Without a graphics card, as over Remote Desktop, glass is drawn plain and these settings change little.">
         <Segmented label="Glass type" size="sm" value={settings.surface} onChange={(value) => set({ surface: value as GlassSettings["surface"] })} options={[...GLASS_SURFACES]} />
       </Row>
       <Row label="Style">
