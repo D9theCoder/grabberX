@@ -231,6 +231,8 @@ export class Device {
         "settings put global window_animation_scale 1; " +
         "settings put global transition_animation_scale 1; " +
         "settings put global animator_duration_scale 1; " +
+        // Or Google's keyboard covers the first field that is typed in with a page about writing with a pen.
+        "settings put secure stylus_handwriting_enabled 0; settings put global stylus_handwriting_enabled 0; " +
         "wm size; wm density",
     );
     this.#measure(info);
