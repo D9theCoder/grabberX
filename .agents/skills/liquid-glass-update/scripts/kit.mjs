@@ -44,6 +44,16 @@ const CUSTOM = [
     ],
   },
   {
+    name: "a face can magnify (Settings → Glass → Magnify on Hybrid)",
+    file: "engine.ts",
+    edits: [
+      {
+        find: "      vec2 at = uCenter + local;\n",
+        replace: "      vec2 at = uCenter + (uMag > 0.0 ? local / (uMag * height(local, bevel) + 1.0) : local);\n",
+      },
+    ],
+  },
+  {
     name: "glass={false} on GlassButtonGroup",
     file: "glass-button-group.tsx",
     edits: [

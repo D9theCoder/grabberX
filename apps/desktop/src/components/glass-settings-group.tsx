@@ -11,8 +11,10 @@ import { GlassSlider } from "@/components/ui/glass";
 import { Group, Row } from "@/components/ui/group";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
-import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
+import { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, glassStyleOf, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
+
+type SliderKey = "transparency" | "frost" | "blur" | "bend" | "edge" | "fringe" | "magnify" | "saturation" | "shine" | "shadow";
 
 const TINTS = [
   { value: "#0a84ff", label: "Blue" },
@@ -22,16 +24,19 @@ const TINTS = [
   { value: "#30d158", label: "Green" },
 ];
 
-const SLIDERS = [
+/** `only`: the glass type that has it. */
+const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?: GlassSettings["surface"] }> = [
   { key: "transparency", label: "Transparency", max: 100 },
-  { key: "blur", label: "Blur", max: 20 },
+  { key: "frost", label: "Frost", max: 200, only: "hybrid" },
+  { key: "blur", label: "Blur", max: 20, only: "liquid" },
   { key: "bend", label: "Edge bending", max: 200 },
+  { key: "edge", label: "Edge width", max: 200, only: "hybrid" },
   { key: "fringe", label: "Color fringe", max: 100 },
   { key: "magnify", label: "Magnify", max: 100 },
   { key: "saturation", label: "Color strength", max: 200 },
   { key: "shine", label: "Shine", max: 200 },
   { key: "shadow", label: "Shadow", max: 200 },
-] as const;
+];
 
 const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "highRefresh"; label: string; hint?: string }> = [
   { key: "pointerLight", label: "Light follows the mouse" },
@@ -44,7 +49,7 @@ const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "hig
   },
 ];
 
-function valueText(key: (typeof SLIDERS)[number]["key"], value: number): string {
+function valueText(key: SliderKey, value: number): string {
   if (value === STANDARD_GLASS[key]) return "Standard";
   return key === "blur" ? `${value} px` : `${value}%`;
 }
@@ -52,11 +57,18 @@ function valueText(key: (typeof SLIDERS)[number]["key"], value: number): string 
 export function GlassSettingsGroup() {
   const { settings, change } = useGlassSettings();
   const set = (patch: Partial<GlassSettings>) => change({ ...settings, ...patch });
-  const changed = JSON.stringify(settings) !== JSON.stringify(STANDARD_GLASS);
+  // Which glass it is stays as chosen: Reset is for how that glass looks.
+  const standard = { ...STANDARD_GLASS, surface: settings.surface };
+  // What only the other type has is out of sight, so it alone gives Reset nothing to do.
+  const hidden = settings.surface === "hybrid" ? { blur: 0, bendStyle: "rim" as const } : { frost: 100, edge: 100 };
+  const changed = JSON.stringify({ ...settings, ...hidden }) !== JSON.stringify({ ...standard, ...hidden });
 
   return (
     <Group title="Glass">
       <Preview />
+      <Row label="Glass type" info="Hybrid blurs what is behind it, so words on it stay easy to read. Liquid shows it sharp and bends it more.">
+        <Segmented label="Glass type" size="sm" value={settings.surface} onChange={(value) => set({ surface: value as GlassSettings["surface"] })} options={[...GLASS_SURFACES]} />
+      </Row>
       <Row label="Style">
         <Segmented
           label="Style"
@@ -64,7 +76,7 @@ export function GlassSettingsGroup() {
           value={glassStyleOf(settings)}
           onChange={(value) => {
             const style = GLASS_STYLES.find((entry) => entry.value === value);
-            if (style) set({ transparency: style.transparency, blur: style.blur });
+            if (style) set({ transparency: style.transparency, blur: style.blur, frost: style.frost });
           }}
           options={GLASS_STYLES.map(({ value, label }) => ({ value, label }))}
         />
@@ -72,21 +84,23 @@ export function GlassSettingsGroup() {
       <Row label="Tint">
         <Tint value={settings.tint} onChange={(tint) => set({ tint })} />
       </Row>
-      {SLIDERS.map(({ key, label, max }) => (
+      {SLIDERS.filter(({ only }) => !only || only === settings.surface).map(({ key, label, max }) => (
         <Row key={key} label={label}>
           <GlassSlider label={label} max={max} value={settings[key]} onChange={(value) => set({ [key]: value })} className="w-48" />
           {/* As wide as its longest text, so the slider never moves. */}
           <span className="w-18 text-right text-small text-ink-2 tabular-nums">{valueText(key, settings[key])}</span>
         </Row>
       ))}
-      <Row label="Bend shape">
-        <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
-      </Row>
+      {settings.surface === "liquid" ? (
+        <Row label="Bend shape">
+          <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
+        </Row>
+      ) : null}
       {SWITCHES.map(({ key, label, hint }) => (
         <SwitchRow key={key} label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
       ))}
       <Row label="Standard glass">
-        <Button disabled={!changed} onClick={() => change(STANDARD_GLASS)}>
+        <Button disabled={!changed} onClick={() => change(standard)}>
           Reset
         </Button>
       </Row>

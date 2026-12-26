@@ -4,7 +4,7 @@ import type { KeyboardEvent, Ref } from "react";
 import { SearchIcon } from "@/components/icons";
 import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
-import { useGlass, useShadcn } from "@/components/look-provider";
+import { useGlass, useHybrid, useShadcn } from "@/components/look-provider";
 import { ShadcnSearch } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
@@ -23,6 +23,7 @@ export interface SearchFieldProps {
 export function SearchField(props: SearchFieldProps) {
   const { label, value, onChange, onKeyDown, shortcut, className, ref } = props;
   const glass = useGlass();
+  const hybrid = useHybrid();
   if (useShadcn()) return <ShadcnSearch {...props} />;
   if (glass) {
     return (
@@ -35,12 +36,12 @@ export function SearchField(props: SearchFieldProps) {
         clearLabel="Clear search"
         // Clear glass: it frosts and bends the thumbnails that scroll under it.
         material="clear"
-        // The kit's search field is frosted more than its other glass (0.74, 3.5 px); start where the rest does
+        // The kit's Liquid search field is frosted more than its other glass (0.74, 3.5 px); start where the rest does
         // (`CLEAR_TINT` and no blur), so the Glass settings shape it the same way as every other piece.
-        tint={CLEAR_TINT}
-        blur={0}
+        tint={hybrid ? undefined : CLEAR_TINT}
+        blur={hybrid ? undefined : 0}
         // The kit's field throws a wide shadow, made to stand alone on a form; beside buttons it reads as a smudge.
-        optics={{ shadow: 0.6, shadowSoftness: 1, shadowOffset: 0.5 }}
+        optics={hybrid ? undefined : { shadow: 0.6, shadowSoftness: 1, shadowOffset: 0.5 }}
         start={<SearchIcon />}
         value={value}
         onValueChange={(next: string) => onChange(next)}

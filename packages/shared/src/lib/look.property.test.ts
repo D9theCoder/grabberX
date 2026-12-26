@@ -6,7 +6,7 @@ import { blockCount, SEALED_HEADER_BYTES, SEALED_TAG_BYTES, sealedSize } from ".
 import { findDuplicates, hammingHex, informative, SIMILAR_BITS } from "./duplicates";
 import type { Fingerprinted } from "./duplicates";
 import { mediaKindOf } from "./media-types";
-import { GLASS_STYLES, parseGlassSettings, STANDARD_GLASS, tuneGlass } from "./glass-settings";
+import { GLASS_STYLES, glassStyleOf, parseGlassSettings, STANDARD_GLASS, tuneGlass } from "./glass-settings";
 import { algorithmOf, ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, engineOptions, interpolationSettingsSchema, INTERPOLATION_TARGETS, methodOf, outputFps, SIZE_LIMITS, speedFps, withAlgorithm, withMethod, workingSize } from "./interpolation";
 import type { InterpolationTarget } from "./interpolation";
 import { clamp, containRect, rubberBand } from "./motion-core";
@@ -59,27 +59,55 @@ describe("a post's own words", () => {
 });
 
 describe("glass", () => {
-  const settings = fc.record({ transparency: fc.integer({ min: 0, max: 100 }), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), highRefresh: fc.boolean() });
+  const settings = fc.record({ surface: fc.constantFrom("hybrid" as const, "liquid" as const), transparency: fc.integer({ min: 0, max: 100 }), frost: fc.nat(200), edge: fc.nat(200), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), highRefresh: fc.boolean() });
   const frame = fc.record({ frost: fc.double({ min: 0, max: 1, noNaN: true }), hx: fc.integer({ min: 8, max: 900 }), hy: fc.integer({ min: 8, max: 400 }), blur: fc.nat(8) }).map(({ frost, hx, hy, blur }) => ({ hx, hy, shadow: 0.4, cursorLight: true, pointerLight: true, tune: { rim: 1, fresnel: 1, reflection: 1, caustic: 1, saturation: 1 }, frame: { shine: 0.2, sheen: 0.1, hairline: 0.4 }, refraction: { refract: 40, magnify: 0.1, dispersion: 0.05, frost, blur, radial: undefined, bezel: undefined } }));
 
-  holds("the standard settings leave every piece as the kit made it", [frame], (piece) => {
-    const same = tuneGlass(piece, STANDARD_GLASS);
-    return JSON.stringify(same) === JSON.stringify(piece) && same !== piece;
+  const part = fc.double({ min: 0, max: 1, noNaN: true });
+  const faced = fc.tuple(frame, fc.record({ dark: fc.boolean(), lift: part, gain: part, curve: part, saturation: fc.constantFrom<number>(1.2, 1.3), bezel: fc.integer({ min: 2, max: 20 }), pull: part, share: fc.constantFrom(undefined, 0.4, 1), frost: fc.constantFrom(undefined, 10), kitLight: fc.constantFrom(undefined, 0.6), split: fc.constantFrom(undefined, 0) })).map(([piece, face]) => ({
+    ...piece,
+    color: [0, 0, 0] as readonly number[],
+    face: { gamma: 1.4, shine: 0.3, sheen: 0.1, follow: 1, shadow: { y: 7, sigma: 2, alpha: 0.05 }, tint: undefined as { color: [number, number, number]; alpha: number } | undefined, ...face },
+    refraction: { ...piece.refraction, frost: 0, blur: 10 },
+  }));
+
+  holds("the standard settings leave every piece as the kit made it", [fc.oneof(frame, faced), fc.constantFrom("hybrid" as const, "liquid" as const)], (piece, surface) => {
+    const same = tuneGlass(piece, { ...STANDARD_GLASS, surface });
+    const face = "face" in piece ? piece.face : undefined;
+    const drawn = "face" in same ? { ...same, face: { ...same.face, frost: face?.frost === undefined && same.face.frost === 10 ? undefined : same.face.frost } } : same;
+    const sorted = (value: unknown): unknown => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, own]) => [key, sorted(own)])) : value);
+    return JSON.stringify(sorted(drawn)) === JSON.stringify(sorted(piece)) && same !== piece;
   });
+  holds("every setting reaches hybrid glass too: one tone at 0, no tone at 100, and the rest in proportion", [faced, settings], (piece, own) => {
+    const hybrid = { ...own, surface: "hybrid" as const };
+    const tint = own.tint === null ? undefined : ([1, 3, 5].map((at) => parseInt(own.tint!.slice(at, at + 2), 16) / 255) as [number, number, number]);
+    const at = (transparency: number) => tuneGlass(piece, { ...hybrid, transparency });
+    const [solid, clear, drawn] = [at(0).face!, at(100).face!, at(own.transparency).face!] as const;
+    const { face } = piece;
+    return near(solid.gain, 0) && near(solid.curve, 0) && near(solid.lift, face.dark ? 0.2 : 1) && near(clear.lift, 0) && near(clear.gain, 1) && near(clear.curve, 0) &&
+      (tint ? solid.tint!.alpha <= 0.5 && solid.tint!.alpha >= drawn.tint!.alpha && near(clear.tint!.alpha, 0) && JSON.stringify(drawn.tint!.color) === JSON.stringify(tint) : drawn.tint === undefined) &&
+      near(drawn.frost!, own.frost / 10) && near(at(own.transparency).refraction!.blur!, own.frost / 10) && near(drawn.bezel, (face.bezel * own.edge) / 100) && near(drawn.pull, (face.pull * own.bend) / 100) &&
+      near(drawn.split ?? 0, own.fringe / 200) && near(at(own.transparency).refraction!.magnify, 0.1 + own.magnify / 250) && near(drawn.shine, (0.3 * own.shine) / 100) && near(drawn.sheen, (0.1 * own.shine) / 100) &&
+      near(drawn.shadow.alpha, (0.05 * own.shadow) / 100) && drawn.follow === (own.pointerLight ? 1 : 0) && (own.saturation > 0 || drawn.saturation === 0);
+  });
+  holds("glass saved before there was a choice is hybrid, in the same style", [fc.constantFrom(...GLASS_STYLES)], ({ value, transparency, blur }) => {
+    const read = parseGlassSettings(JSON.stringify({ transparency, blur }));
+    return read.surface === "hybrid" && glassStyleOf(read) === value;
+  });
+  holds("a style is the same style in both types of glass", [fc.constantFrom(...GLASS_STYLES), settings, fc.constantFrom("hybrid" as const, "liquid" as const)], ({ value, transparency, blur, frost }, own, surface) => glassStyleOf({ ...own, transparency, blur, frost, surface }) === value);
   holds("saved choices are read back, and a broken one falls back alone", [settings, fc.constantFrom("transparency", "blur", "bendStyle", "tint", "merge"), fc.jsonValue()], (own, key, value) => {
     const saved = parseGlassSettings(encodeURIComponent(JSON.stringify(own)));
     const broken = parseGlassSettings(JSON.stringify({ ...own, [key]: { value } }));
     const rest = ({ [key as "blur"]: _, ...others }: typeof STANDARD_GLASS) => JSON.stringify(others);
     return JSON.stringify(saved) === JSON.stringify(own) && rest(broken) === rest(own) && JSON.stringify(broken[key as "blur"]) === JSON.stringify(STANDARD_GLASS[key as "blur"]);
   });
-  holds("every setting reaches every piece: solid at 0, clear at 100, and never more see-through when turned down", [frame, settings, fc.nat(100)], (piece, own, less) => {
+  holds("every setting reaches every piece of liquid glass: solid at 0, clear at 100, and never more see-through when turned down", [frame, settings, fc.nat(100)], (piece, chosen, less) => {
+    const own = { ...chosen, surface: "liquid" as const };
     const at = (transparency: number) => tuneGlass(piece, { ...own, transparency }).refraction!;
     const [lower, higher] = [Math.min(less, own.transparency), Math.max(less, own.transparency)];
     const drawn = tuneGlass(piece, own);
     return near(at(0).frost, 1) && near(at(100).frost, 0) && at(lower).frost >= at(higher).frost - 1e-9 && at(own.transparency).blur === piece.refraction.blur + own.blur &&
       near(drawn.shadow, (0.4 * own.shadow) / 100) && near(drawn.tune.rim, own.shine / 100) && near(drawn.frame.shine, (0.2 * own.shine) / 100) && near(drawn.frame.sheen, (0.1 * own.shine) / 100) && drawn.frame.hairline === 0.4 && (own.pointerLight || !drawn.cursorLight) && (own.bend > 0 || drawn.refraction!.refract === 0);
   });
-  holds("a shortcut names itself", [fc.constantFrom(...GLASS_STYLES)], ({ transparency, blur }) => transparency >= 0 && blur <= 20);
 });
 
 describe("smooth motion", () => {

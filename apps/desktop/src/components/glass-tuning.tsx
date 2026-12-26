@@ -14,7 +14,7 @@ import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 /**
  * The kit's own tint for clear glass. Said out loud, because glass that is given none covers and blurs text behind it by
- * an amount no setting can take away.
+ * an amount no setting can take away. (Hybrid glass has a tone of its own instead.)
  */
 export const CLEAR_TINT = 0.6;
 
@@ -31,11 +31,12 @@ function hookedEngine() {
     const lens = view.lens;
     view.lens = (refresh) => {
       const frame = lens.call(view, refresh);
-      return frame && tuneGlass(frame, current);
+      // The viewer is dark in both themes, whatever the tint.
+      return frame && tuneGlass(frame, current.tint && view.canvas.closest("[data-viewer]") ? { ...current, tint: null } : current);
     };
     views.add(view);
     // The kit can't know that the settings bend this glass another way, and would compile that shader on the first frame.
-    if (view.parts && current.bendStyle !== "rim") view.parts = [...view.parts, "bend"];
+    if (view.parts && current.surface === "liquid" && current.bendStyle !== "rim") view.parts = [...view.parts, "bend"];
     add.call(engine, view);
   };
   engine.remove = (view) => {
@@ -50,8 +51,8 @@ function apply(settings: GlassSettings) {
   PULL.on = settings.stretch;
   COHESION.on = settings.merge;
   FRAME_CAP.on = !settings.highRefresh;
-  // The kit's own way to colour its glass. The viewer sets its own, so it stays dark.
-  if (settings.tint) document.documentElement.style.setProperty("--glass-tint", settings.tint);
+  // The kit's own way to colour Liquid glass, which goes dark under a dark colour. `tuneGlass` colours Hybrid.
+  if (settings.tint && settings.surface === "liquid") document.documentElement.style.setProperty("--glass-tint", settings.tint);
   else document.documentElement.style.removeProperty("--glass-tint");
   const engine = hookedEngine();
   if (!engine) return;

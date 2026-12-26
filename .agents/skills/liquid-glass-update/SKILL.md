@@ -15,12 +15,14 @@ What is ours:
 | --- | --- | --- |
 | `engine.ts`, `controls/glass/runtime.ts` | the frame cap (`createFrameCap` from `apps/desktop/src/lib/frame-cap.ts`) | "Match display refresh rate" does nothing |
 | `glass-button-group.tsx` | `glass={false}` | The video player's buttons draw glass over the video |
+| `engine.ts` | a face can magnify | **Magnify** does nothing on Hybrid |
 | `dom-snapshot.ts` | `data-glass-src`, a small picture in place of a big one (ADR-33) | The viewer stops for a moment at each big photo |
 | `apps/desktop/src/components/glass-tuning.tsx` (outside the kit) | Applies **Settings → Glass** to every piece | The settings change nothing |
-| `apps/desktop/src/components/look-provider.tsx` (outside the kit) | `GlassSurfaceProvider surface="liquid"` | The kit's own `hybrid` glass, which ignores the transparency and the tint |
-| `tint={CLEAR_TINT}` on clear glass (outside the kit) | No cover over text of the kit's own | Glass over text blurs, with the blur set to 0 |
+| `apps/desktop/src/components/look-provider.tsx` (outside the kit) | `GlassSurfaceProvider surface={settings.surface}` | **Glass type** does nothing |
+| `packages/shared/src/lib/glass-settings.ts` (outside the kit) | `tuneFace`, for the fields of `GlassFace` in `engine.ts` | The settings don't reach Hybrid. Compare the fields after an update |
+| `tint={CLEAR_TINT}` on clear glass (outside the kit) | No cover over text of the kit's own, on Liquid | Glass over text blurs, with the blur set to 0 |
 
-The exact text of the first three is `CUSTOM` in `scripts/kit.mjs`. That list is the source of truth: a new change to a kit
+The exact text of the first four is `CUSTOM` in `scripts/kit.mjs`. That list is the source of truth: a new change to a kit
 file goes there too, or the next update removes it.
 
 ## Steps

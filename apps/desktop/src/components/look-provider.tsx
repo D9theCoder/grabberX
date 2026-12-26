@@ -37,8 +37,7 @@ export function LookProvider({ initial, initialGlass, children }: { initial: Loo
       <Settings.Provider value={value}>
         {look === "glass" ? <GlassTuning settings={settings} /> : null}
         {/* Mounted in every look, so choosing another keeps the page it is chosen on. */}
-        {/* The kit's own default, `hybrid`, has a tone and a frost that Settings → Glass can't reach. */}
-        <GlassSurfaceProvider surface="liquid">
+        <GlassSurfaceProvider surface={settings.surface}>
           <TooltipProvider>{children}</TooltipProvider>
         </GlassSurfaceProvider>
         {look === "shadcn" ? <Toaster /> : null}
@@ -50,6 +49,12 @@ export function LookProvider({ initial, initialGlass, children }: { initial: Loo
 /** True where controls are the Liquid Glass kit's. */
 export function useGlass(): boolean {
   return useContext(LookContext) === "glass";
+}
+
+/** True where the glass is the kit's `hybrid`. Its controls are used as they come: they read well on a flat page too. */
+export function useHybrid(): boolean {
+  const glass = useGlass();
+  return useContext(Settings).settings.surface === "hybrid" && glass;
 }
 
 /** True where controls are shadcn/ui's. */

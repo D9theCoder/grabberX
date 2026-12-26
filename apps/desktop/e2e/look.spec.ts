@@ -128,7 +128,19 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await expect(highRefresh).not.toBeChecked();
   await expect(reset).toBeDisabled();
 
+  // Each type of glass has settings of its own, and a style is the same style in both.
+  const type = page.getByRole("radiogroup", { name: "Glass type" });
+  const frost = page.getByRole("slider", { name: "Frost", exact: true });
+  await expect(type.getByRole("radio", { name: "Hybrid" })).toBeChecked();
   await style.getByRole("radio", { name: "Frosted" }).click();
+  await expect(frost).toHaveValue("160");
+  // Hybrid is coloured over its own tone, not with the kit's tint, which would turn it dark under dark words.
+  await page.getByRole("radio", { name: "Pink" }).click();
+  expect(await tint()).toBe("");
+  await type.getByRole("radio", { name: "Liquid" }).click();
+  await expect(style.getByRole("radio", { name: "Frosted" })).toBeChecked();
+  await expect(frost).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: "Bend shape" })).toBeVisible();
   const blur = page.getByRole("slider", { name: "Blur", exact: true });
   await expect(blur).toHaveValue("12");
   await page.getByRole("radio", { name: "Pink" }).click();
@@ -144,7 +156,11 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await expect(page.getByRole("radio", { name: "Pink" })).toBeChecked();
   await expect(highRefresh).toBeChecked();
 
+  await expect(type.getByRole("radio", { name: "Liquid" })).toBeChecked();
+
+  // Reset is for how the glass looks, not for which it is.
   await reset.click();
+  await expect(type.getByRole("radio", { name: "Liquid" })).toBeChecked();
   await expect(standard).toBeChecked();
   await expect(blur).toHaveValue("0");
   await expect(highRefresh).not.toBeChecked();

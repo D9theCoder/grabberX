@@ -14,6 +14,7 @@ import { GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogTit
 import { GlassMenu, GlassMenuContent, GlassMenuRadioGroup, GlassMenuRadioItem, GlassMenuTrigger } from "@/components/liquid-glass/glass-menu";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import type { AlertProps } from "@/components/ui/alert";
+import { useHybrid } from "@/components/look-provider";
 import { Spinner } from "@/components/ui/button";
 import type { ButtonProps } from "@/components/ui/button";
 import type { SegmentedOption } from "@/components/ui/segmented";
@@ -35,13 +36,19 @@ export function GlassBar({ children }: { children: ReactNode }) {
   return <PlaceContext.Provider value="bar">{children}</PlaceContext.Provider>;
 }
 
-/** On a flat page clear glass reads as a grey smudge, so it takes a colour there. */
+/** On a flat page clear Liquid glass reads as a grey smudge, so it takes a colour there. Hybrid is the kit's own everywhere. */
 const SOFT = "bg-white text-ink dark:bg-[#48484c]";
+
+function useQuiet(bar: boolean): { material: "clear" | "tinted"; className?: string } {
+  const hybrid = useHybrid();
+  return bar || hybrid ? { material: "clear" } : { material: "tinted", className: SOFT };
+}
 
 export function GlassKitButton({ variant = "secondary", size = "md", loading = false, icon, children, className, disabled, ...rest }: ButtonProps) {
   const place = useContext(PlaceContext);
   const pane = place === "pane";
   const bar = place === "bar";
+  const quiet = useQuiet(bar);
   const height = size === "lg" ? "lg" : bar ? "md" : "sm";
   const word = !pane && icon && typeof children === "string" ? children : undefined;
   const primary = variant === "primary";
@@ -50,14 +57,14 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
       // UI SDK types its click handler for any element; ours are written for a button, which this is.
       {...(rest as Partial<ComponentProps<typeof GlassButton>>)}
       size={height}
-      material={primary || !bar ? "tinted" : "clear"}
+      material={primary ? "tinted" : quiet.material}
       tint={CLEAR_TINT}
       icon={(word || pane) && !loading ? icon : undefined}
       aria-label={word ?? rest["aria-label"]}
       title={rest.title ?? word}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
-      className={cn(primary ? "bg-primary text-on-primary" : !bar && SOFT, word && (height === "md" ? "w-10 !px-0" : "w-8 !px-0"), className)}
+      className={cn(primary ? "bg-primary text-on-primary" : quiet.className, word && (height === "md" ? "w-10 !px-0" : "w-8 !px-0"), className)}
     >
       {loading ? (
         <span className="relative inline-flex items-center">
@@ -75,7 +82,7 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
 export function GlassKitLink({ href, children }: { href: string; children: string }) {
   const bar = useContext(PlaceContext) === "bar";
   return (
-    <GlassButton asChild size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} tint={CLEAR_TINT} className={bar ? undefined : SOFT}>
+    <GlassButton asChild size={bar ? "md" : "sm"} tint={CLEAR_TINT} {...useQuiet(bar)}>
       <Link href={href}>{children}</Link>
     </GlassButton>
   );
@@ -108,9 +115,10 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
 /** One choice among a few: a capsule that grows into its menu. */
 export function GlassPicker<Value extends string>({ label, value, options, onChange, disabled, className }: SelectProps<Value>) {
   const bar = useContext(PlaceContext) === "bar";
+  const quiet = useQuiet(bar);
   return (
     <GlassMenu>
-      <GlassButtonGroup aria-label={label} size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} tint={CLEAR_TINT} disabled={disabled} className={cn("max-w-full", !bar && SOFT, className)}>
+      <GlassButtonGroup aria-label={label} size={bar ? "md" : "sm"} material={quiet.material} tint={CLEAR_TINT} disabled={disabled} className={cn("max-w-full", quiet.className, className)}>
         <GlassMenuTrigger asChild>
           <GlassButtonGroupItem aria-label={label} className="min-w-0">
             <span className="inline-flex min-w-0 items-center gap-2">

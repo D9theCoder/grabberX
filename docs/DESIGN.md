@@ -71,8 +71,8 @@ script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `
 WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency effects is on.
 
 - **Material.** Glass is on controls: buttons, button groups, segmented controls, switches, the search field, pickers,
-  and the video sliders. The sidebar, groups, rows, tiles, the filmstrip and dialogs are plain surfaces. A button on a
-  flat page is tinted; clear glass is for toolbars and for over photos.
+  and the video sliders. The sidebar, groups, rows, tiles, the filmstrip and dialogs are plain surfaces. In Hybrid every
+  control is the kit's glass as it comes. In Liquid a button on a flat page is painted; clear glass is for toolbars and for over photos.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
   under it.
 - **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
@@ -89,10 +89,13 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
   glass stands still. Without WebGL2 the controls keep a plain CSS look.
 - **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
-  **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, blur, edge bending, color fringe, magnify,
-  color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), switches for the light that follows the mouse,
-  the stretch on drag and buttons melting together, and **Reset**. A change shows at once on every piece of glass,
-  except the kit's switches and sliders, which have their own. Tinted buttons on flat pages are painted, so
+  **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more),
+  **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, edge bending, color fringe, magnify,
+  color strength, shine and shadow, switches for the light that follows the mouse,
+  the stretch on drag and buttons melting together, and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
+  Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Standard is the kit's own look. In Hybrid the tint is laid thinly over
+  light glass on a light page and dark glass on a dark one, so words stay readable in any color. A change shows at once on every piece of glass,
+  except the kit's switches and sliders, which have their own. Liquid's buttons on flat pages are painted, so there
   transparency, blur and bending show on toolbars, menus and the viewer. Dialogs and the right-click menu are solid, whatever these say; the buttons and fields in a dialog are glass. Kept per computer, in a cookie.
 
 **shadcn** is [shadcn/ui](https://ui.shadcn.com) as it comes: its neutral colours in light and dark, its sizes, corners

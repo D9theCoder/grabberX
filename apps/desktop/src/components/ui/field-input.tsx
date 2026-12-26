@@ -3,7 +3,7 @@
 import type { ChangeEvent, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Input } from "@/components/shadcn/input";
-import { useGlass, useShadcn } from "@/components/look-provider";
+import { useGlass, useHybrid, useShadcn } from "@/components/look-provider";
 import { cn } from "@/lib/cn";
 
 export interface FieldInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size" | "prefix"> {
@@ -36,6 +36,7 @@ export function FieldInput({
   ...rest
 }: FieldInputProps) {
   const glass = useGlass();
+  const hybrid = useHybrid();
   const shadcn = useShadcn();
   if (shadcn) return <Input value={value} defaultValue={defaultValue} onChange={onChange} className={shadcnClassName} {...rest} />;
   if (!glass) {
@@ -44,10 +45,10 @@ export function FieldInput({
   return (
     <GlassInput
       size="sm"
-      material="tinted"
+      material={hybrid ? "clear" : "tinted"}
       clearable={clearable}
-      // The kit's field throws a wide shadow, made to stand alone on a form; inside a row it reads as a smudge.
-      optics={{ shadow: 0.6, shadowSoftness: 1, shadowOffset: 0.5 }}
+      // The kit's Liquid field throws a wide shadow, made to stand alone on a form; inside a row it reads as a smudge.
+      optics={hybrid ? undefined : { shadow: 0.6, shadowSoftness: 1, shadowOffset: 0.5 }}
       start={start}
       value={value === undefined ? undefined : String(value)}
       defaultValue={defaultValue === undefined ? undefined : String(defaultValue)}
@@ -56,7 +57,7 @@ export function FieldInput({
         onChange?.({ target: { value: next }, currentTarget: { value: next } } as unknown as ChangeEvent<HTMLInputElement>)
       }
       inputClassName={inputClassName}
-      className={cn("bg-white text-ink dark:bg-[#48484c]", glassClassName)}
+      className={cn(!hybrid && "bg-white text-ink dark:bg-[#48484c]", glassClassName)}
       {...rest}
     />
   );

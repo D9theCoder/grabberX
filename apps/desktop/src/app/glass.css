@@ -19,6 +19,11 @@
   --spacing-control-sm: 30px;
   --spacing-page-header: 40px;
 
+  /* A piece of glass draws its shadow and gathers its frost past its own edge, further than the page's margin is wide. */
+  & [data-page] {
+    overflow-x: clip;
+  }
+
   /* Sidebar: a panel of its own, inset from the window, with the page running underneath. */
   @media (width >= 48rem) {
     & [data-sidebar] {

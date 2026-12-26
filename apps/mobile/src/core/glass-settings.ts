@@ -21,7 +21,10 @@ const phoneSchema = z.object({
 /** `highRefresh` comes with the PC's settings and has nothing to do on a phone; `merge` melts nearby buttons together. */
 export type GlassSettings = PcGlassSettings & z.infer<typeof phoneSchema>;
 
-export const STANDARD_GLASS: GlassSettings = { ...PC_STANDARD, ...phoneSchema.parse({}) };
+/** The phone draws its own glass, which is told what the PC's `liquid` is. */
+const PHONE_SURFACE = { surface: "liquid" } as const;
+
+export const STANDARD_GLASS: GlassSettings = { ...PC_STANDARD, ...PHONE_SURFACE, ...phoneSchema.parse({}) };
 
 export function parseGlassSettings(text: string | null): GlassSettings {
   let saved: Record<string, unknown> = {};
@@ -34,7 +37,7 @@ export function parseGlassSettings(text: string | null): GlassSettings {
   // Until 1.0 the phone saved a style by name, where the PC saves what the style stands for.
   const style = saved.transparency === undefined ? GLASS_STYLES.find((entry) => entry.value === saved.style) : undefined;
   const pc = parsePcSettings(JSON.stringify(style ? { ...saved, transparency: style.transparency, blur: style.blur } : saved));
-  return { ...pc, ...phoneSchema.parse(saved) };
+  return { ...pc, frost: PC_STANDARD.frost, ...PHONE_SURFACE, ...phoneSchema.parse(saved) };
 }
 
 /**

@@ -18,8 +18,14 @@ const PAGES = [
   ["/settings/videos", "Processed videos"],
 ] as const;
 
-/** A single wide element pushes the whole page sideways. */
-const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** How far the page scrolls sideways. Tried, not measured: the space kept for the scrollbar hides a few px too many. */
+const sideways = (page: Page) =>
+  page.evaluate(() => {
+    window.scrollTo({ left: 9999, top: window.scrollY, behavior: "instant" });
+    const moved = window.scrollX;
+    window.scrollTo({ left: 0, top: window.scrollY, behavior: "instant" });
+    return moved;
+  });
 
 /** Every segmented control in sight with the number of rows its choices take. */
 const segmentRows = (page: Page) =>
@@ -46,7 +52,7 @@ for (const [look, theme] of [...LOOKS.map((name) => [name, "light"] as const), [
         await expect(heading(page, title.replace("ACCOUNT", account), 1), path).toBeVisible();
         await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
         await expectNoCrash(page);
-        expect(await sideways(page), `${path} at 1280`).toBeLessThanOrEqual(0);
+        expect(await sideways(page), `${path} at 1280`).toBe(0);
         if (path === "/library") await expect(page.locator("main").getByRole("link", { name: /^Favorites/ })).toHaveCount(0);
         if (path === "/" && look === "classic") {
           expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), "Download fits the window").toBeLessThanOrEqual(0);
@@ -59,7 +65,7 @@ for (const [look, theme] of [...LOOKS.map((name) => [name, "light"] as const), [
         }
         const narrow = look === "classic" ? 390 : 720;
         await page.setViewportSize({ width: narrow, height: 844 });
-        expect(await sideways(page), `${path} at ${narrow}`).toBeLessThanOrEqual(0);
+        expect(await sideways(page), `${path} at ${narrow}`).toBe(0);
       }
       // Addresses that are no longer what they were: a bookmark from 1.2.0, and an album that is gone.
       await visit(page, "/settings?tab=offline");

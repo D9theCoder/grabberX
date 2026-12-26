@@ -1974,7 +1974,7 @@ void main() {
     vec3 frost = deep > 0.0 ? frostPicture() : vec3(0.0);
     if (uKept.x > 3.5) frost = vec3(kept(0), kept(1), kept(2));
     else if (deep < 1.0) {
-      vec2 at = uCenter + local;
+      vec2 at = uCenter + (uMag > 0.0 ? local / (uMag * height(local, bevel) + 1.0) : local);
       vec3 here = uFaceMore.y > 0.0 ? faceFrost(at - n * pull, uFaceMore.y) : backdrop(toUv(at - n * pull), 0.0);
       float parted = uFaceMade.x * pull / max(halfMin * uFaceBend.y, 1e-3);
       if (parted > 0.001) {

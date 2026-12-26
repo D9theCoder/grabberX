@@ -812,7 +812,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
-  frame cap that keeps to 60 fps on any screen and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
+  frame cap that keeps to 60 fps on any screen and three smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
   kit's as well (`PaneDialog`): its edge, buttons and motion on solid ground, as the page showed through the words of a clear pane. A part inside
@@ -826,8 +826,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   components, but every piece of glass registers with the kit's one engine. `components/glass-tuning.tsx` wraps the
   engine's `add` and changes each piece's frame just before it is drawn; the merge, stretch and tint settings use the
   kit's `COHESION`, `PULL` and `--glass-tint`. This leans on the engine's internals, so check it after updating the
-  kit. Since 4.0 the kit's default glass is `hybrid`, whose tone and frost are not in what `glass-tuning.tsx` can change, so `LookProvider`
-  keeps every piece on `liquid`, the glass from before.
+  kit. Since 4.0 the kit's default glass is `hybrid`: it blurs what is behind it and has a tone of its own, which the kit lets nobody change.
+  The app follows that default, with the kit's presets as its standard, and `tuneFace` makes the settings reach it. `liquid`, the
+  glass from before, stays as a choice (**Glass type**), because it is a different look and not a setting of the other. Each type has the settings its
+  glass has: Hybrid frost and edge width, as shares of the kit's; Liquid added blur and the shape of the bend. Choices saved before this
+  become Hybrid in the same style. The phone draws its own glass and is always told `liquid`.
 - **Build:** the kit is not written for `noUncheckedIndexedAccess`. `npm run typecheck` runs `scripts/typecheck.mjs`,
   which ignores errors inside the kit's folder only, `next build` reads `apps/desktop/tsconfig.build.json`, and lint skips the
   folder.

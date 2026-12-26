@@ -134,10 +134,10 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
   `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.5, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
-  Update it only with the `liquid-glass-update` skill. Three things in those files are ours, and the kit's own install command
+  Update it only with the `liquid-glass-update` skill. Four things in those files are ours, and the kit's own install command
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
-  `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
-  one (`dom-snapshot.ts`, ADR-33). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
+  `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, `data-glass-src`, a small picture in place of a big
+  one (`dom-snapshot.ts`, ADR-33), and **Magnify** on Hybrid (one line of the shader in `engine.ts`). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb. Build a dialog on
   `PaneDialog` (`components/ui/glass.tsx`), the kit's pane on solid ground with a part inside that scrolls, never on `GlassDialogContent` itself.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
@@ -152,13 +152,16 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `apps/mobile/src/ui/material.tsx`. `npm run screens` shows all three.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
   shadow…). `GlassTuning` (`apps/desktop/src/components/glass-tuning.tsx`, `tuneGlass` in
-  `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from, so
-  a newly used kit component must start from the same baseline as the rest: clear glass at `tint={0.6}` and `blur={0}`
-  (`GlassLayer`'s defaults), even where the kit's own default is heavier (`GlassInput` and `GlassSearch` frost 0.74 and
-  blur 3.5 px, which makes the settings look ignored). The app stays on the kit's `liquid` glass
-  (`GlassSurfaceProvider` in `look-provider.tsx`): `hybrid` and `frosted`, the kit's defaults since 4.0, ignore the transparency and the tint. Clear glass
-  gets `tint={CLEAR_TINT}` (`glass-tuning.tsx`), or the kit covers and blurs text behind it by itself. Don't hard-code a look the settings can't reach; any other
-  `optics` override needs a comment saying why. Check a new piece against a non-standard Glass setting before finishing.
+  `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from.
+  The user picks the glass (`surface`, given to the kit by `GlassSurfaceProvider` in `look-provider.tsx`):
+  - **Hybrid**, the default: the kit's own preset is the standard, so use a component as it comes, with no `tint`, `blur`, `optics` or painted
+    ground (`useHybrid`). Its tone, frost, bend and light are its `face`, which only `tuneFace` changes; a kit update that adds a
+    field there needs a look at it. The tint goes over that tone, never through `--glass-tint`, which turns the glass dark under dark words.
+  - **Liquid**: every piece starts from clear glass at `tint={CLEAR_TINT}` (`glass-tuning.tsx`) and `blur={0}`, even where the kit's own
+    default is heavier (`GlassInput`), or the kit covers and blurs text behind it by itself. On a flat page a button is painted.
+
+  Don't hard-code a look the settings can't reach; any other `optics` override needs a comment saying why. Check a new piece in both types and against a
+  non-standard Glass setting before finishing.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`apps/desktop/src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go
