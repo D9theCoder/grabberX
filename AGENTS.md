@@ -155,15 +155,18 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - The phone has three looks: Classic, Liquid Glass and Material 3 (`docs/DESIGN.md` §8.2-8.3). A change to a shared
   phone control (`apps/mobile/src/ui`) has to work in all three, and Material's own controls are in
   `apps/mobile/src/ui/material.tsx`. `npm run screens` shows all three.
+- **Glass is only for what floats** (toolbars, tab bars, menus, selection bars) **and for controls over photos and video**, in both apps, in Hybrid and in Liquid. A control on a
+  page or in a dialog or sheet is a painted capsule with a hairline edge: `PaintedButton`, `PaintedField` and `PaintedTrigger` in `components/ui/glass.tsx` (the default
+  outside `GlassBar`), `useCapsuleFill` on the phone. Switches, sliders and segmented controls are glass only while held. `look.spec` and `glass-place.test.mjs` check it.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
   shadow…). `GlassTuning` (`apps/desktop/src/components/glass-tuning.tsx`, `tuneGlass` in
   `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from.
   The user picks the glass (`surface`, given to the kit by `GlassSurfaceProvider` in `look-provider.tsx`):
-  - **Hybrid**, the default: the kit's own preset is the standard, so use a component as it comes, with no `tint`, `blur`, `optics` or painted
+  - **Hybrid**, the default: the kit's own preset is the standard, so where glass belongs use a component as it comes, with no `tint`, `blur`, `optics` or painted
     ground (`useHybrid`). Its tone, frost, bend and light are its `face`, which only `tuneFace` changes; a kit update that adds a
     field there needs a look at it. The tint goes over that tone, never through `--glass-tint`, which turns the glass dark under dark words.
   - **Liquid**: every piece starts from clear glass at `tint={CLEAR_TINT}` (`glass-tuning.tsx`) and `blur={0}`, even where the kit's own
-    default is heavier (`GlassInput`), or the kit covers and blurs text behind it by itself. On a flat page a button is painted.
+    default is heavier (`GlassInput`), or the kit covers and blurs text behind it by itself.
 
   Don't hard-code a look the settings can't reach; any other `optics` override needs a comment saying why. Check a new piece in both types and against a
   non-standard Glass setting before finishing.

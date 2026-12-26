@@ -7,7 +7,7 @@ import { AT_ONCE_CHOICES, atOnceIndex } from "@grabberx/shared/lib/at-once";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { GlassItem, InGroup, InToolbar, PILL_HEIGHT, PillBody, usePageGlass } from "./controls";
+import { InGroup, InToolbar, PILL_HEIGHT, PillBody, useCapsuleFill } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
@@ -18,6 +18,7 @@ import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
 import { Slider } from "./slider";
 import type { SliderProps } from "./plain-slider";
 import { MATERIAL_ROW_CORNER, MATERIAL_ROW_GAP, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import { PressScale } from "./motion";
 import { Text, TextInput } from "./text";
 
 export type Tone = "quiet" | "warn" | "danger";
@@ -300,6 +301,7 @@ export function SwitchRow({
 export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; onPress: () => void }) {
   const colors = useColors();
   const chosen = useAnchorBody();
+  const painted = useCapsuleFill();
   const ink = disabled ? colors.ink3 : colors.ink;
   const shown = (
     <View style={[styles.picker, styles.glassPicker]}>
@@ -312,7 +314,7 @@ export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { v
     </View>
   );
   return (
-    <GlassItem
+    <PressScale
       to={1}
       dim={0.5}
       accessibilityRole="button"
@@ -325,10 +327,10 @@ export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { v
       }}
       style={styles.pickerTarget}
     >
-      <MenuAnchor body={chosen} label={shown}>
-        <PillBody disabled={disabled}>{shown}</PillBody>
+      <MenuAnchor body={chosen} label={shown} face={painted}>
+        <PillBody>{shown}</PillBody>
       </MenuAnchor>
-    </GlassItem>
+    </PressScale>
   );
 }
 
@@ -347,11 +349,12 @@ export function SelectRow<T extends string>({
   const colors = useColors();
   const { glass, material } = useLook();
   const chosen = useAnchorBody();
+  const painted = useCapsuleFill();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
   const m = useMaterial();
   const ink = material ? (disabled ? colors.ink3 : m.onSecondaryContainer) : disabled ? colors.ink3 : glass ? colors.ink : colors.accent;
-  // The PC's GlassPicker in Liquid Glass, a capsule of glass that grows into its menu and comes back as the same glass,
+  // The PC's GlassPicker in Liquid Glass, a painted capsule whose menu of glass grows out of it,
   // Material's tonal button with a menu's arrow, and Classic's blue value.
   const shown = (
     <View style={[styles.picker, material ? styles.tonalPicker : glass && styles.glassPicker]}>
@@ -378,11 +381,11 @@ export function SelectRow<T extends string>({
       >
         <Labels {...text} />
         <View style={styles.value}>
-          <MenuAnchor body={chosen} label={shown}>
+          <MenuAnchor body={chosen} label={shown} face={glass ? painted : undefined}>
             {material ? (
               <View style={[styles.tonal, { backgroundColor: disabled ? withAlpha(m.onSurface, 0.12) : m.secondaryContainer }]}>{shown}</View>
             ) : glass ? (
-              <PillBody disabled={disabled}>{shown}</PillBody>
+              <PillBody>{shown}</PillBody>
             ) : (
               shown
             )}
@@ -448,7 +451,7 @@ export function SheetFieldRow({
       >
         <Labels {...text} />
         {glass ? (
-          <PillBody disabled={disabled} style={[styles.summary, styles.picker, styles.glassPicker]}>
+          <PillBody style={[styles.summary, styles.picker, styles.glassPicker]}>
             <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: disabled ? colors.ink3 : value.trim() === "" ? colors.ink2 : colors.ink }]}>
               {shown}
             </Text>
@@ -596,7 +599,7 @@ function GlassSegmented<T extends string>({
       </Backdrop>
     </View>
   );
-  const ground = usePageGlass() ?? colors.sunken;
+  const ground = use(InGroup) ? colors.sunken : colors.paper;
   const through = throughColor(colors.ink2, colors.ink, colors.fill, ground);
   const words = options.map((option, at) => (
     <Pressable
@@ -699,7 +702,7 @@ export function FieldRow({
   const { glass, material } = useLook();
   const m = useMaterial();
   const [focused, setFocused] = useState(false);
-  const ground = usePageGlass();
+  const painted = useCapsuleFill();
   const width = wide ? styles.wide : styles.narrow;
   const field = (
     <TextInput
@@ -720,19 +723,17 @@ export function FieldRow({
       style={[
         type.body,
         styles.input,
-        ground === null && width,
-        { backgroundColor: ground === null ? colors.paper : "transparent", color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
+        width,
+        { backgroundColor: colors.paper, color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
         // The PC's fields are capsules in Liquid Glass.
-        glass && styles.glassInput,
+        glass && [painted, styles.glassInput, error && { borderColor: colors.danger }],
         // Material's outlined text field: a 1 dp outline, 2 dp in primary while typed in, red with an error.
         material && { backgroundColor: "transparent", borderWidth: focused ? 2 : 1, borderColor: error ? colors.danger : focused ? colors.accent : m.outline },
       ]}
     />
   );
-  // The glass lies behind the words, as in the PC's fields.
-  const input = ground === null ? field : <Glass surface radius={TOUCH / 2} ground={ground} style={width}>{field}</Glass>;
   const shown = { ...text, hint: error ?? text.hint, tone: error ? ("danger" as const) : text.tone };
-  return wide ? <StackedRow {...shown}>{input}</StackedRow> : <Row {...shown}>{input}</Row>;
+  return wide ? <StackedRow {...shown}>{field}</StackedRow> : <Row {...shown}>{field}</Row>;
 }
 
 /** A field that is saved when it is left, not at every letter. */

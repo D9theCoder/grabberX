@@ -11,7 +11,7 @@ import { withAlpha } from "../core/material-color";
 import type { MaterialScheme } from "../core/material-color";
 import type { Rect } from "../core/look";
 import { isSameAnchor, lastAnchor } from "./anchor";
-import { PrimaryButton, SecondaryButton } from "./controls";
+import { PrimaryButton, SecondaryButton, useCapsuleFill } from "./controls";
 import { MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
@@ -449,8 +449,9 @@ function Prompt({
 } & PromptOptions) {
   const colors = useColors();
   const shape = useShape();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const m = useMaterial();
+  const painted = useCapsuleFill();
   const [focused, setFocused] = useState(false);
   const [value, setValue] = useState(initial);
   const trimmed = value.trim();
@@ -531,6 +532,7 @@ function Prompt({
             sheetStyles.input,
             multiline && sheetStyles.code,
             { backgroundColor: colors.sunken, color: colors.ink, borderRadius: shape.button },
+            glass && painted,
           ]}
         />
         {problem ? (
@@ -978,8 +980,10 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
     <OnStage value={onStage}>
       {open ? <Pressable accessibilityLabel="Close" style={popoverStyles.outside} onPress={onClose} /> : null}
       <Animated.View style={[popoverStyles.panel, box]} pointerEvents={open ? "box-none" : "none"}>
-        {/* The control's own glass, which the menu's gives way to on the way back. */}
-        {measured && !open && body ? (
+        {/* The control's own body, which the menu's glass gives way to on the way back. */}
+        {measured && !open && body?.face ? (
+          <Animated.View style={[StyleSheet.absoluteFill, body.face, clip]} />
+        ) : measured && !open && body ? (
           <MorphGlass kind={onStage ? "media" : "control"} corner={corner} choice={NO_CHOICE} control={from?.height ?? POPOVER_RADIUS * 2} style={StyleSheet.absoluteFill} />
         ) : null}
         {measured ? (

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
+import { GlassBar } from "@/components/ui/glass";
 import { AlbumEnter } from "@/components/gallery/album-transition";
 import { loadAccountPage } from "@/server/account-page";
 import { MediaPathError } from "@/server/media";
@@ -51,7 +52,9 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
           <AlbumEnter account={account}>
             <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
               <nav aria-label="Breadcrumb">
-                <BackToLibrary className="h-control glass:h-10" />
+                <GlassBar>
+                  <BackToLibrary className="h-control glass:h-10" />
+                </GlassBar>
               </nav>
               <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
             </div>

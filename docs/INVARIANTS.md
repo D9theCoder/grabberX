@@ -159,6 +159,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | --- | --- | --- |
 | Glass is drawn 58 to 116 times a second on any screen, or on each refresh of a slower one | Proved | `arithmetic.py`, `lib.property` |
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
+| Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
 | Every Glass setting reaches every piece, of Hybrid and of Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it | Tried | `look.property` |
 | `npm run glass` draws the phone's glass with the app's own numbers: every value the shader takes is there and is a number, for any glass and setting | Tried | `glass-render` |
 | Taking pictures of the phone app never runs for `main`, a tag or a pull request, and no release waits for it | The workflow files are read | `phone-screens` |

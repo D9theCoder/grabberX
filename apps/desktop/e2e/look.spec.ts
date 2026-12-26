@@ -101,7 +101,7 @@ for (const look of ["glass", "shadcn"] as const) {
       if (look === "glass") {
         // As solid as the right-click menu: nothing of the page shows through the words.
         expect(await groundOf(question.locator("[data-pane-ground]"))).toBe(menuGround);
-        // The shadows round its glass buttons are nothing to scroll to.
+        // The focus rings round its buttons are nothing to scroll to.
         expect(await question.locator("[data-pane-scroll]").evaluate((part) => part.scrollHeight - part.clientHeight)).toBe(0);
         expect(menuGround).toMatch(/^rgb\(/);
       }
@@ -140,6 +140,47 @@ test("glass is plain without a graphics card, and both types are drawn with one"
     await expect(drawn.first(), surface).toBeVisible({ timeout: 90_000 });
   }
   expect(problems).toEqual([]);
+});
+
+/** What is made of glass although it lies on a page or in a dialog. A switch, a slider and a segmented control's pill are glass only while held. */
+const glassOnThePage = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("main [data-glass-host], [role=dialog] [data-glass-host], [role=alertdialog] [data-glass-host]")]
+      .filter((host) => !host.closest("[data-toolbar], [data-viewer], [role=tablist]"))
+      // The Glass group's sample, which lies over colour to show what the settings do.
+      .filter((host) => !host.matches("[aria-label='Preview buttons']") && host.textContent?.trim() !== "Preview")
+      .filter((host) => host.getAttribute("role") !== "radiogroup" || host.querySelectorAll(":scope > canvas").length > 1)
+      .map((host) => host.getAttribute("aria-label") ?? host.querySelector("input")?.getAttribute("aria-label") ?? host.textContent),
+  );
+
+test("controls on a page and in a dialog are painted, in both types of glass", async ({ page, context, baseURL }) => {
+  await chooseLook(page, "glass");
+  for (const surface of ["hybrid", "liquid"]) {
+    await context.addCookies([
+      { name: "gather-look", value: "glass", url: baseURL! },
+      { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
+    ]);
+    for (const path of ["/", "/library?view=search", "/library?view=storage", "/history", "/settings", "/settings?tab=downloads", "/settings?tab=motion", "/settings/videos", "/settings?tab=storage"]) {
+      await visit(page, path);
+      expect(await glassOnThePage(page), `${surface} ${path}`).toEqual([]);
+    }
+    await page.getByRole("button", { name: /^Limit for thumbnails/i }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(await glassOnThePage(page), `${surface} dialog`).toEqual([]);
+    // Its field is ours, so its clear button is too.
+    const size = dialog.getByRole("textbox", { name: "Or type a size (GB)" });
+    await expect(size).not.toHaveValue("");
+    await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(size).toHaveValue("");
+    await expect(size).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // What floats is still glass.
+    await visit(page, "/library");
+    await expect(page.locator("[data-toolbar] [data-glass-host]").first()).toBeVisible();
+  }
 });
 
 test("the glass settings are there in Liquid Glass only, and are kept", async ({ page, context, baseURL }) => {

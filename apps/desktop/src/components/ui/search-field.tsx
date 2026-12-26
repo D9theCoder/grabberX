@@ -5,6 +5,7 @@ import { SearchIcon } from "@/components/icons";
 import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { useGlass, useHybrid, useShadcn } from "@/components/look-provider";
+import { PaintedField, useInBar } from "@/components/ui/glass";
 import { ShadcnSearch } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
@@ -24,7 +25,26 @@ export function SearchField(props: SearchFieldProps) {
   const { label, value, onChange, onKeyDown, shortcut, className, ref } = props;
   const glass = useGlass();
   const hybrid = useHybrid();
+  const bar = useInBar();
   if (useShadcn()) return <ShadcnSearch {...props} />;
+  if (glass && !bar) {
+    return (
+      <PaintedField
+        ref={ref}
+        type="search"
+        aria-label={label}
+        aria-keyshortcuts={shortcut}
+        placeholder="Search"
+        clearLabel="Clear search"
+        clearable
+        start={<SearchIcon />}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
+        className={className}
+      />
+    );
+  }
   if (glass) {
     return (
       <GlassInput

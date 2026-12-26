@@ -1,7 +1,7 @@
 import { createContext, useMemo, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import { View } from "react-native";
-import type { ViewInstance } from "react-native";
+import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import type { Rect } from "../core/look";
@@ -13,6 +13,8 @@ export interface AnchorBody {
   away: SharedValue<number>;
   /** What lies on the body, for the menu's glass to carry while it leaves and comes back. */
   label: ReactNode;
+  /** The paint of a body that isn't glass, which the menu's glass gives way to as it comes back. */
+  face?: StyleProp<ViewStyle>;
 }
 
 export type Anchor = Rect & { body?: AnchorBody };
@@ -22,12 +24,13 @@ export const InAnchor = createContext<AnchorBody | null>(null);
 export function useAnchorBody(): AnchorBody {
   const node = useRef<ViewInstance>(null);
   const away = useSharedValue(0);
-  return useMemo(() => ({ node, away, label: null as ReactNode }), [away]);
+  return useMemo(() => ({ node, away, label: null as ReactNode, face: undefined as StyleProp<ViewStyle> }), [away]);
 }
 
 /** What a menu button inside is part of. It becomes its menu, so `label` is what it shows, drawn without its glass. */
-export function MenuAnchor({ body, label, children }: { body: AnchorBody; label: ReactNode; children: ReactNode }) {
+export function MenuAnchor({ body, label, face, children }: { body: AnchorBody; label: ReactNode; face?: StyleProp<ViewStyle>; children: ReactNode }) {
   body.label = label;
+  body.face = face;
   // The worklet takes the value alone: `body` also holds elements, which can't be copied to the UI thread.
   const { away } = body;
   const gone = useAnimatedStyle(() => ({ opacity: 1 - away.value }));

@@ -71,15 +71,17 @@ script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `
 **Liquid Glass** is drawn with [Liquid Glass UI](https://liquidglass.onemorethink.dev), a kit of React components that use
 WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency effects is on.
 
-- **Material.** Glass is on controls: buttons, button groups, segmented controls, switches, the search field, pickers,
-  and the video sliders. The sidebar, groups, rows, tiles, the filmstrip and dialogs are plain surfaces. In Hybrid every
-  control is the kit's glass as it comes. In Liquid a button on a flat page is painted; clear glass is for toolbars and for over photos.
+- **Material.** Glass is only for what floats over content (toolbars, tab bars, menus, the selection bar) and for controls over
+  photos and video. An account page's Back and actions lie over its cover, so they are glass too. Everything on a flat page or in a dialog is painted, in Hybrid and in Liquid: buttons, links drawn as
+  buttons, pickers (`fill`), and fields (`surface`) are capsules with a hairline edge, and the main button is filled with the accent. Switches,
+  sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
+  and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
   under it.
 - **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
   scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Update** and the
   other main actions keep their words. Back is a round button.
-- **Menus and questions.** A picker grows into its menu. A confirmation is the kit's alert, with Cancel first. Every dialog keeps the kit's shape,
+- **Menus and questions.** A picker grows into its menu, which is glass; on a page the picker itself is painted. A confirmation is the kit's alert, with Cancel first. Every dialog keeps the kit's shape,
   buttons and motion, on the plain surface of the right-click menu: white, or `surface` in the dark. Nothing of the page shows through it.
 - **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
   case.
@@ -97,8 +99,8 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
   the stretch on drag, buttons melting together and **Match display refresh rate** (off: at most 60 frames a second), and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
   Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Standard is the kit's own look. In Hybrid the tint is laid thinly over
   light glass on a light page and dark glass on a dark one, so words stay readable in any color. A change shows at once on every piece of glass,
-  except the kit's switches and sliders, which have their own. Liquid's buttons on flat pages are painted, so there
-  transparency, blur and bending show on toolbars, menus and the viewer. Dialogs and the right-click menu are solid, whatever these say; the buttons and fields in a dialog are glass. Kept per computer, in a cookie.
+  except the kit's switches and sliders, which have their own. The settings change what is glass: toolbars, tab bars, menus, the selection bar
+  and the viewer. Controls on a page, dialogs with all that is in them, and the right-click menu are painted, whatever these say. Kept per computer, in a cookie.
 
 **shadcn** is [shadcn/ui](https://ui.shadcn.com) as it comes: its neutral colours in light and dark, its sizes, corners
 and focus rings (ADR-34). Nothing is restyled to look like the rest of the app.
@@ -1110,7 +1112,7 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
   tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Sheets and dialogs are solid,
-  with glass controls in them. Menus and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
+  with painted controls in them. Menus and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
   settings say. The transparency setting can make a panel more solid, never clearer.
 - **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A tinted pill, not a second piece of
   glass, slides to the current tab. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
@@ -1128,20 +1130,19 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
   whole capsule becomes it, pours down to lie just below (or up, where only that side has room) and leaves its place
   empty until the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
-  button, and its frosted glass gives way to the button's clear glass only as it gets there.
+  button, and its frosted glass gives way to the button's own body, clear glass or paint, only as it gets there.
   Its look is the PC's glass menu: 15/20 medium words, 12/16 medium headings, 16 dp icons, 24 dp corners around rows with 16, 14 dp inside a row, a line between
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
-- **Where glass goes.** On what floats (toolbars, the tab bar, menus, the bar for a choice) and on the controls of a page.
-  Glass can't picture the page it lies in, so there it is told the one color under it (`ground`) and draws its body, rim,
-  shine and shadow over that. It is the same glass a button's menu shrinks back into, so nothing changes as the menu closes.
-- **Buttons** on a page or in a pane are capsules with 15/20 semibold words: the main one and the red one painted in their
-  color, a quiet one glass, with words in the text color. Where the phone draws no glass (high contrast text, an Android
-  without it) a quiet one is painted, with a hairline edge. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
+- **Where glass goes.** Only on what floats (toolbars, the tab bar, menus, the bar for a choice) and on controls over photos and video.
+  What lies on a page and scrolls with it, or is in a sheet or a dialog, is a painted capsule with a hairline edge (`useCapsuleFill`):
+  `soft` in a group, `fill` elsewhere. `glass-place.test.mjs` lists the files that may draw glass.
+- **Buttons** on a page or in a sheet are painted capsules with 15/20 semibold words: the main one and the red one in their
+  color, a quiet one in `fill` with a hairline edge and words in the text color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
   is always an exact circle.
-- **Values.** A setting's value sits in a 36 dp glass capsule with up and down arrows and grows into its menu, a long text in
-  one with a chevron, and a field is a 44 dp capsule.
+- **Values.** A setting's value sits in a 36 dp painted capsule with up and down arrows and grows into its menu of glass, a long text in
+  one with a chevron, and a field is a 44 dp painted capsule.
 - **Switches, sliders and segmented controls** have the kit's own grey and blue (#3291ff). Their knob, thumb and chosen
   pill are one flat color at rest, with no rim, halo or shadow, and turn to glass only while held or moving, showing the
   track under them. So they may lie on a page. Segmented controls are 44 dp capsules with 14 semibold words.
@@ -1152,8 +1153,8 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
-- **In the page.** Rows and tiles are never glass; the controls in a list's header are. Show is a segmented control, the kit's
-  tabs, with icons where the words don't fit, sort is an icon in a glass circle, and **Find an account** a filled field.
+- **In the page.** Nothing that scrolls with the page is glass. Show is a segmented control, the kit's
+  tabs, with icons where the words don't fit, sort is an icon in a painted circle, and **Find an account** a filled field.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
   check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in every look, as on
   the PC.

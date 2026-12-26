@@ -4,9 +4,8 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
-import { withAlpha } from "../core/material-color";
 import { InAnchor, rememberAnchor } from "./anchor";
-import { Glass, InGlass, useRealGlass } from "./glass";
+import { useRealGlass } from "./glass";
 import { CloseIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { useLook } from "./look";
@@ -14,7 +13,7 @@ import { offButton, ripple } from "./material";
 import { menuFinger, tick } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
-import { OnStage, radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import { radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 
 const HOLD_MS = 220;
 
@@ -30,37 +29,19 @@ const TOOL_ICON = 20;
 /** Set inside a group's box: Liquid Glass's buttons there are the PC's white (#48484c in the dark) on the box's grey. */
 export const InGroup = createContext(false);
 
-/**
- * The colour that a button of glass on a page lies on, which is what it shows through itself. Null where buttons are
- * painted: in the other looks, in a pane of glass, on the viewer's stage, and with high contrast text on.
- */
-export function usePageGlass(): string | null {
-  const colors = useColors();
-  const { glass } = useLook();
-  const real = useRealGlass();
-  const grouped = use(InGroup);
-  const inGlass = use(InGlass);
-  const staged = use(OnStage);
-  if (!glass || !real || staged) return null;
-  return grouped ? colors.sunken : inGlass ? null : colors.paper;
-}
-
-/** The body of a quiet button or of a setting's value in Liquid Glass: glass on a page, painted elsewhere. */
-export function PillBody({ style, disabled, children }: { style?: StyleProp<ViewStyle>; disabled?: boolean; children: ReactNode }) {
-  const ground = usePageGlass();
+/** The body of a quiet button or of a setting's value in Liquid Glass. */
+export function PillBody({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const painted = useCapsuleFill();
-  if (ground === null) return <View style={[styles.capsule, styles.edge, painted, style]}>{children}</View>;
-  return (
-    <Glass control inert={disabled} radius={PILL_HEIGHT / 2} ground={ground} style={style}>
-      {children}
-    </Glass>
-  );
+  return <View style={[styles.capsule, painted, style]}>{children}</View>;
 }
 
-/** The fill of a painted capsule in Liquid Glass, for where it lies. */
+/**
+ * The paint of a control on a page or in a sheet in Liquid Glass. It is never glass there: glass is for what floats and
+ * for what lies over photos and video (docs/DESIGN.md §8.2).
+ */
 export function useCapsuleFill() {
   const colors = useColors();
-  return use(InGroup) ? { backgroundColor: colors.soft, borderColor: colors.line } : { backgroundColor: withAlpha(colors.ink, 0.1), borderColor: "transparent" };
+  return { backgroundColor: use(InGroup) ? colors.soft : colors.fill, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth };
 }
 
 /** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
@@ -117,8 +98,8 @@ function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: Rea
 
 /**
  * A button that is words, or an icon alone in an exact square, so that the capsule of glass around it is a circle. In a
- * toolbar the icon's size and color are set here, whoever passes it. On a page of Liquid Glass words lie in a capsule
- * of glass, as the PC's quiet buttons do; Classic has them bare, in blue.
+ * toolbar the icon's size and color are set here, whoever passes it. On a page of Liquid Glass words lie in a painted
+ * capsule, as the PC's quiet buttons do; Classic has them bare, in blue.
  */
 export function TextButton({
   label,
@@ -150,8 +131,7 @@ export function TextButton({
   const button = useRef<ViewInstance>(null);
   const { glass, material } = useLook();
   const pill = glass && !toolbar && label !== undefined;
-  const lit = usePageGlass() !== null && pill;
-  const Item = toolbar || lit ? GlassItem : PressScale;
+  const Item = toolbar ? GlassItem : PressScale;
   const press = () => {
     rememberAnchor(button.current, body);
     onPress();
@@ -201,7 +181,7 @@ export function TextButton({
       style={[label === undefined ? styles.iconButton : pill ? styles.pillTarget : [styles.textButton, toolbar && styles.toolbarWord], style]}
     >
       {pill ? (
-        <PillBody disabled={disabled} style={styles.pill}>
+        <PillBody style={styles.pill}>
           {content}
         </PillBody>
       ) : (
@@ -222,17 +202,14 @@ interface ButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/**
- * A button that lies on the page, painted in `fill`. On a page of Liquid Glass it is glass, as the PC's are: `quiet`
- * clear, any other glass of its own colour.
- */
+/** A button that lies on the page, painted in `fill`; `quiet` is Liquid Glass's capsule with a hairline edge. */
 function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, style, fill, ink, quiet }: ButtonProps & { fill: string; ink: string; quiet?: boolean }) {
   const shape = useShape();
   const button = useRef<ViewInstance>(null);
   const off = busy || disabled;
   const { glass, material } = useLook();
   const m = useMaterial();
-  const ground = usePageGlass();
+  const painted = useCapsuleFill();
   const press = () => {
     rememberAnchor(button.current);
     onPress();
@@ -269,23 +246,6 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
       {label}
     </Text>
   );
-  if (ground !== null) {
-    return (
-      <Pressable
-        ref={button}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        accessibilityState={{ disabled: off, busy }}
-        disabled={off}
-        onPress={press}
-        style={[styles.glassTarget, style]}
-      >
-        <Glass control inert={off} dim={disabled ? OFF : 1} radius={shape.button} ground={ground} tint={quiet ? undefined : { color: fill, strength: 1 }} style={[styles.button, styles.filling, styles.glassButton]}>
-          {face}
-        </Glass>
-      </Pressable>
-    );
-  }
   return (
     <PressScale
       ref={button}
@@ -294,7 +254,7 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={press}
-      style={[styles.button, { backgroundColor: fill, borderRadius: shape.button }, disabled && styles.off, style]}
+      style={[styles.button, { borderRadius: shape.button }, quiet ? painted : { backgroundColor: fill }, disabled && styles.off, style]}
     >
       {face}
     </PressScale>
@@ -320,8 +280,7 @@ export function SecondaryButton({ danger, plain, ...props }: ButtonProps & { dan
     return <FilledButton {...props} fill={fill} ink={ink} />;
   }
   if (glass) {
-    // GlassDialogClose's soft button.
-    return <FilledButton {...props} quiet fill={withAlpha(colors.ink, 0.1)} ink={danger ? colors.danger : colors.ink} />;
+    return <FilledButton {...props} quiet fill={colors.fill} ink={danger ? colors.danger : colors.ink} />;
   }
   return <FilledButton {...props} fill={colors.fill} ink={danger ? colors.danger : plain ? colors.ink : colors.accent} />;
 }
@@ -378,11 +337,6 @@ const OFF = 0.4;
 
 const styles = StyleSheet.create({
   capsule: { borderRadius: PILL_HEIGHT / 2 },
-  edge: { borderWidth: StyleSheet.hairlineWidth },
-  filling: { flexGrow: 1 },
-  // The native glass measures itself as tall as the row it sits in; a button keeps the height of the painted one.
-  glassButton: { height: 48, maxHeight: 48 },
-  glassTarget: { justifyContent: "center" },
   iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
   textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 6 },
   off: { opacity: OFF },

@@ -6,8 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
 import { looksLikePairingLink } from "../core/api";
 import { useLibrary } from "../state/library-context";
-import { InGroup, PrimaryButton, TextButton, usePageGlass } from "../ui/controls";
-import { Glass } from "../ui/glass";
+import { InGroup, PrimaryButton, TextButton, useCapsuleFill } from "../ui/controls";
 import { useLook } from "../ui/look";
 import { ON_STAGE, STAGE, type, useColors, useShape } from "../ui/theme";
 import { Text, TextInput } from "../ui/text";
@@ -135,17 +134,13 @@ export function PairForm({ title, intro, note, onPair }: { title: string; intro:
   );
 }
 
-/** Glass on a page of Liquid Glass, as the PC's fields are, else a fill. */
+/** A fill, with a hairline edge in Liquid Glass. */
 function LinkField(props: ComponentProps<typeof TextInput>) {
   const colors = useColors();
   const shape = useShape();
-  const ground = usePageGlass();
-  if (ground === null) return <TextInput {...props} style={[styles.input, { color: colors.ink, backgroundColor: colors.fill, borderRadius: shape.field }]} />;
-  return (
-    <Glass surface radius={shape.field} ground={ground}>
-      <TextInput {...props} style={[styles.input, { color: colors.ink }]} />
-    </Glass>
-  );
+  const { glass } = useLook();
+  const painted = useCapsuleFill();
+  return <TextInput {...props} style={[styles.input, { color: colors.ink, backgroundColor: colors.fill, borderRadius: shape.field }, glass && painted]} />;
 }
 
 const styles = StyleSheet.create({

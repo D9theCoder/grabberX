@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
+import { GlassBar } from "@/components/ui/glass";
 import { AlbumEnter } from "@/components/gallery/album-transition";
 import { Gallery } from "@/components/gallery/gallery";
 import { SetAccountDialog } from "@/components/library/set-account-dialog";
@@ -78,7 +79,9 @@ export function AccountView({
         <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <nav aria-label="Breadcrumb">
-              <BackToLibrary className="h-control glass:h-10" />
+              <GlassBar>
+                <BackToLibrary className="h-control glass:h-10" />
+              </GlassBar>
             </nav>
             <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} removed={facts.removed} updates={!facts.websites && !facts.ownFiles && !facts.needsAccount} size={{ files: files.items.length, bytes }} />
           </div>

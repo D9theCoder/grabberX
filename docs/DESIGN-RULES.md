@@ -9,7 +9,8 @@ This guide outlines why models generate UI slop, catalogues the loudest smells, 
 Where this file and `docs/DESIGN.md` disagree, this file wins, except for four things that grabberX does on purpose:
 
 * **Glass and blur** are the material of the **Liquid Glass** look, which the user chooses (`docs/DESIGN.md` §2.1, §8.2). There they
-  belong on controls, menus and what floats, and on the picture that carries on under the sidebar, never on rows, tiles or text. Classic, shadcn and Material 3 have none on their controls.
+  belong on what floats, on controls over photos and video, and on the picture that carries on under the sidebar, never on rows, tiles or text. Classic, shadcn and Material 3 have none on their controls.
+  **Guardrail: a control on a flat page or in a dialog or sheet is never glass; it is a painted capsule (`fill` or `surface` with a hairline edge), in Hybrid and in Liquid.**
 * **A site's tag** (X, IG, TikTok…, `docs/DESIGN.md` §6.1) always shows beside an account's name. It tells two accounts with the same name
   apart, so it is part of the name and not a status badge.
 * **Inter** is the app's font where the system has no font of Apple's. It is a plain choice for small text, not a style to add to.

@@ -792,7 +792,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   window) finds the screen's backdrop in the module's registry. `Screen` wraps its content in a backdrop in both looks,
   so switching keeps screens mounted and scrolled where they were. Glass redraws only when what is behind it changes,
   it moves, or its own look changes; add nothing that invalidates it on a timer or a sensor. A control inside the page
-  passes the color under it as `ground` (`usePageGlass`): it then looks at no backdrop.
+  passes the color under it as `ground` (a lens on a page): it then looks at no backdrop.
 - **What keeps it cheap:** (1) `LensLayers` clips to a layer's own size before drawing it. Android keeps a finished layer only
   while the clip seen from it stays the same, so without that clip glass that scrolls is shaded again every frame. (2) Glass
   covered by its own color (`GlassLens.opaque`, a tab's lens at rest) looks at nothing. (3) A `Backdrop` that scrolls with the
@@ -814,7 +814,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
   frame cap that keeps to 60 fps on any screen and five smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
-  `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
+  `useGlass()` is true. Panels are plain. A control is glass only in a bar that floats or lies over a picture (`GlassBar`) and over media; on a page or in a dialog
+  the app draws the kit's shape itself, painted (`PaintedButton`, `PaintedField`, `PaintedTrigger`), because glass with nothing behind it reads as a smudge and takes attention from what floats; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
   kit's as well (`PaneDialog`): its edge, buttons and motion on solid ground, as the page showed through the words of a clear pane. A part inside
   scrolls, because the pane itself never does.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie

@@ -48,8 +48,7 @@ import { openLinkOnce } from "../../state/open-link";
 import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
-import { PrimaryButton, SecondaryButton, TextButton, usePageGlass } from "../../ui/controls";
-import { Glass } from "../../ui/glass";
+import { PrimaryButton, SecondaryButton, TextButton, useCapsuleFill } from "../../ui/controls";
 import { openScreen } from "../../ui/go";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
@@ -468,25 +467,21 @@ const DATE_FIELDS = [
   ["dateTo", "To"],
 ] as const;
 
-/** The box round the account: glass on a page of Liquid Glass, as the PC's field is, else a fill. */
+/** The box round the account: a fill, with a hairline edge in Liquid Glass. */
 function FieldBox({ danger, children }: { danger: boolean; children: ReactNode }) {
   const colors = useColors();
   const shape = useShape();
-  const ground = usePageGlass();
-  const style = [styles.field, { borderRadius: shape.field, paddingHorizontal: shape.rowPadding - FIELD_BORDER, borderColor: danger ? colors.danger : "transparent" }];
-  if (ground === null) return <View style={[style, { backgroundColor: colors.sunken }]}>{children}</View>;
-  return (
-    <Glass surface radius={shape.field} ground={ground} style={style}>
-      {children}
-    </Glass>
-  );
+  const { glass } = useLook();
+  const painted = useCapsuleFill();
+  const edge = glass && !danger ? painted : { backgroundColor: colors.sunken, borderColor: danger ? colors.danger : "transparent", borderWidth: FIELD_BORDER };
+  return <View style={[styles.field, { borderRadius: shape.field, paddingHorizontal: shape.rowPadding - edge.borderWidth }, edge]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.screen },
   off: { paddingVertical: space.screen, gap: space.tight },
   account: { gap: 6 },
-  field: { height: 52, flexDirection: "row", alignItems: "center", gap: space.small, borderWidth: FIELD_BORDER },
+  field: { height: 52, flexDirection: "row", alignItems: "center", gap: space.small },
   input: { flex: 1, height: "100%", padding: 0 },
   // Two lines, less what the page's gap already gives: the empty second line must not read as a hole.
   hint: { height: 36, marginBottom: -space.small },
