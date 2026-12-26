@@ -948,6 +948,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   on the phone the form leaves out parallel downloads, metadata and the browser for cookies, and a site it isn't signed in
   to opens that sign-in when **Download** is pressed. There is no terminal command: the phone never sees PC paths. Without **Can start downloads**, one
   notice takes the form's place and names the switch to turn on in PC Settings → Phones.
+- **Who updates.** Settings → **Phone** starts with **Update accounts with**: Automatic, PC or This phone, with one line that says what the choice
+  does. Automatic is the PC, and this phone while the PC is away. Every Update on the phone follows it, and says "On this phone, as chosen in
+  Settings." where it runs here for that reason. The PC's automatic updates go on either way, as the group's foot says.
 - **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and **Clear history** in
   the menu. Clearing takes the PC's runs and the phone's own. Without the PC, or without "Can manage runs and history", it takes only the phone's
   own and says so. One of those that the PC doesn't have in full yet is in the PC's History once it has arrived. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and

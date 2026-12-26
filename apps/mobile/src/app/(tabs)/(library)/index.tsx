@@ -15,8 +15,8 @@ import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { whyNotAdd } from "../../../core/own-files";
 import { updatedAllMessage, updatedHereMessage } from "../../../core/runs";
-import { phoneDownloadsAvailable } from "../../../../modules/phone-downloads";
 import { updateOnPhone } from "../../../state/phone";
+import { useUpdatesHere } from "../../../state/use-updates-here";
 import type { UpdateAnswer } from "../../../state/phone";
 import { AccountList, COVER_RADIUS, rowCovers } from "../../../gallery/account-list";
 import { useAccountMenu } from "../../../gallery/account-menu";
@@ -101,8 +101,7 @@ export default function LibraryScreen() {
   const files = listing?.files.length ?? 0;
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
   useDeletedFolderNotice(pc);
-  // Away from the PC the phone updates accounts itself.
-  const here = pc.away && phoneDownloadsAvailable;
+  const here = useUpdatesHere();
   const updateAll = () =>
     void pc.perform<UpdateAnswer>(
       "update",

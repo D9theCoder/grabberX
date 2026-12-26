@@ -18,6 +18,7 @@ import {
   parsePairingLink,
   probeKeptCopy,
   probeMedia,
+  reachPc,
   reportOpened,
   saveFavorites,
 } from "../core/api";
@@ -25,6 +26,7 @@ import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { canAskDrive, isAppOffline } from "../core/connectivity";
+import type { UpdateWith } from "../core/update-with";
 import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
@@ -41,7 +43,7 @@ import type { HistoryFilter } from "../core/runs";
 import { isOtherPc } from "../core/same-pc";
 import { saveAllThumbs, STOPPED_THUMBS, ThumbEngine } from "../core/thumb-engine";
 import { driveAuthority, drivePublicKey, driveViewerAvailable } from "../../modules/drive-viewer";
-import { setTrustedPcs } from "../../modules/system";
+import { dropConnections, setTrustedPcs } from "../../modules/system";
 import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriveAccess, useDrive } from "./drive";
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
@@ -68,7 +70,10 @@ import {
 } from "./storage";
 import type { Prefs } from "./storage";
 
-const RETRY_MS = 15_000;
+/** How often a PC that went away is asked for: soon at first, as most of the time only the connection to it broke. */
+const RETRY_MS = 5000;
+const SOON_TRIES = 12;
+const LATER_EACH = 3;
 const TURNED_AWAY = "Your PC no longer knows this phone. Pair it again. What this phone keeps stays, unless you pair it with another PC.";
 const NO_FAVORITES: ReadonlyMap<string, OfflineIndexFile> = new Map();
 /** How often the list is read again while the app sits open, for changes made on the PC. */
@@ -108,6 +113,7 @@ interface Library {
   setPauseOnBatterySaver: (on: boolean) => void;
   setGroupPosts: (on: boolean) => void;
   setPhoneBadge: (on: boolean) => void;
+  setUpdateWith: (choice: UpdateWith) => void;
   /** Keeps whole files on this phone by itself; null until the phone is paired. */
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
@@ -288,6 +294,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const splits = useRef(new PendingSplits());
   const inFlight = useRef<{ session: Session; job: Promise<void> } | null>(null);
   const wasUnreachable = useRef(false);
+  /** The PC answered the last time it was asked. */
+  const answering = useRef(false);
   const problemRef = useRef<Problem | null>(null);
   problemRef.current = problem;
   const thumbsRef = useRef<ThumbEngine | null>(null);
@@ -479,12 +487,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const base = listingRef.current;
         const asked = splits.current.asking();
         // Asked together, answered in the old order: a refused or unreachable access wins over whatever the list did.
-        const accessJob = fetchAccess(current);
-        const listingJob = fetchListing(current, base);
-        // The one not being waited for yet must not end up an unhandled rejection.
-        accessJob.catch(() => {});
+        const stop = new AbortController();
+        const listingJob = fetchListing(current, base, fetch, stop.signal);
+        // Not waited for yet, it must not end up an unhandled rejection.
         listingJob.catch(() => {});
-        const allowed = await accessJob;
+        // The list waits on the same connection, which is only let go of once nothing does.
+        const renew = () => {
+          stop.abort();
+          return dropConnections();
+        };
+        const allowed = await reachPc(current, renew, answering.current);
+        answering.current = true;
         if (sessionRef.current !== current) return;
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
         if (allowed.limits) setPcTransfers(allowed.limits.transfers);
@@ -492,7 +505,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         changePrefs((saved) => (saved.mayFavorite === mayFavorite ? saved : { ...saved, mayFavorite }));
         void syncDriveAccess(current, allowed.canUseDrive && !driveOff.current);
         if (allowed.canDownload) void answerRemovals(current);
-        const result = await listingJob;
+        const result = await (stop.signal.aborted ? fetchListing(current, base) : listingJob);
         if (sessionRef.current !== current) return;
         if (listingRef.current === base) {
           if (result.kind === "listing") followSplits(result.listing, asked);
@@ -525,6 +538,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           await turnedAway();
         } else if (error instanceof ApiError && error.kind === "unreachable") {
           wasUnreachable.current = true;
+          answering.current = false;
           setAccess(NO_PHONE_ACCESS);
           setProblem({ kind: "unreachable" });
           noteAway(true);
@@ -691,7 +705,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [syncedAt, refresh]);
   useEffect(() => {
     if (!unreachable) return;
+    let tries = 0;
     const timer = setInterval(() => {
+      tries += 1;
+      if (tries > SOON_TRIES && tries % LATER_EACH !== 0) return;
       if (maySave()) void refresh();
     }, RETRY_MS);
     return () => clearInterval(timer);
@@ -916,6 +933,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const setGroupPosts = useCallback((groupPosts: boolean) => changePrefs((current) => ({ ...current, groupPosts })), [changePrefs]);
   const setPhoneBadge = useCallback((phoneBadge: boolean) => changePrefs((current) => ({ ...current, phoneBadge })), [changePrefs]);
+  const setUpdateWith = useCallback((updateWith: UpdateWith) => changePrefs((current) => ({ ...current, updateWith })), [changePrefs]);
   const setKeep = useCallback(
     (change: (current: KeepPrefs) => KeepPrefs) => {
       changePrefs((current) => {
@@ -1114,6 +1132,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPauseOnBatterySaver,
       setGroupPosts,
       setPhoneBadge,
+      setUpdateWith,
       keep,
       setKeep,
       keptBy: keptByNow,
@@ -1177,6 +1196,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPauseOnBatterySaver,
       setGroupPosts,
       setPhoneBadge,
+      setUpdateWith,
       keep,
       setKeep,
       keptByNow,

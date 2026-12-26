@@ -43,8 +43,8 @@ import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { useAct, usePc } from "../../../../state/use-pc";
-import { phoneDownloadsAvailable } from "../../../../../modules/phone-downloads";
 import { updateOnPhone } from "../../../../state/phone";
+import { useUpdatesHere } from "../../../../state/use-updates-here";
 import type { UpdateAnswer } from "../../../../state/phone";
 import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
@@ -236,8 +236,7 @@ export default function AccountScreen() {
     .filter(Boolean)
     .join(" · ");
 
-  // Away from the PC the phone updates the account itself.
-  const here = pc.away && phoneDownloadsAvailable;
+  const here = useUpdatesHere();
   /** Why Update can't be used now, or null when it can. */
   const updateBlocked = singles
     ? "Singles holds single files from different websites, so there is nothing to update."
@@ -247,7 +246,7 @@ export default function AccountScreen() {
   const setAccount = () => askSetAccount({ folder: name, say: pc.say, onSet: () => void facts.reload() });
   async function update() {
     // Nothing says whose posts these are, so that comes first.
-    if (facts.data?.needsAccount && !here) {
+    if (facts.data?.needsAccount && !pc.away) {
       setAccount();
       return;
     }

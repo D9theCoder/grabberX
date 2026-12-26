@@ -19,8 +19,8 @@ import { isNewAlbum } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
 import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
-import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { updateOnPhone } from "../state/phone";
+import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { usePc } from "../state/use-pc";
@@ -201,8 +201,7 @@ export function AccountList({
   const allSelected = visible.length > 0 && visible.every((card) => selected.has(card.folder));
   const statusLabel = STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label;
 
-  // Away from the PC the phone updates accounts itself.
-  const here = pc.away && phoneDownloadsAvailable;
+  const here = useUpdatesHere();
   const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
 
   async function update(folders: string[] | undefined, done?: () => void) {
