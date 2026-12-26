@@ -153,7 +153,7 @@ test("a key is made, a wrong one is refused, and accounts to sync are only marke
 
       const about = page.getByRole("button", { name: "About Accounts to sync" });
       await about.hover();
-      await expect(page.getByText(/archive\.sqlite3 is never uploaded/)).toBeVisible();
+      await expect(page.getByText(/never archive\.sqlite3/)).toBeVisible();
       if (process.env.PW_SHOTS) await page.screenshot({ path: `${process.env.PW_SHOTS}/info-${look}.png` });
       await page.mouse.move(0, 0);
 

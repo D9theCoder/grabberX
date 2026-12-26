@@ -174,7 +174,8 @@ holds("why an account can't be updated is said of a renamed one as if it had alw
 const answer = fc.constantFrom("new", "none", "signIn");
 holds("checking some accounts again answers for them alone, and a restart shows the same", [fc.array(fc.record({ was: answer, now: answer, again: fc.boolean(), paused: fc.boolean(), ranSince: fc.boolean() }), { minLength: 1, maxLength: 5 })], async (accounts) => {
   const box = await makeSandbox();
-  const budget = new RequestBudget(() => NOW, () => 0);
+  let time = NOW;
+  const budget = new RequestBudget(() => time, () => 0);
   try {
     checkStore.waiting.clear();
     const folders = accounts.map((_, n) => `acct${n}`);
@@ -205,9 +206,10 @@ holds("checking some accounts again answers for them alone, and a restart shows 
         getSettings: async () => settingsOf({ mediaRoot: box.media, galleryDlPath: "gallery-dl", cookies: { browser: "none" }, pausedAccounts: folders.filter((_, n) => accounts[n]!.paused) }),
         isActive: () => false,
         pauseAccount: async () => {},
-        now: () => NOW,
+        now: () => time,
         budget,
-        sleep: async () => {},
+        // A wait that leaves the clock where it was would never end.
+        sleep: async (ms) => void (time += ms),
       });
     for (const folder of folders) await putArchive(box.media, folder, ["twitter2120165612320411776_0_1"]);
     await rememberSources(folders.map((folder) => ({ folder, source: { site: "x", account: folder } })));

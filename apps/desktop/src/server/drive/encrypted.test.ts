@@ -21,6 +21,8 @@ const CHUNK = 2 * MB;
 const HEADER = 64;
 const STRIDE = 64 * 1024 + 16;
 const FOLDER = "application/vnd.google-apps.folder";
+/** Megabytes are encrypted, sent twice and read back: under a second alone, over five on a busy PC. */
+const UPLOAD_TIME = 30_000;
 
 const box = driveSandbox();
 let photo: Buffer;
@@ -266,7 +268,7 @@ describe("Google Drive encryption", () => {
     expect(box.drive.requests.filter((r) => r.method === "PUT")).toHaveLength(3);
     expect(JSON.parse(await readFile(join(box.home, "drive-uploads.json"), "utf8"))).toEqual({});
     await readBack(video);
-  });
+  }, UPLOAD_TIME);
 
   it("starts over with a new salt when Google no longer has the session", async () => {
     const video = randomBytes(9 * MB);
@@ -281,5 +283,5 @@ describe("Google Drive encryption", () => {
     expect(uploadsStarted(box.drive)).toBe(1);
     expect(onlyFile().data.subarray(32, HEADER).equals(firstSalt)).toBe(false);
     await readBack(video);
-  });
+  }, UPLOAD_TIME);
 });
