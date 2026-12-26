@@ -162,7 +162,11 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
 | Glass is nearly solid while Windows' Transparency effects are off, unless told not to follow | Tried, and the real page | `look.property`, `look.spec` |
 | Every Glass setting reaches every piece, of Hybrid and of Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it | Tried | `look.property` |
-| `npm run glass` draws the phone's glass with the app's own numbers: every value the shader takes is there and is a number, for any glass and setting | Tried | `glass-render` |
+| `npm run glass` draws the phone's glass with the app's own numbers: every value the shaders take is there and is a number, for any glass and setting | Tried | `glass-render` |
+| Every setting of Hybrid glass reaches the phone's too, and those of Liquid alone don't. It is solid at 0 and clear at 100 | Tried | `glass-render` |
+| A menu of Hybrid glass begins as the very glass of its button | Tried | `glass-render` |
+| A phone held still draws the glass as if it had no tilt light. Leaned, the higher side is lit; a finger's light goes first; a field's face never gets any | Tried | `glass-render` |
+| The phone's glass asks for every layer it is made of again when Android has emptied one | The Kotlin is read | `glass-layers` |
 | Taking pictures of the phone app never runs for `main`, a tag or a pull request, and no release waits for it | The workflow files are read | `phone-screens` |
 | Each full row of tiles fills the width, and the tile under a finger is the tile drawn there | Tried | `grid.property` |
 | Every page draws without a crash and never scrolls sideways, in every look | In a real browser | `pages.spec` |

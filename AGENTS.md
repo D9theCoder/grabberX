@@ -50,7 +50,7 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 You can see the phone app without a phone, on a PC and in a cloud session alike. Read `docs/OFFSCREEN-SHADER-RENDERING.md` before you change
 a phone screen or its Liquid Glass, then make the pictures and **open them** (Claude Code: Read the file):
 
-- `npm run glass -w apps/mobile` draws the glass from the app's own shader and `GlassLens.kt` in seconds, with no emulator.
+- `npm run glass -w apps/mobile` draws the glass from the app's own shaders and Kotlin in a minute, with no emulator. Look at both types (`surface=liquid`).
 - `npm run screens -w apps/mobile -- glass dark album` photographs the real screens on the emulator of this PC.
 - `npm run screens:github -w apps/mobile -- glass dark album` does the same on GitHub, for a session without an emulator. It needs only git, never
   touches `main` and makes no release.
@@ -170,6 +170,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 
   Don't hard-code a look the settings can't reach; any other `optics` override needs a comment saying why. Check a new piece in both types and against a
   non-standard Glass setting before finishing.
+- **The phone draws the same glass with code of its own** (ADR-19): both types, from `glassMaterial` in `apps/mobile/src/core/glass-settings.ts`. A change to the PC's glass is
+  finished when the phone has it too, compared piece by piece. The light that follows the phone's tilt is the only thing a sensor may move; `SHEEN` there says how much of
+  it a kind of glass takes.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`apps/desktop/src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go

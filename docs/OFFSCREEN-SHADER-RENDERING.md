@@ -22,7 +22,8 @@ What each one shows, and what it can't:
 | --- | --- | --- |
 | Bend, tint, frost, rim, shadow, flash of a press, melting, droplet | Yes | Yes |
 | Your screens, text, icons, layout, the real page behind the glass | No, a made-up page | Yes |
-| Movement: springs, scrolling, frame drops | No, only moments of it | Only stills; an emulator's speed says nothing about a phone |
+| Movement: springs, scrolling, frame drops | No, only moments of it | `motion` films it and lays the film out frame by frame; an emulator's speed says nothing about a phone |
+| The light that follows a tilted phone | Yes, the scene `tilt` | `motion-tilt`, whose emulator is leaned to each side |
 | Android 12 and older (blur without the bend) | No | No, it runs Android 15 |
 | Smooth motion, LSFG | No | No, their libraries are for real phones |
 | Code that R8 takes out of a release | No | No on GitHub: it builds without R8 (`docs/postmortems/2026-12-21-phone-pairing-https.md`) |
@@ -36,7 +37,8 @@ Run every command from the repo root, after `npm ci`. They are the same in Power
 ```shell
 npm run glass -w apps/mobile                                  # every scene, light beside dark
 npm run glass -w apps/mobile -- press dark                    # one scene, one theme
-npm run glass -w apps/mobile -- bends bendStyle=bezel transparency=90 tint=#ff375f
+npm run glass -w apps/mobile -- rest surface=liquid           # the other glass type
+npm run glass -w apps/mobile -- bends surface=liquid bendStyle=bezel transparency=90 tint=#ff375f
 npm run glass -w apps/mobile -- rest behind=some-screenshot.png density=3
 npm run glass -w apps/mobile -- help
 ```
@@ -45,14 +47,18 @@ The pictures are `apps/mobile/e2e/.artifacts/glass/<scene>.png`:
 
 | Scene | Shows |
 | --- | --- |
-| `rest` | Every kind of glass, untouched: buttons, over photos, field, menu, on a page, tab bar |
+| `rest` | Every kind of glass, untouched: buttons, over photos, field, menu, segmented control, tab bar |
 | `press` | A finger on a button, the tab bar's lens, a switch and a slider |
+| `travel` | The lens of a tab bar and of a segmented control on its way to the next option |
+| `menu` | A menu on its way out of its button |
 | `melt` | Neighbours that run into each other, and the search field's droplet |
-| `bends` | Rim, bezel and radial |
+| `tilt` | The light of a phone that is leaned to each side |
+| `bends` | Rim, bezel and radial. Only Liquid has them |
 | `settings` | Each of Settings, Glass far from standard |
 | `preview` | The preview in the app's own Settings, Glass, to lay beside an emulator's picture |
 
-Name any setting of `packages/shared/src/lib/glass-settings.ts` as `name=value`. `behind=` puts your own picture behind the glass.
+Name any setting of `packages/shared/src/lib/glass-settings.ts` as `name=value`. The glass is Hybrid unless you say `surface=liquid`: look at both after
+a change. `behind=` puts your own picture behind the glass. Hybrid's shader does more, so all scenes of it take a minute or more, not seconds.
 
 ### How it works
 
@@ -61,14 +67,15 @@ CanvasKit is Skia built for WebAssembly. So Node can compile the app's shader as
 
 | File | What it does |
 | --- | --- |
-| `modules/liquid-glass/android/…/DesktopGlassShader.kt` | The shader (`SOURCE`) and which value goes to which uniform. Read, never copied |
-| `modules/liquid-glass/android/…/GlassLens.kt` | Works the values out from size, settings and touch. Run as it is, by `kotlin.mjs` |
+| `modules/liquid-glass/android/…/HybridGlassShader.kt`, `DesktopGlassShader.kt` | The shaders of the two types (`SOURCE`) and which value goes to which uniform. Read, never copied |
+| `modules/liquid-glass/android/…/GlassShapes.kt` | What both shaders share: the shapes, how they melt, the light of a tilted phone |
+| `modules/liquid-glass/android/…/GlassLens.kt`, `GlassFace.kt`, `TiltLight.kt` | Work the values out from size, settings, touch and tilt. Run as they are, by `kotlin.mjs` |
 | `scripts/glass/kotlin.mjs` | Runs the plain arithmetic of a Kotlin file in Node |
 | `scripts/glass/app-glass.mjs` | One piece of glass, from settings to uniforms. Presses, neighbours and the droplet are written again here |
 | `scripts/glass/paint.mjs` | The layers of `LensLayers.kt` (what is behind, frost at a quarter of the size, the shader) |
 | `scripts/glass/scenes.mjs` | What is on each picture. Add a scene here when you need another one |
 
-(All under `apps/mobile/`.) So a change to the shader or to `GlassLens.kt` shows at once. Two things can stop it, and both say so:
+(All under `apps/mobile/`.) So a change to a shader or to those values shows at once. Two things can stop it, and both say so:
 
 - **"doesn't know …, teach it to kotlin.mjs"**: `GlassLens.kt` uses Kotlin that the reader hasn't met. Add it there, with a line in
   `glass-render.test.mjs`. Don't copy the numbers out by hand.
@@ -76,7 +83,7 @@ CanvasKit is Skia built for WebAssembly. So Node can compile the app's shader as
   `LensLayers` changed where `app-glass.mjs` or `paint.mjs` says the same in JavaScript. Bring the JavaScript in line, then put the new fingerprint in
   `HAND_COPIED`.
 
-A new uniform needs nothing here. If the shader and `DesktopGlassShader.kt` disagree about one, the command stops and names it.
+A new uniform needs nothing here. If a shader and its Kotlin disagree about one, the command stops and names it.
 
 ## The screens: `npm run screens`
 
@@ -87,13 +94,16 @@ Say which pictures in words. Looks, themes and screens each narrow the choice, a
 
 | Words | |
 | --- | --- |
-| Looks | `classic` `glass` `material` |
+| Looks | `classic` `glass` `material`, and `liquid`: Liquid Glass of the Liquid type, which only comes when you name it |
 | Themes | `light` `dark` |
-| Screens | `library` `album` `photo` `video` `favorites` `download` `history` `search` `settings` `press` `tune` `away` `pair`, or one picture by its name, such as `library-menu` |
+| Screens | `library` `album` `photo` `video` `favorites` `download` `history` `search` `settings` `press` `tune` `motion` `away` `pair`, or one picture by its name, such as `library-menu` |
 | An address in the app | `/storage-kept`, `/updates`, `/duplicates`, `/account/aurora`: any screen under `src/app`, opened directly |
 | `test` | The tests of `npm run test:e2e` instead; `test sideways, glass` runs those with that in their name. On GitHub the two that depend on speed are left out, and the rest take 30 to 60 minutes |
 
-`press` holds a finger on the glass and `tune` changes its settings, so only Liquid Glass has them. `away` is without the PC. The list is in
+`press` holds a finger on the glass, `tune` changes its settings and `motion` films it, so only Liquid Glass has them. `motion` comes only when you name it
+(or one film, such as `motion-menu`), as its 18 films take about half an hour a theme. Each is one picture of the frames in order, with their times: look for a
+jump, a flash, the wrong glass, or a piece that is gone for a moment. Without a graphics card few frames are drawn in a second, so gaps say nothing. `away` is
+without the PC. The list is in
 `apps/mobile/e2e/lib/ask.mjs`, and the way to each screen in `lib/tour.mjs`: add new screens in both.
 
 ### On this PC

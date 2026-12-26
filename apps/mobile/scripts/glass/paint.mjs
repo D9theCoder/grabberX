@@ -1,7 +1,7 @@
 /** Paints glass with CanvasKit, Skia built for Node: the same layers as LensLayers.kt, with the app's own shader on top. */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { lensOf, meltTogether, pieceOf, SHADER, uniformsOf } from "./app-glass.mjs";
+import { AROUND_SCALE, kindOf, lensOf, meltTogether, pieceOf, SHADERS_OF, uniformsOf } from "./app-glass.mjs";
 
 const require = createRequire(import.meta.url);
 const ck = await require("canvaskit-wasm")();
@@ -10,26 +10,31 @@ const DOWNSAMPLE = 4;
 /** px beyond a band that are worked out with it. */
 const SPARE = 120;
 
-const effect = ck.RuntimeEffect.Make(SHADER, (problem) => {
-  throw new Error(`The shader in DesktopGlassShader.kt does not compile:\n${problem}`);
-});
+const effects = Object.fromEntries(
+  Object.entries(SHADERS_OF).map(([kind, text]) => [
+    kind,
+    ck.RuntimeEffect.Make(text, (problem) => {
+      throw new Error(`The ${kind} shader does not compile:\n${problem}`);
+    }),
+  ]),
+);
 
 const font = (weight) => ck.Typeface.MakeTypefaceFromData(new Uint8Array(readFileSync(require.resolve(`@expo-google-fonts/inter/${weight}/Inter_${weight}.ttf`))).buffer);
 const TYPEFACES = { regular: font("400Regular"), bold: font("700Bold") };
 
 /** Skia wants every value of every uniform in one row, in its own order. */
-function inOrder(told) {
+function inOrder(effect, told) {
   const values = [];
   const unknown = new Set(told.keys());
   for (let i = 0; i < effect.getUniformCount(); i++) {
     const name = effect.getUniformName(i);
     const { slot, columns, rows } = effect.getUniform(i);
     const value = told.get(name);
-    if (!value || value.length !== columns * rows) throw new Error(`DesktopGlassShader.kt gives "${name}" ${value?.length ?? 0} values, and the shader takes ${columns * rows}.`);
+    if (!value || value.length !== columns * rows) throw new Error(`The Kotlin gives "${name}" ${value?.length ?? 0} values, and the shader takes ${columns * rows}.`);
     value.forEach((each, k) => (values[slot + k] = each));
     unknown.delete(name);
   }
-  if (unknown.size > 0) throw new Error(`DesktopGlassShader.kt sets ${[...unknown].join(", ")}, which the shader doesn't have.`);
+  if (unknown.size > 0) throw new Error(`The Kotlin sets ${[...unknown].join(", ")}, which the shader doesn't have.`);
   return values;
 }
 
@@ -103,7 +108,7 @@ export class Sheet {
   #draw(one, behind) {
     const { width, height, at, scale: swell, piece } = one;
     const lens = lensOf(one);
-    const { padX, padTop, padBottom } = lens;
+    const { padX, padTop, padBottom, around, aroundSigma, face } = lens;
     const reach = (part) => (height / 2 + part) * swell;
     if (at.y + reach(padBottom) < this.band[0] || at.y - reach(padTop) > this.band[1]) return;
     const layerWidth = width + 2 * padX;
@@ -127,36 +132,88 @@ export class Sheet {
       return image;
     };
 
+    const below = around > 0 ? Math.ceil((layerHeight + 2 * around) / AROUND_SCALE) : 0;
+    const blurred = (image, size, deviation) => {
+      const filter = ck.ImageFilter.MakeBlur(deviation, deviation, ck.TileMode.Clamp, null);
+      const paint = new ck.Paint();
+      paint.setImageFilter(filter);
+      const soft = layer(...size, (canvas) => canvas.drawImage(image, 0, 0, paint));
+      for (const each of [paint, filter]) each.delete();
+      return soft;
+    };
+    /** What lies further around it, small, for the light on the rim of Hybrid glass. */
+    const surroundings = () => {
+      const size = [Math.ceil((layerWidth + 2 * around) / AROUND_SCALE), below];
+      const sharp = layer(...size, (canvas) => {
+        canvas.scale(1 / AROUND_SCALE, 1 / AROUND_SCALE);
+        canvas.translate(padX + around, padTop + around);
+        paintBehind(canvas);
+      });
+      if (aroundSigma < 1) return sharp;
+      const soft = blurred(sharp, size, aroundSigma / AROUND_SCALE);
+      sharp.delete();
+      return soft;
+    };
+    const main = (canvas, draw) => {
+      canvas.save();
+      if (around > 0) canvas.clipRect(ck.LTRBRect(0, 0, layerWidth, layerHeight), ck.ClipOp.Intersect, false);
+      draw();
+      canvas.restore();
+      if (around === 0) return;
+      const image = surroundings();
+      canvas.drawImage(image, 0, layerHeight, null);
+      image.delete();
+    };
     const sigma = lens.opaque ? 0 : lens.blurSigma;
     let content;
     if (sigma >= 0.5) {
       const scale = sigma >= DOWNSAMPLE ? DOWNSAMPLE : 1;
       const small = [Math.ceil(layerWidth / scale), Math.ceil(layerHeight / scale)];
-      const sharp = layer(...small, (canvas) => {
+      let sharp = layer(...small, (canvas) => {
         canvas.scale(1 / scale, 1 / scale);
         canvas.translate(padX, padTop);
         paintBehind(canvas);
       });
-      const filter = ck.ImageFilter.MakeBlur(sigma / scale, sigma / scale, ck.TileMode.Clamp, null);
-      const frost = layer(...small, (canvas) => {
-        const paint = new ck.Paint();
-        paint.setImageFilter(filter);
-        canvas.drawImage(sharp, 0, 0, paint);
-        paint.delete();
+      if (face && face.gamma !== 1) {
+        const plain = sharp;
+        const child = plain.makeShaderOptions(ck.TileMode.Clamp, ck.TileMode.Clamp, ck.FilterMode.Nearest, ck.MipmapMode.None);
+        const shader = effects.gamma.makeShaderWithChildren([face.gamma], [child]);
+        sharp = layer(...small, (canvas) => {
+          const paint = new ck.Paint();
+          paint.setShader(shader);
+          canvas.drawPaint(paint);
+          paint.delete();
+        });
+        for (const each of [plain, child, shader]) each.delete();
+      }
+      const frost = blurred(sharp, small, sigma / scale);
+      content = layer(layerWidth, layerHeight + below, (canvas) => {
+        main(canvas, () => {
+          canvas.scale(scale, scale);
+          canvas.drawImageOptions(frost, 0, 0, ck.FilterMode.Linear, ck.MipmapMode.None, null);
+          if (lens.sharp <= 0) return;
+          canvas.scale(1 / scale, 1 / scale);
+          const share = new ck.Paint();
+          share.setAlphaf(lens.sharp);
+          canvas.saveLayer(share);
+          canvas.translate(padX, padTop);
+          paintBehind(canvas);
+          canvas.restore();
+          share.delete();
+        });
       });
-      content = layer(layerWidth, layerHeight, (canvas) => {
-        canvas.scale(scale, scale);
-        canvas.drawImageOptions(frost, 0, 0, ck.FilterMode.Linear, ck.MipmapMode.None, null);
-      });
-      for (const each of [sharp, frost, filter]) each.delete();
+      for (const each of [sharp, frost]) each.delete();
     } else {
-      content = layer(layerWidth, layerHeight, (canvas) => {
-        canvas.translate(padX, padTop);
-        paintBehind(canvas);
+      content = layer(layerWidth, layerHeight + below, (canvas) => {
+        main(canvas, () => {
+          canvas.translate(padX, padTop);
+          paintBehind(canvas);
+        });
       });
     }
 
-    const uniforms = inOrder(uniformsOf(lens, padX + width / 2, padTop + height / 2, layerWidth, layerHeight));
+    const effect = effects[kindOf(lens)];
+    const uniforms = inOrder(effect, uniformsOf(lens, padX + width / 2, padTop + height / 2, layerWidth, layerHeight));
     const child = content.makeShaderOptions(ck.TileMode.Clamp, ck.TileMode.Clamp, ck.FilterMode.Linear, ck.MipmapMode.None);
     const shader = effect.makeShaderWithChildren(uniforms, [child]);
     const paint = new ck.Paint();

@@ -784,15 +784,25 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   every screen on every frame (in Classic too) and listened to the gyroscope.
 - **Decision:** the choice is a phone preference in its own file, read before the first frame. The differences live in
   `apps/mobile/src/ui` and the tab layout. The material is a local Expo module, `apps/mobile/modules/liquid-glass`: the PC's
-  fragment shader ported to an AGSL `RuntimeShader`, with the PC's settings and their math. The tab bar and slider are
+  fragment shader ported to AGSL `RuntimeShader`s, with the PC's settings and their math. The tab bar and slider are
   our own, in Reanimated.
+- **Two shaders, one for each glass type:** Hybrid (`HybridGlassShader.kt`, with its tone, frost and edge from `GlassFace.kt`) and Liquid
+  (`DesktopGlassShader.kt`), which share the shapes, the melting and the lens (`GlassShapes.kt`). One shader for both would make each piece pay for the
+  other's work. The held lens is the same glass in both types, as in the kit. Hybrid's rim takes its colour from further away than the piece shows, so what
+  lies around it is drawn small into a layer of its own. The blur is Android's own Gaussian; the PC takes samples, whose noise is the one
+  difference that is left (up to about 2 of 255 on average at rest, measured piece by piece in light and dark).
+- **The light of a tilted phone** (`TiltLight.kt`) stands in for the PC's pointer, at the user's wish. It is the only sensor in the app, and what keeps it
+  cheap must stay: it is on only while glass that shows it is on the screen, and off with **Light follows tilt** off, reduced motion, high contrast
+  text and in Battery Saver; a hand's shake moves nothing (`TILT_DEAD`); it tells the glass only when the light has really changed; and
+  such a change only sets the shader's values again, with nothing painted or blurred anew (`LensLayers.relight`). Held still, the glass is the PC's to the last bit.
+  How much of it lies on a piece's face besides its rim is `SHEEN` in `core/glass-settings.ts`.
 - **Rules:** Android glass cannot see behind itself, so it shows only what an active `Backdrop` drawn before it holds,
   and never one it is inside. A backdrop records only while it is active and some glass is looking at it. Don't nest
   active backdrops around a screen: floating glass (tab bar, menus, sheets, drawn by `PortalHost` in the app's own
   window) finds the screen's backdrop in the module's registry. `Screen` wraps its content in a backdrop in both looks,
   so switching keeps screens mounted and scrolled where they were. Glass redraws only when what is behind it changes,
-  it moves, or its own look changes; add nothing that invalidates it on a timer or a sensor. A control inside the page
-  passes the color under it as `ground` (a lens on a page): it then looks at no backdrop.
+  it moves, or its own look changes; add nothing that invalidates it on a timer, or on a sensor but the tilt light above. A lens on a page
+  is told the color under it as `ground`: it then looks at no backdrop.
 - **What keeps it cheap:** (1) `LensLayers` clips to a layer's own size before drawing it. Android keeps a finished layer only
   while the clip seen from it stays the same, so without that clip glass that scrolls is shaded again every frame. (2) Glass
   covered by its own color (`GlassLens.opaque`, a tab's lens at rest) looks at nothing. (3) A `Backdrop` that scrolls with the
@@ -803,8 +813,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   grid. Never draw the whole page into a piece of glass. (6) In a control that follows a finger, animate `transform` or
   `opacity`, not `width` or `left`: those go through a layout that waits while React works.
 - **Consequences:** the app has native code, so the glass is real only in a built app. The bend needs Android 13;
-  Android 12 blurs without it. A change to the optics in `engine.ts` doesn't reach the phone by itself
-  (`DesktopGlassShader.kt`, `GlassLens.kt`). Each new screen uses `Screen` and pads its list by `useTopSpace()`.
+  Android 12 blurs without it. A change to the optics in `engine.ts` doesn't reach the phone by itself: it is ported by hand
+  (`HybridGlassShader.kt`, `DesktopGlassShader.kt`, `GlassLens.kt`, `GlassFace.kt`), then compared with the PC. Each new screen uses `Screen` and pads its list by
+  `useTopSpace()`.
 
 ### ADR-20: The desktop's Liquid Glass look is a component kit
 
@@ -831,7 +842,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   The app follows that default, with the kit's presets as its standard, and `tuneFace` makes the settings reach it. `liquid`, the
   glass from before, stays as a choice (**Glass type**), because it is a different look and not a setting of the other. Each type has the settings its
   glass has: Hybrid frost and edge width, as shares of the kit's; Liquid added blur and the shape of the bend. Choices saved before this
-  become Hybrid in the same style. The phone draws its own glass and is always told `liquid`.
+  become Hybrid in the same style. The phone has both types too, in a port of its own (ADR-19).
 - **Shader programs:** since 4.0 the kit compiles a program per kind of glass, and last of all two with every part, as a stand-in for glass
   nobody announced. On Windows, Direct3D takes more than half a minute for the one with a face, and the next page can't draw until it is done. So
   these two are never made, and a dialog's program is made apart from the page's. With an empty shader cache, on an RTX 4060, the Library's first glass

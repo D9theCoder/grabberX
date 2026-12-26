@@ -1,6 +1,7 @@
 import { rubberBand } from "@grabberx/shared/lib/motion-core";
 import { Children, createContext, Fragment, isValidElement, use, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -12,11 +13,11 @@ import type { MaterialScheme } from "../core/material-color";
 import type { Rect } from "../core/look";
 import { isSameAnchor, lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton, useCapsuleFill } from "./controls";
-import { MorphGlass } from "./glass";
+import { FaceSheen, Glass, MorphGlass, useHybrid } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
-import { useLook, useMaterialSchemes } from "./look";
+import { useGlassSettings, useLook, useMaterialSchemes } from "./look";
 import { MaterialTextButton, ripple } from "./material";
 import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
@@ -199,16 +200,43 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, o
               <OnStage value>{content}</OnStage>
             </View>
           ) : glass ? (
-            // Solid, as the page showed through the words. Nothing is clipped to the corners: Android clips without smoothing their edges.
-            <View style={[sheetStyles.floating, sheetStyles.painted, { backgroundColor: colors.paper, outlineColor: colors.line, marginBottom: FLOAT_GAP + insets.bottom }]}>
+            <PaneBody ground={colors.paper} style={[sheetStyles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
               {content}
-            </View>
+            </PaneBody>
           ) : (
             <View style={[sheetStyles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
           )}
         </Animated.View>
       </KeyboardAvoidingView>
     </View>
+  );
+}
+
+/**
+ * What a sheet or dialog of Liquid Glass lies on. Solid, as the page showed through the words, and nothing is clipped to the corners:
+ * Android clips without smoothing their edges. With Hybrid it is the PC's pane (`PaneDialog`): the kit's corners, light and
+ * shadow round the solid ground. Its buttons are flat, as in all glass. `sheen` lays the light of a tilted phone on it.
+ */
+function PaneBody({ ground, sheen, style, children }: { ground: string; sheen?: boolean; style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const colors = useColors();
+  const { shadow } = useGlassSettings();
+  const light = sheen ? <FaceSheen radius={SHEET_RADIUS} style={sheetStyles.solid} /> : null;
+  if (!useHybrid()) {
+    return (
+      <View style={[sheetStyles.painted, style, { backgroundColor: ground, outlineColor: colors.line }]}>
+        {light}
+        {children}
+      </View>
+    );
+  }
+  // The kit's pane casts the shadow of Liquid glass in both themes, lighter than a menu's, and one of its own under that.
+  const boxShadow = `0 24px 36px rgba(0,0,0,${(0.117 * shadow) / 100}), 0 28px 70px rgba(0,0,0,0.16)`;
+  return (
+    <Glass panel shadow={false} radius={SHEET_RADIUS} ground={colors.surface} style={[{ boxShadow }, style]}>
+      <View style={[sheetStyles.solid, { backgroundColor: colors.surface }]} pointerEvents="none" />
+      {light}
+      {children}
+    </Glass>
   );
 }
 
@@ -568,6 +596,8 @@ const sheetStyles = StyleSheet.create({
   floating: { flexShrink: 1, marginHorizontal: FLOAT_GAP },
   // The line is what parts it from a dark page, where the shadow can't be seen.
   painted: { borderRadius: SHEET_RADIUS, boxShadow: "0 10px 30px rgba(0,0,0,0.18)", outlineWidth: 1, outlineStyle: "solid" },
+  // One line in from the edge, as on the PC.
+  solid: { position: "absolute", top: 1, right: 1, bottom: 1, left: 1, borderRadius: SHEET_RADIUS },
   handle: { paddingVertical: 10, alignItems: "center" },
   grabber: { width: 36, height: 5, borderRadius: 3 },
   scroll: { flexGrow: 0 },
@@ -676,6 +706,8 @@ const MENU = {
    * more than the phone's: from there the menu seemed to vanish while still twice the size of the button.
    */
   thaw: 0.2,
+  /** Hybrid is one glass all the way, as on the PC: the control's gives way to the menu's between the control and this, and back. */
+  frostTo: 0.3,
   /** Closing, this near the control the control is drawn again, under glass which then fades off it. */
   landed: 0.012,
 };
@@ -872,6 +904,8 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
     return { ...pour(poured.value, reach.value, size.value, reachAcross.value, sizeAcross.value, control, menu), menuTop: top };
   });
   const corner = useDerivedValue(() => shape.value.corner);
+  const hybrid = useHybrid();
+  const grown = useDerivedValue(() => smooth(0, MENU.frostTo, poured.value));
 
   useAnimatedReaction(
     () => menuFinger.value,
@@ -956,8 +990,8 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
       { scaleY: 1 + 0.01 * held.value + 0.002 * Math.abs(pullY.value) - 0.001 * Math.abs(pullX.value) },
     ],
   }));
-  // With no control's glass under it, the menu's own stays until the whole of it fades off.
-  const thaws = body !== undefined;
+  // With no control's glass under it, the menu's own stays until the whole of it fades off: a painted control comes back over it.
+  const thaws = body !== undefined && !body.face;
   const frost = useAnimatedStyle(() => ({ opacity: open || !thaws ? 1 : smooth(MENU.landed, MENU.thaw, poured.value) }));
   const clip = useAnimatedStyle(() => ({ borderRadius: shape.value.corner }));
   // Laid out once, where the menu ends up: only the glass around it moves.
@@ -980,13 +1014,14 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
     <OnStage value={onStage}>
       {open ? <Pressable accessibilityLabel="Close" style={popoverStyles.outside} onPress={onClose} /> : null}
       <Animated.View style={[popoverStyles.panel, box]} pointerEvents={open ? "box-none" : "none"}>
-        {/* The control's own body, which the menu's glass gives way to on the way back. */}
-        {measured && !open && body?.face ? (
-          <Animated.View style={[StyleSheet.absoluteFill, body.face, clip]} />
-        ) : measured && !open && body ? (
+        {measured && hybrid ? (
+          <MorphGlass dark={onStage} corner={corner} grown={grown} choice={choice} control={from?.height ?? POPOVER_RADIUS * 2} style={StyleSheet.absoluteFill} />
+        ) : null}
+        {/* The control's own glass, which the menu's gives way to on the way back. */}
+        {measured && !hybrid && !open && thaws ? (
           <MorphGlass kind={onStage ? "media" : "control"} corner={corner} choice={NO_CHOICE} control={from?.height ?? POPOVER_RADIUS * 2} style={StyleSheet.absoluteFill} />
         ) : null}
-        {measured ? (
+        {measured && !hybrid ? (
           <Animated.View style={[StyleSheet.absoluteFill, frost]}>
             <MorphGlass dark={onStage} corner={corner} choice={choice} control={from?.height ?? POPOVER_RADIUS * 2} style={StyleSheet.absoluteFill} />
           </Animated.View>
@@ -997,6 +1032,8 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
             pointerEvents="none"
             importantForAccessibility="no-hide-descendants"
           >
+            {/* A painted control's paint goes and comes with its words, as on the PC, and the glass of the menu lies ready behind it. */}
+            {body.face ? <View style={[StyleSheet.absoluteFill, body.face, { borderRadius: from.height / 2 }]} /> : null}
             {body.label}
           </Animated.View>
         ) : null}
@@ -1124,7 +1161,9 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
       <Animated.View accessibilityViewIsModal style={[dialogStyles.pane, pane]}>
-        <View style={[sheetStyles.painted, dialogStyles.inside, { backgroundColor: colors.surface, outlineColor: colors.line }]}>{children}</View>
+        <PaneBody ground={colors.surface} sheen style={dialogStyles.inside}>
+          {children}
+        </PaneBody>
       </Animated.View>
     </View>
   );

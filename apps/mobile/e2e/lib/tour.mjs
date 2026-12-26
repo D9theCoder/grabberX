@@ -1,8 +1,9 @@
 // Pictures of the app's screens in every look and theme, to be judged by eye. Nothing is checked but that each screen is
 // reached and the app doesn't crash. What can be asked for is in ask.mjs.
 import { join } from "node:path";
-import { LOOKS, SCREENS } from "./ask.mjs";
+import { isGlass, LOOKS, SCREENS } from "./ask.mjs";
 import { matching, PACKAGE, sleep } from "./device.mjs";
+import { layOut, motion } from "./motion.mjs";
 import { ARTIFACTS, card, FIRST_ALBUM, pair, startUnpaired, TILE } from "./session.mjs";
 
 const PHOTO = /^Photo \d+_\d+\./;
@@ -79,12 +80,20 @@ export async function tour({ device, pc }, ask, results = []) {
       taken.add(name);
       log(file);
     };
+    const film = async (name, part, action) => {
+      if (!wanted.includes(name) || taken.has(name)) return;
+      const file = join(ARTIFACTS, `${look}-${mode}-${name}`);
+      await device.film(`${file}.mp4`, action);
+      const frames = await layOut(`${file}.mp4`, part, `${file}.jpg`);
+      taken.add(name);
+      log(`${look}-${mode}-${name}: ${frames} frames that differ`);
+    };
     const started = Date.now();
     const problems = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await again();
-        await body({ shot, wants: (...names) => names.some((name) => wanted.includes(name) && !taken.has(name)) });
+        await body({ shot, film, wants: (...names) => names.some((name) => wanted.includes(name) && !taken.has(name)) });
         break;
       } catch (error) {
         if (!(await device.here())) throw new Error(`The emulator stopped during "${test}": ${error.message.split("\n")[0]}`);
@@ -119,8 +128,9 @@ export async function tour({ device, pc }, ask, results = []) {
     await home();
     await device.tapOn("Settings");
     await device.tapOn("General");
-    await press(LOOKS[look]);
+    await press(isGlass(look) ? LOOKS.glass : LOOKS[look]);
     await sleep(1000);
+    if (isGlass(look)) await press(look === "liquid" ? "Liquid" : "Hybrid");
 
     for (const mode of ask.themes) {
       console.log(`\n▶ ${LOOKS[look]}, ${mode}`);
@@ -285,7 +295,7 @@ export async function tour({ device, pc }, ask, results = []) {
           await shot(name, 1500);
           if (section === "General" && wants("settings-look")) {
             // The look and what belongs to it: in Liquid Glass down to the piece of glass over the stripes.
-            await device.scrollTo(look === "glass" ? "Preview" : "Album transition");
+            await device.scrollTo(isGlass(look) ? "Preview" : "Album transition");
             await device.drag(0.2);
             await shot("settings-look", 1000);
           }
@@ -339,6 +349,30 @@ export async function tour({ device, pc }, ask, results = []) {
             await press("Reset the glass");
             await device.scrollTo("Preview", { up: true });
           }
+          if (wants("tune-clear", "tune-library", "tune-menu", "tune-album")) {
+            await choose("Clear");
+            await press("Tint: Blue");
+            await device.scrollTo("Preview", { up: true });
+            await shot("tune-clear");
+            // Over pictures, with a strong colour.
+            if (wants("tune-library", "tune-menu", "tune-album")) {
+              await choose("Frosted");
+              await press("Tint: Pink");
+              await home();
+              await shot("tune-library", 1500);
+              await open("Library options");
+              await shot("tune-menu");
+              await back();
+              await device.tapOn(card(FIRST_ALBUM));
+              await device.waitFor(TILE);
+              await shot("tune-album", 2200);
+              await home();
+              await device.tapOn("Settings");
+              await device.tapOn("General");
+            }
+            await press("Reset the glass");
+            await device.scrollTo("Preview", { up: true });
+          }
           if (!wants("tune-bezel", "tune-radial")) return;
           await choose("Clear");
           await press("Fine-tune");
@@ -350,6 +384,8 @@ export async function tour({ device, pc }, ask, results = []) {
           await press("Reset the glass").catch(() => {});
         }
       });
+
+      await motion({ device, pc, go, home });
 
       for (const route of ask.routes) {
         await go([route], async ({ shot }) => {

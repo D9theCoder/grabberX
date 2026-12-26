@@ -8,9 +8,10 @@ import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
 import { InGroup, InToolbar, PILL_HEIGHT, PillBody, useCapsuleFill } from "./controls";
-import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
+import { Backdrop, Glass, throughColor, TrackLens, useHybrid, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
+import { usePressedInto } from "./lens-track";
 import { useLook } from "./look";
 import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
 import { Menu } from "./overlays";
@@ -579,10 +580,13 @@ function GlassSegmented<T extends string>({
   // The lens is placed by where the pressable options are laid out, so the copies it looks at must be laid out alike.
   const segment = [styles.segment, dense && styles.dense];
   const colors = useColors();
-  const pill = useColorScheme() === "dark" ? "#404040" : colors.segment;
-  const { still } = useLook();
-  // In a floating toolbar the track is glass; on a page it is painted, as there is nothing behind it.
+  // In a floating toolbar the track is glass; on a page or in a sheet it is painted, in both types of glass.
   const floating = use(InToolbar);
+  const hybrid = useHybrid() && floating;
+  const pressed = usePressedInto();
+  const flat = useColorScheme() === "dark" ? "#404040" : colors.segment;
+  const pill = hybrid ? pressed : flat;
+  const { still } = useLook();
   const [spots, setSpots] = useState<number[]>([]);
   const [height, setHeight] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
@@ -600,7 +604,9 @@ function GlassSegmented<T extends string>({
     </View>
   );
   const ground = use(InGroup) ? colors.sunken : colors.paper;
-  const through = throughColor(colors.ink2, colors.ink, colors.fill, ground);
+  // Hybrid tells the chosen option by the shade beneath it, so every word has the whole of the text colour.
+  const word = hybrid ? colors.ink : colors.ink2;
+  const through = throughColor(word, colors.ink, colors.fill, ground);
   const words = options.map((option, at) => (
     <Pressable
       key={option.value}
@@ -623,7 +629,7 @@ function GlassSegmented<T extends string>({
       }}
       style={[segment, styles.glassSegment]}
     >
-      {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2, true)}
+      {segmentFace(option, option.disabled ? colors.ink3 : word, true)}
     </Pressable>
   ));
   const track = (
@@ -636,6 +642,7 @@ function GlassSegmented<T extends string>({
           optionTop={0}
           optionHeight={height}
           highlight={processColor(pill) as number}
+          overGlass={hybrid}
           {...(floating
             ? null
             : {
@@ -652,8 +659,8 @@ function GlassSegmented<T extends string>({
         >
           <View style={styles.words}>{words}</View>
           {copies((disabled) => (disabled ? colors.ink3 : through), "back")}
-          {copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
-          <TrackLens color={pill} />
+          {hybrid ? null : copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
+          <TrackLens color={pill} overGlass={hybrid} />
         </GlassTrackView>
       ) : (
         words

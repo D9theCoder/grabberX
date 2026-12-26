@@ -121,7 +121,8 @@ internal class ViewMap {
  * changes, when it moves over its backdrop, when a neighbour it melts into moves, and while one of its own springs
  * moves, and at no other time.
  */
-class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(context, appContext), BackdropWatcher {
+class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(context, appContext), BackdropWatcher, TiltLit {
+  override val view: View get() = this
   internal val material = GlassMaterial()
   var interactive = false
   var held = false
@@ -132,6 +133,17 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   var glows = false
   /** The rim leans towards the finger while it is down (CURSOR_LIGHT). */
   var leans = false
+  /** The rim's light, and a soft one over the glass, come from the side the phone is leaned to (TiltLight). */
+  var tilts = false
+    set(value) {
+      if (field == value) return
+      field = value
+      followTilt()
+      redraw()
+    }
+  private var windowSeen = false
+  /** The light changed while this glass couldn't be seen. */
+  private var unlit = false
   /** Each change lights a choice made on this surface, sized by the control it grew out of, `choiceHeight` dp tall. */
   var choice = 0
   var choiceHeight = 0f
@@ -163,6 +175,13 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       invalidate()
     }
   private var shape: GlassShape? = null
+  /** A lens whose pill is painted on the track beneath it: at rest there is nothing of it to draw. */
+  internal var resting = false
+    set(value) {
+      if (field == value) return
+      field = value
+      invalidate()
+    }
   private var growX = 0f
   private var growY = 0f
 
@@ -185,6 +204,8 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   private var lens: GlassLens? = null
   private var layers: LensLayers? = null
   private val painter = CanvasGlass()
+  /** It was last drawn by `layers`, and not over what already lies behind it. */
+  private var layered = false
 
   /** Goes up each time it draws, for glass that draws this glass again (a tab lens over its capsule). */
   internal var drawn = 0L
@@ -220,6 +241,10 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   // Reanimated and scrolling move views without redrawing them, so each frame asks where the glass is now.
   private val follow = ViewTreeObserver.OnPreDrawListener {
+    if (unlit && width > 0 && isShown && alpha != 0f && !outOfSight()) {
+      unlit = false
+      invalidate()
+    }
     // On a page there is nothing to follow: it looks at no backdrop, and melts into nothing.
     if (onPage && backdrop == null && group == null) return@OnPreDrawListener true
     // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
@@ -253,6 +278,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   override fun onDetachedFromWindow() {
     viewTreeObserver.removeOnPreDrawListener(follow)
+    TiltLight.unwatch(this)
     group?.let { GlassGroups.leave(it, this) }
     watch(null)
     searchedAt = -1
@@ -308,6 +334,21 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     val angle = atan2(y, x)
     aimX = cos(angle)
     aimY = sin(angle)
+  }
+
+  override fun onWindowVisibilityChanged(visibility: Int) {
+    super.onWindowVisibilityChanged(visibility)
+    windowSeen = visibility == VISIBLE
+    followTilt()
+  }
+
+  private fun followTilt() {
+    if (tilts && windowSeen && isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) TiltLight.watch(this) else TiltLight.unwatch(this)
+  }
+
+  override fun tiltChanged() {
+    lens = null
+    if (!isShown || alpha == 0f || outOfSight()) unlit = true else invalidate()
   }
 
   /** Held down at (x, y), px from the middle of this glass: lights there, and flashes once if it glows. */
@@ -457,6 +498,11 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     val dip = hypot(size / 2f, pull / 2f) - size / 2f
     val neck = lerp(bridge, min(bridge, 4f * dip), closing)
     flashState(flashSeen)
+    // A finger's light goes before that of the tilt, and gives way to it as it fades.
+    val rest = if (tilts) 1f - leanMix else 0f
+    val towardX = aimX * leanMix + TiltLight.x * rest
+    val towardY = aimY * leanMix + TiltLight.y * rest
+    val lean = if (rest > 0f) hypot(towardX, towardY) else leanMix
     return GlassMotion(
       light = light.x,
       touchX = lightX,
@@ -466,9 +512,10 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       glowY = flashSeen[1],
       glowReach = flashSeen[2],
       glow = flashSeen[3],
-      leanMix = leanMix,
-      leanX = aimX,
-      leanY = aimY,
+      leanMix = min(1f, lean),
+      leanX = if (rest > 0f && lean > 1e-4f) towardX / lean else aimX,
+      leanY = if (rest > 0f && lean > 1e-4f) towardY / lean else aimY,
+      tilt = hypot(TiltLight.x, TiltLight.y).coerceAtMost(1f) * rest,
       dropX = if (showDrop) width / 2f - size / 2f else 0f,
       dropR = if (showDrop) size / 2f else 0f,
       dropK = if (showDrop) neck else 0f,
@@ -580,7 +627,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   }
 
   override fun onDraw(canvas: Canvas) {
-    if (width == 0 || height == 0 || alpha == 0f || !isShown) return
+    if (width == 0 || height == 0 || alpha == 0f || !isShown || resting) return
     drawn++
     val current = lens ?: resolve().also { lens = it }
     val extra = content
@@ -589,15 +636,22 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       // A tab's lens at rest is a pill of one colour. What scrolls behind it can't be seen, so it isn't drawn for it.
       val covered = shaded && current.opaque
       val behind = if (covered) null else backdrop
+      val around = if (shaded) current.around else 0
       val picture = behind?.picture(
-        reach.of(toBackdrop, -current.padX.toFloat(), -current.padTop.toFloat(), (width + current.padX).toFloat(), (height + current.padBottom).toFloat()),
+        reach.of(
+          toBackdrop,
+          -(current.padX + around).toFloat(),
+          -(current.padTop + around).toFloat(),
+          (width + current.padX + around).toFloat(),
+          (height + current.padBottom + around).toFloat(),
+        ),
       )
       // The layers start from the ground's colour, so on a page the shader draws the same glass as over a backdrop: a menu
       // that shrinks back into its button hands over to glass that looks like its own.
       val grounded = onPage && shaded
       if (picture != null || extra != null || grounded || (covered && backdrop?.ready == true)) {
         val into = layers ?: LensLayers().also { layers = it }
-        into.draw(canvas, current, width, height, picture, behind?.backdropVersion ?: 0L, if (covered) 0L else revision + (extra?.revision ?: 0L)) { recording ->
+        into.draw(canvas, current, width, height, picture, behind?.backdropVersion ?: 0L, if (covered) 0L else revision + (extra?.revision ?: 0L), steady = extra == null) { recording ->
           if (covered) return@draw
           if (picture != null) {
             recording.save()
@@ -608,13 +662,19 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
           extra?.paintBehind(recording)
         }
         if (extra != null) drawFront(canvas, current, extra)
+        layered = true
         return
       }
     }
-    painter.shadow(canvas, current, width, height)
-    // On a page it is painted over the page itself, so it covers it no more than the settings say.
-    painter.material(canvas, current, width, height, if (onPage) current.cover else max(current.cover, PAGE_COVER))
+    layered = false
+    drawAlone(canvas, current)
     if (extra != null) drawFront(canvas, current, extra)
+  }
+
+  private fun drawAlone(canvas: Canvas, lens: GlassLens) {
+    painter.shadow(canvas, lens, width, height)
+    // On a page it is painted over the page itself, so it covers it no more than the settings say.
+    painter.material(canvas, lens, width, height, if (onPage) lens.cover else max(lens.cover, PAGE_COVER), alone = true)
   }
 
   /** What lies on a frosted lens (the chosen label in the chosen colour), cut to its shape and fading as it clears. */
@@ -631,7 +691,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   /** Draws this glass again into `canvas`, at its own place, for glass in front of it that looks through it. */
   internal fun replay(canvas: Canvas) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) layers?.replay(canvas)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layered) layers?.replay(canvas) else lens?.let { drawAlone(canvas, it) }
   }
 
   private fun resolve(): GlassLens {

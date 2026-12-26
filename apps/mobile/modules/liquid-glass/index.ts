@@ -26,6 +26,15 @@ export type GlassSurfaceProps = ViewProps & {
    */
   ground?: number | null;
   shadow?: boolean;
+  /** Hybrid glass (GlassFace.kt) in place of Liquid. A lens never is. */
+  hybrid?: boolean;
+  /** Hybrid: a panel on its way from the glass of the control it grows out of (0), `restHeight` dp tall, to its own (1). */
+  grown?: number;
+  /** Hybrid: it stands off the page, as a tab bar does, and casts a deeper shadow. */
+  floating?: boolean;
+  /** Hybrid: how blurred what shows through is, and how far in from the rim the bend reaches. Percentages. */
+  frost?: number;
+  edge?: number;
   /** The settings of Settings → Glass, in the PC's units: percentages, and `blur` in px. */
   transparency: number;
   blur: number;
@@ -45,8 +54,13 @@ export type GlassSurfaceProps = ViewProps & {
   glows?: boolean;
   /** The rim light leans towards the finger while it is down (CURSOR_LIGHT). */
   leans?: boolean;
+  /** That light comes from the side the phone is leaned to (TiltLight.kt), and `sheen` of a soft one over the glass, 0 to 1. Android 13 and later. */
+  tilts?: boolean;
+  sheen?: number;
   /** A white pill at rest that turns to clear glass while `pressed` (the PC's switch knob and slider thumb). */
   lens?: boolean;
+  /** The lens of a track that is glass itself (`GlassTrackProps`): clear from the start, and not there at rest. */
+  overGlass?: boolean;
   /** The resting pill of a lens laid out at its full size, dp: it grows from this to the view as it opens. */
   restWidth?: number;
   restHeight?: number;
@@ -70,10 +84,6 @@ export type GlassPressProps = ViewProps & {
   stretch?: boolean;
   pull?: boolean;
   still?: boolean;
-  /** Disabled: it takes no press. */
-  inert?: boolean;
-  /** The opacity of the whole button, its shadow included. */
-  dim?: number;
 };
 
 export type GlassTrackProps = ViewProps & {
@@ -86,6 +96,8 @@ export type GlassTrackProps = ViewProps & {
   pillRadius?: number;
   /** The colour of the flat pill that stays on the chosen option while glass is away from it. */
   highlight?: number | null;
+  /** The track is Hybrid glass: `highlight` lies beneath the labels, and the lens is there only while it moves or is held. */
+  overGlass?: boolean;
   /** What the track lies on and its own fill, painted under the labels the lens looks at. */
   under?: number | null;
   fill?: number | null;
@@ -98,6 +110,9 @@ export type GlassTrackProps = ViewProps & {
   /** A drag let go on another option. */
   onPick?: (event: NativeSyntheticEvent<{ index: number }>) => void;
 };
+
+/** The soft light of a leaned phone on a face that is solid, such as a dialog's. */
+export type GlassSheenProps = ViewProps & { cornerRadius: number; dark: boolean; sheen: number };
 
 /** The page behind it out of focus: sharp at the bottom of the view, softer towards the top. */
 export type GlassEdgeProps = ViewProps & {
@@ -116,5 +131,6 @@ export const GlassBackdropView: ComponentType<GlassBackdropProps> = view<GlassBa
 export const GlassSurfaceView = view<GlassSurfaceProps>("GlassSurfaceView");
 /** Null before Android 12, which can't blur what a view draws. */
 export const GlassEdgeView = Number(Platform.Version) >= 31 ? view<GlassEdgeProps>("GlassEdgeView") : null;
+export const GlassSheenView = view<GlassSheenProps>("GlassSheenView");
 export const GlassPressView = view<GlassPressProps>("GlassPressView");
 export const GlassTrackView = view<GlassTrackProps>("GlassTrackView");

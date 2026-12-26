@@ -47,8 +47,14 @@ Run everything from the repo root.
    glass").
 4. **Packages.** If upstream asks for a newer `@ui-sdk/*` than the one installed, update it in `apps/desktop/package.json` and run
    `npm install` from the root. An installed version that is newer already is fine.
-5. **The phone is separate.** It has its own port of the shader (`DesktopGlassShader.kt` in `apps/mobile/modules/liquid-glass`), which
-   this update does not touch. If the script says that the shader changed, tell the user what changed and ask before porting it.
+5. **The phone has its own port**, which this update does not touch: `apps/mobile/modules/liquid-glass`, with both glass types (ADR-19). The user wants a piece of
+   glass to be the same on both apps, so a change to the optics is only finished once it is there too:
+   - `HybridGlassShader.kt` and `GlassFace.kt`: the parts of `engine.ts` with a face (Hybrid), its presets and `tuneFace`.
+   - `DesktopGlassShader.kt`, `GlassShapes.kt` and `GlassLens.kt`: Liquid, the held lens, shapes, melting, and the values for them.
+   - `GlassPressView.kt`, `GlassTrackView.kt`, `overlays.tsx`: press, tabs and menus, with the kit's springs.
+
+   If the script says that the shader, a preset or a spring changed, tell the user what changed and port it in the same branch, unless they want the PC first.
+   Look at it with `npm run glass -w apps/mobile` in both types, beside the same piece on the PC (`docs/OFFSCREEN-SHADER-RENDERING.md`).
 6. **Version.** Put the new version in the Liquid Glass bullet of `AGENTS.md`. The script reads it from there, so keep the
    wording around it. If the list of our changes changed, correct the table above and that bullet.
 7. **Check it** (below), run the script again (it must say "Every file is upstream's plus our changes"), and commit. Follow
@@ -73,4 +79,4 @@ npm run test:e2e -- smooth.spec.ts --workers=1
 ## Tell the user
 
 The old and new version, what they will notice, that each of our changes is still there, the result of the checks, and
-whether the phone's shader is now behind.
+whether the phone's glass was changed with it or is now behind.

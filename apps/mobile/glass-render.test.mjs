@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
-import { changedSince, lensOf, meltTogether, pieceOf, settingsWith, SHADER, uniformsOf } from "./scripts/glass/app-glass.mjs";
+import { changedSince, kindOf, lensOf, meltTogether, pieceOf, settingsWith, SHADERS_OF, uniformsOf } from "./scripts/glass/app-glass.mjs";
 import { kotlin } from "./scripts/glass/kotlin.mjs";
 
 // `npm run glass` draws with the app's own numbers only as long as it can read the Kotlin they are in.
@@ -73,9 +73,13 @@ describe("Kotlin read in Node", () => {
 });
 
 describe("the glass that is drawn without a phone", () => {
-  const uniforms = new Map([...SHADER.matchAll(/^uniform (float\d?) (\w+);/gm)].map(([, type, name]) => [name, Number(type.slice(5) || 1)]));
+  const uniformsIn = (shader) => new Map([...shader.matchAll(/^uniform (float\d?) (\w+);/gm)].map(([, type, name]) => [name, Number(type.slice(5) || 1)]));
+  const uniforms = { liquid: uniformsIn(SHADERS_OF.liquid), hybrid: uniformsIn(SHADERS_OF.hybrid) };
   const size = fc.integer({ min: 20, max: 380 });
   const settings = fc.record({
+    surface: fc.constantFrom("hybrid", "liquid"),
+    frost: fc.integer({ min: 0, max: 200 }),
+    edge: fc.integer({ min: 0, max: 200 }),
     transparency: fc.integer({ min: 0, max: 100 }),
     blur: fc.integer({ min: 0, max: 20 }),
     bend: fc.integer({ min: 0, max: 200 }),
@@ -94,6 +98,9 @@ describe("the glass that is drawn without a phone", () => {
     { lens: true, press: 0 },
     { lens: true, press: 1, rest: { width: 30, height: 18 }, ground: "#f5f5f7" },
     { lens: true, press: 0.5, track: { x: 10, width: 60, height: 40 } },
+    { lens: true, press: 0.5, overGlass: true, track: { x: 10, width: 60, height: 40 } },
+    { kind: "panel", grown: 0.4, rest: { width: 44, height: 44 } },
+    { floating: true, tilt: { x: 0.2, y: -0.1 } },
   );
   const context = (changes, dark) => ({ settings: settingsWith(changes), dark, density: 2.625, screen: { width: 411, height: 914 } });
 
@@ -103,9 +110,11 @@ describe("the glass that is drawn without a phone", () => {
     (width, height, kind, dark, changes, extra) => {
       const lens = lensOf(pieceOf({ width, height, kind, ...extra }, context(changes, dark)));
       const told = uniformsOf(lens, 100, 100, 400, 400);
-      expect([...told.keys()].sort()).toEqual([...uniforms.keys()].sort());
+      const wanted = uniforms[kindOf(lens)];
+      expect(kindOf(lens) === "hybrid").toBe(changes.surface === "hybrid" && !extra.lens);
+      expect([...told.keys()].sort()).toEqual([...wanted.keys()].sort());
       for (const [name, values] of told) {
-        expect(values.length, name).toBe(uniforms.get(name));
+        expect(values.length, name).toBe(wanted.get(name));
         expect(values.every(Number.isFinite), `${name}: ${values}`).toBe(true);
       }
       expect([lens.padX, lens.padTop, lens.padBottom].every((pad) => pad >= 2)).toBe(true);
@@ -120,6 +129,70 @@ describe("the glass that is drawn without a phone", () => {
     // MELT_DP, less the px that rounding can take.
     if (gap <= 5) expect(a).toBe(1);
     if (gap >= 7) expect(a).toBe(0);
+  });
+
+  const of = (piece, changes = {}, dark = false) => lensOf(pieceOf(piece, context(changes, dark)));
+  const shown = (piece, changes, dark) => JSON.stringify([...uniformsOf(of(piece, changes, dark), 100, 100, 400, 400)]);
+  const button = { width: 110, height: 44 };
+
+  holds("every setting of Hybrid glass reaches it, and those of Liquid alone don't", [fc.boolean(), fc.constantFrom({}, { kind: "surface" }, { kind: "media" }, { kind: "panel", height: 200 })], (dark, more) => {
+    const piece = { ...button, ...more };
+    const changed = (changes) => shown(piece, changes, dark) !== shown(piece, {}, dark);
+    // A menu holds words, so nothing bends or parts its colours under them.
+    const bends = piece.kind !== "panel";
+    // Glass over a photo or video stays as dark as it is.
+    const reaches = { transparency: 90, frost: 20, saturation: 200, shine: 200, shadow: 0, ...(piece.kind === "media" ? {} : { tint: "#ff375f" }), ...(bends ? { edge: 200, bend: 0, fringe: 100, magnify: 100 } : {}) };
+    for (const [name, value] of Object.entries(reaches)) expect(changed({ [name]: value }), name).toBe(true);
+    for (const [name, value] of Object.entries({ blur: 12, bendStyle: "bezel" })) expect(changed({ [name]: value }), name).toBe(false);
+    const face = (changes) => of(piece, changes, dark).face;
+    expect(face({ edge: 200 }).bezel).toBeCloseTo(2 * face({}).bezel, 6);
+    expect(face({ bend: 50 }).pull).toBeCloseTo(0.5 * face({}).pull, 6);
+  });
+
+  holds("Hybrid glass is solid at 0 and clear at 100, whatever its colour", [fc.boolean(), fc.constantFrom(null, "#ff375f"), fc.constantFrom("control", "surface", "media", "panel")], (dark, tint, kind) => {
+    const [solid, clear] = [0, 100].map((transparency) => of({ ...button, kind }, { transparency, tint }, dark));
+    // `lift` and `gain` are what it adds to a light and how much of the light it lets through.
+    if (kind === "panel") expect([solid.cover, clear.cover]).toEqual([1, 0]);
+    else expect([solid.face.gain, solid.face.curve, clear.face.lift, clear.face.gain, clear.face.curve, clear.face.tinted]).toEqual([0, 0, 0, 1, 0, 0]);
+  });
+
+  holds("a menu begins as the button it comes out of, and ends as itself", [fc.boolean(), settings], (dark, changes) => {
+    const hybrid = { ...changes, surface: "hybrid" };
+    const glass = (piece) => {
+      const { lift, gain, curve, saturation, frost, shine, sheen, tinted, cast, castSoft, castY, squircle, panel } = of({ width: 44, height: 44, ...piece }, hybrid, dark).face;
+      return { lift, gain, curve, saturation, frost, shine, sheen, tinted, cast, castSoft, castY, squircle, panel };
+    };
+    const rest = { width: 44, height: 44 };
+    expect(glass({ kind: "panel", grown: 0, rest })).toEqual(glass({}));
+    expect(glass({ kind: "panel", grown: 1, rest }).panel).toBe(1);
+  });
+
+  const lean = fc.record({ x: fc.double({ min: -1, max: 1, noNaN: true }), y: fc.double({ min: -1, max: 1, noNaN: true }) });
+  const kinds = fc.constantFrom("control", "media", "surface", "panel");
+  holds("a tilted phone lights the higher side of every piece, and one held still changes nothing", [lean, kinds, fc.boolean(), settings], (tilt, kind, dark, changes) => {
+    const piece = { ...button, kind };
+    const lens = of({ ...piece, tilt }, changes, dark);
+    const far = Math.hypot(tilt.x, tilt.y);
+    if (lens.tilt > 0) {
+      expect(lens.leanX * far).toBeCloseTo(tilt.x, 5);
+      expect(lens.leanY * far).toBeCloseTo(tilt.y, 5);
+    }
+    if (far > 0.1) expect(lens.tilt).toBeGreaterThan(0);
+    expect(shown({ ...piece, tilt: { x: 0.01 * tilt.x, y: 0.01 * tilt.y } }, changes, dark)).toBe(shown(piece, changes, dark));
+  });
+
+  holds("its sheen lies whole on a bar, button or knob, faint on what holds words and never on a field", [lean, fc.boolean(), settings], (tilt, dark, changes) => {
+    const sheen = (more) => of({ ...button, tilt, ...more }, changes, dark).sheen;
+    const whole = sheen({});
+    expect(sheen({ kind: "surface" })).toBe(0);
+    expect(sheen({ kind: "panel" })).toBeCloseTo(0.35 * whole, 6);
+    expect(sheen({ lens: true, press: 1 })).toBeCloseTo(whole, 6);
+    expect(sheen({ lens: true, press: 0 })).toBeGreaterThanOrEqual(whole);
+  });
+
+  holds("a finger's light goes before that of the tilt", [lean, fc.boolean(), fc.constantFrom("control", "surface", "panel")], (tilt, dark, kind) => {
+    const held = { ...button, kind, held: { x: 30, y: 4 } };
+    expect(shown({ ...held, tilt }, {}, dark)).toBe(shown(held, {}, dark));
   });
 
   it("still says what the Kotlin says where it was copied by hand", () => {

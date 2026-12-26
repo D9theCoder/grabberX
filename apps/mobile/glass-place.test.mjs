@@ -22,6 +22,7 @@ const MAY_DRAW_GLASS = {
   "ui/group.tsx": "the track of a segmented control in a toolbar",
   "ui/header.tsx": "toolbar",
   "ui/search-bar.tsx": "the search bar above the keyboard",
+  "ui/overlays.tsx": "the edge round the solid ground of a sheet or dialog, as the PC's",
   "ui/slider.tsx": "the thumb while held",
   "ui/tab-bar.tsx": "tab bar",
 };

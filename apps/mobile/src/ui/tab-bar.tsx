@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, useColorScheme, useWindowDimensions, View } from
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Glass, GlassRow, useRealGlass } from "./glass";
+import { Glass, GlassRow, useHybrid, useRealGlass } from "./glass";
 import { SearchIcon } from "./icons";
 import { LENS_HEIGHT as HEIGHT, LENS_INSET as INSET, LENS_ITEM, LensTrack, useLensColors } from "./lens-track";
 import { useGlassSettings, useLook } from "./look";
@@ -165,7 +165,7 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
       <GlassRow>
         <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
           <Animated.View style={[styles.capsule, capsule]}>
-            <Glass radius={HEIGHT / 2} style={styles.fill}>
+            <Glass floating radius={HEIGHT / 2} style={styles.fill}>
               <View style={[styles.window, styles.open]}>
                 <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
                   <LensTrack
@@ -224,9 +224,13 @@ function Label({ tab, color }: { tab: Tab; color: string }) {
 function SearchButton({ searching, selected, onSearch }: { searching: boolean; selected: string; onSearch: () => void }) {
   const colors = useColors();
   const real = useRealGlass();
+  const hybrid = useHybrid();
+  const { pill } = useLensColors();
   const Button = real ? Pressable : PressScale;
   return (
-    <Glass control radius={HEIGHT / 2} style={styles.search}>
+    <Glass control floating radius={HEIGHT / 2} style={styles.search}>
+      {/* Hybrid's tabs show the chosen one by this shade alone, and Search is one of them. */}
+      {hybrid && searching ? <View style={[styles.chosen, { backgroundColor: pill }]} pointerEvents="none" /> : null}
       <Button
         accessibilityRole="tab"
         accessibilityLabel="Search"
@@ -265,5 +269,6 @@ const styles = StyleSheet.create({
   // The lens swells past the capsule's edge; the tabs that leave as it shrinks fade instead of being cut.
   open: { overflow: "visible" },
   search: { width: HEIGHT, height: HEIGHT },
+  chosen: { position: "absolute", top: INSET, right: INSET, bottom: INSET, left: INSET, borderRadius: LENS_ITEM / 2 },
   middle: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

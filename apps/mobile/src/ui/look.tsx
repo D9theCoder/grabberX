@@ -36,6 +36,9 @@ export const LookContext = createContext<LookValue>({
 // Apart from the look: dragging a slider changes these many times a second, and only the glass needs to hear it.
 const GlassContext = createContext<GlassSettings>(STANDARD_GLASS);
 
+// Apart from the rest of those: it changes what is drawn around the glass, which must not be drawn anew for each step of a slider.
+const SurfaceContext = createContext<GlassSettings["surface"]>(STANDARD_GLASS.surface);
+
 export const useLook = () => use(LookContext);
 
 export interface MaterialSchemes {
@@ -67,6 +70,9 @@ interface Dynamic {
 
 /** How the glass is drawn in Liquid Glass. */
 export const useGlassSettings = () => use(GlassContext);
+
+/** The glass type of Settings → Glass. */
+export const useGlassSurface = () => use(SurfaceContext);
 
 const asWritten = (text: string) => text;
 
@@ -148,7 +154,9 @@ export function LookProvider({ children }: { children: ReactNode }) {
   return (
     <LookContext value={value}>
       <MaterialContext value={schemes}>
-        <GlassContext value={glassSettings}>{children}</GlassContext>
+        <SurfaceContext value={glassSettings.surface}>
+          <GlassContext value={glassSettings}>{children}</GlassContext>
+        </SurfaceContext>
       </MaterialContext>
     </LookContext>
   );

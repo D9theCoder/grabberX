@@ -222,11 +222,10 @@ pressed, and floating sheets. See `docs/DESIGN.md` §8.2.
 Material 3 follows Google's design: colours from the wallpaper, a top app bar, Material's switches, chips, menus and dialogs. It
 has no settings of its own. See `docs/DESIGN.md` §8.3; its controls are in `src/ui/material.tsx`.
 
-With Liquid Glass, **Glass** under the choice has the PC's settings (style, tint, transparency, blur, bending, color fringe, magnify,
-color strength, shine, shadow and bend shape), switches for the light and the stretch under your finger, and the tab
-bar's color and shrinking (`src/core/glass-settings.ts`).
+With Liquid Glass, **Glass** under the choice has the PC's settings (`docs/DESIGN.md` §2.1), among them **Glass type**: Hybrid, the default, or Liquid. The
+phone adds switches for the light that follows its tilt and for the tab bar's shrinking, and the color of the selected tab (`src/core/glass-settings.ts`).
 
-The glass is the app's own native module, `modules/liquid-glass`: the PC's shader
+The glass is the app's own native module, `modules/liquid-glass`: the PC's shaders for both types
 (`apps/desktop/src/components/liquid-glass/engine.ts`) ported to Android's AGSL. It bends what is behind it on Android 13 and later; Android 12 blurs without the bend; older
 versions draw it nearly solid. With the phone's **High contrast text** on, surfaces are solid (Android has no "reduce
 transparency" an app can read), and **Remove animations** stops the movement.

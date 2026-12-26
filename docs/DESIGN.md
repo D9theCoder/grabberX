@@ -1111,11 +1111,13 @@ buttons shrink under the finger, an album opens out of its cover and goes back i
 Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
-  tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Sheets and dialogs are solid,
-  with painted controls in them. Menus and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
-  settings say. The transparency setting can make a panel more solid, never clearer.
-- **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A tinted pill, not a second piece of
-  glass, slides to the current tab. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
+  tiles). It blurs and bends what is behind it (ADR-19), and is of the type the user chose: **Hybrid**, the default, or **Liquid**. A piece of glass is the
+  same as the PC's piece of that type (§2.1). Over photos and video it is the clear variant. Sheets and dialogs are solid, with painted controls in them;
+  with Hybrid they have the edge and the shadow of the PC's dialogs. Menus and notices hold words. In Hybrid they are the PC's menu glass, more solid and more
+  frosted than a button's. In Liquid they are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass settings say, and the
+  transparency setting can make them more solid, never clearer.
+- **Tab bar.** A floating capsule, with **Search** as its own circle beside it. In Hybrid the current tab has a darker shade beneath it and every word is in the
+  text color, as on the PC; in Liquid it has a tinted pill and the accent. On its way to another tab the pill is a lens of glass. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
   scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
   a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
   at the bottom above the keyboard.
@@ -1130,7 +1132,8 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
   whole capsule becomes it, pours down to lie just below (or up, where only that side has room) and leaves its place
   empty until the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
-  button, and its frosted glass gives way to the button's own body, clear glass or paint, only as it gets there.
+  button. In Hybrid it is one piece of glass that turns from the button's into the menu's and back. In Liquid the menu's frosted glass gives way to the button's
+  clear glass as it gets there. The paint of a painted control goes and comes with its words, over the menu's glass.
   Its look is the PC's glass menu: 15/20 medium words, 12/16 medium headings, 16 dp icons, 24 dp corners around rows with 16, 14 dp inside a row, a line between
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
@@ -1161,13 +1164,25 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Video player.** The scrubber, with its times, and each cluster is a capsule of its own, see-through with a light edge, so
   in full screen they float over the video with no bar behind them. As on the PC they draw no glass but the thumb's: the
   phone's glass can't see a playing video, and would be opaque over it.
-- **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement.
-  Nothing moves except from a touch or scroll (§4.2).
-- **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour,
-  **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, blur, edge bending, color fringe, magnify,
-  color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), **Light follows touch**, **Buttons stretch
-  when pressed**, **Buttons that touch melt together**, **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. A change shows at once.
-  Glass over photos and video stays dark whatever the tint. Kept on the phone.
+- **Light that follows the tilt.** On the PC the light on the rim turns towards the pointer. A phone has none, so there it stays where it is in the room: lean the
+  phone and the higher side lights up, on the rim and as a soft sheen on the face. A phone that is held still, however it is held, shows the glass exactly as the
+  PC does. A finger on a button goes first. How much sheen a face has depends on what is on it:
+
+  | Glass | Sheen | Why |
+  | --- | --- | --- |
+  | Tab bars, toolbars, round buttons, controls over photos and video, the knobs of switches and sliders | Whole | Small or floating, with little to read |
+  | Menus, notices, dialogs | A third | It must stay faint behind words |
+  | The search field | None, only its rim | What is typed stays clean |
+  | Sheets, rows, tiles, and every control on a page or in a sheet | None | They are not glass |
+
+- **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement and the light that follows the tilt.
+  Nothing moves except from a touch or scroll (§4.2), and that light.
+- **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour, **Glass type**,
+  **Style** (Standard, Clear, Frosted), **Tint**, and under **Fine-tune** sliders for transparency, edge bending, color fringe, magnify,
+  color strength, shine and shadow; Hybrid also has **Frost** and **Edge width**, Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Under **Touch and motion**:
+  **Light follows touch**, **Light follows tilt** (also off in Battery Saver), **Buttons stretch when pressed**, **Buttons that touch melt together** and
+  **Shrink the tab bar on scroll**. **Selected tab color** is the phone's own, and **Reset** keeps the type. A change shows at once.
+  Glass over photos and video stays dark whatever the tint. Kept on the phone. Settings saved before the type existed become Hybrid in the same style.
 
 ### 8.3 Material 3
 

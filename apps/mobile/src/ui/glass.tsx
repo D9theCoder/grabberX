@@ -4,11 +4,11 @@ import { processColor, StyleSheet, useColorScheme, View } from "react-native";
 import type { StyleProp, ViewProps, ViewStyle } from "react-native";
 import Animated, { useAnimatedProps, useAnimatedStyle } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { GlassBackdropView, GlassPressView, GlassSurfaceView } from "../../modules/liquid-glass";
+import { GlassBackdropView, GlassPressView, GlassSheenView, GlassSurfaceView } from "../../modules/liquid-glass";
 import type { GlassBackdropProps } from "../../modules/liquid-glass";
-import { glassMaterial } from "../core/glass-settings";
+import { glassMaterial, SHEEN, sheenOf } from "../core/glass-settings";
 import type { GlassKind } from "../core/glass-settings";
-import { useGlassSettings, useLook } from "./look";
+import { useGlassSettings, useGlassSurface, useLook } from "./look";
 
 /**
  * What the glass in front of it shows. Android glass can't see behind itself, so the glass must be drawn after the
@@ -22,6 +22,14 @@ export function Backdrop(props: GlassBackdropProps) {
 export function useRealGlass(): boolean {
   const { solid } = useLook();
   return !solid && GlassSurfaceView !== null;
+}
+
+/** Whether the glass that is drawn is Hybrid (Settings → Glass → Glass type). It is the PC's own everywhere. */
+export function useHybrid(): boolean {
+  const { glass } = useLook();
+  const real = useRealGlass();
+  const surface = useGlassSurface();
+  return glass && real && surface === "hybrid";
 }
 
 /** A colour as 0 to 1 channels and alpha, over `ground`. */
@@ -67,6 +75,8 @@ type GlassProps = ViewProps & {
   panel?: boolean;
   control?: boolean;
   shadow?: boolean;
+  /** Hybrid: it stands off the page, as the tab bar does, and casts a deeper shadow. */
+  floating?: boolean;
   /** A colour of this piece's own, over the one in Settings. `strength` is from 0 to 1. */
   tint?: { color: string; strength: number };
   /** A white pill at rest that turns to a clear lens while `pressed`. Its owner handles the touches. */
@@ -102,6 +112,7 @@ function SolidGlass({
   surface: _surface,
   panel: _panel,
   shadow: _shadow,
+  floating: _floating,
   tint,
   lens: _lens,
   rest: _rest,
@@ -119,7 +130,7 @@ function SolidGlass({
 }
 
 /** Glass that is only looked at, or whose owner handles the touches itself (a lens). */
-function StillGlass({ radius, clear, surface, panel, shadow, tint, lens, rest, ground, pressed, touch, drop, pull: _pull, style, children, ...props }: GlassProps) {
+function StillGlass({ radius, clear, surface, panel, shadow, floating, tint, lens, rest, ground, pressed, touch, drop, pull: _pull, style, children, ...props }: GlassProps) {
   return (
     <View {...props} style={[{ borderRadius: radius }, style]}>
       <Pane
@@ -128,6 +139,7 @@ function StillGlass({ radius, clear, surface, panel, shadow, tint, lens, rest, g
         surface={surface}
         panel={panel}
         shadow={shadow}
+        floating={floating}
         tint={tint}
         lens={lens}
         rest={rest}
@@ -146,13 +158,13 @@ function StillGlass({ radius, clear, surface, panel, shadow, tint, lens, rest, g
  * Glass that is pressed: the button swells, wobbles like a drop, lights and flashes where the finger is and follows it
  * a little, all on the native side so a busy screen never drops it.
  */
-function PressedGlass({ radius, clear, surface, panel, shadow, tint, ground, drop, pull = true, style, children, ...props }: GlassProps) {
+function PressedGlass({ radius, clear, surface, panel, shadow, floating, tint, ground, drop, pull = true, style, children, ...props }: GlassProps) {
   const { stretch, pointerLight } = useGlassSettings();
   const { still } = useLook();
   if (!GlassPressView) return null;
   return (
     <GlassPressView {...props} style={style} stretch={stretch} pull={pull} still={still}>
-      <Pane radius={radius} clear={clear} surface={surface} panel={panel} shadow={shadow} tint={tint} ground={ground} interactive={pointerLight} glows drop={drop} grouped />
+      <Pane radius={radius} clear={clear} surface={surface} panel={panel} shadow={shadow} floating={floating} tint={tint} ground={ground} interactive={pointerLight} glows drop={drop} grouped />
       {children}
     </GlassPressView>
   );
@@ -169,6 +181,7 @@ function Pane({
   surface,
   panel,
   shadow = true,
+  floating,
   tint,
   interactive = false,
   pressed = false,
@@ -179,7 +192,7 @@ function Pane({
   drop,
   glows,
   grouped,
-}: Pick<GlassProps, "radius" | "clear" | "surface" | "panel" | "shadow" | "tint" | "lens" | "rest" | "ground" | "pressed" | "touch" | "drop"> & {
+}: Pick<GlassProps, "radius" | "clear" | "surface" | "panel" | "shadow" | "floating" | "tint" | "lens" | "rest" | "ground" | "pressed" | "touch" | "drop"> & {
   interactive?: boolean;
   glows?: boolean;
   /** Melts into the other control glass of its `GlassRow`. */
@@ -190,7 +203,8 @@ function Pane({
   const group = use(GlassGroup);
   const dark = useColorScheme() === "dark";
   if (!GlassSurfaceView) return null;
-  const { tint: chosen, ...material } = glassMaterial(settings, clear ? "media" : panel ? "panel" : surface ? "surface" : "control");
+  const kind = clear ? "media" : panel ? "panel" : surface ? "surface" : "control";
+  const { tint: chosen, ...material } = glassMaterial(settings, kind);
   return (
     <GlassSurfaceView
       {...material}
@@ -201,12 +215,15 @@ function Pane({
       tintStrength={tint?.strength ?? 1}
       ground={colorOf(ground)}
       shadow={shadow}
+      floating={floating}
       interactive={interactive && settings.pointerLight}
       pressed={pressed}
       touchX={touch.x}
       touchY={touch.y}
       glows={glows}
       leans={settings.pointerLight}
+      tilts={settings.tiltLight && !still}
+      sheen={SHEEN[sheenOf(kind)]}
       lens={lens}
       restWidth={rest?.width ?? 0}
       restHeight={rest?.height ?? 0}
@@ -231,10 +248,12 @@ export interface Choice {
 
 /**
  * The glass of a surface that grows out of a control: its corners follow `corner` on the UI thread, and a choice made
- * on it lights around the finger, the light sized by the control, `control` dp tall.
+ * on it lights around the finger, the light sized by the control, `control` dp tall. Hybrid glass follows `grown` too,
+ * from the control's glass (0) to its own (1), so that one piece is both.
  */
 export function MorphGlass({
   corner,
+  grown,
   choice,
   control,
   style,
@@ -242,6 +261,7 @@ export function MorphGlass({
   dark: onDark,
 }: {
   corner: SharedValue<number>;
+  grown?: SharedValue<number>;
   choice: Choice;
   control: number;
   style?: StyleProp<ViewStyle>;
@@ -254,7 +274,7 @@ export function MorphGlass({
   const real = useRealGlass();
   const scheme = useColorScheme();
   const dark = onDark || kind === "media" || scheme === "dark";
-  const rounding = useAnimatedProps(() => ({ cornerRadius: corner.value }));
+  const rounding = useAnimatedProps(() => ({ cornerRadius: corner.value, grown: grown ? grown.value : 1 }));
   const rounded = useAnimatedStyle(() => ({ borderRadius: corner.value }));
   if (!real || !MorphSurface) return <Animated.View style={[style, { backgroundColor: dark ? "#2c2c2e" : "#ffffff" }, rounded]} />;
   const { tint, ...material } = glassMaterial(settings, kind);
@@ -264,16 +284,31 @@ export function MorphGlass({
       style={style}
       animatedProps={rounding}
       cornerRadius={corner.value}
+      grown={grown?.value}
+      restHeight={grown ? control : 0}
       dark={dark}
-      tintColor={colorOf(tint)}
+      // Hybrid glass over a photo or video takes no tint, a menu's no more than a button's.
+      tintColor={colorOf(onDark && material.hybrid ? null : tint)}
       shadow
       choice={choice.count}
       choiceHeight={control}
       touchX={choice.x}
       touchY={choice.y}
+      tilts={settings.tiltLight && !still}
+      sheen={SHEEN[sheenOf(kind)]}
       still={still}
     />
   );
+}
+
+/** The light of a tilted phone on the solid face of a dialog, as faint as on other glass with words on it. */
+export function FaceSheen({ radius, style }: { radius: number; style: StyleProp<ViewStyle> }) {
+  const { tiltLight, shine } = useGlassSettings();
+  const { still } = useLook();
+  const real = useRealGlass();
+  const dark = useColorScheme() === "dark";
+  if (!real || !GlassSheenView || !tiltLight || still) return null;
+  return <GlassSheenView style={style} pointerEvents="none" cornerRadius={radius} dark={dark} sheen={(SHEEN.faint * shine) / 100} />;
 }
 
 /** The rail of the kit's switch and slider, empty and filled (controls/glass/tokens.ts). Its checkbox has the same blue. */
@@ -281,7 +316,7 @@ export const GLASS_BLUE = "#3291ff";
 export const useGlassRail = () => ({ off: useColorScheme() === "dark" ? "#34353b" : "#c6c5c9", on: GLASS_BLUE });
 
 /** The lens of a GlassTrackView, which places and opens it natively: here it gets only its look. */
-export function TrackLens({ color }: { color: string }) {
+export function TrackLens({ color, overGlass }: { color: string; overGlass?: boolean }) {
   const settings = useGlassSettings();
   const { still } = useLook();
   const dark = useColorScheme() === "dark";
@@ -296,6 +331,7 @@ export function TrackLens({ color }: { color: string }) {
         dark={dark}
         tintColor={colorOf(color)}
         lens
+        overGlass={overGlass}
         leans={false}
         still={still}
         merge={false}

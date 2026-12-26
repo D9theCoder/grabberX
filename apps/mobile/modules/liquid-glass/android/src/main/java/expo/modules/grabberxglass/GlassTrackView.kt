@@ -1,7 +1,9 @@
 package expo.modules.grabberxglass
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -33,6 +35,9 @@ private const val GRACE_MS = 150L
 private const val PICK_MS = 500L
 private const val SCROLL_DP = 8f
 private const val HIGHLIGHT_FADE = 0.14f
+private const val LIT_MS = 120L
+/** Glass can show what is behind it from Android 12 on. */
+private val BENDS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 /** SPRINGS.slide and drag in engine.ts. */
 private const val SLIDE_OMEGA = 14f
@@ -50,6 +55,9 @@ private data class Spot(val left: Float, val width: Float) {
  * to clear glass as it travels or is held, bends the labels under it, can be dragged, and grows out of a press held on
  * another option. It draws nothing of its own but the fading pill: its children are the labels, two hidden copies of
  * them for the lens to look at, and the lens.
+ *
+ * On a track of Hybrid glass (`overGlass`) the pill is painted beneath the labels, which all have their full strength, and the
+ * lens is there only while it moves or is held: clear from the start, with the pill under it fading as it opens.
  */
 class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(context, appContext), LensContent {
   val onPick by EventDispatcher<Map<String, Any>>()
@@ -67,12 +75,29 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
   var fillRadius = 0f
   var fillOutset = 0f
   var dragging = true
+  var overGlass = false
   var lit = true
     set(value) {
       if (field == value) return
       field = value
-      lens?.animate()?.alpha(if (value) 1f else 0f)?.setDuration(120)?.start()
+      lens?.animate()?.alpha(if (value) 1f else 0f)?.setDuration(LIT_MS)?.start()
+      showing.cancel()
+      if (isAttachedToWindow) {
+        showing.setFloatValues(shown, if (value) 1f else 0f)
+        showing.start()
+      } else {
+        shown = if (value) 1f else 0f
+      }
     }
+  /** How much of the pill painted beneath the labels there is. */
+  private var shown = 1f
+  private val showing = ValueAnimator().apply {
+    duration = LIT_MS
+    addUpdateListener {
+      shown = it.animatedValue as Float
+      if (overGlass) invalidate()
+    }
+  }
   var still = false
 
   private var lens: GlassSurfaceView? = null
@@ -157,6 +182,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
   override fun onDetachedFromWindow() {
     viewTreeObserver.removeOnPreDrawListener(follow)
     clock.stop()
+    if (showing.isStarted) showing.end()
     removeCallbacks(appear)
     removeCallbacks(goOut)
     removeCallbacks(forget)
@@ -294,10 +320,12 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
       canvas.drawRoundRect(box, fillRadius * density, fillRadius * density, paint)
     }
     capsule?.let { through(canvas, it, target) { into -> it.replay(into) } }
+    if (overGlass) drawPill(canvas, x.x, w.x, 1f + TRAVEL_W * swell(), 1f + TRAVEL_H * swell(), 1f - press.x.coerceIn(0f, 1f))
     back?.let { through(canvas, it, target) { into -> it.paint(into) } }
   }
 
   override fun paintFront(canvas: Canvas) {
+    if (overGlass) return
     val target = lens ?: return
     front?.let { through(canvas, it, target) { into -> it.paint(into) } }
   }
@@ -569,7 +597,8 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
     if (!placed || target.width == 0 || optionHeight <= 0f) return
     val density = resources.displayMetrics.density
     val s = bud.x.coerceIn(0f, 1.15f)
-    val p = press.x.coerceIn(-0.12f, 1.15f)
+    val p = swell()
+    target.resting = overGlass && (!active || !BENDS)
     val halfX = w.x / 2f * (1f + TRAVEL_W * p) * s * density
     val halfY = optionHeight / 2f * (1f + TRAVEL_H * p) * s * density
     val unit = max(0.01f, optionHeight * (1f + TRAVEL_H) / DESIGN_HEIGHT * s * density)
@@ -587,8 +616,33 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
     )
   }
 
+  /** How far the lens has opened, with a little of the spring's swing past either end. */
+  private fun swell() = press.x.coerceIn(-0.12f, 1.15f)
+
+  override fun onDraw(canvas: Canvas) {
+    if (!overGlass || !placed || optionHeight <= 0f) return
+    if (apart) spots.getOrNull(index)?.let { drawPill(canvas, it.center, it.width, 1f, 1f, highlightAlpha * shown) }
+    // The lens carries the pill while it is out, except before Android 12, where it can't bend what it covers.
+    else if (!active || !BENDS) drawPill(canvas, x.x, w.x, 1f, 1f, shown)
+  }
+
+  /** The pill beneath the labels, `alpha` of it, its middle at `at` dp. */
+  private fun drawPill(canvas: Canvas, at: Float, wide: Float, scaleX: Float, scaleY: Float, alpha: Float) {
+    val color = highlight ?: return
+    if (alpha <= 0f) return
+    val density = resources.displayMetrics.density
+    val halfX = wide / 2f * scaleX * density
+    val halfY = optionHeight / 2f * scaleY * density
+    val middle = (optionTop + optionHeight / 2f) * density
+    box.set(at * density - halfX, middle - halfY, at * density + halfX, middle + halfY)
+    val radius = if (pillRadius < 0f) min(halfX, halfY) else min(pillRadius * scaleY * density, min(halfX, halfY))
+    paint.color = color
+    paint.alpha = (Color.alpha(color) * alpha).roundToInt()
+    canvas.drawRoundRect(box, radius, radius, paint)
+  }
+
   override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-    if (highlightAlpha > 0.01f && child.holds(lens, this)) drawHighlight(canvas)
+    if (!overGlass && highlightAlpha > 0.01f && child.holds(lens, this)) drawHighlight(canvas)
     return super.drawChild(canvas, child, drawingTime)
   }
 

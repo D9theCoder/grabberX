@@ -15,6 +15,15 @@ internal class GlassMaterial {
   var tintColor: Int? = null
   var tintStrength = 1f
   var shadow = true
+  /** Hybrid glass, with a tone, frost and light of its own (GlassFace.kt), in place of Liquid. Never a lens. */
+  var hybrid = false
+  /** Hybrid: how far it has gone over from a control's glass (0) into that of the menu that grows out of it (1). */
+  var grown = 1f
+  /** Hybrid: it stands off the page, as a tab bar does, and casts a deeper shadow. */
+  var floating = false
+  /** Hybrid: how blurred what shows through is, and how far in from the rim the bend reaches. */
+  var frost = 100f
+  var edge = 100f
   var transparency = 50f
   var blur = 0f
   var bend = 100f
@@ -29,6 +38,7 @@ internal class GlassMaterial {
   /**
    * dp of the resting pill of a lens that grows as it opens: the view is laid out at the lens's size and the glass goes
    * from this size to the view's (pressedLens in controls/glass/physics.ts). 0: the glass is the view at any press.
+   * For a menu of Hybrid glass, `restHeight` is the height of the control it grows out of.
    */
   var restWidth = 0f
   var restHeight = 0f
@@ -36,6 +46,15 @@ internal class GlassMaterial {
   var ground: Int? = null
   /** dp at the trailing end that the body leaves free for a droplet (GlassInput's clear button). */
   var bodyInset = 0f
+  /** A lens over a track that is glass itself: clear from the start, as the pill under it is painted on the track. */
+  var overGlass = false
+
+  /** How much of the light of a tilted phone lies on its face, from 0 to 1; its rim has all of it. */
+  var sheen = 0f
+
+  /** How much of a menu Hybrid glass is. */
+  val panel: Float
+    get() = if (variant == "panel") grown.coerceIn(0f, 1f) else 0f
 }
 
 /**
@@ -75,6 +94,8 @@ internal data class GlassMotion(
   val leanMix: Float,
   val leanX: Float,
   val leanY: Float,
+  /** How much of that lean is the phone's, tilted (TiltLight.kt), and not a finger's. */
+  val tilt: Float,
   /** The droplet: its centre from the middle of the glass, radius and neck softness, px. */
   val dropX: Float,
   val dropR: Float,
@@ -121,6 +142,13 @@ private val CLEAR = Variant(0.3f, 0f, 1f, 0.12f, 1.6f, 1f, 1f, 0f, 0f)
 private val FROSTED = Variant(0.6f, 10.25f, 1.5f, 0f, 12f, 0.7f, 0.5f, 0.08f, 0.45f)
 // Menus, sheets, dialogs and notices: the same frost and colour as a plain blurred panel.
 private val PANEL = Variant(0.82f, 10.25f, 1.5f, 0f, 12f, 0.7f, 0f, 0.08f, 0.45f, flat = true)
+
+/** A finger or pointer turns the light of Liquid glass by less than half, which a phone that leans has to show without either. */
+private const val TILT_LEAN = 2f
+internal const val TILT_SHEEN_LIGHT = 0.1f
+internal const val TILT_SHEEN_DARK = 0.1f
+/** A knob at rest is solid white, on which only the shade can be seen. */
+private const val TILT_KNOB = 2.5f
 
 /** The lens is designed 120 units tall; every optic is in those units (engine.ts). */
 internal const val DESIGN_HEIGHT = 120f
@@ -195,6 +223,9 @@ internal data class GlassLens(
   val leanX: Float,
   val leanY: Float,
   val leanMix: Float,
+  /** The light of a tilted phone: how strongly it lies on the glass, and how much of a menu's frame turns to it. */
+  val sheen: Float,
+  val tilt: Float,
   val dropX: Float,
   val dropR: Float,
   val dropK: Float,
@@ -204,14 +235,22 @@ internal data class GlassLens(
   val nearGlow: List<Float>,
   val nearCount: Int,
   val melt: Float,
+  /** How much of what is behind shows through the frost as it is. */
+  val sharp: Float,
+  /** Hybrid glass. Null for Liquid. */
+  val face: GlassFace?,
+  /** px of the page past the layer that a small picture below it holds, for the light on the rim (LensLayers.kt). 0: no such picture. */
+  val around: Int,
+  /** Deviation of the blur of that picture, px. */
+  val aroundSigma: Float,
 ) {
   /** Its own colour covers all that is behind it, so there is nothing to look at: a lens at rest, above all. */
   val opaque: Boolean
-    get() = cover >= 1f
+    get() = face == null && cover >= 1f
 
   /** A panel's frost, colour and hairline, with every optic of the shader at zero. */
   val plain: Boolean
-    get() = mode == BEND_RIM && refract == 0f && magnify == 0f && dispersion == 0f && topReflection == 0f && topBase == 0f &&
+    get() = face == null && mode == BEND_RIM && refract == 0f && magnify == 0f && dispersion == 0f && topReflection == 0f && topBase == 0f &&
       inner == 0f && rim == 0f && fresnel == 0f && caustic == 0f && bezelShine == 0f
 
   /** The glass's box in a `width`×`height` view, px. */
@@ -251,6 +290,8 @@ internal fun lensOf(
     else -> REGULAR
   }
   val lensing = material.lens
+  val hybrid = material.hybrid && !lensing
+  val panel = if (hybrid) material.panel else 0f
   val shape = motion.shape
   val morphing = lensing && shape == null && material.restWidth > 0f && material.restHeight > 0f
   val cornerPx = material.cornerRadius * density
@@ -284,7 +325,7 @@ internal fun lensOf(
     halfXPx = (width - insetPx) / 2f + motion.growX
     halfYPx = height / 2f + motion.growY
     val shortSide = min(width, height).toFloat()
-    unit = max(1f, min(shortSide, REST_HEIGHT_DP * density)) / DESIGN_HEIGHT
+    unit = max(1f, if (hybrid) controlHeight(material, height / density) * density else min(shortSide, REST_HEIGHT_DP * density)) / DESIGN_HEIGHT
     pill = cornerPx >= shortSide / 2f - 0.5f
     radiusPx = if (pill) min(halfXPx, halfYPx) else min(cornerPx, min(halfXPx, halfYPx))
     restHeightPx = height.toFloat()
@@ -297,13 +338,13 @@ internal fun lensOf(
   val shine = material.shine / 100f
 
   // A lens (pressedLens in physics.ts): frosted white at rest, clear while held. The spring may overshoot a little.
-  val frost = if (lensing) 1f - pressed else 0f
-  val clearness = 1f - frost
+  val clearness = if (lensing) pressed else 1f
+  val frost = if (material.overGlass) 0f else 1f - clearness
   val restBevel = if (lensing) restHeightPx / unit * 0.42f else DESIGN_HEIGHT * 0.42f
   val pressedBevel = lerp(restBevel, 62f, pressed)
   val bevel = max(2f, if (pill) pressedBevel else min(pressedBevel, radius * 1.2f))
 
-  val flat = variant.flat
+  val flat = variant.flat && !hybrid
   val mode = if (flat) BEND_RIM else when (material.bendStyle) {
     "bezel" -> BEND_BEZEL
     "radial" -> BEND_RADIAL
@@ -326,12 +367,7 @@ internal fun lensOf(
   // The PC's radial bend is a share of the window, made for a large card: on a button it is scaled down.
   val radial = if (mode == BEND_RADIAL) 0.065f * bend * min(1f, halfShortDp / 100f) else 0f
 
-  val transparency = material.transparency
-  val cover = if (transparency >= 50f) {
-    variant.cover * ((100f - transparency) / 50f)
-  } else {
-    variant.cover + (1f - variant.cover) * ((50f - transparency) / 50f)
-  }
+  val cover = covering(variant.cover, material.transparency)
 
   // One colour across the glass, as engine.ts lays it: a greyer rim reads as a second layer. Over media the PC's viewer
   // colour.
@@ -339,7 +375,11 @@ internal fun lensOf(
   val tint = material.tintColor
   val strength = material.tintStrength.coerceIn(0f, 1f)
 
-  val light = variant.light * shine
+  val surface = material.ground ?: if (material.dark) 0xff17181c.toInt() else 0xffdedfe2.toInt()
+  val face = if (hybrid) faceOf(material, width / density, height / density, halfShort / density, unit / density, surface) else null
+  // On a dark page the light on Hybrid glass is that of Liquid, weaker on a field. On a light one it has its own.
+  val kitLight = if (!hybrid) variant.light else if (!material.dark) 0f else (if (material.variant == "frosted") 0.25f else 1f) * (1f - panel)
+  val light = kitLight * shine
   val shadow = if (material.shadow) material.shadowStrength / 100f else 0f
   val cast = shadow > 0f
 
@@ -372,6 +412,13 @@ internal fun lensOf(
 
   // Room around the view for everything outside it: the shadow, the swell of a press and a lens wider than its view.
   val castX = if (cast) ceil(51f * unit).toInt() else 0
+  // Hybrid glass looks a little past its edge, where its rim shows both sides of it, and casts another shadow.
+  val seeing = if (face == null || material.ground != null) 0f else max(18f * density, 0.25f * halfShort + 2f * density)
+  val castRoom = if (face == null) 0f else castRoom(face) * unit
+  val castDrop = if (face == null) 0f else face.castY * unit
+  val roomX = if (face == null) castX else ceil(max(castRoom, seeing)).toInt()
+  val roomTop = if (face == null) (if (cast) ceil(24f * unit).toInt() else 0) else ceil(max(castRoom - castDrop, seeing)).toInt()
+  val roomBottom = if (face == null) (if (cast) ceil(86f * unit).toInt() else 0) else ceil(max(castRoom + castDrop, seeing)).toInt()
   val overX = max(0f, max(centerX * unit + halfXPx - width / 2f, -centerX * unit + halfXPx - width / 2f))
   val overY = max(0f, max(centerY * unit + halfYPx - height / 2f, -centerY * unit + halfYPx - height / 2f))
 
@@ -386,6 +433,8 @@ internal fun lensOf(
     mode = mode,
     refract = if (flat) {
       0f
+    } else if (hybrid) {
+      44f * bend
     } else if (lensing) {
       lerp(LENS_REST_REFRACT, LENS_REFRACT, pressed) * lerp(0.06f, 1f, clearness) * bend
     } else {
@@ -393,8 +442,8 @@ internal fun lensOf(
     },
     magnify = if (flat) 0f else material.magnify / 250f + if (shape != null) 0.12f * pressed else 0f,
     dispersion = if (flat) 0f else (variant.dispersion + fringe) * lensShade,
-    bendCurve = variant.bendCurve,
-    edgeBand = 0.35f * variant.bendDepth,
+    bendCurve = if (hybrid) PANEL.bendCurve else variant.bendCurve,
+    edgeBand = 0.35f * if (hybrid) PANEL.bendDepth else variant.bendDepth,
     bezelDepth = bezelDepth,
     bezelPull = 1.5f * bezelDepth * bend,
     bezelSplit = 0.12f + 0.2f * fringe,
@@ -402,16 +451,17 @@ internal fun lensOf(
     radialX = radial * screenWidth / unit,
     radialY = radial * screenHeight / unit,
     cssPx = density / unit,
-    saturation = variant.saturation * material.saturation / 100f,
-    color = if (tint == null) center else mix(center, tint, strength),
-    // A panel holds words: the transparency setting only ever fills it in.
-    cover = if (lensing) frost else cover.coerceIn(if (variant.flat) variant.cover else 0f, 1f),
+    saturation = if (hybrid) panelSaturation(material) else variant.saturation * material.saturation / 100f,
+    color = if (hybrid) panelColor(material) else if (tint == null) center else mix(center, tint, strength),
+    // A panel of Liquid glass holds words: the transparency setting only ever fills it in.
+    cover = if (hybrid) panelCover(material) else if (lensing) frost else cover.coerceIn(if (variant.flat) variant.cover else 0f, 1f),
     // A fully frosted pill is flat: no reflection, inner shading or caustic, and only a trace of rim.
     topReflection = 0.3f * light * lensShade,
     topBase = 0.02f * light * lensShade,
-    inner = if (flat) 0f else 0.1f * lensShade,
-    rim = 0.55f * light * (if (lensing) lerp(0.04f, 1f, clearness) else 1f),
-    fresnel = if (flat) 0f else 0.02f * shine,
+    inner = if (hybrid) 0.1f * kitLight else if (flat) 0f else 0.1f * lensShade,
+    // A field's rim is brighter than the rest of its light (OPTICS in glass-input.tsx).
+    rim = 0.55f * light * (if (hybrid && material.variant == "frosted") 3f else if (!lensing) 1f else if (material.overGlass) clearness else lerp(0.04f, 1f, clearness)),
+    fresnel = if (flat) 0f else 0.02f * shine * (1f - panel),
     caustic = 0.08f * light * lensShade,
     shadow = 0.12f * lerp(0.55f, 1f, pressed) * shadow * lensShade,
     shadowSoft = 34f * lerp(0.6f, 1f, pressed),
@@ -421,16 +471,22 @@ internal fun lensOf(
     lightRadius = lightSpan / unit,
     light = motion.light.coerceIn(0f, 1f) * if (material.dark) 0.16f else 0.3f,
     lineColor = if (material.dark) Color.WHITE else Color.BLACK,
-    lineAlpha = lineAlpha,
+    lineAlpha = if (hybrid) 0f else lineAlpha,
     lineWidth = 0.6f * density / unit,
-    // One flat colour behind it looks the same blurred, so a button on a page is spared the extra layer.
+    // One flat colour behind it looks the same blurred, so a pane on solid ground is spared the extra layer.
     // The PC's softness of a held lens (blurCenter, 0.35) is a mip level, which is 0 at the size of these lenses, not a length.
-    blurSigma = if (material.ground != null && !lensing) 0f else (variant.blurDp + material.blur + if (lensing) 4f * frost else 0f) * density,
-    fallbackSigma = (if (material.variant == "clear") 3f else 12f) * density,
-    surface = material.ground ?: if (material.dark) 0xff17181c.toInt() else 0xffdedfe2.toInt(),
-    padX = ceil(overX).toInt() + castX + 2,
-    padTop = ceil(overY).toInt() + (if (cast) ceil(24f * unit).toInt() else 0) + 2,
-    padBottom = ceil(overY).toInt() + (if (cast) ceil(86f * unit).toInt() else 0) + 2,
+    blurSigma = if (material.ground != null && !lensing) {
+      0f
+    } else if (hybrid) {
+      frostOf(material) * density
+    } else {
+      (variant.blurDp + material.blur + if (lensing) 4f * frost * material.frost / 100f else 0f) * density
+    },
+    fallbackSigma = if (hybrid || material.overGlass) 0f else (if (material.variant == "clear") 3f else 12f) * density,
+    surface = surface,
+    padX = ceil(overX).toInt() + roomX + 2,
+    padTop = ceil(overY).toInt() + roomTop + 2,
+    padBottom = ceil(overY).toInt() + roomBottom + 2,
     bodyX = centerX,
     bodyY = centerY,
     glowX = motion.glowX / unit,
@@ -439,7 +495,11 @@ internal fun lensOf(
     glow = motion.glow,
     leanX = motion.leanX,
     leanY = motion.leanY,
-    leanMix = motion.leanMix,
+    leanMix = motion.leanMix + motion.tilt * (TILT_LEAN - 1f),
+    sheen = motion.tilt * shine * (if (material.dark) TILT_SHEEN_DARK else TILT_SHEEN_LIGHT) * lerp(1f, TILT_KNOB, if (lensing) frost else 0f) *
+      // A menu begins as the control it grows out of, which has all of the light.
+      if (hybrid && material.variant == "panel") lerp(1f, material.sheen, panel) else material.sheen,
+    tilt = motion.tilt,
     dropX = motion.dropX / unit,
     dropR = motion.dropR / unit,
     dropK = motion.dropK / unit,
@@ -447,10 +507,14 @@ internal fun lensOf(
     nearGlow = nearGlow,
     nearCount = min(2, motion.neighbors.size),
     melt = motion.melt / unit,
+    sharp = if (material.ground == null) PANEL_SHARP * panel else 0f,
+    face = face,
+    around = if (face == null || material.ground != null) 0 else max(1, ceil(lookOut(material, controlHeight(material, height / density)) * density - min(roomX, min(roomTop, roomBottom)).toFloat()).toInt()),
+    aroundSigma = if (hybrid) aroundBlur(material, controlHeight(material, height / density)) * density else 0f,
   )
 }
 
-private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
+internal fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
   lerp(Color.red(a).toFloat(), Color.red(b).toFloat(), t).toInt(),
   lerp(Color.green(a).toFloat(), Color.green(b).toFloat(), t).toInt(),
   lerp(Color.blue(a).toFloat(), Color.blue(b).toFloat(), t).toInt(),

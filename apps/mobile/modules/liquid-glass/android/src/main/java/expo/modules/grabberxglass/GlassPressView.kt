@@ -1,7 +1,6 @@
 package expo.modules.grabberxglass
 
 import android.content.Context
-import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -76,7 +75,6 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
   var stretch = true
   var pull = true
   var still = false
-  var inert = false
 
   private val grow = Spring(1f)
   private val wobbleX = Spring()
@@ -124,23 +122,6 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     clipToPadding = false
   }
 
-  /** Under 1, the whole button fades as one picture, as a disabled one does on the PC. */
-  var dim = 1f
-    set(value) {
-      if (field == value) return
-      field = value
-      invalidate()
-    }
-
-  override fun dispatchDraw(canvas: Canvas) {
-    if (dim >= 1f) return super.dispatchDraw(canvas)
-    // Room beyond the edges, or the layer would cut the shadow there (as opacity on the view does).
-    val room = height.toFloat()
-    val saved = canvas.saveLayerAlpha(-room, -room, width + room, height + room, (dim * 255).toInt())
-    super.dispatchDraw(canvas)
-    canvas.restoreToCount(saved)
-  }
-
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> begin(event)
@@ -150,7 +131,7 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     }
     val handled = super.dispatchTouchEvent(event)
     // Keep hearing about a finger that landed between the children.
-    return handled || (event.actionMasked == MotionEvent.ACTION_DOWN && !inert)
+    return handled || event.actionMasked == MotionEvent.ACTION_DOWN
   }
 
   private fun surface(): GlassSurfaceView? = find(this)
@@ -189,7 +170,6 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
   }
 
   private fun begin(event: MotionEvent) {
-    if (inert) return
     down = true
     downAt = SystemClock.uptimeMillis()
     settle = PULSE_SECONDS

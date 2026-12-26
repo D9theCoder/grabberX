@@ -14,6 +14,9 @@ const LABEL = 30;
 
 const picturesIn = async (folder) => (await readdir(folder)).filter((name) => /\.(png|jpg)$/.test(name) && !name.startsWith("sheet-")).sort();
 
+/** A film laid out frame by frame is a sheet already. */
+const isFilm = (name) => /-motion-[\w-]+\.(png|jpg)$/.test(name);
+
 const escaped = (text) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 
 /** Sheets of at most twelve pictures, which an AI agent can still read when it shrinks them to its own limit. */
@@ -41,10 +44,10 @@ async function makeSheet(folder, names, file) {
 
 /** One look and theme to a sheet, where the names say it; everything else in the order it was taken. */
 export async function makeSheets(folder) {
-  const names = await picturesIn(folder);
+  const names = (await picturesIn(folder)).filter((name) => !isFilm(name));
   const groups = new Map();
   for (const name of names) {
-    const group = /^(classic|glass|material)-(light|dark)-/.exec(name);
+    const group = /^(classic|glass|liquid|material)-(light|dark)-/.exec(name);
     const key = name.startsWith("failed-") ? "failed" : group ? `${group[1]}-${group[2]}` : "tests";
     groups.set(key, [...(groups.get(key) ?? []), name]);
   }

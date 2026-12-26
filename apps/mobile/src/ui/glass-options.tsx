@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "../core/glass-settings";
+import { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, glassStyleOf, STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { TextButton } from "./controls";
 import { Backdrop, Glass, GlassRow } from "./glass";
@@ -18,25 +18,31 @@ const COLORS = [
   { value: "#30d158", label: "Green" },
 ];
 
-const SLIDERS = [
+type SliderKey = "transparency" | "frost" | "blur" | "bend" | "edge" | "fringe" | "magnify" | "saturation" | "shine" | "shadow";
+
+/** `only`: the glass type that has it. */
+const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?: GlassSettings["surface"] }> = [
   { key: "transparency", label: "Transparency", max: 100 },
-  { key: "blur", label: "Blur", max: 20 },
+  { key: "frost", label: "Frost", max: 200, only: "hybrid" },
+  { key: "blur", label: "Blur", max: 20, only: "liquid" },
   { key: "bend", label: "Edge bending", max: 200 },
+  { key: "edge", label: "Edge width", max: 200, only: "hybrid" },
   { key: "fringe", label: "Color fringe", max: 100 },
   { key: "magnify", label: "Magnify", max: 100 },
   { key: "saturation", label: "Color strength", max: 200 },
   { key: "shine", label: "Shine", max: 200 },
   { key: "shadow", label: "Shadow", max: 200 },
-] as const;
+];
 
 const SWITCHES = [
   { key: "pointerLight", label: "Light follows touch" },
+  { key: "tiltLight", label: "Light follows tilt" },
   { key: "stretch", label: "Buttons stretch when pressed" },
   { key: "merge", label: "Buttons that touch melt together" },
   { key: "shrinkTabs", label: "Shrink the tab bar on scroll" },
 ] as const;
 
-function valueText(key: (typeof SLIDERS)[number]["key"], value: number): string {
+function valueText(key: SliderKey, value: number): string {
   if (value === STANDARD_GLASS[key]) return "Standard";
   return key === "blur" ? `${value} px` : `${value}%`;
 }
@@ -47,11 +53,19 @@ export const GlassOptions = memo(function GlassOptions() {
   const settings = useGlassSettings();
   const { setGlassSettings } = useLook();
   const set = (patch: Partial<GlassSettings>) => setGlassSettings({ ...settings, ...patch });
-  const changed = JSON.stringify(settings) !== JSON.stringify(STANDARD_GLASS);
+  const hybrid = settings.surface === "hybrid";
+  // Which glass it is stays as chosen: Reset is for how that glass looks.
+  const standard = { ...STANDARD_GLASS, surface: settings.surface };
+  // What only the other type has is out of sight, so it alone gives Reset nothing to do.
+  const hidden = hybrid ? { blur: 0, bendStyle: "rim" as const } : { frost: 100, edge: 100 };
+  const changed = JSON.stringify({ ...settings, ...hidden }) !== JSON.stringify({ ...standard, ...hidden });
 
   return (
     <Group title="Glass">
       <Preview />
+      <Row label="Glass type" hint="Hybrid blurs what is behind it. Liquid shows it sharp and bends it more.">
+        <Segmented label="Glass type" value={settings.surface} options={GLASS_SURFACES} onChange={(surface) => set({ surface })} />
+      </Row>
       <Row label="Style">
         <Segmented<string>
           label="Style"
@@ -59,7 +73,7 @@ export const GlassOptions = memo(function GlassOptions() {
           options={GLASS_STYLES}
           onChange={(value) => {
             const style = GLASS_STYLES.find((entry) => entry.value === value);
-            if (style) set({ transparency: style.transparency, blur: style.blur });
+            if (style) set({ transparency: style.transparency, blur: style.blur, frost: style.frost });
           }}
         />
       </Row>
@@ -70,19 +84,21 @@ export const GlassOptions = memo(function GlassOptions() {
         <Swatches
           label="Selected tab color"
           value={settings.tabColor}
-          none={{ label: "Default", color: colors.accent }}
-          // The default is blue already.
-          choices={COLORS.slice(1)}
+          none={{ label: "Default", color: hybrid ? colors.ink : colors.accent }}
+          // Liquid's default is blue already.
+          choices={hybrid || settings.tabColor === COLORS[0]!.value ? COLORS : COLORS.slice(1)}
           onChange={(tabColor) => set({ tabColor })}
         />
       </StackedRow>
       <Disclosure label="Fine-tune">
-        {SLIDERS.map(({ key, label, max }) => (
+        {SLIDERS.filter(({ only }) => !only || only === settings.surface).map(({ key, label, max }) => (
           <SliderRow key={key} label={label} max={max} value={settings[key]} text={valueText(key, settings[key])} onChange={(value) => set({ [key]: value })} />
         ))}
-        <Row label="Bend shape">
-          <Segmented label="Bend shape" value={settings.bendStyle} options={GLASS_BENDS} onChange={(bendStyle) => set({ bendStyle })} />
-        </Row>
+        {hybrid ? null : (
+          <Row label="Bend shape">
+            <Segmented label="Bend shape" value={settings.bendStyle} options={GLASS_BENDS} onChange={(bendStyle) => set({ bendStyle })} />
+          </Row>
+        )}
       </Disclosure>
       <Disclosure label="Touch and motion">
         {SWITCHES.map(({ key, label }) => (
@@ -90,7 +106,7 @@ export const GlassOptions = memo(function GlassOptions() {
         ))}
       </Disclosure>
       <Row label="Standard glass">
-        <TextButton label="Reset" accessibilityLabel="Reset the glass" disabled={!changed} onPress={() => setGlassSettings(STANDARD_GLASS)} />
+        <TextButton label="Reset" accessibilityLabel="Reset the glass" disabled={!changed} onPress={() => setGlassSettings(standard)} />
       </Row>
     </Group>
   );

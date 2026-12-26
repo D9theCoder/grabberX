@@ -19,17 +19,17 @@ const source = (name) => readFileSync(join(KOTLIN, name), "utf8").replaceAll("\r
  * the command itself say which).
  */
 const HAND_COPIED = {
-  // motionOf, heldAt and neighborsOf below.
+  // pieceOf, heldAt, tiltedBy and meltTogether below.
   "GlassSurfaceView.kt: smallness": "c87323bb6a52",
   "GlassSurfaceView.kt: flashReach": "2476a2de339b",
-  "GlassSurfaceView.kt: motion": "63290ef3d99a",
+  "GlassSurfaceView.kt: motion": "f7d832b4dc54",
   "GlassSurfaceView.kt: followNeighbors": "944421d9f153",
   // heldAt: how far a held button swells.
   "GlassPressView.kt: step": "3dc82200d875",
   // trackLens below.
-  "GlassTrackView.kt: apply": "adb76fa87354",
+  "GlassTrackView.kt: apply": "6b217c84527c",
   // `draw` in paint.mjs: the layers a piece is made of.
-  "LensLayers.kt: record": "878c91edf1d0",
+  "LensLayers.kt: record": "78827b7e7574",
 };
 
 /** A function's text from its name to the line that closes it, without the comments. */
@@ -49,10 +49,11 @@ export function changedSince() {
   });
 }
 
-const files = ["GlassCommon.kt", "GlassLens.kt", "DesktopGlassShader.kt", "GlassSurfaceView.kt", "GlassPressView.kt", "GlassTrackView.kt"];
+const SHADERS = ["GlassShapes.kt", "GlassFace.kt", "DesktopGlassShader.kt", "HybridGlassShader.kt"];
+const files = ["GlassCommon.kt", "GlassLens.kt", ...SHADERS, "GlassSurfaceView.kt", "GlassPressView.kt", "GlassTrackView.kt", "TiltLight.kt"];
 const ask = kotlin(Object.fromEntries(files.map((name) => [name, source(name)])));
 
-const { glassMaterial, parseGlassSettings, STANDARD_GLASS } = await app("core/glass-settings");
+const { glassMaterial, parseGlassSettings, SHEEN, sheenOf, STANDARD_GLASS } = await app("core/glass-settings");
 export { STANDARD_GLASS };
 
 /** Settings → Glass with some of them changed, put through the app's own check: what it refuses is an error here. */
@@ -68,24 +69,26 @@ export function settingsWith(changes) {
 /** "#ff375f" as the whole number Android has for it. */
 export const colorOf = (hex) => (hex ? (0xff000000 | parseInt(hex.slice(1), 16)) | 0 : null);
 
-/** The shader as the app holds it, for Skia. */
-export const SHADER = ask("DesktopGlassShader").SOURCE;
+/** The shaders as the app holds them, for Skia. */
+export const SHADERS_OF = { liquid: ask("DesktopGlassShader").SOURCE, hybrid: ask("HybridGlassShader").SOURCE, gamma: ask("HybridGlassShader").GAMMA };
+export const AROUND_SCALE = ask("AROUND_SCALE");
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const smoothstep = ask("smoothstep");
 const clamp = (x, low, high) => Math.min(Math.max(x, low), high);
 
 const STILL = {
-  light: 0, touchX: 0, touchY: 0, press: 0, glowX: 0, glowY: 0, glowReach: 0, glow: 0, leanMix: 0, leanX: 0, leanY: -1,
+  light: 0, touchX: 0, touchY: 0, press: 0, glowX: 0, glowY: 0, glowReach: 0, glow: 0, leanMix: 0, leanX: 0, leanY: -1, tilt: 0,
   dropX: 0, dropR: 0, dropK: 0, bodyPull: 1, neighbors: [], melt: ask("MELT_DP"), growX: 0, growY: 0, shape: null,
 };
 
 /**
- * One piece of glass. Sizes are in dp. `kind` is what the app calls it (control, media, surface, panel), `held` a finger on
- * it as {x, y} from its middle, `drop` a droplet {out, size, room}, `lens` a knob that turns clear, open by `press`.
+ * One piece of glass. Sizes are in dp. `tint` paints it in a colour of its own, `grown` is how far a menu has come out of its
+ * control (`rest`), `floating` a bar that stands off the page, `overGlass` a lens over a track of glass. `kind` is what the app calls it (control, media, surface, panel), `held` a finger on
+ * it as {x, y} from its middle, `tilt` how the phone leans, `drop` a droplet {out, size, room}, `lens` a knob that turns clear, open by `press`.
  */
 export function pieceOf(piece, { settings, dark, density, screen }) {
-  const { width, height, radius = Math.min(width, height) / 2, kind = "control", held, lens, rest, press = 0, drop, tint, ground, shadow = true } = piece;
+  const { width, height, radius = Math.min(width, height) / 2, kind = "control", held, lens, rest, press = 0, drop, tint, ground, shadow = true, floating = false, grown = 1, overGlass = false, tilt } = piece;
   const { tint: chosen, ...material } = glassMaterial(settings, kind);
   const made = Object.assign(ask("GlassMaterial")(), material, {
     cornerRadius: radius,
@@ -94,13 +97,18 @@ export function pieceOf(piece, { settings, dark, density, screen }) {
     tintStrength: tint?.strength ?? 1,
     ground: colorOf(ground),
     shadow,
+    floating,
+    grown,
     lens: Boolean(lens),
+    overGlass,
+    sheen: SHEEN[sheenOf(kind)],
     restWidth: rest?.width ?? 0,
     restHeight: rest?.height ?? 0,
     bodyInset: drop?.room ?? 0,
   });
   const size = { width: Math.round(width * density), height: Math.round(height * density) };
   const motion = { ...STILL, melt: ask("MELT_DP") * density, ...(held ? heldAt(held, size, density, settings, lens) : {}), ...(drop ? dropletOf(drop, size, density) : {}) };
+  if (tilt) Object.assign(motion, tiltedBy(tilt, motion));
   if (lens) motion.press = press;
   if (piece.track) motion.shape = trackLens(piece.track, press, density);
   // The whole button swells a little too, not only its glass (GlassPressView.kt).
@@ -131,6 +139,15 @@ function heldAt({ x, y }, { width, height }, density, settings, lens) {
     growX: settings.stretch && !lens ? height * ask("HOVER_GROW") : 0,
     growY: settings.stretch && !lens ? height * ask("HOVER_GROW") : 0,
   };
+}
+
+/** The light of a phone leaned by {x, y}, y down, as shares of gravity, with a finger's light over it (`motion`, TiltLight.kt). */
+function tiltedBy({ x, y }, { leanMix, leanX, leanY }) {
+  const far = Math.hypot(x, y);
+  const share = ask("tiltShare")(far) * (1 - leanMix);
+  const [towardX, towardY] = [leanX * leanMix + (far && (x / far) * share), leanY * leanMix + (far && (y / far) * share)];
+  const lean = Math.hypot(towardX, towardY);
+  return { tilt: share, leanMix: Math.min(1, lean), ...(lean > 1e-4 ? { leanX: towardX / lean, leanY: towardY / lean } : {}) };
 }
 
 /** A droplet on its way out of the trailing end, `out` from 0 to 1. */
@@ -194,14 +211,18 @@ export function lensOf({ material, motion, width, height, density, screen }) {
 }
 
 const told = new Map();
-const tell = kotlin(
-  { "DesktopGlassShader.kt": source("DesktopGlassShader.kt") },
-  { shader: { setFloatUniform: (name, ...values) => void told.set(name, values) }, RenderEffect: { createRuntimeShaderEffect: () => null } },
-)("DesktopGlassShader").effect;
+const heard = kotlin(Object.fromEntries(SHADERS.map((name) => [name, source(name)])), {
+  shader: { setFloatUniform: (name, ...values) => void told.set(name, values) },
+  RenderEffect: { createRuntimeShaderEffect: () => null },
+});
+const tell = { liquid: heard("DesktopGlassShader").effect, hybrid: heard("HybridGlassShader").effect };
 
-/** What DesktopGlassShader.kt then tells the shader, by the shader's own names. */
+/** Which of the two shaders draws a piece. */
+export const kindOf = (lens) => (lens.face ? "hybrid" : "liquid");
+
+/** What the Kotlin of its shader then tells it, by the shader's own names. */
 export function uniformsOf(lens, centerX, centerY, width, height) {
   told.clear();
-  tell(lens, centerX, centerY, width, height);
+  tell[kindOf(lens)](lens, centerX, centerY, width, height);
   return new Map(told);
 }

@@ -450,6 +450,43 @@ export class Device {
     return { first: after[0].done - tapped, settled: last.done - tapped };
   }
 
+  /**
+   * Films the screen while `action` goes on, at half the size, to `file` (MP4). Android writes a frame only when something changed.
+   * The commands that `action` sends go through the other connection, so they don't wait for the film to end.
+   */
+  async film(file, action) {
+    const there = "/sdcard/gx-film.mp4";
+    const size = `${Math.round(this.width / 4) * 2}x${Math.round(this.height / 4) * 2}`;
+    const filming = this.adb("shell", `screenrecord --size ${size} --bit-rate 16000000 --time-limit 120 ${there}`);
+    filming.catch(() => {});
+    await sleep(1500);
+    try {
+      await action();
+    } finally {
+      await this.shell("pkill -INT screenrecord || true");
+      await filming.catch(() => {});
+    }
+    await this.adb("pull", there, file);
+    await this.shell(`rm -f ${there}`);
+  }
+
+  /** How long the phone's animations last, against normal; 0 is its "Remove animations". An app reads it as it starts. */
+  animations(scale) {
+    return this.shell(["window_animation_scale", "transition_animation_scale", "animator_duration_scale"].map((name) => `settings put global ${name} ${scale}`).join("; "));
+  }
+
+  /** Taps one spot after another, `gap` seconds apart. Without root each takes most of a second to start. */
+  async taps(spots, gap = 0.15) {
+    const screen = await this.touchScreen();
+    if (!screen) {
+      for (const { x, y } of spots) await this.tap(x, y);
+      return;
+    }
+    const lift = [this.#send(screen, 3, 47, 0), this.#send(screen, 3, 57, -1), this.#send(screen, 1, 330, 0), this.#send(screen, 0, 0, 0)];
+    const lines = spots.flatMap(({ x, y }) => [...this.#fingerAt(screen, x, y, { first: true }), this.#send(screen, 1, 330, 1), this.#send(screen, 0, 0, 0), "sleep 0.06", ...lift, `sleep ${gap}`]);
+    await this.shell(lines.join("; "));
+  }
+
   async touchScreen() {
     if (this.touch !== undefined) return this.touch;
     const devices = (await this.shell("getevent -pl 2>/dev/null || true")).split(/add device \d+: /).slice(1);

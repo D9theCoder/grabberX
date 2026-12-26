@@ -1,12 +1,12 @@
 /**
  * The settings of Liquid Glass on the phone (docs/DESIGN.md §8.2): the PC's own (`packages/shared/src/lib/glass-settings.ts`) plus
- * the two about the phone's tab bar.
+ * the two about the phone's tab bar and the light that follows its tilt.
  */
 import { z } from "zod";
 import { GLASS_STYLES, parseGlassSettings as parsePcSettings, STANDARD_GLASS as PC_STANDARD } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings as PcGlassSettings } from "@grabberx/shared/lib/glass-settings";
 
-export { GLASS_BENDS, GLASS_STYLES, glassStyleOf } from "@grabberx/shared/lib/glass-settings";
+export { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, glassStyleOf } from "@grabberx/shared/lib/glass-settings";
 
 const phoneSchema = z.object({
   /** The colour of the selected tab, or the app's own. */
@@ -16,15 +16,14 @@ const phoneSchema = z.object({
     .nullable()
     .catch(null),
   shrinkTabs: z.boolean().catch(true),
+  /** The light on the glass moves as the phone is tilted, as the PC's does with the pointer. */
+  tiltLight: z.boolean().catch(true),
 });
 
 /** `highRefresh` and `followSystem` come with the PC's settings and have nothing to do on a phone; `merge` melts nearby buttons together. */
 export type GlassSettings = PcGlassSettings & z.infer<typeof phoneSchema>;
 
-/** The phone draws its own glass, which is told what the PC's `liquid` is. */
-const PHONE_SURFACE = { surface: "liquid" } as const;
-
-export const STANDARD_GLASS: GlassSettings = { ...PC_STANDARD, ...PHONE_SURFACE, ...phoneSchema.parse({}) };
+export const STANDARD_GLASS: GlassSettings = { ...PC_STANDARD, ...phoneSchema.parse({}) };
 
 export function parseGlassSettings(text: string | null): GlassSettings {
   let saved: Record<string, unknown> = {};
@@ -37,7 +36,7 @@ export function parseGlassSettings(text: string | null): GlassSettings {
   // Until 1.0 the phone saved a style by name, where the PC saves what the style stands for.
   const style = saved.transparency === undefined ? GLASS_STYLES.find((entry) => entry.value === saved.style) : undefined;
   const pc = parsePcSettings(JSON.stringify(style ? { ...saved, transparency: style.transparency, blur: style.blur } : saved));
-  return { ...pc, frost: PC_STANDARD.frost, ...PHONE_SURFACE, ...phoneSchema.parse(saved) };
+  return { ...pc, ...phoneSchema.parse(saved) };
 }
 
 /**
@@ -48,16 +47,33 @@ export type GlassKind = "control" | "media" | "surface" | "panel";
 
 const VARIANTS = { control: "regular", media: "clear", surface: "frosted", panel: "panel" } as const;
 
-/** What one piece of glass is told. */
+/**
+ * How much of the light of a tilted phone lies on the face of a piece, from 0 to 1. Its rim has all of it. Bars that float, round
+ * buttons, knobs and what plays media have the whole; words that are read keep it very faint.
+ */
+export const SHEEN = { full: 1, faint: 0.35, none: 0 } as const;
+export type Sheen = keyof typeof SHEEN;
+
+/** What each kind has. A field stays clean under what is typed. */
+export const sheenOf = (kind: GlassKind): Sheen => (kind === "surface" ? "none" : kind === "panel" ? "faint" : "full");
+
+/**
+ * What one piece of glass is told. Hybrid glass has a frost and an edge where Liquid has a blur and a bend shape, so each is
+ * told the other's as if it had never been touched.
+ */
 export function glassMaterial(settings: GlassSettings, kind: GlassKind) {
+  const hybrid = settings.surface === "hybrid";
   return {
     variant: VARIANTS[kind],
+    hybrid,
     // Glass over media keeps its own dark colour, as in the PC's viewer: what is on it is white.
     tint: kind === "media" ? null : settings.tint,
     transparency: settings.transparency,
-    blur: settings.blur,
+    blur: hybrid ? 0 : settings.blur,
+    frost: hybrid ? settings.frost : 100,
+    edge: hybrid ? settings.edge : 100,
     bend: settings.bend,
-    bendStyle: settings.bendStyle,
+    bendStyle: hybrid ? ("rim" as const) : settings.bendStyle,
     fringe: settings.fringe,
     magnify: settings.magnify,
     saturation: settings.saturation,

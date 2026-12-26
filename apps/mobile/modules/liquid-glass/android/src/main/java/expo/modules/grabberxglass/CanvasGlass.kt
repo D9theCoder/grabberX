@@ -23,16 +23,16 @@ internal class CanvasGlass {
   private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
 
   fun shadow(canvas: Canvas, lens: GlassLens, width: Int, height: Int) {
-    if (lens.shadow <= 0f) return
+    val face = lens.face
+    val dark = if (face != null) face.cast else lens.shadow * 2f
+    if (dark <= 0f) return
     lens.outline(width, height, box, outline)
     val radius = lens.radius * lens.unit
     shade.color = Color.BLACK
-    shade.setShadowLayer(
-      lens.shadowSoft * lens.unit,
-      0f,
-      lens.shadowOffset * lens.unit,
-      alpha(Color.BLACK, lens.shadow * 2f),
-    )
+    // Android's radius is about 1.7 deviations, which is what the kit's face counts in.
+    val soft = if (face != null) 1.7f * face.castSoft else lens.shadowSoft
+    val drop = if (face != null) face.castY else lens.shadowOffset
+    shade.setShadowLayer(soft * lens.unit, 0f, drop * lens.unit, alpha(Color.BLACK, dark))
     canvas.save()
     // Only what falls outside: the glass itself is see-through.
     canvas.clipOutPath(outline)
@@ -40,8 +40,11 @@ internal class CanvasGlass {
     canvas.restore()
   }
 
-  /** `cover` is how much of the glass colour is laid over what is already there. */
-  fun material(canvas: Canvas, lens: GlassLens, width: Int, height: Int, cover: Float) {
+  /**
+   * `cover` is how much of the glass colour is laid over what is already there. Hybrid glass says that itself: a tint over
+   * its toned frost, or, with nothing behind it (`alone`), the one colour it would have.
+   */
+  fun material(canvas: Canvas, lens: GlassLens, width: Int, height: Int, cover: Float, alone: Boolean = false) {
     lens.box(width, height, box)
     val radius = lens.radius * lens.unit
     val w = box.width()
@@ -50,7 +53,13 @@ internal class CanvasGlass {
     canvas.translate(box.left, box.top)
     box.offsetTo(0f, 0f)
     fill.shader = null
-    fill.color = alpha(lens.color, cover)
+    val face = lens.face
+    fill.color = when {
+      face == null -> alpha(lens.color, cover)
+      alone -> face.flat
+      face.panel >= 1f -> alpha(lens.color, lens.cover)
+      else -> alpha(face.tint, face.tinted)
+    }
     canvas.drawRoundRect(box, radius, radius, fill)
 
     // Top reflection: the upper part a shade darker.
@@ -94,6 +103,13 @@ internal class CanvasGlass {
     )
     canvas.drawRoundRect(box, radius, radius, stroke)
     stroke.shader = null
+    if (face != null && (!face.kitLit || face.panel > 0f)) {
+      // The light of Hybrid glass comes from straight above: the top and the bottom of the rim.
+      val bright = alpha(Color.WHITE, 2f * if (face.kitLit) face.frameShine else face.shine)
+      stroke.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(bright, Color.TRANSPARENT, Color.TRANSPARENT, bright), floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
+      canvas.drawRoundRect(box, radius, radius, stroke)
+      stroke.shader = null
+    }
     if (lens.lineAlpha > 0f) {
       stroke.color = alpha(lens.lineColor, lens.lineAlpha)
       canvas.drawRoundRect(box, radius, radius, stroke)

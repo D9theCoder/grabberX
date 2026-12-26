@@ -26,6 +26,38 @@ function caption(sheet, y, words) {
   sheet.text(14, y, words, { size: 10.5, start: true });
 }
 
+/** What lies beneath the chosen option of a track of Hybrid glass (`usePressedInto` in lens-track.tsx). */
+const shade = (sheet, part = 1) => `rgba(0,0,0,${(sheet.dark ? 0.34 : 0.075) * part})`;
+
+/**
+ * Tabs with `words` on a track in the middle of the sheet, and its lens over a place `at` dp from there, open by `press`, as GlassTrackView.kt draws
+ * them. On Hybrid the lens is there only while it is open; at rest the chosen one has a shade beneath it. With `ground`, the colour of the page it
+ * lies on, the track is painted in both types of glass.
+ */
+function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, floating = false, ground, x = sheet.width / 2 }) {
+  const hybrid = sheet.settings.surface === "hybrid" && !ground;
+  const inset = height > 50 ? 4 : 2;
+  const slot = (width - 2 * inset) / words.length;
+  const high = height - 2 * inset;
+  if (!ground) sheet.glass([{ x, y, width, height, floating }]);
+  else sheet.rect(x - width / 2, y - height / 2, width, height, sheet.dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)", height / 2);
+  if (hybrid) {
+    const [wide, tall] = [slot * (1 + 0.12 * press), high * (1 + 0.35 * press)];
+    if (press < 1) sheet.rect(x + at - wide / 2, y - tall / 2, wide, tall, shade(sheet, 1 - press), tall / 2);
+  }
+  words.forEach((word, i) => {
+    const middle = x - width / 2 + inset + slot * (i + 0.5);
+    if (icons) sheet.circle(middle, y - 9, 8, sheet.dark ? "#f5f5f7" : "#1d1d1f");
+    sheet.text(middle, icons ? y + 19 : y + 4, word, { size: icons ? 11 : 13 });
+  });
+  if (hybrid && press === 0) return;
+  sheet.glass([
+    { x, y, width: width - 2 * inset, height: high, lens: true, press, overGlass: hybrid, track: { x: at, width: slot, height: high }, ground, tint: { color: sheet.dark ? "#636366" : "#ffffff", strength: 1 } },
+  ]);
+}
+
+const TABS = ["Library", "Favorites", "Download", "History"];
+
 const round = (x, y, more) => ({ x, y, width: 44, height: 44, ...more });
 
 export const SCENES = {
@@ -40,17 +72,12 @@ export const SCENES = {
       sheet.glass([{ x: 40, y: 134, width: 48, height: 48, kind: "media" }, { x: 210, y: 134, width: 240, height: 56, kind: "media" }]);
       caption(sheet, 186, "Search field, frosted");
       sheet.glass([{ x: 180, y: 222, width: 328, height: 54, kind: "surface" }]);
-      caption(sheet, 270, "Menu or sheet: only frost and colour");
+      caption(sheet, 270, "Menu");
       sheet.glass([{ x: 180, y: 352, width: 328, height: 144, radius: 38, kind: "panel" }]);
-      caption(sheet, 446, "Main button on a page, and a quiet one: one colour behind them");
-      const soft = sheet.dark ? "#1c1c1e" : "#ffffff";
-      sheet.rect(0, 454, sheet.width, 64, soft);
-      sheet.glass([
-        { x: 94, y: 486, width: 150, height: 50, radius: 25, ground: soft, tint: { color: sheet.dark ? "#0a84ff" : "#0071e3", strength: 1 } },
-        { x: 266, y: 486, width: 150, height: 50, radius: 25, ground: soft },
-      ]);
+      caption(sheet, 446, "Segmented control in a toolbar");
+      tabs(sheet, 486, { words: ["Photos", "Videos", "Both"], width: 270, height: 44, at: -88.7 });
       caption(sheet, 540, "Tab bar and search");
-      sheet.glass([{ x: 144, y: 584, width: 256, height: 62 }, { x: 313, y: 584, width: 62, height: 62 }]);
+      sheet.glass([{ x: 144, y: 584, width: 256, height: 62, floating: true }, { x: 313, y: 584, width: 62, height: 62, floating: true }]);
     },
   },
   press: {
@@ -65,13 +92,7 @@ export const SCENES = {
       for (const [i, press] of [0.5, 1].entries()) {
         const y = 256 + i * 110;
         caption(sheet, y - 44, `Tab bar, its lens ${press === 1 ? "fully open between two tabs" : "half open on a tab"}`);
-        sheet.glass([{ x: 180, y, width: 328, height: 62 }]);
-        ["Library", "Favorites", "Download", "History"].forEach((name, tab) => {
-          sheet.circle(57 + tab * 82, y - 9, 8, sheet.dark ? "#f5f5f7" : "#1d1d1f");
-          sheet.text(57 + tab * 82, y + 19, name, { size: 11 });
-        });
-        const at = press === 1 ? -82 : -123;
-        sheet.glass([{ x: 180, y, width: 320, height: 54, lens: true, press, track: { x: at, width: 80, height: 54 }, tint: { color: sheet.dark ? "#636366" : "#ffffff", strength: 1 } }]);
+        tabs(sheet, y, { words: TABS, width: 328, height: 62, at: press === 1 ? -80 : -120, press, icons: true, floating: true });
       }
       caption(sheet, 440, "Switch and slider: at rest, half way, open");
       const ground = sheet.dark ? "#262628" : "#f5f5f7";
@@ -106,6 +127,55 @@ export const SCENES = {
       }
     },
   },
+  travel: {
+    about: "the lens of a tab bar and of a segmented control, a moment at a time on its way from one option to the next",
+    height: 760,
+    draw(sheet) {
+      photos(sheet);
+      const steps = [[0, 0], [0.12, 0.45], [0.4, 0.95], [0.7, 1.08], [0.93, 0.7], [1, 0.25], [1, 0]];
+      sheet.rect(0, 540, sheet.width, 220, sheet.dark ? "#000000" : "#f5f5f7");
+      steps.forEach(([gone, press], i) => tabs(sheet, 40 + i * 76, { words: TABS, width: 328, height: 62, at: -120 + 80 * gone, press, icons: true, floating: true }));
+      steps.slice(0, 5).forEach(([gone, press], i) =>
+        tabs(sheet, 566 + i * 42, { words: ["Photos", "Videos", "Both"], width: 270, height: 32, at: -88.7 + 88.7 * gone, press, ground: sheet.dark ? "#000000" : "#f5f5f7" }),
+      );
+    },
+  },
+  menu: {
+    about: "a menu on its way out of its round button, a moment at a time (`pour` in overlays.tsx)",
+    height: 700,
+    draw(sheet) {
+      photos(sheet);
+      let y = 20;
+      for (const poured of [0, 0.05, 0.15, 0.3, 0.6, 1]) {
+        const [width, height] = [44 + (230 - 44) * poured, 44 + (190 - 44) * poured];
+        caption(sheet, y + 12, `${Math.round(poured * 100)}% out`);
+        sheet.glass([{ x: 346 - width / 2, y: y + height / 2, width, height, radius: Math.min(22 + 4 * poured, height / 2), kind: "panel", grown: Math.min(1, poured / 0.3), rest: { width: 44, height: 44 } }]);
+        y += height + 20;
+      }
+    },
+  },
+  tilt: {
+    about: "the light of a phone that is leaned: held still, its left side higher, its right, its top, its foot",
+    height: 1010,
+    draw(sheet) {
+      photos(sheet);
+      const page = sheet.dark ? "#000000" : "#f5f5f7";
+      [["Held still"], ["Left side higher", -1, 0], ["Right side higher", 1, 0], ["Top higher", 0, -1], ["Foot higher", 0, 1]].forEach(([words, x, y], i) => {
+        const top = 10 + i * 200;
+        const tilt = x === undefined ? undefined : { x: 0.25 * x, y: 0.25 * y };
+        caption(sheet, top + 10, words);
+        sheet.glass([round(38, top + 44, { tilt }), { x: 128, y: top + 44, width: 110, height: 44, tilt }]);
+        sheet.glass([{ x: 274, y: top + 44, width: 148, height: 44, kind: "surface", tilt }]);
+        sheet.glass([{ x: 144, y: top + 106, width: 256, height: 62, floating: true, tilt }, { x: 313, y: top + 106, width: 62, height: 62, floating: true, tilt }]);
+        sheet.glass([{ x: 70, y: top + 169, width: 110, height: 40, radius: 14, kind: "panel", tilt }]);
+        sheet.rect(140, top + 146, sheet.width - 140, 46, page);
+        sheet.rect(150, top + 155, 64, 28, "#3291ff", 14);
+        sheet.glass([{ x: 194, y: top + 169, width: 58.6, height: 36.9, lens: true, rest: { width: 37.8, height: 23.8 }, tint: { color: "#ffffff", strength: 1 }, ground: page, tilt }]);
+        sheet.rect(244, top + 166, 100, 6, sheet.dark ? "#34353b" : "#c6c5c9", 3);
+        sheet.glass([{ x: 294, y: top + 169, width: 73.5, height: 36, lens: true, rest: { width: 39.6, height: 20.4 }, tint: { color: "#ffffff", strength: 1 }, ground: page, tilt }]);
+      });
+    },
+  },
   bends: {
     about: "the three bend shapes on a button, a capsule and a card",
     height: 660,
@@ -128,7 +198,7 @@ export const SCENES = {
       const samples = [
         { transparency: 0 },
         { transparency: 90 },
-        { transparency: 35, blur: 12 },
+        sheet.settings.surface === "hybrid" ? { transparency: 35, frost: 200 } : { transparency: 35, blur: 12 },
         { bend: 0 },
         { bend: 200 },
         { fringe: 100 },

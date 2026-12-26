@@ -17,12 +17,18 @@ class GrabberxGlassModule : Module() {
       Prop("blur") { view: GlassEdgeView, value: Float? -> view.blur = value ?: 0f }
     }
 
+    View(GlassSheenView::class) {
+      Prop("cornerRadius") { view: GlassSheenView, value: Float? -> view.cornerRadius = value ?: 0f }
+      Prop("dark") { view: GlassSheenView, value: Boolean? -> view.dark = value ?: false }
+      Prop("sheen") { view: GlassSheenView, value: Float? -> view.sheen = value ?: 0f }
+
+      OnViewDidUpdateProps { view: GlassSheenView -> view.commit() }
+    }
+
     View(GlassPressView::class) {
       Prop("stretch") { view: GlassPressView, value: Boolean? -> view.stretch = value ?: true }
       Prop("pull") { view: GlassPressView, value: Boolean? -> view.pull = value ?: true }
       Prop("still") { view: GlassPressView, value: Boolean? -> view.still = value ?: false }
-      Prop("inert") { view: GlassPressView, value: Boolean? -> view.inert = value ?: false }
-      Prop("dim") { view: GlassPressView, value: Float? -> view.dim = value ?: 1f }
     }
 
     View(GlassTrackView::class) {
@@ -39,6 +45,7 @@ class GrabberxGlassModule : Module() {
       Prop("fillOutset") { view: GlassTrackView, value: Float? -> view.fillOutset = value ?: 0f }
       Prop("dragging") { view: GlassTrackView, value: Boolean? -> view.dragging = value ?: true }
       Prop("lit") { view: GlassTrackView, value: Boolean? -> view.lit = value ?: true }
+      Prop("overGlass") { view: GlassTrackView, value: Boolean? -> view.overGlass = value ?: false }
       Prop("still") { view: GlassTrackView, value: Boolean? -> view.still = value ?: false }
 
       OnViewDidUpdateProps { view: GlassTrackView -> view.commit() }
@@ -53,6 +60,11 @@ class GrabberxGlassModule : Module() {
       Prop("tintStrength") { view: GlassSurfaceView, value: Float? -> view.material.tintStrength = value ?: 1f }
       Prop("shadow") { view: GlassSurfaceView, value: Boolean? -> view.material.shadow = value ?: true }
 
+      Prop("hybrid") { view: GlassSurfaceView, value: Boolean? -> view.material.hybrid = value ?: false }
+      Prop("grown") { view: GlassSurfaceView, value: Float? -> view.material.grown = value ?: 1f }
+      Prop("floating") { view: GlassSurfaceView, value: Boolean? -> view.material.floating = value ?: false }
+      Prop("frost") { view: GlassSurfaceView, value: Float? -> view.material.frost = value ?: 100f }
+      Prop("edge") { view: GlassSurfaceView, value: Float? -> view.material.edge = value ?: 100f }
       Prop("transparency") { view: GlassSurfaceView, value: Float? -> view.material.transparency = value ?: 50f }
       Prop("blur") { view: GlassSurfaceView, value: Float? -> view.material.blur = value ?: 0f }
       Prop("bend") { view: GlassSurfaceView, value: Float? -> view.material.bend = value ?: 100f }
@@ -68,8 +80,11 @@ class GrabberxGlassModule : Module() {
       Prop("touchX") { view: GlassSurfaceView, value: Float? -> view.touchX = value ?: 0f }
       Prop("touchY") { view: GlassSurfaceView, value: Float? -> view.touchY = value ?: 0f }
       Prop("glows") { view: GlassSurfaceView, value: Boolean? -> view.glows = value ?: false }
+      Prop("tilts") { view: GlassSurfaceView, value: Boolean? -> view.tilts = value ?: false }
+      Prop("sheen") { view: GlassSurfaceView, value: Float? -> view.material.sheen = value ?: 0f }
       Prop("leans") { view: GlassSurfaceView, value: Boolean? -> view.leans = value ?: false }
       Prop("lens") { view: GlassSurfaceView, value: Boolean? -> view.material.lens = value ?: false }
+      Prop("overGlass") { view: GlassSurfaceView, value: Boolean? -> view.material.overGlass = value ?: false }
       Prop("restWidth") { view: GlassSurfaceView, value: Float? -> view.material.restWidth = value ?: 0f }
       Prop("restHeight") { view: GlassSurfaceView, value: Float? -> view.material.restHeight = value ?: 0f }
       Prop("choice") { view: GlassSurfaceView, value: Int? -> view.choice = value ?: 0 }

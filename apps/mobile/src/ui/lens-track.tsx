@@ -5,7 +5,7 @@ import { processColor, StyleSheet, useColorScheme, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import type { GlassTrackProps } from "../../modules/liquid-glass";
-import { Backdrop, throughColor, TrackLens } from "./glass";
+import { Backdrop, throughColor, TrackLens, useHybrid } from "./glass";
 import { useGlassSettings, useLook } from "./look";
 import { bars, useColors } from "./theme";
 
@@ -14,10 +14,16 @@ export const LENS_HEIGHT = bars.floatingTabs;
 export const LENS_INSET = 4;
 export const LENS_ITEM = LENS_HEIGHT - 2 * LENS_INSET;
 
+/** What lies beneath the chosen option of a track of Hybrid glass (glass-tabs.tsx). */
+export const usePressedInto = () => (useColorScheme() === "dark" ? "rgba(0,0,0,0.34)" : "rgba(0,0,0,0.075)");
+
 export function useLensColors() {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const { tabColor } = useGlassSettings();
+  const pressed = usePressedInto();
+  // The PC's tabs of Hybrid glass keep every word in the text colour, and only the shade beneath says which is chosen.
+  if (useHybrid()) return { selected: tabColor ?? colors.ink, pill: pressed };
   // Darker than a segmented control's: the word on this pill is in the accent, which the lighter grey swallows.
   return { selected: tabColor ?? colors.accent, pill: dark ? "#3a3a3c" : colors.segment };
 }
@@ -38,6 +44,7 @@ export function LensTrack({
 } & Pick<GlassTrackProps, "index" | "dragging" | "lit" | "onPick">) {
   const colors = useColors();
   const { still } = useLook();
+  const hybrid = useHybrid();
   const { selected, pill } = useLensColors();
   const spots = useMemo(() => entries.flatMap((_, at) => [at * slot, slot]), [entries.length, slot]);
   if (!GlassTrackView) return <View style={styles.row}>{children}</View>;
@@ -62,12 +69,13 @@ export function LensTrack({
       optionTop={0}
       optionHeight={LENS_ITEM}
       highlight={processColor(pill) as number}
+      overGlass={hybrid}
       still={still}
     >
       <View style={styles.row}>{children}</View>
       {copies((current) => (current ? selected : throughColor(colors.ink, selected, colors.fill, colors.paper)), "back")}
-      {copies(() => selected, "front")}
-      <TrackLens color={pill} />
+      {hybrid ? null : copies(() => selected, "front")}
+      <TrackLens color={pill} overGlass={hybrid} />
     </GlassTrackView>
   );
 }

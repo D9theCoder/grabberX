@@ -16,6 +16,14 @@ describe("glass that keeps a layer for later frames", () => {
 
   it.each(keepers)("asks in %s whether Android still has it", (name) => expect(source(name)).toContain("hasDisplayList()"));
 
+  it("asks for every layer a lens is made of", () => {
+    const text = source("LensLayers.kt");
+    const nodes = [...text.matchAll(/val (\w+) = RenderNode\("/g)].map(([, name]) => name);
+    const held = /private fun held\(\) = (.*)/.exec(text)[1];
+    expect(nodes.length).toBeGreaterThan(1);
+    expect(nodes.filter((name) => !held.includes(`${name}.hasDisplayList()`))).toEqual([]);
+  });
+
   it("records a lens again when it is gone, though nothing else changed", () => {
     expect(/val current = ([\s\S]*?)\n\s*\n/.exec(source("LensLayers.kt").replaceAll("\r", ""))?.[1]).toContain("&& held()");
   });

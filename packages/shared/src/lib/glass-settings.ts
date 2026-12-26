@@ -13,7 +13,7 @@ export const GLASS_BENDS = [
   { value: "radial", label: "Radial" },
 ] as const;
 
-/** What the glass is made of. The PC only: the phone draws one kind and leaves this alone. */
+/** What the glass is made of, on both apps. The phone has its own port of each (`apps/mobile/modules/liquid-glass`). */
 export const GLASS_SURFACES = [
   { value: "hybrid", label: "Hybrid" },
   { value: "liquid", label: "Liquid" },
