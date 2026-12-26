@@ -23,12 +23,13 @@
       </header>
 
       <h1>Privacy Policy</h1>
-      <p class="muted">Last updated: December 19, 2026</p>
+      <p class="muted">Last updated: December 27, 2026</p>
 
       <p>
-        <strong>grabberX</strong> is a local desktop application. It does not operate cloud servers, user accounts,
-        analytics, or advertising. All media files and application settings are stored locally on your own computer
-        unless you explicitly enable the optional Google Drive sync feature.
+        <strong>grabberX</strong> is a desktop application for Windows with an optional companion app for Android. It does
+        not operate cloud servers, user accounts, analytics, or advertising. Media files and application settings are
+        stored on your own computer, and on a phone only if you pair one with your computer. Nothing is stored on Google
+        Drive unless you explicitly enable the optional Google Drive sync feature.
       </p>
 
       <h2>1. Google user data we access</h2>
@@ -51,7 +52,11 @@
       <h2>2. How we use Google user data</h2>
       <ul>
         <li>To upload photos and videos from the library folders you select to your own Google Drive.</li>
-        <li>To list and download those files back on demand when you browse your library.</li>
+        <li>
+          To list and download those files back on demand when you browse your library, on your PC or on a phone you have
+          allowed to do so.
+        </li>
+        <li>To move a file’s copy to Google Drive’s trash after you delete that file in grabberX.</li>
         <li>To display your signed-in account email or name inside grabberX Settings.</li>
       </ul>
       <p>
@@ -62,12 +67,20 @@
       <h2>3. Storage, security, and sharing</h2>
       <ul>
         <li>
-          <strong>Local-only storage:</strong> Your OAuth access token and refresh token are stored only on your PC in
-          grabberX’s state folder (<code>drive-auth.json</code>). Your encryption keys are stored only in
-          <code>drive-key.json</code> and are never uploaded to Google Drive or anywhere else.
+          <strong>On your PC:</strong> Your OAuth access token and refresh token are stored in grabberX’s state folder
+          (<code>drive-auth.json</code>), and your encryption keys in <code>drive-key.json</code>. They are never uploaded to
+          Google Drive, and they leave your PC only as described in the next point.
         </li>
         <li>
-          <strong>No developer servers:</strong> grabberX communicates directly between your computer and Google’s
+          <strong>On a phone you allow:</strong> Each paired phone has a setting,
+          <strong>Can view Google Drive away from the PC</strong>, which is off by default. If you turn it on, your PC sends
+          that phone your Google sign-in and your encryption keys, so that it can open your files on Google Drive when it
+          can’t reach your PC. They are encrypted for that one phone, kept there in encrypted storage outside Android’s
+          backups, and used only to read. After you turn the setting off, the phone deletes them the next time it connects to
+          your PC. If you lose the phone, also revoke access at Google (section 5).
+        </li>
+        <li>
+          <strong>No developer servers:</strong> grabberX communicates directly between your own devices and Google’s
           APIs. The developer does not receive, collect, store, or have access to your Google tokens, files, metadata,
           or encryption keys.
         </li>
@@ -88,7 +101,8 @@
       <ul>
         <li>
           <strong>Disconnect locally:</strong> Click <strong>Sign out</strong> under
-          <strong>Settings → Google Drive</strong> to clear stored tokens from your PC.
+          <strong>Settings → Drive</strong> to clear stored tokens from your PC. A phone you allowed deletes its own copy the
+          next time it connects to your PC.
         </li>
         <li>
           <strong>Revoke at Google:</strong> Visit your
@@ -96,8 +110,10 @@
           access at any time.
         </li>
         <li>
-          <strong>Delete synced files:</strong> grabberX never automatically deletes files on Google Drive. You can
-          remove the grabberX folder directly in Google Drive at any time.
+          <strong>Delete synced files:</strong> When you delete a file or a folder in grabberX, its copy moves to Google
+          Drive’s trash, which Google empties after 30 days. This happens a few minutes later, so that you can undo it, and
+          waits while one of your phones still has its own download of the file. A file that is only missing from your PC is
+          never deleted from Google Drive. You can also remove the grabberX folder directly in Google Drive at any time.
         </li>
       </ul>
 

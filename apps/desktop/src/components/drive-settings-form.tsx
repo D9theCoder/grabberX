@@ -262,7 +262,7 @@ export function DriveSettingsForm({
 
           <Group
             title="Accounts to sync"
-            info="Only photos and videos are uploaded. archive.sqlite3 is never uploaded, and local or Drive files are never deleted automatically."
+            info="Only photos and videos are uploaded, never archive.sqlite3. A file you delete in grabberX moves to Drive's trash a few minutes later, unless a phone still has it. Nothing on this PC is ever deleted by the sync."
           >
             <Row
               label="Accounts"

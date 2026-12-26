@@ -16,30 +16,27 @@ On the PC, in grabberX:
 
 1. Settings → **Phones**: turn phone access on.
 
-To use the app, [install it with Obtainium](#install-and-update-with-obtainium). To try a change while developing, use Expo Go, where the Liquid Glass
-look is drawn flat (its glass is native code that Expo Go does not have).
+To use the app, [install it with Obtainium](#install-and-update-with-obtainium). To try a change while developing, use a debug build. Expo Go
+can't run this app: it lacks the app's own native modules (the glass, smooth motion, Google Drive, sharing…).
 
-On the phone, install **Expo Go** for SDK 58. If the Play Store version says the project's SDK is not supported,
-install the APK from <https://expo.dev/go>.
-
-Then, in PowerShell:
+Connect the phone over USB, with USB debugging on. Then, in PowerShell, from the repo root:
 
 ```powershell
-npm ci                 # in the repo root: one workspace, so this installs both apps
+npm ci                                 # one workspace, so this installs both apps
+npm run apk:debug -w apps/mobile       # once, and again after a change to native code; writes grabberX-debug.apk
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb install -r apps\mobile\dist\grabberX-debug.apk   # over the installed app; pairing and saved files stay
+& $adb reverse tcp:8081 tcp:8081
 cd apps/mobile
-npx expo start
+npx expo start --localhost --port 8081
 ```
 
-Scan the terminal's QR code with Expo Go (phone and PC on the same network). In the app, choose **Scan QR code** and
-point it at the code from grabberX → Settings → Phones → **Pair a phone** → **Show code**. Pasting the link works too.
+A change to JavaScript shows at once. In the app, choose **Scan QR code** and point it at the code from grabberX → Settings → Phones → **Pair a phone** → **Show code**. Pasting the link works too.
 
 What the phone may change is set per phone on the PC, in Settings → Phones: starting downloads, favorites, managing
 runs and history, deleting and renaming, adding folders and files, and settings. Anything switched off stays dimmed and says which switch it
 needs. Delete moves files to the PC's Recycle Bin. **New folder** (the Library's ⋯ menu) and **Add files** (an account's menu) copy
 photos and videos from the phone to the PC while it can be reached.
-
-If Expo Go cannot load the project, allow Node.js through Windows Firewall when asked, or use Tailscale on both
-devices and start with `$env:REACT_NATIVE_PACKAGER_HOSTNAME = "<PC's Tailscale address>"; npx expo start`.
 
 ## Install and update with Obtainium
 
@@ -73,7 +70,7 @@ The repository is public, so no GitHub token is needed.
 
 ## Build the APK
 
-An APK is the app as a file you install on the phone, without Expo Go. CI builds one for every release; build it
+An APK is the app as a file you install on the phone. CI builds one for every release; build it
 yourself to try a change before pushing.
 
 ```powershell
@@ -148,7 +145,7 @@ use when, what each can't show, and every word and setting they take.
 
 Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and
 drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the Download screen
-in both looks and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
+in Classic and Liquid Glass and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
 quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and gestures. Screenshots, the
 phone's requests, the log and `report.json` land in `apps/mobile/e2e/.artifacts/`.
 
@@ -215,14 +212,17 @@ runs. `metro.config.js` keeps Expo's defaults, which watch this app, that packag
 
 Settings → **General** → **Group a post's files** (on by default) shows a post's photos and videos as one tile.
 
-Settings → **General** → **Look** switches between **Classic** (the default) and **Liquid Glass**, Apple's current
-design language. It applies at once and is kept on the phone, through unpairing too.
+Settings → **General** → **Look** switches between **Classic** (the default), **Liquid Glass**, Apple's current
+design language, and **Material 3**, Android's own. It applies at once and is kept on the phone, through unpairing too.
 
 Liquid Glass changes more than the material: a floating tab bar with search that shrinks as you scroll down, toolbar
 icons in floating capsules with content scrolling under them, menus and questions that grow out of the button you
 pressed, and floating sheets. See `docs/DESIGN.md` §8.2.
 
-Under the choice, **Glass** has the PC's settings (style, tint, transparency, blur, bending, color fringe, magnify,
+Material 3 follows Google's design: colours from the wallpaper, a top app bar, Material's switches, chips, menus and dialogs. It
+has no settings of its own. See `docs/DESIGN.md` §8.3; its controls are in `src/ui/material.tsx`.
+
+With Liquid Glass, **Glass** under the choice has the PC's settings (style, tint, transparency, blur, bending, color fringe, magnify,
 color strength, shine, shadow and bend shape), switches for the light and the stretch under your finger, and the tab
 bar's color and shrinking (`src/core/glass-settings.ts`).
 
@@ -275,12 +275,10 @@ Set-Location C:\gx\apps\mobile\android; .\gradlew.bat :grabberx-drive-viewer:tes
 ## Share to grabberX
 
 The app is in Android's share sheet for links: sharing a post or profile fills the Download form. This and Battery
-Saver need the app's second native module, `modules/system`, so neither works in Expo Go.
+Saver need the app's own native module `modules/system`.
 
-## Limits in Expo Go
+## Limits
 
-- Saving stops when the app leaves the screen and carries on when it returns.
-- Share sends one file at a time; Android's share sheet in Expo Go takes no more.
-- Save to phone adds the original files to the gallery. On Android 10 and later this asks for no permission. Expo Go
-  cannot grant access to read the gallery, which the app does not need.
-- Liquid Glass is drawn flat.
+- Share sends one file at a time.
+- Save to phone adds the original files to the gallery. On Android 10 and later this asks for no permission, and the app never reads the
+  gallery.

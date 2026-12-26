@@ -21,16 +21,17 @@
    copyable, so every run can be reproduced in a terminal.
 3. **Honest progress.** gallery-dl does not know the total file count up front, so there is no bar by default.
    Counters (saved, skipped, failed), the current file, elapsed time, speed and data downloaded are always shown. Where the site reports a count (X, whole-account runs: the profile's `media_count`), an estimated bar and ETA appear, worded "About 12% · ~N files", and never reach 100% until the run ends.
-4. **Quiet, with one accent.** Modelled on Apple's Mac and iOS apps, without glass: solid surfaces, no
-   translucency or backdrop blur. Blue marks actions and what is selected; red marks failures and removal.
-   Status is a word, never a color alone.
+4. **Quiet, with one accent.** Modelled on Apple's Mac and iOS apps. Classic, the default look, is without glass: solid
+   surfaces, no translucency or backdrop blur. Liquid Glass and shadcn have materials and colours of their own (§2.1). In
+   every look one color marks actions and what is selected, and red marks failures and removal. Status is a word, never a color alone.
 5. **Safe by default.** grabberX decides where files go (§5.4), keeping each account the way it already is
    (new accounts: `<account>/Image`, `<account>/Video`, shared `archive.sqlite3`), so a run never re-downloads
    or scatters files. Sorting and filtering happen in the gallery, on what is already on disk.
 
 ## 2. Tokens (summary)
 
-Full list with usage notes: the design system's `tokens.json`. The values live in `apps/desktop/src/app/globals.css` as
+These are Classic's values. Liquid Glass keeps the colours and changes sizes and shapes (`glass.css`); shadcn has its own set
+(`shadcn.css`). Full list with usage notes: the design system's `tokens.json`. The values live in `apps/desktop/src/app/globals.css` as
 Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Components reference tokens, not raw hex.
 
 | Group | Light | Dark |
@@ -38,7 +39,7 @@ Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Componen
 | Grounds | `paper` #FFFFFF · `sunken` and `side` #F5F5F7 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
 | Edges | `line` 9% black · `line-strong` 15% black · `control` #8E8E93 | 10% and 18% white · #7C7C80 |
 | Text | `ink` #1D1D1F · `ink-2` #6E6E73 · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
-| Accent | `accent` and `primary` #0071E3 · `on-primary` white | #0A84FF |
+| Accent | `link` and `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
 | Meaning | `danger` #D70015 · `warn` #9A5B00 | #FF453A · #FF9F0A |
 | Fills | `fill` and `fill-2`, a grey at 10% and 17%, for quiet buttons, tracks and hover | 24% and 36% |
 
@@ -48,7 +49,7 @@ Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Componen
 | Radius | 6 · 8 · 12 px | 8 · 10 · 14 px |
 | Control height | 30 px (28 small) | 40 px (34 small), and at least 44 px to hit |
 
-Elevation is two shadows only: `shadow-lift` (a segmented thumb, a switch knob) and `shadow-float` (menus,
+In Classic, elevation is two shadows only: `shadow-lift` (a segmented thumb, a switch knob) and `shadow-float` (menus,
 dialogs, sheets). Motion: press scales to 0.97 in 140 ms, segmented thumbs and switch knobs slide in about 250 ms,
 menus grow from their control, dialogs and sheets settle on the springs in §6.7. All of it is off under reduced
 motion.
@@ -62,7 +63,7 @@ from the saved choice (`localStorage` `gather-theme`); `globals.css` swaps the v
 
 ### 2.1 The desktop's three looks
 
-Settings → General → **Look**: **Classic** (the default; everything else in §2-3), **Liquid Glass**
+Settings → General → **Look**: **Classic** (the default; the rest of §2 is about it), **Liquid Glass**
 or **shadcn**. The choice applies at once and is
 remembered (`localStorage` `gather-look`, copied to a cookie so the server sends the right controls); a second inline
 script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `<html>` before the first paint.
@@ -92,7 +93,7 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
   **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more),
   **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, edge bending, color fringe, magnify,
   color strength, shine and shadow, switches for the light that follows the mouse,
-  the stretch on drag and buttons melting together, and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
+  the stretch on drag, buttons melting together and **Match display refresh rate** (off: at most 60 frames a second), and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
   Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Standard is the kit's own look. In Hybrid the tint is laid thinly over
   light glass on a light page and dark glass on a dark one, so words stay readable in any color. A change shows at once on every piece of glass,
   except the kit's switches and sliders, which have their own. Liquid's buttons on flat pages are painted, so there
@@ -112,19 +113,34 @@ and focus rings (ADR-34). Nothing is restyled to look like the rest of the app.
 
 ## 3. Components
 
-The design system ships live previews of: `Button`, `TextField`, `Segmented`, `Switch`, `Select`, `Group`,
-`Disclosure`, `CommandBlock`, `Status`, `Stat`, `LogView`, `Notice`, `Alert`, `TabBar`, `ThemeToggle`,
+The design system ships live previews, in Classic, of: `Button`, `TextField`, `Segmented`, `Switch`, `Select`, `Group`,
+`Disclosure`, `CommandBlock`, `Status`, `LogView`, `Notice`, `Alert`, `TabBar` (the phone's), `ThemeToggle`,
 `ContextMenu`, and the gallery set `Thumbnail`, `SelectionBar`, `Toolbar`, `Lightbox`.
+
+The desktop's shared controls are in `apps/desktop/src/components/ui`, and each draws itself in all three looks. Besides those above:
+
+| Component | Use |
+|---|---|
+| `Checkbox`, `CheckList` | One box; a list of them that scrolls inside a group |
+| `Slider`, `ProgressBar` | A value from a range; how far something is |
+| `SearchField`, `FieldInput` | A search box with its shortcut; the bare field every text field is made of |
+| `InputRow`, `SavedMark`, `StackedText` | A row with one field; "Saved" in a kept place; a hint as tall as its longest answer |
+| `InfoTip` | The ⓘ that opens background text |
+| `Sheet`, `LookDialog`, `DialogActions` | A panel over the page; a dialog in the shape of the look, with Cancel and its action |
+| `DisclosureRow` (`components/download`) | The row that opens in place, as Options does. The design system calls it `Disclosure` |
+
+The phone's are in `apps/mobile/src/ui`.
 
 - The app's building block is `Group` (`apps/desktop/src/components/ui/group.tsx`): a rounded `sunken` box of rows divided by
   hairlines. `Row` puts a label (and one hint line) on the left and its control on the right; `InputRow` is a row
   with one field.
 - Menus, dialogs, the account suggestions and the pop-up buttons come from **Base UI** (`@base-ui/react`) for
   focus and keyboard behavior, styled from the tokens. Everything else is native elements and small components of
-  our own. No date-picker or icon library. The shadcn look has shadcn/ui's components in
+  our own. Dates are the browser's own date field in Classic and shadcn, and the kit's reel of wheels (`GlassDateReel`) in Liquid Glass.
+  There is no icon library. The shadcn look has shadcn/ui's components in
   `apps/desktop/src/components/shadcn`, and only that look uses them.
 - Icons are inline SVG (24px grid, 1.75px stroke, round caps) in `apps/desktop/src/components/icons.tsx` with direct named
-  exports.
+  exports, shadcn's in `components/shadcn/icons.tsx`. The drawings that both apps use are in `packages/shared/src/lib/icon-paths.ts`.
 
 ---
 
@@ -132,16 +148,18 @@ The design system ships live previews of: `Button`, `TextField`, `Segmented`, `S
 
 ```
 /            Download     the form, then the run it started (90% of use)
-/library     Library      every account on disk, as albums or a list; `?view=favorites` for favorites
+/library     Library      every account on disk, as albums or a list; `?view=` album, duplicates, storage, search (§6.3)
 /library/[account]        one account's media as a gallery
+/favorites   Favorites    favorite posts from every account; the old address, `/library?view=favorites`, leads here
 /history     History      past runs beside the chosen one
 /history/[id]             one run: counts, settings used, command, log
-/settings    Settings     tabs General · Downloads · Phones · Offline · Drive (`?tab=`)
+/settings    Settings     tabs General · Downloads · Motion · Phones · Storage · Drive (`?tab=`)
+/settings/videos          every processed video (§6.4)
 /welcome     First run    library folder and sign-in browser
 ```
 
-**Sidebar** (212 px, `side`, full height): the wordmark with **Refresh** beside it, then Download, Library and
-History, each with an accent icon; the current one has a `fill-2` background. At the bottom: **Updates**, the task bubble,
+**Sidebar** (212 px, `side`, full height): the wordmark with **Refresh** beside it, then Download, Library,
+Favorites and History, each with an accent icon; the current one has a `fill-2` background. At the bottom: **Updates**, the task bubble,
 `Get the desktop app` (in a browser only), the theme switch and Settings. Below 768 px it is one row across the
 top of the window; below 480 px the names are hidden and the icons remain.
 
@@ -214,9 +232,9 @@ two buttons, then **Recent**.
 |---|---|---|---|---|
 | 1 | **Account** | A large field (52 px) with the site's prefix (`@`, `bsky.app/profile/`, …) | empty | Accepts a handle or a pasted profile URL; a link from another site switches the site. Typing lists matching library accounts with cover and file count; picking one fills the site too. |
 | 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, TikTok, Bluesky, Pixiv, Reddit and Other URL. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field; it takes any page, also of a site gallery-dl doesn't know (ADR-42). |
-| 3 | **Media** | `Segmented`: All · Photos · Videos | All | "All" runs images first, then videos, in one job. |
+| 3 | **Media** | `Segmented`: All · Photos · Videos | All | "All" gets photos and videos in one pass where it can, else photos first and then videos (`inOnePass` in `command.ts`, ADR-29). |
 | | **Posts · Stories · Highlights** | A `Switch` row each | Posts | Only on a site that has them (Instagram, TikTok). The last one that is on can't be turned off. Without a sign-in to use, the line under Stories turns red and says that Instagram needs one. |
-| 4 | **Posted** | Pop-up menu: Any time · Last 30 days · This year · Custom range | Any time | Custom adds a **Between** row with two native date inputs. Both ends are optional. |
+| 4 | **Posted** | Pop-up menu: Any time · Last 30 days · This year · Custom range | Any time | Custom adds a **Between** row with two dates: the browser's own fields, or two date reels in Liquid Glass. Both ends are optional. |
 | 5 | **Options** | A row that opens in place; its value reads "Defaults" or "n changed" | closed | See 5.5. |
 | 6 | **Terminal command** | A row that opens in place | closed | See 5.6. |
 
@@ -275,8 +293,8 @@ counts them.
 ### 5.6 Terminal command and actions
 
 - **`CommandBlock`:** `code` text, one flag per line, each ending in a backtick (PowerShell's line continuation).
-  Copy reads "Copied" for 1.5 s, announced politely. When Media is All it shows two tabs, one per step. With
-  parallel downloads a line below says how many processes run.
+  Copy reads "Copied" for 1.5 s, announced politely. A download with more than one step shows a tab for each: photos and videos
+  apart when they can't share a pass, stories, highlights. With parallel downloads a line below says how many processes run.
 - **Actions:** `Preview files` (runs `--simulate`, lists what would download without writing anything) and
   `Download` (the page's one filled button). `Download` reads `Queue` while the account has a run.
 - **Disabled reasons** show under the buttons once an account is typed: "Fix the account first", "gallery-dl not
@@ -294,7 +312,7 @@ The form is replaced by the run, centered:
 | Detail | "You can leave this page. The download carries on.", the queue position, or what went wrong and what to do |
 | Progress | `RunProgress` (packages/shared/src/lib/progress.ts): a thin accent bar and "about N min left" only when the total is known; speed over a 15 s window |
 | Counters | saved, skipped, failed (red when above 0) |
-| Current file | Step "1 of 2: images" and one mono line, truncated in the middle |
+| Current file | The step, such as "1 of 2: images", when there is more than one, and one mono line, truncated in the middle |
 | Rate-limit wait | `Notice` (warning) under the actions: "Rate limited · retrying in 0:42 (2 of 4)" |
 | Actions | Running: **Stop**, **New download**. Ended: **New download**, **Show in Library**, **Open folder**, **Run again** |
 | Log | **Show log** opens `LogView` (280 px); open by itself after a failure |
@@ -336,6 +354,15 @@ Touch targets are at least 40 × 40 px where the pointer is coarse; phones use t
 | Second run for the same account | Download label changes to `Queue`. The run view says "Queued · 1 ahead". |
 | 0 new files | "username is up to date" |
 | Very long handle | Inputs never grow; the current file truncates in the middle. |
+| Account gone or taken down | "This account is gone or was taken down. Updates for it are now paused." |
+| The username belongs to another account now | "@name is another account by now, so nothing was added to this album.", and what to do: **Set account**, or another folder name. |
+| Page without photos or videos | "No photos or videos were found on this page. Some sites show them only in a browser." |
+| Site checks for a real person | "This site checks for a real person. Run it again on this PC, and pass the check in the browser that opens." (ADR-43) |
+| Posts saved, stories not | "The posts are up to date, but not the stories: …" with the reason: sign in, too many requests, or not all of them given. |
+| No stories now | "No new stories.", and that the account may have none, or that the site shows them only to someone signed in. |
+| App closed during a run | "The app restarted during this run. Unfinished files were removed." |
+
+The words a run ends with are in `packages/shared/src/lib/run-copy.ts`, for both apps.
 
 ### 5.11 Accessibility
 
@@ -381,7 +408,8 @@ grabberX's job (§5.4); sorting and filtering are done here.
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. Right-click, or the ⋯ button
-  that appears on hover: Open, Update, Update settings…, Open folder, Add files…, Pause or Resume updates, Set account…, Rename…, Download with options, Select, Delete folder….
+  that appears on hover: Open, Update, Update settings…, Add files…, Open folder, Pause or Resume updates, Select, Rename…, Set account…, Download with options, Delete folder…. A folder with files of
+  two sites has **Split mixed sites…** first (below).
 - **The site's tag** (ADR-49) is beside an account's name wherever accounts are listed: Grid, List, the Go to field, the pickers, Recent accounts and History. It is one of X, IG, TikTok,
   Bluesky, Pixiv, Reddit and Other in `ink-2` on `fill` (shadcn: a secondary Badge), says the site's whole name to a screen reader, and is never cut: a long name gives way. An album called `claude_instagram`
   only because another claude was here first shows **claude** and **IG**. Search finds it by both names. The account's own page has the folder's name as its title and the account in the line under it.
@@ -389,7 +417,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   it stands in place of `Update` in the menus, as `Set account` in List's Updates column and in place of `Download…` in the Updates menu, and the album's page asks "Which account is this?" in a notice that
   can be closed.
 - **Several accounts.** **Select** (Grid; List always has its check boxes), Ctrl+click on a cover or **Select** in its menu. A bar at
-  the bottom says how many and has Select all, Clear, `Update`, `Pause updates` (or `Resume updates` when all are paused),
+  the bottom says how many and has Select all, Clear, `Update`, `Update settings`, `Pause updates` (or `Resume updates` when all are paused),
   `Delete` and Done; Escape leaves. Deleting asks once for all of them, and one Undo brings them all back. What can't be done
   to some of them is said, and the others go on.
 - **Paused accounts** are left out of `Update all`, the check's update button and automatic updates. A paused cover
@@ -414,10 +442,15 @@ grabberX's job (§5.4); sorting and filtering are done here.
   for one file) makes the Updates menu ask, once the run saves its first file, "First file from X is in" with `Stop
   here` and `Keep going`. The ask is kept in the window's storage, so a reload doesn't lose it; a run that ends first
   is let go without asking.
-- `Delete folder…` (not for an account that is only on Google Drive) asks first, naming the folder, its files and their
+- **Mixed sites.** A folder that holds files of two sites is updated for one of them only. Its cover has a **Mixed** mark in the top left corner, its
+  row in List says **Mixed sites**, and a notice on the Library and on the album's page says which sites and can be closed. Each opens the
+  **Split** dialog: it looks through the folder first, says what stays and what moves ("Moves 412 files (1.1 GB) · 3 runs."), and lets each new
+  folder be named. **Split folder** moves the files with their part of the archive and history, so nothing is downloaded again, and a message says what went where.
+- `Delete folder…` asks first, naming the folder, its files and their
   size, then moves the whole folder to the Recycle Bin. A bar offers Undo for 8 seconds. It refuses while a run is
   queued or running, when the folder is bigger than the Recycle Bin has room for, and on a drive without one; the
-  reason shows in the question and nothing is deleted. Files on Google Drive stay there.
+  reason shows in the question and nothing is deleted. Copies on Google Drive go to Drive's trash as after any delete (§8, Google Drive). An account that
+  is only on Drive has **Delete from Google Drive…** instead, which moves its files to the trash there.
 - `Rename…` opens a small dialog. It refuses while a run is queued or running for either name, and when the target
   exists; favorites and history follow the folder. A bar offers Undo for 8 seconds, on the phone too.
 - **New folder** (in the Library's line of tools, and on the empty Library) is §6.2.2.
@@ -430,7 +463,7 @@ One flat stream of every file in the account, whatever folders hold them (dot fo
 No folder browsing.
 `?file=<path inside the account>` opens the viewer on that file, so a reload keeps the place.
 
-- **Header.** `‹ Library`, the folder name as title, `Delete folder`, `Open folder` and `Update` (filled; the same run as the
+- **Header.** `‹ Library`, the folder name as title, `Delete folder`, `Open folder`, `Add files` (§6.2.2), `Update settings` (§6.1) and `Update` (filled; the same run as the
   Library's Update; reads `Queued` or `Running` while the account has a run), and a meta line: files, size, site,
   "Updated 3 days ago". Opening an account whose last check is old for it asks the site by itself, and "12 to download"
   takes the place of "Updated …" when there is something. Nothing is downloaded.
@@ -457,13 +490,14 @@ No folder browsing.
   months.
 - **Select mode.** Select button, `S`, `Ctrl+A`, `Space` on a tile, Ctrl/Shift+click, the context menu, or
   press and hold (§6.5). A tile selects every file of its post; counts name files. The bar sticks to the bottom:
-  count and size, Select all, Clear, Favorite, Download, Delete, Done. A mouse drag draws a rectangle that
+  count and size, Select all, Clear, Favorite, Add to album, Download, Delete, Done (in an album also Remove from album). A mouse drag draws a rectangle that
   selects every tile it touches, whether or not select mode was already on, and scrolls near the edges; starting
   on a selected tile deselects. A finger drag selects the run of tiles from where it began. Esc leaves.
-- **Right-click** (the app's `ContextMenu`). One tile: Open, Add to or Remove from favorites, Open with default
+- **Right-click** (the app's `ContextMenu`). One tile: Open, Add to or Remove from favorites, Add to album…, Open with default
   app (desktop) or Open in new tab, Show in folder or Open account folder, Download, Copy image, Copy path,
   Select, Delete. For a stacked post, Download, Copy paths and Delete cover all its files and say how many.
-  Several selected: Add n to favorites, Download n files, Copy n paths, Clear selection, Delete n files.
+  Several selected: Add n to favorites, Add n to an album…, Download n files, Copy n paths, Clear selection, Delete n files.
+  On the empty ground: Select all, Select files (or Leave select mode), Larger and Smaller thumbnails, Download all, Open account folder.
 - **Keyboard.** One tile takes Tab. Arrows move (up and down keep the column), Home and End jump, Enter opens.
   Esc in the viewer returns focus to the tile.
 - **Download.** One file downloads as itself. Several stream from `/api/media/zip` as one stored zip (at most
@@ -582,7 +616,7 @@ empty page says to turn on **Save metadata**.
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",
   file name, and "2 of 4 in this post" for a stack. Actions: Favorite (`L`, applies to the post), Download, Slideshow, Details (`I`), Show in folder, Copy path, Delete, Fullscreen (`F`).
 - Fit to screen; scroll or pinch to zoom, double-click a photo for 100 percent, drag to pan. Arrows move, `R` jumps to a
-  random file, `F` fullscreen, Space plays a video, Esc closes.
+  random file, `F` fullscreen, Space plays a video, `+` and `-` zoom, `0` fits the file again, Delete asks to delete it, Esc closes.
 - **Filmstrip** under the stage: files 56 px high, 2 px apart inside a post and 12 px between posts, the current one
   ringed and centred. A click jumps. It scrubs: swipe on a touch screen or trackpad, or drag with the mouse (it keeps
   its momentum); one mouse-wheel notch is one file, and a wheel that spins gathers pace to four files a notch. While it
@@ -686,7 +720,7 @@ flight only. Tokens: design system `tokens.json`, group `motion`; code: `apps/de
 | Grid reflow | Column or size change, filter, sort, delete, and unfavoriting in Favorites move the tiles from where they were (one FLIP mechanism for both grids). Only drawn tiles move; tiles entering the window fade in. A window resize does not animate. A size or column change keeps the tile in the middle of the window where it was. |
 | Pinch the phone grid | Two ways, Settings → General → **Pinch to zoom**. **Fade**: nothing follows the fingers; once they have spread or closed 1.3x the grid fades through to the next column count (Android's fade through: out over 90 ms, in over 210 ms from 92 percent size), with a haptic tick, and a pinch that goes on takes the next step. **Live** (default): the grid scales with the fingers, every tile in sight moving between column counts, and settles where it is let go (a quarter of the way is enough). Both keep the tile under the fingers there, in albums and in the Library's covers. Ctrl+wheel, and a trackpad pinch, step the desktop size Small, Medium, Large, and the desktop Library's covers 2, 4, 6. |
 | Desktop prev/next | No slide. The picture on screen is held until the next one is decoded (at most 700 ms), then dissolves over 120 ms; a neighbour already decoded, or a held key, swaps at once. Two files on each side are decoded ahead. A two-finger sideways swipe steps once. A slideshow dissolves over 500 ms. |
-| Menus and dialogs | Every desktop menu (right-click and app menu, a library row's ⋯, the task bubble) grows out of the corner it hangs from: scale 0.9 to 1 and a fade on the menu spring (`--ease-spring-menu`, 312 ms, a hint of overshoot). Delete dialogs scale in from 0.94 over a fading scrim. Closing is quicker than opening: 140 ms, a fade and a shrink to 0.96 (`usePresence`), so nothing vanishes in one frame. On the phone every menu, confirmation, prompt and the Offline sheet is a bottom sheet on the sheet spring, and slides back down to close. Inline confirmations (History) fade in. |
+| Menus and dialogs | Every desktop menu (right-click and app menu, a library row's ⋯, the task bubble) grows out of the corner it hangs from: scale 0.9 to 1 and a fade on the menu spring (`--ease-spring-menu`, 312 ms, a hint of overshoot). Delete dialogs scale in from 0.94 over a fading scrim. Closing is quicker than opening: 140 ms, a fade and a shrink to 0.96 (`usePresence`), so nothing vanishes in one frame. On the phone, Classic's menus, confirmations and prompts are bottom sheets on the sheet spring, which slide back down to close; Liquid Glass and Material have their own (§8.2, §8.3). Inline confirmations (History) fade in. |
 | Chrome | The phone menu and details are bottom sheets (slide up, scrim fade, drag down to dismiss); the photo shifts up for details and the stage never resizes. The selection bar slides in as the tab bar slides out. Check marks pop, a selected tile shrinks to 0.9 and keeps its ring, the favorite star and badge pop when switched on, the zoom pill and skip cue fade. Desktop details and the delete box fade in. |
 
 **Reduced motion.** `prefers-reduced-motion` removes every flight, slide and spring. CSS motion is cut by the global
@@ -715,7 +749,7 @@ Content is one narrow column of groups.
 
 | Tab | Groups |
 |---|---|
-| General | Appearance (Theme: System, Light, Dark), Library folder, Group a post's files and Remove empty accounts · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
+| General | Appearance (System, Light, Dark), Look, Library folder, Group a post's files and Remove empty accounts · **Glass**, in Liquid Glass only (§2.1) · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Favorites and albums** (below) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Stories** (Stories in updates: As downloaded, Always, Never) · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` and the engine's own rows (LSFG: `LSFG version`, 3.1 or 4, right under the engine, whose line says what the version is good at, or in red that this copy of Lossless Scaling hasn't got it; `Motion detail`; `Performance mode` with 3.1 only; `Lossless.dll`) · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
@@ -761,8 +795,7 @@ opens that run in History; the footer opens History. Esc or a click outside clos
 once when this page starts a run.
 
 **Favorites and albums** (General): `Export…` saves favorites, albums and resume points as one file. `Import…` adds what
-such a file or a daily copy holds and removes nothing; the row's hint then says what was added. **Space for thumbnails** is
-in the first group.
+such a file or a daily copy holds and removes nothing; the row's hint then says what was added.
 
 **About → Check for updates** (desktop only). Shows the updater's state under the row's name, always one line:
 "Checking for updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or
@@ -787,16 +820,17 @@ Recycle Bin, rename or delete an account folder), **Can add folders and files** 
 delete nothing) and **Can change settings** (the phone's Settings page and pausing an
 account). **Can view Google Drive away from the PC** hands the phone the Google sign-in and the encryption keys, so it
 opens Drive's files by itself while the PC can't be reached (ADR-37). The group's ⓘ says what turning it off does and what to do
-about a lost phone. **Pair a phone** opens a sheet with the address, the connection mode and the QR code.
-When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
-and offline cache at home and away.
+about a lost phone. **Pair a phone** opens a sheet with **Show code**: a QR code and the same link to
+copy, good for five minutes and one phone. When the PC has more than one address, **Address the phone will use** chooses; a Tailscale address is taken first, as it
+works at home and away.
 
 **Google Drive (Experimental).** Off by default (`Sync selected accounts to Google Drive`); while off, no Drive code
 runs and no network calls happen. Turning it on shows the sync status (below), **Google account** (OAuth Client ID,
 optional Client secret, **Sign in with Google** via browser loopback, **Sign out**, and a collapsible
 setup guide), **Encryption** (below), **Accounts to sync** (below) and a link to Storage, which has the limit and **Clear**
 of opened Drive files. Only photos and videos are uploaded; `archive.sqlite3` is never
-uploaded, and neither local nor Drive files are deleted automatically. Drive-only files appear directly in the Library
+uploaded. The sync never deletes a file on the PC. A file or folder deleted in grabberX goes to Drive's trash too, two minutes later (time for Undo) and once no
+phone that downloads has it any more (ADR-21); a file that is only missing from the PC stays on Drive. Drive-only files appear directly in the Library
 and account gallery with a quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache
 on demand, and show a loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or
 signed out.
@@ -824,10 +858,10 @@ while the covers scroll. Ticking changes nothing by itself: uploading starts wit
 ticks. The phone has the same as a bottom sheet. Under the row, **Uploads at once** takes 1 to 32: a number on the PC, a slider on the phone (up to 8 with an older PC).
 
 **Encryption.** One switch, **Encrypt uploads** (on by default), and one row, **Recovery key**. With no key the row
-offers **Create key** and **Enter a key**, its line says to enter the old one if another PC used encryption, and the
-status line says `Set up encryption to start uploading.` Nothing uploads, encrypted or not, until there is a key.
+offers **Create key** and **Enter a key**, its line says `Needed before anything uploads. Used encryption on another PC? Enter that key.`, and the
+status line says `Set up encryption to start uploading.` Nothing uploads, encrypted or not, until there is a key that was saved.
 Creating one shows it at once, with **Copy**, **Save file** and **I saved it**; until that last one is pressed the row's
-line is in the danger tone: `Not saved yet. Without it, your encrypted files can't be opened if this PC's data is lost.`
+line is in the danger tone: `Not saved yet, so nothing uploads until you save it. Without it, your encrypted files can't be opened if this PC's data is lost.`
 Afterwards **Show** and **Hide** reveal it again. **Enter a key** opens a field under the row for a key from another PC;
 a mistyped one is refused under the field. When Drive holds files under a key this PC doesn't have, the status line says
 so. The group's ⓘ: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
@@ -836,12 +870,11 @@ already on Drive stay as they are.`
 Settings → Drive has **Keep on this PC**: a checklist of the accounts only on Drive, each kept whole on the PC, with a
 line saying how many of their files are here.
 
-The hint notes that anything saved on the phone is visible to anyone who can unlock it.
-
 ### 8.1 Phone screens (the Android app)
 
 The phone side is the native app in `apps/mobile/` (ADR-18); the PC serves no web pages to phones. It follows the desktop's
-look at touch sizes (§2) with iOS conventions: large titles, accent text buttons, grouped rows, bottom sheets. Apple
+look at touch sizes (§2) with iOS conventions: large titles, accent text buttons, grouped rows, bottom sheets. That is Classic;
+§8.2 and §8.3 say what Liquid Glass and Material 3 do in another way. Apple
 Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
 - **Pairing.** **Scan QR code**, or paste the link, from grabberX → Settings → Phones → **Pair a phone**.
@@ -908,8 +941,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   where others have one for each month, with the count at its end, in the Library and in Offline; in Liquid Glass the toolbar names the
   website as it names a month. A PC too old to send the websites leaves it by month. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
-- **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
-  **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
+- **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Save to phone**,
+  **Keep here** (or **Let go**), **Share** (one file at a time), **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
   there."); files the PC could not move stay and are counted in a notice. The notice after a delete has **Undo** for
   8 s, which brings the files back from the PC's Recycle Bin (`files.restore`), in the viewer too. Press and hold works
   as in §6.5.
@@ -957,14 +990,14 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Delete from History**. The phone's own downloads are in the same list, marked "On this phone", until the PC has them.
 - **Settings.** Tabs in a bar at the bottom, where the thumb is, in place of the app's tab bar (Liquid Glass: a floating
   capsule whose lens slides between tabs, as the other groups); each keeps its own place, and the current one is
-  remembered while the app runs. **General**: Look, Group a post's files, Pinch to zoom (Fade or Live), the PC's sign-in cookies, and in Liquid Glass the **Glass** group
+  remembered while the app runs. **General**: Look, Group a post's files, Pinch to zoom (Fade or Live), **Album transition** (an album opens out of its cover, or slides in from the side), the PC's sign-in cookies, and in Liquid Glass the **Glass** group
   (its sliders folded under **Fine-tune**, its switches under **Touch and motion**). **Downloads**: default media, runs
-  at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone, then **Processed
+  at the same time, history retention, Remove empty accounts, automatic updates, stories in updates. **Motion**: smooth motion on this phone, then **Processed
   videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
   full screen; **Stop**, **Remove** and **Delete** need **Can change settings**. The group is left out
   when the PC has none to tell of or runs an older version. **Phone**: the sites
-  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **By account** (§6.3.3), what this
-  phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-38). **Each account** is a screen of its own: tapping an account opens a sheet with
+  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **Notifications**, **App lock** and **Home screen widget** (below), **By account** (§6.3.3), what this
+  phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-40). **Each account** is a screen of its own: tapping an account opens a sheet with
   what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`), with a quality
   for photos and for videos. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
   **Keep here** in the bar under a selection (**Let go** when nothing in it is left to keep and some of it is kept by hand).
@@ -976,8 +1009,16 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   from what was picked last. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
-- **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
-  phone the cap is drawn, not refracted.
+- **Notifications.** **Tell me about downloads** (off, or what kind) and **Tell me about new posts**, which comes after a check on the PC and has **Update
+  all** in the notification. The phone asks the PC about every 15 minutes, and about every minute while a download runs. When Android doesn't allow
+  notifications, a line says so with **Open settings**.
+- **App lock.** **Lock grabberX** asks for the fingerprint, face or screen lock when the app opens, and **Lock again** says how long it may be away
+  first. Turning it on or off asks too. The cover has the paper color, "grabberX is locked" and **Unlock**, and hides what is under it from the screen
+  reader and from Android's recent apps.
+- **Home screen widget.** **Shows** a random photo or the latest downloads, **From** every account or one; **Add** places it. Pictures saved on the phone
+  show anywhere, the rest while the PC can be reached.
+- **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself) in Classic and Liquid Glass; on the
+  phone the cap is drawn, not refracted. Material has its own (§8.3).
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
   Settings → Phones on the PC; it is never hidden.
 - **When the PC stops answering (detached mode).** The phone gives it 3 s, then runs detached: a quiet **Detached**
@@ -1113,7 +1154,7 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **In the page.** Rows and tiles are never glass; the controls in a list's header are. Show is a segmented control, the kit's
   tabs, with icons where the words don't fit, sort is an icon in a glass circle, and **Find an account** a filled field.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
-  check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in both looks, as on
+  check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in every look, as on
   the PC.
 - **Video player.** The scrubber, with its times, and each cluster is a capsule of its own, see-through with a light edge, so
   in full screen they float over the video with no bar behind them. As on the PC they draw no glass but the thumb's: the
@@ -1123,7 +1164,7 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour,
   **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, blur, edge bending, color fringe, magnify,
   color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), **Light follows touch**, **Buttons stretch
-  when pressed**, **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. A change shows at once.
+  when pressed**, **Buttons that touch melt together**, **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. A change shows at once.
   Glass over photos and video stays dark whatever the tint. Kept on the phone.
 
 ### 8.3 Material 3

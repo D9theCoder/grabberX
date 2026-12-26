@@ -6,7 +6,15 @@ The exact same sickness has infected AI-generated software. LLMs constantly inje
 
 This guide outlines why models generate UI slop, catalogues the loudest smells, and provides practical rules for building restrained, human-grade interfaces.
 
-Where this file and `docs/DESIGN.md` disagree, this file wins.
+Where this file and `docs/DESIGN.md` disagree, this file wins, except for four things that grabberX does on purpose:
+
+* **Glass and blur** are the material of the **Liquid Glass** look, which the user chooses (`docs/DESIGN.md` §2.1, §8.2). There they
+  belong on controls, menus and what floats, and on the picture that carries on under the sidebar, never on rows, tiles or text. Classic, shadcn and Material 3 have none on their controls.
+* **A site's tag** (X, IG, TikTok…, `docs/DESIGN.md` §6.1) always shows beside an account's name. It tells two accounts with the same name
+  apart, so it is part of the name and not a status badge.
+* **Inter** is the app's font where the system has no font of Apple's. It is a plain choice for small text, not a style to add to.
+* **Icons** come from the set of the look: `apps/desktop/src/components/icons.tsx`, `components/shadcn/icons.tsx` for shadcn, and on the
+  phone `apps/mobile/src/ui/icons.tsx` with the drawings both apps share (`packages/shared/src/lib/icon-paths.ts`).
 
 ---
 
@@ -77,7 +85,7 @@ Understanding the root cause helps you diagnose and prevent it:
   * `✨ Smart Workflows`
   * `💡 Pro Tip`
 * **Why it happens:** LLMs reach for emojis as a zero-dependency shorthand for iconography.
-* **The Fix:** Ban emojis in UI controls and headings entirely. If an action or navigation item needs an icon, use the inline SVG set in `apps/desktop/src/components/icons.tsx` (no icon library) and ensure the icon adds clarity, not just color.
+* **The Fix:** Ban emojis in UI controls and headings entirely. If an action or navigation item needs an icon, use the inline SVG set of the look it is in (see the top of this file) and ensure the icon adds clarity, not just color.
 
 ### Smell 7: Performative Marketing Copy ("Study-Group Slop")
 * **The Smell:** Every screen reads like an insecure startup landing page:

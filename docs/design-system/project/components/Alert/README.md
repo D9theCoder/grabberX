@@ -1,8 +1,9 @@
 # Alert
 
-A small centered question over a dimmed page, used only before something is removed.
+A small centered question over a dimmed page, before something is removed or stopped.
 
-- The title is the question; one or two sentences say what goes and what stays.
-- Cancel left, the destructive verb right in `danger`. Esc cancels.
-- On phones the same question is a bottom sheet.
-- Provide: `title`, `confirmLabel`, `children`, `onCancel`, `onConfirm`.
+- The title is the question; one or two sentences say what goes, what stays and whether it can be undone.
+- Cancel left, the action right in `danger`, named after what it does. Esc cancels; a click beside it does not.
+- While the action runs, its button shows the spinner (`busy`).
+- On the phone the same question is a bottom sheet in Classic.
+- Provide: `title`, `confirmLabel`, `children`, `onCancel`, `onConfirm`; in the app also `open` and `busy`.

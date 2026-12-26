@@ -4,4 +4,5 @@ An on/off setting that applies right away, used as a row in a `Group`. The label
 
 - Write the label as the "on" state: "Stop when caught up", not "Don't continue".
 - Use a hint for the consequence, not a restatement.
-- Provide: `label`, `checked`/`onChange` or `defaultChecked`, optional `hint`, `disabled`, `saved` (as on `Row`).
+- With `changed` the hint ends in "Changed · Reset", as under Options.
+- Provide: `label`, `checked`/`onChange` or `defaultChecked`, optional `hint`, `disabled`; in the app also `info` and `saved` (as on `Row`), `changed` and `onReset`.

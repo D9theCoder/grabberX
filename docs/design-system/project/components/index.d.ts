@@ -1,10 +1,13 @@
+// The props of the previews in bundle.js, which draw the Classic look and also work uncontrolled (defaultValue…).
+// The app's own props are in apps/desktop/src/components (ui/*.tsx, context-menu.tsx, gallery/*.tsx).
 import type * as React from 'react';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   /** primary: once per view. secondary: the alternative. plain: a link-like action. ghost: low weight. danger: removal. */
   variant?: 'primary' | 'secondary' | 'plain' | 'ghost' | 'danger';
-  size?: 'md' | 'sm';
-  /** Shows a spinner before the label and disables the button; width stays the same. */
+  /** lg is the main action of a page that has little else on it. */
+  size?: 'lg' | 'md' | 'sm';
+  /** Covers the label with a spinner and disables the button; width stays the same. */
   loading?: boolean;
 }
 export declare function Button(props: ButtonProps): React.ReactElement;
@@ -32,8 +35,6 @@ export interface SegmentedProps {
   defaultValue?: string;
   onChange?: (value: string) => void;
   size?: 'md' | 'sm';
-  /** Below 640px, an even grid of this many columns. Needed when the set cannot fit one row on a phone. */
-  columns?: 2 | 3 | 4;
 }
 export declare function Segmented(props: SegmentedProps): React.ReactElement;
 
@@ -61,9 +62,8 @@ export interface CommandBlockProps {
   /** One command… */
   command?: string;
   label?: string;
-  /** …or several steps (Media = All runs images, then videos). */
+  /** …or several steps, when a download can't be made in one pass. */
   steps?: CommandStep[];
-  onCopy?: (command: string) => void;
 }
 export declare function CommandBlock(props: CommandBlockProps): React.ReactElement;
 
@@ -74,18 +74,10 @@ export interface StatusProps {
 }
 export declare function Status(props: StatusProps): React.ReactElement;
 
-export interface StatProps {
-  value: number | string;
-  label: string;
-  tone?: 'default' | 'muted' | 'danger';
-}
-export declare function Stat(props: StatProps): React.ReactElement;
-
 export interface LogLine { text: string; level?: 'info' | 'skip' | 'warning' | 'error' }
 export interface LogViewProps {
   /** Strings are classified: "# " = skip, "[x][warning]" = warning, "[x][error]" = error. */
   lines: Array<LogLine | string>;
-  maxLines?: number;
   maxHeight?: number | string;
   label?: string;
 }
@@ -96,10 +88,19 @@ export interface NoticeProps {
   title?: string;
   children?: React.ReactNode;
   action?: React.ReactNode;
+  /** Draws the close button. */
+  onClose?: () => void;
 }
 export declare function Notice(props: NoticeProps): React.ReactElement;
 
-export interface GroupProps { title?: string; foot?: React.ReactNode; children?: React.ReactNode }
+export interface GroupProps {
+  title?: string;
+  /** Background, behind an ⓘ beside the title. */
+  info?: string;
+  /** A line below the box that is used, not read: a total with its button. */
+  foot?: React.ReactNode;
+  children?: React.ReactNode;
+}
 export declare function Group(props: GroupProps): React.ReactElement;
 
 export interface RowProps { label: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }
@@ -118,7 +119,7 @@ export declare function Select(props: SelectProps): React.ReactElement;
 export interface AlertProps { title: string; confirmLabel: string; children?: React.ReactNode; onCancel?: () => void; onConfirm?: () => void }
 export declare function Alert(props: AlertProps): React.ReactElement;
 
-export type TabId = 'library' | 'favorites' | 'download' | 'history';
+export type TabId = 'library' | 'favorites' | 'download' | 'history' | 'search';
 export interface TabBarProps { current?: TabId; defaultCurrent?: TabId; onChange?: (tab: TabId) => void }
 export declare function TabBar(props: TabBarProps): React.ReactElement;
 
@@ -129,6 +130,11 @@ export interface ThumbnailProps {
   height?: number;
   kind?: 'image' | 'video';
   duration?: string;
+  /** Files in the post; more than one draws the stack badge. */
+  count?: number;
+  favorite?: boolean;
+  /** How far a partly watched video got, 0 to 1. */
+  progress?: number;
   active?: boolean;
   /** Select mode: shows the check box and sets aria-pressed. */
   selectable?: boolean;
@@ -136,7 +142,7 @@ export interface ThumbnailProps {
 }
 export declare function Thumbnail(props: ThumbnailProps): React.ReactElement;
 
-export interface ToolbarAction { label: string; icon: string; pressed?: boolean; disabled?: boolean; }
+export interface ToolbarAction { label: string; icon: string; shortcut?: string; pressed?: boolean; disabled?: boolean }
 export interface ToolbarProps { label: string; actions: ToolbarAction[]; }
 export declare function Toolbar(props: ToolbarProps): React.ReactElement;
 
@@ -165,8 +171,12 @@ export declare function ContextMenu(props: ContextMenuProps): React.ReactElement
 
 export interface SelectionBarProps {
   count: number;
+  /** The size in words, e.g. "48 MB". */
+  size?: string;
   onSelectAll?: () => void;
   onClear?: () => void;
+  onFavorite?: () => void;
+  onAddToAlbum?: () => void;
   onDownload?: () => void;
   onDelete?: () => void;
   onDone?: () => void;
@@ -186,7 +196,6 @@ declare global {
       Disclosure: typeof Disclosure;
       CommandBlock: typeof CommandBlock;
       Status: typeof Status;
-      Stat: typeof Stat;
       LogView: typeof LogView;
       Notice: typeof Notice;
       Alert: typeof Alert;

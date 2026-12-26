@@ -9,4 +9,5 @@ The rounded box of rows that settings and choices sit in, on desktop and phone.
 - A `Switch` or a `Disclosure` is a row of its own.
 - A setting that saves as it changes passes `saved`: "Saved" shows beside its name in a place that is kept while empty. Never swap the hint for it, which changes the row's height.
 - A hint that follows a choice uses `StackedText`, so the row keeps the height of the longest one.
-- Provide: `title`, `info`, `children`; for `Row`: `label`, `hint`, `children`, optional `info` and `saved`.
+- `stacked` puts a `Row`'s control under its name, for what needs the width.
+- Provide: `title`, `info`, `foot`, `children`; for `Row`: `label`, `hint`, `children`, optional `info`, `saved` and `stacked`.

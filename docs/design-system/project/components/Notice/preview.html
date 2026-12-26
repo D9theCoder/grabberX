@@ -10,7 +10,7 @@
   ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
   h(G.Notice, { tone: 'warning', title: 'Rate limited · retrying in 0:42 (2 of 4)' }),
   h(G.Notice, { tone: 'danger', title: 'X asked for a login', action: h(G.Button, { size: 'sm' }, 'Run again') }, 'Open x.com in Firefox, sign in, then run again.'),
-  h(G.Notice, { tone: 'info' }, "Existing files use a different layout. They won't be moved, and nothing is downloaded twice.")));
+  h(G.Notice, { tone: 'info', onClose: function () {} }, 'Split username: kept X in username, moved Instagram (412 files) to username_instagram.')));
 </script>
 </body>
 </html>

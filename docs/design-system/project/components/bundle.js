@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"grabberX","components":[{"name":"Button"},{"name":"Group"},{"name":"TextField"},{"name":"Segmented"},{"name":"Select"},{"name":"Switch"},{"name":"Disclosure"},{"name":"CommandBlock"},{"name":"Status"},{"name":"Stat"},{"name":"LogView"},{"name":"Notice"},{"name":"Alert"},{"name":"ContextMenu"},{"name":"TabBar"},{"name":"ThemeToggle"},{"name":"Thumbnail"},{"name":"SelectionBar"},{"name":"Toolbar"},{"name":"Lightbox"}]} */
+/* @ds-bundle: {"format":4,"namespace":"grabberX","components":[{"name":"Button"},{"name":"Group"},{"name":"TextField"},{"name":"Segmented"},{"name":"Select"},{"name":"Switch"},{"name":"Disclosure"},{"name":"CommandBlock"},{"name":"Status"},{"name":"LogView"},{"name":"Notice"},{"name":"Alert"},{"name":"ContextMenu"},{"name":"TabBar"},{"name":"ThemeToggle"},{"name":"Thumbnail"},{"name":"SelectionBar"},{"name":"Toolbar"},{"name":"Lightbox"}]} */
 (function () {
   var React = window.React;
   var h = React.createElement;
@@ -51,6 +51,9 @@
     moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
     select: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17l2 2 4-4",
     download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+    stack: "M4 8h11v11H4zM8 8V4h12v12h-5",
+    search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3L20 20",
+    slideshow: "M4 5h16v11H4zM10 8.2v4.6l4-2.3zM8 20h8",
     open: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
   };
 
@@ -68,7 +71,7 @@
     var size = p.size || "md";
     var rest = omit(p, ["variant", "size", "loading", "className", "children", "disabled"]);
     return h("button", Object.assign({ type: "button" }, rest, {
-      className: cx("g-btn", "g-btn--" + variant, size === "sm" && "g-btn--sm", p.loading && "is-loading", p.className),
+      className: cx("g-btn", "g-btn--" + variant, size !== "md" && "g-btn--" + size, p.loading && "is-loading", p.className),
       disabled: p.disabled || p.loading,
       "aria-busy": p.loading || undefined
     }), p.loading ? h("span", { className: "g-btn__label" }, p.children) : p.children, p.loading ? h(Spinner) : null);
@@ -107,7 +110,7 @@
       if (sibling) sibling.focus();
     }
 
-    return h("div", { role: "radiogroup", "aria-label": p.label, className: cx("g-seg", p.size === "sm" && "g-seg--sm", p.columns && "g-seg--grid g-seg--cols-" + p.columns, p.className) },
+    return h("div", { role: "radiogroup", "aria-label": p.label, className: cx("g-seg", p.size === "sm" && "g-seg--sm", p.className) },
       opts.map(function (o, i) {
         var on = o.value === st[0];
         return h("button", {
@@ -140,7 +143,7 @@
 
   function Group(p) {
     return h("section", { className: cx("g-group", p.className) },
-      p.title ? h("h2", { className: "g-group__title" }, p.title) : null,
+      p.title ? h("h2", { className: "g-group__title" }, p.title, p.info ? h("button", { type: "button", className: "g-group__info", title: p.info, "aria-label": "About " + p.title }, h(Icon, { name: "info" })) : null) : null,
       h("div", { className: "g-group__box" }, p.children),
       p.foot ? h("div", { className: "g-group__foot" }, p.foot) : null);
   }
@@ -167,7 +170,7 @@
         h(Button, { variant: "danger", onClick: p.onConfirm }, p.confirmLabel)));
   }
 
-  var TABS = [["library", "Library", "photos"], ["favorites", "Favorites", "star"], ["download", "Download", "arrowDown"], ["history", "History", "clock"]];
+  var TABS = [["library", "Library", "photos"], ["favorites", "Favorites", "star"], ["download", "Download", "arrowDown"], ["history", "History", "clock"], ["search", "Search", "search"]];
 
   function TabBar(p) {
     var st = useControlled(p.current, p.defaultCurrent || "library", p.onChange);
@@ -194,7 +197,6 @@
       try { navigator.clipboard.writeText(current.command); } catch (e) { /* clipboard blocked in some frames */ }
       copied[1](true);
       setTimeout(function () { copied[1](false); }, 1500);
-      if (p.onCopy) p.onCopy(current.command);
     }
 
     return h("div", { className: cx("g-cmd", p.className) },
@@ -229,13 +231,6 @@
       p.children ? h("span", { className: "g-status__detail" }, p.children) : null);
   }
 
-  function Stat(p) {
-    var value = typeof p.value === "number" ? p.value.toLocaleString("en-US") : p.value;
-    return h("div", { role: "group", className: cx("g-stat", p.tone && "g-stat--" + p.tone, p.className), "aria-label": value + " " + p.label },
-      h("span", { className: "g-stat__value", "aria-hidden": "true" }, value),
-      h("span", { className: "g-stat__label", "aria-hidden": "true" }, p.label));
-  }
-
   function lineLevel(line) {
     if (line.level) return line.level;
     var t = line.text;
@@ -247,7 +242,6 @@
 
   function LogView(p) {
     var lines = (p.lines || []).map(function (l) { return typeof l === "string" ? { text: l } : l; });
-    if (p.maxLines) lines = lines.slice(-p.maxLines);
     return h("pre", { className: cx("g-log", p.className), role: "log", "aria-label": p.label || "Run log", style: p.maxHeight ? { maxHeight: p.maxHeight } : undefined },
       lines.map(function (l, i) {
         return h("span", { key: i, className: "g-log__line g-log__line--" + lineLevel(l) }, l.text);
@@ -257,20 +251,24 @@
   function Notice(p) {
     var tone = p.tone || "info";
     var icon = tone === "danger" ? "alert" : tone === "warning" ? "clock" : "info";
-    return h("div", { className: cx("g-notice", "g-notice--" + tone, p.className), role: tone === "danger" ? "alert" : "status" },
+    return h("div", { className: cx("g-notice", "g-notice--" + tone, p.onClose && "has-close", p.className), role: tone === "danger" ? "alert" : "status" },
       h(Icon, { name: p.icon || icon }),
       h("div", null,
         p.title ? h("div", { className: "g-notice__title" }, p.title) : null,
         p.children ? h("div", { className: p.title ? "g-notice__body" : undefined }, p.children) : null,
-        p.action ? h("div", { className: "g-notice__action" }, p.action) : null));
+        p.action ? h("div", { className: "g-notice__action" }, p.action) : null),
+      p.onClose ? h(Button, { variant: "ghost", size: "sm", "aria-label": "Close", onClick: p.onClose }, h(Icon, { name: "cross" })) : null);
   }
 
   function Thumbnail(p) {
     return h("button", { type: "button", className: cx("g-thumb", p.active && "is-active", p.selected && "is-selected", p.className), "aria-label": p.name,
       "aria-pressed": p.selectable ? !!p.selected : undefined, style: { width: p.width || 160, height: p.height || 120 } },
-      h("span", { className: "g-thumb__image", style: { background: p.tone || "var(--sunken)" } }),
+      h("span", { className: "g-thumb__image", style: { background: p.tone || "var(--fill)" } }),
       p.selectable ? h("span", { className: "g-thumb__check", "aria-hidden": "true" }, p.selected ? h(Icon, { name: "check", strokeWidth: 2.5 }) : null) : null,
-      p.kind === "video" ? h("span", { className: "g-thumb__badge" }, h(Icon, { name: "play" }), p.duration || "") : null);
+      p.count > 1 ? h("span", { className: "g-thumb__badge g-thumb__badge--count" }, h(Icon, { name: "stack" }), p.count) : null,
+      p.kind === "video" ? h("span", { className: "g-thumb__badge" }, h(Icon, { name: "play" }), p.duration || "") : null,
+      p.progress !== undefined ? h("span", { className: "g-thumb__progress" }, h("span", { style: { width: Math.round(p.progress * 100) + "%" } })) : null,
+      p.favorite && !p.selectable ? h("span", { className: "g-thumb__star" }, h(Icon, { name: "star" })) : null);
   }
 
   function ThemeToggle(p) {
@@ -296,13 +294,15 @@
 
   function SelectionBar(p) {
     var count = p.count || 0;
-    var text = count === 0 ? "Nothing selected" : count.toLocaleString("en-US") + (count === 1 ? " file selected" : " files selected");
+    var text = count === 0 ? "Nothing selected" : count.toLocaleString("en-US") + (count === 1 ? " file selected" : " files selected") + (p.size ? " · " + p.size : "");
     return h("div", { role: "toolbar", "aria-label": "Selection", className: cx("g-selbar", p.className) },
       h("span", { className: "g-selbar__count", "aria-live": "polite" }, text),
       h("div", { className: "g-selbar__group" },
         h(Button, { variant: "ghost", size: "sm", onClick: p.onSelectAll }, "Select all"),
         h(Button, { variant: "ghost", size: "sm", onClick: p.onClear, disabled: count === 0 }, "Clear")),
       h("div", { className: "g-selbar__group g-selbar__end" },
+        h(Button, { variant: "secondary", size: "sm", onClick: p.onFavorite, disabled: count === 0 }, h(Icon, { name: "star" }), "Favorite"),
+        h(Button, { variant: "secondary", size: "sm", onClick: p.onAddToAlbum, disabled: count === 0 }, h(Icon, { name: "stack" }), "Add to album"),
         h(Button, { variant: "secondary", size: "sm", onClick: p.onDownload, disabled: count === 0 }, h(Icon, { name: "download" }), "Download"),
         h(Button, { variant: "danger", size: "sm", onClick: p.onDelete, disabled: count === 0 }, h(Icon, { name: "trash" }), "Delete"),
         h(Button, { variant: "ghost", size: "sm", onClick: p.onDone }, "Done")));
@@ -311,7 +311,7 @@
   function Toolbar(p) {
     return h("div", { className: cx("g-toolbar", p.className), role: "toolbar", "aria-label": p.label }, (p.actions || []).map(function (a) {
       return h("button", { key: a.label, type: "button", className: cx("g-toolbar__btn", a.pressed && "is-pressed"), "aria-label": a.label, "aria-pressed": a.pressed, disabled: a.disabled },
-        h(Icon, { name: a.icon }), h("span", { role: "tooltip", className: "g-toolbar__tip" }, a.label));
+        h(Icon, { name: a.icon }), h("span", { role: "tooltip", className: "g-toolbar__tip" }, a.label, a.shortcut ? h("kbd", null, a.shortcut) : null));
     }));
   }
 
@@ -337,7 +337,6 @@
     Disclosure: Disclosure,
     CommandBlock: CommandBlock,
     Status: Status,
-    Stat: Stat,
     LogView: LogView,
     Notice: Notice,
     Alert: Alert,

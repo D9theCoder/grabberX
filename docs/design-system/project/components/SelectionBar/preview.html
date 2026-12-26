@@ -18,7 +18,7 @@
     return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, width: '100%' } },
       h('div', { style: { position: 'relative', display: 'flex', gap: 4 } }, tiles,
         h('span', { className: 'g-marquee', style: { left: 250, top: 30, width: 240, height: 70 } })),
-      h(G.SelectionBar, { count: count, onClear: function () { picked[1]({}); }, onSelectAll: function () { picked[1]({ 0: true, 1: true, 2: true, 3: true, 4: true }); } }));
+      h(G.SelectionBar, { count: count, size: count ? count * 4 + ' MB' : '', onClear: function () { picked[1]({}); }, onSelectAll: function () { picked[1]({ 0: true, 1: true, 2: true, 3: true, 4: true }); } }));
   }
   ReactDOM.createRoot(document.getElementById('root')).render(h(Demo));
 </script>

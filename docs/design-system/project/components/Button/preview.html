@@ -1,4 +1,4 @@
-<!-- @dsCard group="Actions" height=96 -->
+<!-- @dsCard group="Actions" height=150 -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Button — preview</title>
@@ -8,12 +8,15 @@
 <script>
   var G = window.grabberX, h = React.createElement;
   ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
-  h(G.Button, { variant: 'primary' }, 'Download'),
-  h(G.Button, null, 'Preview files'),
+  h(G.Button, { size: 'lg' }, 'Preview files'),
+  h(G.Button, { size: 'lg', variant: 'primary' }, 'Download'),
+  h(G.Button, { variant: 'primary' }, 'Update'),
+  h(G.Button, null, 'Open folder'),
+  h(G.Button, { size: 'sm' }, 'Select'),
   h(G.Button, { variant: 'plain' }, 'Clear history'),
   h(G.Button, { variant: 'danger' }, 'Remove'),
   h(G.Button, { variant: 'primary', loading: true }, 'Starting'),
-  h(G.Button, { disabled: true }, 'Download')));
+  h(G.Button, { disabled: true }, 'Run again')));
 </script>
 </body>
 </html>

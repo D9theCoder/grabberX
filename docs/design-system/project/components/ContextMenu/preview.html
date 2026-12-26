@@ -1,4 +1,4 @@
-<!-- @dsCard group="Browse" height=380 -->
+<!-- @dsCard group="Browse" height=440 -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>ContextMenu — preview</title>
@@ -9,12 +9,14 @@
   var G = window.grabberX, h = React.createElement;
   ReactDOM.createRoot(document.getElementById('root')).render(h(G.ContextMenu, { label: '1800000000000000001_1.jpg', items: [
     { label: 'Open', icon: 'expand', shortcut: 'Enter' },
-    { label: 'Show in folder', icon: 'folder' },
+    { label: 'Add to favorites', icon: 'star', shortcut: 'L' },
+    { label: 'Add to album…', icon: 'stack' },
     { label: 'Open with default app', icon: 'open' },
-    '-',
+    { label: 'Show in folder', icon: 'folder' },
     { label: 'Download', icon: 'download' },
+    { label: 'Copy image', icon: 'copy' },
     { label: 'Copy path', icon: 'copy' },
-    { label: 'Select', icon: 'select' },
+    { label: 'Select', icon: 'select', shortcut: 'Space' },
     '-',
     { label: 'Delete', icon: 'trash', shortcut: 'Del', danger: true }
   ] }));
