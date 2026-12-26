@@ -29,5 +29,15 @@ describe("tuneGlass", () => {
 
     const painted: GlassFrame = { hx: 40, hy: 20, shadow: 0.1, cursorLight: true };
     expect(tuneGlass(painted, { ...STANDARD_GLASS, surface: "liquid", blur: 5 }).refraction).toBeUndefined();
+
+    // A clear moving tab lens over a Hybrid track starts at frost 0 and must stay clear even at transparency 0.
+    const hybridTabLens: GlassFrame = {
+      hx: 40,
+      hy: 20,
+      shadow: 0.1,
+      cursorLight: true,
+      refraction: { refract: 20, magnify: 0.12, dispersion: 0.12, frost: 0, blur: 0 },
+    };
+    expect(tuneGlass(hybridTabLens, { ...STANDARD_GLASS, surface: "hybrid", transparency: 0 }).refraction!.frost).toBe(0);
   });
 });

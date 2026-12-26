@@ -224,7 +224,9 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
   } else if (own) {
     const refraction = {
       ...own,
-      frost: cover(own.frost),
+      // A clear moving lens over a Hybrid glass track starts at frost 0 with no flat tint colour of its own;
+      // filling it to 1 at transparency 0 would paint the lens black over the white track.
+      frost: hybrid && own.frost === 0 ? 0 : cover(own.frost),
       blur: blurred(own.blur ?? 0),
       refract: own.refract * bend,
       dispersion: own.dispersion + fringe,

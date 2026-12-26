@@ -57,6 +57,16 @@ const CUSTOM = [
     ],
   },
   {
+    name: "guard faceFrost at sigma=0 (no NaN jagged rim when Hybrid Frost is 0)",
+    file: "engine.ts",
+    edits: [
+      {
+        find: "`vec3 faceFrost(vec2 p, float sigma) {\n  float lod = max(log2(sigma * 0.8 * uUnit) - 0.5, 0.0);",
+        replace: "`vec3 faceFrost(vec2 p, float sigma) {\n  if (sigma <= 1e-4) return backdrop(toUv(p), 0.0);\n  float lod = max(log2(sigma * 0.8 * uUnit) - 0.5, 0.0);",
+      },
+    ],
+  },
+  {
     name: "no program with every part, and none for what opens later on the first draw (Direct3D compiles them for seconds)",
     file: "engine.ts",
     edits: [

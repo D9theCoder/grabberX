@@ -1617,6 +1617,7 @@ float kept(int colour) {
 ` +
   // The frost of a frosted face: as frosted, averaged as colour^gamma (uFaceBend.w).
   `vec3 faceFrost(vec2 p, float sigma) {
+  if (sigma <= 1e-4) return backdrop(toUv(p), 0.0);
   float lod = max(log2(sigma * 0.8 * uUnit) - 0.5, 0.0);
   vec3 sum = vec3(0.0);
   float total = 0.0;

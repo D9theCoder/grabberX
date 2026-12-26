@@ -4,7 +4,7 @@ import { TrashIcon } from "@/components/gallery/gallery-icons";
 import { DownloadIcon, StackIcon, StarIcon } from "@/components/icons";
 import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useHybrid } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 
@@ -28,6 +28,7 @@ export interface SelectionBarProps {
 export function SelectionBar(props: SelectionBarProps) {
   const { count, bytes, zipProblem, onSelectAll, onClear, onFavorite, onAddToAlbum, onRemoveFromAlbum, onDownload, onDelete, onDone } = props;
   const glass = useGlass();
+  const hybrid = useHybrid();
   const none = count === 0;
   const summary = none ? "Nothing selected" : `${formatCount(count)} ${count === 1 ? "file" : "files"} selected · ${formatBytes(bytes)}`;
   const problem = zipProblem ? (
@@ -40,7 +41,7 @@ export function SelectionBar(props: SelectionBarProps) {
     return (
       <div data-selection className="sticky bottom-4 z-20 flex flex-col items-center gap-2">
         <GlassButtonGroup aria-label="Selection" className="max-w-full flex-wrap justify-center">
-          <GlassButtonGroup material="clear" tint={CLEAR_TINT}>
+          <GlassButtonGroup material="clear" tint={hybrid ? undefined : CLEAR_TINT}>
             <GlassButtonGroupText className="font-semibold tabular-nums !opacity-100" aria-live="polite">
               {summary}
             </GlassButtonGroupText>
@@ -49,7 +50,7 @@ export function SelectionBar(props: SelectionBarProps) {
               Clear
             </GlassButtonGroupItem>
           </GlassButtonGroup>
-          <GlassButtonGroup material="clear" tint={CLEAR_TINT}>
+          <GlassButtonGroup material="clear" tint={hybrid ? undefined : CLEAR_TINT}>
             <GlassButtonGroupItem aria-label="Favorite" title="Favorite" disabled={none} onClick={onFavorite}>
               <StarIcon />
             </GlassButtonGroupItem>
