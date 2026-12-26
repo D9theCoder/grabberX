@@ -42,7 +42,7 @@ import { useCoversApp } from "../state/viewing";
 import { LSFG_WAITS, syncLsfg, useLsfg } from "../state/lsfg";
 import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
-import { usePhoneSmoothed } from "../state/phone-copies";
+import { useLiveSmoothCapture, usePhoneSmoothed } from "../state/phone-copies";
 import { useCachedCopies, useCopyState, useKeepPlayed } from "../state/smooth-copies";
 import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
@@ -288,6 +288,9 @@ export function Viewer({
   // in to smooth it again on this phone.
   const cachedCopies = useCachedCopies();
   const [badSmoothed, setBadSmoothed] = useState<string | null>(null);
+  // Short looping videos (or live-captured copies) seamlessly swap to the hardware-encoded smooth file after 1 clean pass.
+  const [liveLoop, setLiveLoop] = useState<{ fileId: string; clip: VideoClip } | null>(null);
+  const activeLiveLoop = liveLoop?.fileId === data.id ? liveLoop.clip : null;
   const chosenEntry = isVideo ? copyOfFile(cachedCopies, data, smooth.copyWinner) : null;
   // A copy kept by itself, of the side "Which copy wins" passes over, steps aside while the winning side can smooth the
   // video now, so that side's own copy comes to replace it. Decided before it is held, so it never switches mid-play.
@@ -309,12 +312,12 @@ export function Viewer({
     phoneOverride,
   });
   // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
-  const onPhone = smoothPlan.smoothOnPhone;
+  const onPhone = smoothPlan.smoothOnPhone && activeLiveLoop === null;
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
   const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders.path}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const heldId = smoothPlan.useCached ? cachedId : null;
   const heldClip = useMemo(() => (session && heldId !== null ? savedCopyClip(session, heldId) : null), [session, heldId]);
-  const original = heldClip ?? plain;
+  const original = activeLiveLoop ?? heldClip ?? plain;
   const playerRef = useRef<VideoPlayer | null>(null);
   const pc = usePcSmooth({
     session,
@@ -341,8 +344,18 @@ export function Viewer({
   useKeepPlayed(session, played);
   // Not the last file's player: it is released as soon as its page lets it go.
   const player = clip && videoSource && clip.id === data.id ? clip.player : null;
+  // Hardware-encoded live capture while smoothing on this phone: avoids a second GPU pass and eliminates short-loop lag.
+  const liveTarget = isVideo && player && onPhone && !smoothPlan.useCached ? data : null;
+  useLiveSmoothCapture(player, liveTarget, plain, loop, ({ key: capturedKey, uri: capturedUri, persisted }) => {
+    if (!loop) return;
+    if (persisted && session) {
+      setLiveLoop({ fileId: data.id, clip: savedCopyClip(session, capturedKey) });
+    } else if (capturedUri) {
+      setLiveLoop({ fileId: data.id, clip: { uri: capturedUri, contentType: "progressive" } });
+    }
+  });
   // The video this phone smooths itself from the original, kept as a smooth copy of its own when Settings → Motion says.
-  usePhoneSmoothed(session, isVideo && player && smoothPlan.smoothOnPhone && !smoothPlan.useCached ? data : null);
+  usePhoneSmoothed(session, liveTarget);
   // The PC's listing may have no size for a video; the player knows it once it has loaded.
   const track = player?.videoTrack?.size;
   const shape = known ?? (track ? track.width / track.height : undefined);

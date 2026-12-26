@@ -1,6 +1,8 @@
 package expo.modules.grabberxsmooth
 
+import android.opengl.EGL14
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.util.Log
 import androidx.media3.common.GlTextureInfo
 import androidx.media3.common.util.GlProgram
@@ -44,6 +46,7 @@ internal class Engine(
   val height: Int,
   val output: Rate,
   val tier: Int,
+  val cacheKey: SvpCacheKey? = null,
 ) {
   /** How many source frames one smoothed frame advances. */
   val step: Double = source.fps / output.fps
@@ -140,7 +143,8 @@ internal class SmoothShaderProgram(
   gate: SmoothGate,
   offline: Boolean = false,
   knownRate: Rate? = null,
-) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate) {
+  recorder: LiveRecorder? = null,
+) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate, recorder) {
   override val tag = "GrabberxSmooth"
   // Four bytes a texel in `pack`, and two chroma rows side by side: widths in eights, heights in fours.
   override val alignWidth = 8
@@ -157,6 +161,13 @@ internal class SmoothShaderProgram(
   private val planes = IntArray(3)
   private var planeWidth = 0
   private var planeHeight = 0
+  /** Double-buffered GLES 3.0 PBOs for non-blocking GPU->CPU readback during live playback. */
+  private val pbos = IntArray(2)
+  private var pboSize = 0
+  private var pboSlot = 0
+  private var pendingPboIndex = -1L
+  private var pushedIndex = -1L
+  private var usePbo: Boolean? = null
 
   // Only what changes the cost of a frame: the frame rate and method don't, and a cap learnt for one holds for another.
   private val settingsKey = "${options.superOpt}|${options.analyseOpt}|${options.halfSearch}|${options.maxShort}"
@@ -169,13 +180,32 @@ internal class SmoothShaderProgram(
 
   override fun sourceTick(index: Long, timeUs: Long) = FrameTick(index, timeUs)
 
-  override fun neededSource(tick: FrameTick) = engine?.let { tick.source + LOOKAHEAD + behind(it) }
+  /** Progressive ramp-up on startup/loop so the first smoothed frames emit in ~90 ms instead of stalling for 330 ms. */
+  private fun effectiveBehind(engine: Engine): Int {
+    val full = behind(engine)
+    return if (offline) full else minOf(full, maxOf(1, framesSinceStart))
+  }
+
+  override fun neededSource(tick: FrameTick) = engine?.let { tick.source + LOOKAHEAD + effectiveBehind(it) }
 
   override fun hasEngine() = engine != null
 
+  override fun activeTier(): Int = engine?.tier ?: 0
+
+  override fun targetFpsNow(): Double = engine?.output?.fps ?: super.targetFpsNow()
+
   override fun closeEngine() {
-    engine?.close()
+    pendingPboIndex = -1L
+    pushedIndex = -1L
+    val current = engine
     engine = null
+    if (current == null) return
+    val key = current.cacheKey
+    if (!offline && !broken && !ExportGate.running && key != null) {
+      EngineCache.svp.park(key, current)
+    } else {
+      current.close()
+    }
   }
 
   override fun closeOpened(value: Engine) = value.close()
@@ -187,20 +217,53 @@ internal class SmoothShaderProgram(
   }
 
   override fun finish() {
-    engine?.let { schedule(it, everything = true) }
+    engine?.let { current ->
+      flushPendingPbo(current)
+      schedule(current, everything = true)
+    }
   }
 
   override fun resized() {
     packed?.release()
     packed = null
     readBack = null
+    releasePbos()
   }
 
   override fun releaseGl() {
     pack?.delete()
     convert?.delete()
     packed?.release()
+    releasePbos()
     if (planes[0] != 0) GLES20.glDeleteTextures(3, planes, 0)
+  }
+
+  private fun releasePbos() {
+    pendingPboIndex = -1L
+    pushedIndex = -1L
+    if (pbos[0] != 0) {
+      GLES20.glDeleteBuffers(2, pbos, 0)
+      pbos[0] = 0
+      pbos[1] = 0
+      pboSize = 0
+    }
+  }
+
+  private fun supportsPbo(): Boolean {
+    usePbo?.let { return it }
+    if (offline) {
+      usePbo = false
+      return false
+    }
+    val display = EGL14.eglGetCurrentDisplay()
+    val context = EGL14.eglGetCurrentContext()
+    val version = IntArray(1)
+    val ok = display != EGL14.EGL_NO_DISPLAY &&
+      context != EGL14.EGL_NO_CONTEXT &&
+      EGL14.eglQueryContext(display, context, EGL14.EGL_CONTEXT_CLIENT_VERSION, version, 0) &&
+      version[0] >= 3
+    usePbo = ok
+    return ok
   }
 
   private fun ensureWorkBuffers() {
@@ -210,7 +273,17 @@ internal class SmoothShaderProgram(
     }
     if (packed == null && workWidth > 0 && workHeight > 0) {
       packed = texture(workWidth / 4, workHeight * 3 / 2)
-      readBack = ByteBuffer.allocateDirect(workWidth * workHeight * 3 / 2).order(ByteOrder.nativeOrder())
+      val bytes = workWidth * workHeight * 3 / 2
+      readBack = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+      if (supportsPbo()) {
+        GLES20.glGenBuffers(2, pbos, 0)
+        for (i in 0..1) {
+          GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbos[i])
+          GLES20.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, bytes, null, GLES30.GL_STREAM_READ)
+        }
+        GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+        pboSize = bytes
+      }
     }
   }
 
@@ -248,6 +321,20 @@ internal class SmoothShaderProgram(
       }
       stop()
     }
+    // Fast path: reuse a warm open-svpflow engine from the previous video of the same size, rate & settings (<1 ms).
+    if (!offline && opening == null) {
+      val tier = initialTier(rate)
+      val key = svpCacheKey(rate, workWidth, workHeight, tier)
+      EngineCache.svp.take(key)?.let { warm ->
+        ensureWorkBuffers()
+        engine = warm
+        adopt(warmNs())
+        val load = videoLoad(warm.source.fps, warm.output.fps)
+        if (load >= capFor(warm.tier) && canThin(warm.step)) stride = 2
+        restart(resetTimestamps = false)
+        return warm
+      }
+    }
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
     val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }
     // Making a file waits for the engine, so no frame goes out unsmoothed.
@@ -273,8 +360,14 @@ internal class SmoothShaderProgram(
     return open(tier) { openEngine(rate, w, h, tier) }
   }
 
+  private fun svpCacheKey(rate: Rate, width: Int, height: Int, tier: Int): SvpCacheKey {
+    val spec = tierSpec(tier, rate)
+    return SvpCacheKey(width, height, rate.num, rate.den, spec.superOpt, spec.analyseOpt, spec.smoothOpt, spec.halfSearch, tier)
+  }
+
   private fun openEngine(rate: Rate, width: Int, height: Int, tier: Int): Engine {
     val spec = tierSpec(tier, rate)
+    val key = SvpCacheKey(width, height, rate.num, rate.den, spec.superOpt, spec.analyseOpt, spec.smoothOpt, spec.halfSearch, tier)
     val handle = SmoothNative.open(width, height, rate.num, rate.den, spec.superOpt, spec.analyseOpt, spec.smoothOpt, spec.halfSearch, false)
     val described = try {
       SmoothNative.describe(handle)
@@ -283,7 +376,7 @@ internal class SmoothShaderProgram(
       throw e
     }
     val (outWidth, outHeight, num, den) = described
-    return Engine(handle, rate, outWidth.toInt(), outHeight.toInt(), Rate(num, den), tier)
+    return Engine(handle, rate, outWidth.toInt(), outHeight.toInt(), Rate(num, den), tier, key)
   }
 
   /**
@@ -364,7 +457,11 @@ internal class SmoothShaderProgram(
   private fun feed(engine: Engine, input: GlTextureInfo, timeUs: Long) {
     ensureWorkBuffers()
     val frame = keep(input, timeUs, queue = false)
-    engine.push(frame.index, readPlanes(frame.texture))
+    if (starting) {
+      pendingPboIndex = -1L
+      pushedIndex = -1L
+    }
+    pushFrame(engine, frame.index, frame.texture)
     pace(engine)
 
     // The first frame after a start or a seek shows at once; during a mid-video swap it queues behind draining frames.
@@ -438,7 +535,7 @@ internal class SmoothShaderProgram(
 
   /** Starts computing every frame whose neighbours have all arrived. */
   private fun schedule(engine: Engine, everything: Boolean) {
-    val newest = kept.lastOrNull()?.index ?: return
+    val newest = if (pbos[0] != 0) pushedIndex.takeIf { it >= 0L } ?: return else kept.lastOrNull()?.index ?: return
     // Frames are held back `behind` source frames, so that many sources' worth of frames are queued at once. A smaller
     // limit dropped frames of 24 and 30 fps video that the card had time for.
     val maxQueued = maxOf(WORKERS * 2, ceil(behind(engine) * (1.0 / engine.step - 1.0)).toInt() + WORKERS)
@@ -514,6 +611,7 @@ internal class SmoothShaderProgram(
       ending -> 0L
       outstanding >= 3 -> 4_000_000L
       outstanding >= 1 -> 2_000_000L
+      framesSinceStart <= 12 -> 1_000_000L
       else -> 0L
     }
     val pixels = job.take(graceNs)
@@ -543,24 +641,63 @@ internal class SmoothShaderProgram(
     engine.spare.add(pixels)
   }
 
-  /** A frame as open-svpflow takes it, converted on the graphics card so only its bytes are read back. */
-  private fun readPlanes(source: GlTextureInfo): ByteBuffer {
+  /** Hands a source frame to open-svpflow, using non-blocking double-buffered PBO readback on GLES 3.0+ when live. */
+  private fun pushFrame(engine: Engine, index: Long, source: GlTextureInfo) {
     val target = packed!!
     render(pack!!, target) {
       setSamplerTexIdUniform("uTex", source.texId, 0)
       setFloatsUniform("uSize", floatArrayOf(source.width.toFloat(), source.height.toFloat()))
     }
-    val pixels = readBack!!
-    pixels.clear()
-    GLES20.glReadPixels(0, 0, target.width, target.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
-    GlUtil.checkGlError()
-    return pixels
+    if (pbos[0] == 0) {
+      val pixels = readBack!!
+      pixels.clear()
+      GLES20.glReadPixels(0, 0, target.width, target.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+      engine.push(index, pixels)
+      pushedIndex = index
+      return
+    }
+    val write = pboSlot
+    val read = 1 - pboSlot
+    pboSlot = read
+    // Kick off async GPU->PBO transfer for the current frame (non-blocking).
+    GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbos[write])
+    GLES30.glReadPixels(0, 0, target.width, target.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, 0)
+    // Drain the previous frame's PBO which finished transferring while this frame was decoding.
+    val prevIndex = pendingPboIndex
+    pendingPboIndex = index
+    if (prevIndex >= 0L) {
+      mapAndPushPbo(engine, pbos[read], prevIndex)
+    } else {
+      GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+    }
+  }
+
+  private fun flushPendingPbo(engine: Engine) {
+    val prevIndex = pendingPboIndex
+    if (pbos[0] == 0 || prevIndex < 0L) return
+    pendingPboIndex = -1L
+    mapAndPushPbo(engine, pbos[1 - pboSlot], prevIndex)
+  }
+
+  private fun mapAndPushPbo(engine: Engine, pbo: Int, index: Long) {
+    GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo)
+    val mapped = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, pboSize, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
+    if (mapped != null) {
+      try {
+        engine.push(index, mapped)
+        pushedIndex = index
+      } finally {
+        GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
+      }
+    }
+    GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
   }
 
   private fun upload(engine: Engine, pixels: ByteBuffer) {
     val fresh = planeWidth != engine.width || planeHeight != engine.height
     if (planes[0] == 0) GLES20.glGenTextures(3, planes, 0)
-    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+    val tightAlign = (engine.width and 7) != 0
+    if (tightAlign) GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
     var offset = 0
     for (plane in 0..2) {
       val w = if (plane == 0) engine.width else engine.width / 2
@@ -581,10 +718,9 @@ internal class SmoothShaderProgram(
       offset += w * h
     }
     pixels.clear()
-    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+    if (tightAlign) GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
     planeWidth = engine.width
     planeHeight = engine.height
-    GlUtil.checkGlError()
   }
 
   private fun drawPlanes(target: GlTextureInfo) {
@@ -593,7 +729,6 @@ internal class SmoothShaderProgram(
       setSamplerTexIdUniform("uU", planes[1], 1)
       setSamplerTexIdUniform("uV", planes[2], 2)
     }
-    GlUtil.checkGlError()
   }
 
   private companion object {

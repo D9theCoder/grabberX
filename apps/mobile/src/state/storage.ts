@@ -437,7 +437,9 @@ export interface Smooth {
   keepPlayed: boolean;
   /** Which networks those are fetched over: any, or only one that isn't metered (Wi-Fi, mostly). */
   keepPlayedOn: KeepPlayedOn;
-  /** When a video this phone smooths itself is kept as a smooth copy of its own, with the played ones. */
+  /** Whether videos this phone smooths itself are saved to cache (live-captured as they play, zero extra GPU pass). */
+  keepPhoneLive: boolean;
+  /** When an incomplete phone-smoothed video is finished in the background after playback stops. */
   keepPhone: KeepPhoneSmoothed;
   /** Which copy stays when the PC and this phone each have one of a video. Copies cached on purpose always stay. */
   copyWinner: CopyWinner;

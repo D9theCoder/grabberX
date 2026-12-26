@@ -391,17 +391,25 @@ export function SmoothSettingsForm({
         onDelete={(item) => void act(() => deleteSmoothCopyAction(item.id))}
       />
 
-      <Group title="Keeping processed videos">
+      <Group title="Smoothed video cache">
         <SwitchRow
-          label="Keep videos smoothed while playing"
-          hint="They play at once the next time."
+          label="Save smoothed videos to cache"
+          hint="Saves each video as it plays so it opens at once next time without smoothing again."
           saved={saved === "keep"}
           checked={cache.keep}
           onChange={(keep) => saveCache("keep", keep)}
         />
         <SwitchRow
-          label="Keep videos made for other speeds"
-          hint="Off, nothing is saved while the speed isn't 1×."
+          label="Finish skipped videos in the background"
+          hint="If you seek or close a video part way, finishes smoothing it after playback stops."
+          saved={saved === "finishInBackground"}
+          checked={cache.keep && cache.finishInBackground}
+          disabled={!cache.keep}
+          onChange={(finishInBackground) => saveCache("finishInBackground", finishInBackground)}
+        />
+        <SwitchRow
+          label="Cache videos at other speeds"
+          hint="Off, nothing is saved while playback speed isn't 1×."
           saved={saved === "keepSpeeds"}
           checked={cache.keep && cache.keepSpeeds}
           disabled={!cache.keep}

@@ -29,7 +29,7 @@ internal fun lsfgTier(version: String, flowScale: Float, performance: Boolean, t
 }
 
 /** An opened LSFG for one picture size and quality, and the textures it shares with OpenGL. */
-private class Lsfg(val handle: Long, val width: Int, val height: Int, val tier: Int) {
+private class Lsfg(val handle: Long, val width: Int, val height: Int, val tier: Int, val cacheKey: LsfgCacheKey) {
   private var fbos = listOf<GlTextureInfo>()
   private var made = IntArray(0)
   private var turn = 0
@@ -78,7 +78,8 @@ internal class LsfgShaderProgram(
   private val pipelineCache: String,
   offline: Boolean = false,
   knownRate: Rate? = null,
-) : SmoothingProgram<LsfgTick, Long>(options, screenFps, hdr, gate, offline, knownRate) {
+  recorder: LiveRecorder? = null,
+) : SmoothingProgram<LsfgTick, Long>(options, screenFps, hdr, gate, offline, knownRate, recorder) {
   override val tag = "GrabberxLsfg"
   override val alignWidth = 2
   override val alignHeight = 2
@@ -108,8 +109,12 @@ internal class LsfgShaderProgram(
 
   override fun hasEngine() = engine != null
 
+  override fun activeTier(): Int = engine?.tier ?: 0
+
+  override fun targetFpsNow(): Double = meter.rate()?.let(::outputFps) ?: 0.0
+
   override fun closeEngine() {
-    engine?.let(::retire)
+    engine?.let { retire(it, park = !offline && !broken && !ExportGate.running) }
     engine = null
   }
 
@@ -145,6 +150,11 @@ internal class LsfgShaderProgram(
     return if (System.nanoTime() - learned.second > CAP_NS) 0 else learned.first
   }
 
+  private fun cacheKey(tier: Int): LsfgCacheKey {
+    val q = quality(tier)
+    return LsfgCacheKey(workWidth, workHeight, options.lsfgVersion, q.flowScale, q.performance, places(), options.lsfgShaders)
+  }
+
   private fun startOpening(tier: Int): Opening<Long> {
     val (w, h) = workWidth to workHeight
     val quality = quality(tier)
@@ -175,9 +185,21 @@ internal class LsfgShaderProgram(
       replacing?.takeIf { it.future.isDone }?.let { pending ->
         replacing = null
         val handle = result(pending)
-        if (handle != null) swap(Lsfg(handle, current.width, current.height, pending.tier)) else enterPassthrough()
+        if (handle != null) swap(Lsfg(handle, current.width, current.height, pending.tier, cacheKey(pending.tier))) else enterPassthrough()
       }
       return engine
+    }
+    // Fast path: reuse a warm Vulkan/LSFG engine from the previous video of the same size & quality (<1 ms).
+    if (!offline && opening == null) {
+      val tier = initialTier(out)
+      val key = cacheKey(tier)
+      EngineCache.lsfg.take(key)?.let { warmHandle ->
+        val opened = attached(Lsfg(warmHandle, workWidth, workHeight, tier, key)) ?: return null
+        engine = opened
+        adopt(WARM_NS)
+        restart(resetTimestamps = false)
+        return opened
+      }
     }
     // Opening compiles the shaders, which takes seconds the first time, so it happens beside the video.
     val pending = opening ?: startOpening(initialTier(out)).also { opening = it }
@@ -190,7 +212,7 @@ internal class LsfgShaderProgram(
       if (offline) abort("LSFG didn't start")
       return null
     }
-    val opened = attached(Lsfg(handle, workWidth, workHeight, pending.tier)) ?: return null
+    val opened = attached(Lsfg(handle, workWidth, workHeight, pending.tier, cacheKey(pending.tier))) ?: return null
     engine = opened
     adopt(WARM_NS)
     restart(resetTimestamps = false)
@@ -312,8 +334,12 @@ internal class LsfgShaderProgram(
     while (!LsfgNative.ready(engine.handle, slot) && System.nanoTime() < until) Thread.sleep(1)
   }
 
-  private fun retire(old: Lsfg) {
+  private fun retire(old: Lsfg, park: Boolean = false) {
     old.detach()
+    if (park) {
+      EngineCache.lsfg.park(old.cacheKey, old.handle)
+      return
+    }
     // Closing waits for the card to finish, which the video shouldn't.
     workers().execute { LsfgNative.close(old.handle) }
   }
@@ -321,7 +347,7 @@ internal class LsfgShaderProgram(
   private companion object {
     const val HOLD = 1
     const val KEPT = 6
-    const val MIN_PLACES = 16
+    const val MIN_PLACES = 8
     /** The most frames made of one source frame, which only slow motion reaches. */
     const val MAX_PER_SOURCE = 20
     const val SNAP = 1e-3f

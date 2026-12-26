@@ -28,6 +28,9 @@ interface Native {
   screenFps(): number;
   attach(player: VideoPlayer, options: SmoothOptions): void;
   setActive(player: VideoPlayer, active: boolean): void;
+  /** Absent in builds before live GPU-tee capture. */
+  setLiveCapture?(player: VideoPlayer, key: string, sourceUri: string, headers: Record<string, string>, persist: boolean): void;
+  clearLiveCapture?(player: VideoPlayer): void;
   /** Absent in a build from before the phone kept the PC's smooth copies. */
   copyUri?(url: string, headers: Record<string, string>, key: string): string | null;
   copyLimit?(): number;
@@ -58,6 +61,7 @@ interface Native {
   cancelExport?(): void;
   addListener(event: "onCopyProgress", listener: (event: { key: string; done: number; size: number }) => void): { remove(): void };
   addListener(event: "onExportProgress", listener: (event: { key: string; share: number }) => void): { remove(): void };
+  addListener(event: "onLiveCaptured", listener: (event: { key: string; uri: string; persisted: boolean }) => void): { remove(): void };
 }
 
 /**
@@ -95,6 +99,30 @@ export function attachSmooth(player: VideoPlayer, options: SmoothOptions): void 
 /** Only the visible player should open an engine and compute frames; preloaded neighbours stay passthrough. */
 export function setSmoothActive(player: VideoPlayer, active: boolean): void {
   native?.setActive(player, active);
+}
+
+/** Whether this build can hardware-encode live smoothed frames as they play (zero extra GPU smoothing pass). */
+export const supportsLiveCapture = typeof native?.setLiveCapture === "function";
+
+/** Arms live hardware-encoded capture on `player` for the active video. */
+export function setLiveCapture(
+  player: VideoPlayer,
+  key: string,
+  sourceUri: string,
+  headers: Record<string, string>,
+  persist: boolean,
+): void {
+  native?.setLiveCapture?.(player, key, sourceUri, headers, persist);
+}
+
+/** Disarms live capture on `player`. */
+export function clearLiveCapture(player: VideoPlayer): void {
+  native?.clearLiveCapture?.(player);
+}
+
+/** Subscribes to completed live-captured smooth videos. */
+export function onLiveCaptured(listener: (event: { key: string; uri: string; persisted: boolean }) => void): { remove(): void } {
+  return native?.addListener("onLiveCaptured", listener) ?? { remove: () => {} };
 }
 
 /** Whether this build keeps the PC's saved smooth copies on the phone as they play. */

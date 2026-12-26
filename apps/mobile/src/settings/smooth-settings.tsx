@@ -45,9 +45,9 @@ const EXTRA_FIELDS = [
 ] as const;
 
 const KEEP_PHONE: { value: KeepPhoneSmoothed; label: string; hint: string }[] = [
-  { value: "off", label: "Off", hint: "Videos are smoothed each time they play." },
-  { value: "charging", label: "Only while charging", hint: "Saved while this phone is plugged in, so it costs no battery." },
-  { value: "always", label: "Always", hint: "Saved on battery too. It warms the phone and uses battery while it runs." },
+  { value: "off", label: "Off", hint: "Only videos captured cleanly while playing are saved." },
+  { value: "charging", label: "Only while charging", hint: "Finishes missed videos while plugged in, so it costs no battery." },
+  { value: "always", label: "Always", hint: "Finishes missed videos on battery too. Uses GPU and battery while it runs." },
 ];
 
 const COPY_WINNERS: { value: CopyWinner; label: string; hint: string }[] = [
@@ -68,7 +68,7 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn, keepPhone, copyWinner } = useSmooth();
+  const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn, keepPhoneLive, keepPhone, copyWinner } = useSmooth();
   const phoneCopiesLine = usePhoneCopiesLine();
   // The long list is built once the slide is over.
   const settled = useSettled();
@@ -294,12 +294,12 @@ export function SmoothSettings() {
 
       {keepsPlayedCopies ? (
         <Group
-          title="On this phone"
+          title="Smoothed video cache"
           footer="Played and saved videos share the limit in Settings, Storage, where they can be cleared. Videos you cache yourself stay until you remove them."
         >
           <SwitchRow
-            label="Cache played videos"
-            hint="Each video your PC smoothed is kept whole on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
+            label="Cache PC-smoothed videos"
+            hint="Keeps each video your PC smoothed on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
             value={keepPlayed}
             onChange={(next) => {
               setSmooth({ keepPlayed: next });
@@ -307,7 +307,7 @@ export function SmoothSettings() {
               if (!next) stopKeepingPlayedSmoothed();
             }}
           />
-          {keepPlayed ? (
+          {keepPlayed || (savesPhoneCopies && keepPhoneLive && keepPhone !== "off") ? (
             <SelectRow
               label="Download over"
               hint="Which networks the rest of a played video is fetched over."
@@ -324,9 +324,21 @@ export function SmoothSettings() {
             />
           ) : null}
           {savesPhoneCopies ? (
+            <SwitchRow
+              label="Cache videos smoothed on this phone"
+              hint="Saves each video as it plays using hardware encoding, without smoothing it a second time."
+              value={keepPhoneLive}
+              onChange={(next) => {
+                setSmooth({ keepPhoneLive: next });
+                if (!next) stopPhoneCopies();
+                else retryPhoneCopies();
+              }}
+            />
+          ) : null}
+          {savesPhoneCopies && keepPhoneLive ? (
             <SelectRow
-              label="Save videos smoothed here"
-              hint="A video this phone smooths is saved smoothed once you play it, in the background while no smoothed video plays, so it plays without smoothing again."
+              label="Finish incomplete copies in background"
+              hint="When a video isn't played cleanly from start to end, smooths it in the background after playback stops."
               value={keepPhone}
               options={KEEP_PHONE}
               onChange={(next) => {
@@ -338,8 +350,8 @@ export function SmoothSettings() {
               }}
             />
           ) : null}
-          {savesPhoneCopies && keepPhone !== "off" ? (
-            // Always there while saving is on, so a change of what it says moves nothing.
+          {savesPhoneCopies && keepPhoneLive && keepPhone !== "off" ? (
+            // Always there while background saving is on, so a change of what it says moves nothing.
             <Row label="Waiting to be saved" hint={phoneCopiesLine ?? "Nothing right now."} />
           ) : null}
           {savesPhoneCopies ? (

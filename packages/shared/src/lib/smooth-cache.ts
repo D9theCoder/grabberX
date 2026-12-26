@@ -7,8 +7,10 @@ import type { LsfgVersion } from "./lsfg";
 
 /** Smoothed videos kept on the PC, so they play at once the next time. */
 export const smoothCacheSchema = z.object({
-  /** A video plays without a saved file, so keeping one is a choice. */
+  /** A video plays without a saved file, so saving one to cache is a choice. */
   keep: z.boolean().catch(true).default(true),
+  /** Whether a video closed or seeked part way is finished in the background after playback stops. */
+  finishInBackground: z.boolean().catch(true).default(true),
   /** Whether videos made to match a playback speed other than 1× are saved too. */
   keepSpeeds: z.boolean().catch(false).default(false),
   limitGB: z.number().min(0.1).max(1000).catch(1).default(1),

@@ -4,10 +4,20 @@
  * screen, and with "Only while charging" while the phone is plugged in. Each copy joins the played smooth videos, under
  * their limit, and "Which copy wins" decides between it and the PC's.
  */
+import type { VideoPlayer } from "expo-video";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { cancelExport, copyStatus, exportSmoothed, savesPhoneCopies } from "../../modules/smooth-motion";
+import {
+  cancelExport,
+  clearLiveCapture,
+  copyStatus,
+  exportSmoothed,
+  onLiveCaptured,
+  savesPhoneCopies,
+  setLiveCapture,
+  supportsLiveCapture,
+} from "../../modules/smooth-motion";
 import { isUnmetered } from "../../modules/system";
 import type { Session } from "../core/api";
 import { afterOutcome, EMPTY_QUEUE, failed, gaveUpOn, givenUp, parseQueue, waitingLine, withJob, withoutJob } from "../core/phone-copies";
@@ -116,8 +126,8 @@ export function setPhoneCopyContext(session: Session | null, away: boolean): voi
  */
 export function notePhoneSmoothed(session: Session, file: PhoneJobFile): void {
   if (!savesPhoneCopies) return;
-  const { keepPhone, copyWinner } = currentSmooth();
-  if (keepPhone === "off") return;
+  const { keepPhoneLive, keepPhone, copyWinner } = currentSmooth();
+  if (!keepPhoneLive || keepPhone === "off") return;
   const id = phoneCopyId(copyFileOf(file));
   if (making === id || removedByHand(id) || gaveUpOn(readQueue(), id, settingsNow())) return;
   if (!phoneCopyWanted(cachedCopiesNow(), copyFileOf(file), copyWinner)) return;
@@ -143,6 +153,12 @@ export function stopPhoneCopies({ keep = false }: { keep?: boolean } = {}): void
 /** Tries the waiting videos again now, after a change of setting that may let them go ahead. */
 export function retryPhoneCopies(): void {
   void tryWaiting();
+}
+
+/** Removes a single job from the background queue (e.g. once live capture already saved it cleanly). */
+export function cancelPhoneJob(id: string): void {
+  const next = withoutJob(readQueue(), id);
+  if (next !== readQueue()) writeQueue(next);
 }
 
 /** For unpairing: nothing of the PC's videos may stay, nor what was given up on. */
@@ -204,9 +220,9 @@ async function tryWaiting(): Promise<void> {
 }
 
 async function tryOne(): Promise<"next" | "stop"> {
-  const { keepPhone, copyWinner } = currentSmooth();
+  const { keepPhoneLive, keepPhone, copyWinner } = currentSmooth();
   const waiting = readQueue().jobs;
-  if (keepPhone === "off") {
+  if (!keepPhoneLive || keepPhone === "off") {
     if (waiting.length > 0) writeQueue({ ...readQueue(), jobs: [] });
     return "stop";
   }
@@ -283,6 +299,69 @@ async function make(
 
 /** How long a video is smoothed on screen before its smoothing is kept, so one only swiped past isn't. */
 const NOTE_AFTER_MS = 3000;
+
+/** Videos this short (seconds) also live-capture into a temp loop file when caching is off so loops run at 0% GPU. */
+const SHORT_LOOP_MAX_SEC = 6;
+
+/**
+ * Arms live hardware-encoded capture on `player` while this phone smooths `file` on screen:
+ * - When "Cache videos smoothed on this phone" is on, a clean pass is adopted directly into CopyStore with zero
+ *   second GPU smoothing pass, and removed from the background export queue.
+ * - For short looping videos (<= 6 s), even with caching off, a clean pass is captured to a temp file and handed to
+ *   `onCaptured` so subsequent loops play smoothly with zero first-second lag and zero GPU smoothing load.
+ */
+export function useLiveSmoothCapture(
+  player: VideoPlayer | null,
+  file: PhoneJobFile | null,
+  source: { uri: string; headers?: Record<string, string> } | null,
+  looping: boolean,
+  onCaptured?: (result: { key: string; uri: string; persisted: boolean }) => void,
+): void {
+  const key = file ? phoneCopyId(copyFileOf(file)) : null;
+  const uri = source?.uri ?? null;
+  useEffect(() => {
+    if (!supportsLiveCapture || !player || !file || !key || !uri) return;
+    const { keepPhoneLive, copyWinner } = currentSmooth();
+    const wantPersist = keepPhoneLive && !removedByHand(key) && phoneCopyWanted(cachedCopiesNow(), copyFileOf(file), copyWinner);
+    let armed = false;
+    const arm = (persist: boolean) => {
+      if (armed) return;
+      armed = true;
+      setLiveCapture(player, key, uri, source?.headers ?? {}, persist);
+    };
+    if (wantPersist) {
+      arm(true);
+    } else if (looping && player.duration > 0 && player.duration <= SHORT_LOOP_MAX_SEC) {
+      arm(false);
+    } else {
+      clearLiveCapture(player);
+    }
+    // Duration may not be known at mount time; arm temp short-loop capture as soon as the player loads it.
+    const onStatus =
+      !wantPersist && looping && !armed
+        ? player.addListener("statusChange", ({ status }) => {
+            if (status === "readyToPlay" && player.duration > 0 && player.duration <= SHORT_LOOP_MAX_SEC) arm(false);
+          })
+        : null;
+    const sub = onLiveCaptured((event) => {
+      if (event.key !== key) return;
+      clearLiveCapture(player);
+      if (event.persisted) {
+        cancelPhoneJob(key);
+        const { account, path, version } = copyFileOf(file);
+        void copyStatus(key)
+          .then((info) => notePlayedCopy({ id: key, account, path, version, madeWith: phoneMadeWith(), bytes: info?.size ?? null, addedAt: Date.now() }))
+          .catch(() => {});
+      }
+      onCaptured?.(event);
+    });
+    return () => {
+      onStatus?.remove();
+      sub.remove();
+      clearLiveCapture(player);
+    };
+  }, [player, key, uri, looping]);
+}
 
 /**
  * Notes `file`, a video this phone is smoothing for the screen from the original, once it has been on screen a moment,

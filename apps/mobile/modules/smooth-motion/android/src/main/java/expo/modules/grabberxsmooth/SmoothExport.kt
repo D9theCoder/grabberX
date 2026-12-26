@@ -190,6 +190,8 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
     // Said before the screen is looked at, and a player says it is active before it looks here, so of a copy starting
     // and a player opening an engine at the same moment, at least one sees the other (both flags are volatile).
     ExportGate.running = true
+    // Release any parked screen engines so the export has the GPU and Vulkan pipeline file to itself.
+    EngineCache.evictAll()
     try {
       blocker(conditions)?.let { return it }
       return smooth(uri, headers, key, options, conditions, cancelled, progress)
