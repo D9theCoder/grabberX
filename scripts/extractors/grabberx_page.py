@@ -21,6 +21,7 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit
 
 from gallery_dl import config
+from gallery_dl.downloader.http import HttpDownloader
 from gallery_dl.extractor.common import Extractor, Message
 from gallery_dl.extractor.ytdl import YoutubeDLExtractor
 
@@ -57,6 +58,24 @@ MAX_PAGES = 100
 # One file the library can play. Without ffmpeg, video and sound can't be joined, so only a file that has both will do.
 WITH_FFMPEG = "bv*[ext=mp4]+ba[ext=m4a]/bv*[ext=webm]+ba[ext=webm]/b[ext=mp4]/b"
 WITHOUT_FFMPEG = "b[ext=mp4]/b"
+
+
+def _count_the_start(name):
+    """
+    Since 5 December 2026 gallery-dl refuses a file with "No data received" when all of it came with the first piece, which
+    is a small picture from a server that doesn't say how long it is. It leaves the piece it looked at out of its count.
+    """
+    receive = getattr(HttpDownloader, name, None)
+    if receive and not hasattr(receive, "counts_the_start"):
+        def counted(self, fp, content, size, start):
+            return receive(self, fp, content, size, start) or start
+
+        counted.counts_the_start = True
+        setattr(HttpDownloader, name, counted)
+
+
+_count_the_start("receive")
+_count_the_start("_receive_rate")
 
 
 def extension_of(url):

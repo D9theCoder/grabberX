@@ -5,7 +5,10 @@ import { storyOfLink } from "./shared-link";
 import { contentOf, isStory, STORIES_FOLDER, storyArchivePrefix } from "./stories";
 import { cutoffOf, cutoffSiteOf, postFilterFlagsFor } from "./twitter-id";
 
-type CommandSettings = Pick<Settings, "mediaRoot" | "cookies">;
+type CommandSettings = Pick<Settings, "mediaRoot" | "cookies"> & {
+  /** gallery-dl lists an X account's photos and videos one after the other (`listsPhotosFirst`), so each kind is a step. */
+  photosFirst?: boolean;
+};
 type StepMedia = Exclude<Step["label"], StoryKind>;
 
 /** gallery-dl 1.32.19 twitter defaults: retweets off, replies on. */
@@ -37,8 +40,9 @@ export function workerCount(spec: JobSpec): number {
  * setting counts files of one kind: "newest N" is N of each, and "stop after N skipped" without an update cutoff could
  * stop at N held photos before it reached the videos of an account that only ever saved photos.
  */
-function inOnePass(spec: JobSpec): boolean {
+function inOnePass(spec: JobSpec, { photosFirst }: CommandSettings): boolean {
   const { range, abortAfterSkipped } = spec.advanced;
+  if (photosFirst && isXMedia(targetUrl(spec))) return false;
   if (spec.media !== "all" || range !== undefined) return false;
   return abortAfterSkipped === undefined || spec.postId !== undefined || (cutoffSiteOf(spec) !== null && cutoffOf(spec) !== undefined);
 }
@@ -46,7 +50,7 @@ function inOnePass(spec: JobSpec): boolean {
 export function buildCommand(spec: JobSpec, settings: CommandSettings): Step[] {
   const one = storyOfLink(spec);
   if (one) return [{ label: one, argv: storyArgv(spec, settings, one) }];
-  const labels: StepMedia[] = spec.media !== "all" ? [spec.media] : inOnePass(spec) ? ["all"] : ["images", "videos"];
+  const labels: StepMedia[] = spec.media !== "all" ? [spec.media] : inOnePass(spec, settings) ? ["all"] : ["images", "videos"];
   return contentOf(spec).flatMap((kind): Step[] =>
     kind === "posts"
       ? labels.map((label) => withWorkers(spec, settings, { label, argv: argvFor(spec, settings, label) }))
@@ -196,6 +200,11 @@ function targetUrl(spec: Pick<JobSpec, "site" | "account" | "postId">): string {
   return siteDef(spec.site).urlFor(spec.account);
 }
 
+const isXMedia = (url: string) => /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/?#]+\/media\/?$/i.test(url);
+
+/** The one list of an account's media that holds these files, for a gallery-dl that would list the other before it. */
+const listUrl = (url: string, media: StepMedia) => (isXMedia(url) && media !== "all" ? `${url}?filter=${media === "images" ? "photo" : "video"}` : url);
+
 const flag = (name: string, value: string | number | undefined) => (value ? [name, String(value)] : []);
 
 function argvFor(spec: JobSpec, settings: CommandSettings, media: StepMedia): string[] {
@@ -204,7 +213,7 @@ function argvFor(spec: JobSpec, settings: CommandSettings, media: StepMedia): st
   const cutoffSite = postId ? null : cutoffSiteOf(spec);
   const cutoff = cutoffOf(spec);
   const onX = site.id === "x";
-  return argvOf(spec, settings, targetUrl(spec), [
+  return argvOf(spec, settings, settings.photosFirst ? listUrl(targetUrl(spec), media) : targetUrl(spec), [
     ...directoryFlags(spec.layout, folderNameFor(spec), media),
     ...site.mediaOptions(media),
   ], [
