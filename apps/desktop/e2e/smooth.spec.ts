@@ -414,7 +414,7 @@ test("the Motion settings open what a retired engine saved, and keep a choice an
   await page.getByRole("tab", { name: "Motion" }).click();
   await days.fill("3");
   await days.blur();
-  await expect.poll(() => stored("smooth-cache.json")).toEqual({ keep: true, keepSpeeds: false, limitGB: 2.5, days: 3 });
+  await expect.poll(() => stored("smooth-cache.json")).toEqual({ keep: true, finishInBackground: true, keepSpeeds: false, limitGB: 2.5, days: 3 });
 
   await page.reload();
   await expect(panel.getByText("of 2.5 GB used")).toBeVisible();

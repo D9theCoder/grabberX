@@ -1095,6 +1095,7 @@ export function Lightbox({
               : shadcn
                 ? "bg-linear-to-t from-stage from-20% via-stage/75 via-60% to-transparent pt-10"
                 : "bg-linear-to-t from-stage/85 via-stage/55 to-transparent pt-8",
+            files.length <= 1 && !immersive && "pb-4",
             chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
           )}
         >
