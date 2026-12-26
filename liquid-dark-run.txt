@@ -1,0 +1,27 @@
+(node:3550) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-CcOjrX
+  Starting grabberX on 127.0.0.1:44687 with 204 files (a dev server: its first pages take a while)
+(node:3550) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+  "Pairing link" holds 99 letters where 101 were typed, wrong from the 95th; typing it again, slower
+
+▶ Liquid Glass of the Liquid type, dark
+  liquid-dark-album.png
+  liquid-dark-album-scrolled.png
+  liquid-dark-album-filter.png
+  liquid-dark-album-menu.png
+  liquid-dark-album-select.png
+  liquid-dark-album-stories.png
+  liquid-dark-album-stories-menu.png
+  liquid-dark-update-limits.png
+  liquid-dark-away-library.png
+  liquid-dark-away-offline.png
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+Pictures: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/

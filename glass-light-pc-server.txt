@@ -1,0 +1,55 @@
+▲ Next.js 16.5.1 (Turbopack)
+- Local:         http://127.0.0.1:42353
+- Network:       http://127.0.0.1:42353
+✓ Ready in 515ms
+✓ Running next.config.ts took 120ms
+- Experiments (use with caution):
+  ⨯ preloadEntriesOnStart
+  ⨯ turbopackFileSystemCacheForDev
+
+(node:3883) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+○ Compiling /settings ...
+ GET /settings 200 in 15.8s (next.js: 14.7s, proxy.ts: 57ms, application-code: 1051ms)
+ GET /settings?tab=phones 200 in 348ms (next.js: 17ms, proxy.ts: 10ms, application-code: 322ms)
+ POST /settings?tab=phones 200 in 159ms (next.js: 34ms, proxy.ts: 17ms, application-code: 109ms)
+  └─ ƒ updateCheckState() in 19ms src/app/library/actions.ts
+ POST /settings?tab=phones 200 in 32ms (next.js: 15ms, proxy.ts: 7ms, application-code: 10ms)
+  └─ ƒ pausedAccountList() in 1ms src/app/actions.ts
+ POST /settings?tab=phones 200 in 72ms (next.js: 29ms, proxy.ts: 10ms, application-code: 33ms)
+  └─ ƒ updateCheckState() in 9ms src/app/library/actions.ts
+ POST /settings?tab=phones 200 in 66ms (next.js: 43ms, proxy.ts: 6ms, application-code: 17ms)
+  └─ ƒ pausedAccountList() in 1ms src/app/actions.ts
+ POST /settings?tab=phones 200 in 81ms (next.js: 14ms, proxy.ts: 8ms, application-code: 59ms)
+  └─ ƒ createPairingOfferAction("10.1.0.57") in 30ms src/app/settings/mobile-actions.ts
+ GET /settings?tab=phones 200 in 187ms (next.js: 29ms, proxy.ts: 4ms, application-code: 154ms)
+ GET /api/runs 200 in 154ms (next.js: 90ms, proxy.ts: 9ms, application-code: 56ms)
+ GET /api/runs 200 in 155ms (next.js: 135ms, proxy.ts: 6ms, application-code: 13ms)
+ GET /api/runs 200 in 148ms (next.js: 137ms, proxy.ts: 3ms, application-code: 8ms)
+ GET /api/runs 200 in 149ms (next.js: 140ms, proxy.ts: 3ms, application-code: 6ms)
+ POST /settings?tab=phones 200 in 26ms (next.js: 14ms, proxy.ts: 1.9ms, application-code: 11ms)
+  └─ ƒ updateCheckState() in 2ms src/app/library/actions.ts
+ POST /settings?tab=phones 200 in 11ms (next.js: 3ms, proxy.ts: 3ms, application-code: 6ms)
+  └─ ƒ pausedAccountList() in 1ms src/app/actions.ts
+ POST /settings?tab=phones 200 in 15ms (next.js: 3ms, proxy.ts: 1.6ms, application-code: 10ms)
+  └─ ƒ updateCheckState() in 6ms src/app/library/actions.ts
+ POST /settings?tab=phones 200 in 9ms (next.js: 3ms, proxy.ts: 1.8ms, application-code: 5ms)
+  └─ ƒ pausedAccountList() in 0ms src/app/actions.ts
+ POST /settings?tab=phones 200 in 69ms (next.js: 7ms, proxy.ts: 3ms, application-code: 59ms)
+  └─ ƒ setDevicePermissionAction("2c7a98b6-3b57-4be3-bd34-693766b42193", "canDownload", true) in 4ms src/app/settings/mobile-actions.ts
+ GET /settings?tab=phones 200 in 133ms (next.js: 12ms, proxy.ts: 2.0ms, application-code: 120ms)
+ GET /api/runs 200 in 19ms (next.js: 4ms, proxy.ts: 3ms, application-code: 11ms)
+ GET /api/runs 200 in 22ms (next.js: 10ms, proxy.ts: 4ms, application-code: 9ms)
+ GET /api/runs 200 in 18ms (next.js: 6ms, proxy.ts: 2.0ms, application-code: 10ms)
+ GET /api/runs 200 in 21ms (next.js: 13ms, proxy.ts: 3ms, application-code: 5ms)
+ POST /settings?tab=phones 200 in 17ms (next.js: 6ms, proxy.ts: 2ms, application-code: 8ms)
+  └─ ƒ updateCheckState() in 3ms src/app/library/actions.ts
+ POST /settings?tab=phones 200 in 12ms (next.js: 3ms, proxy.ts: 5ms, application-code: 4ms)
+  └─ ƒ pausedAccountList() in 0ms src/app/actions.ts
+ POST /settings?tab=phones 200 in 11ms (next.js: 3ms, proxy.ts: 1.5ms, application-code: 6ms)
+  └─ ƒ updateCheckState() in 2ms src/app/library/actions.ts
+ POST /settings?tab=phones 200 in 9ms (next.js: 3ms, proxy.ts: 1.9ms, application-code: 4ms)
+  └─ ƒ pausedAccountList() in 0ms src/app/actions.ts
+ POST /settings?tab=phones 200 in 68ms (next.js: 8ms, proxy.ts: 3ms, application-code: 57ms)
+  └─ ƒ setDevicePermissionAction("2c7a98b6-3b57-4be3-bd34-693766b42193", "canManageFiles", true) in 3ms src/app/settings/mobile-actions.ts
+[?25h

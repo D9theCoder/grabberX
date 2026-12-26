@@ -1,0 +1,78 @@
+{
+  "asked": "glass liquid album away",
+  "results": [
+    {
+      "test": "Liquid Glass, dark: album, album-scrolled, album-filter, album-menu, album-select, album-stories, album-stories-menu, update-limits",
+      "result": "PASS",
+      "seconds": 131,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass, dark: away-library, away-offline",
+      "result": "PASS",
+      "seconds": 37,
+      "detail": ""
+    },
+    {
+      "test": "No crashes or errors in the log",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass, light: album, album-scrolled, album-filter, album-menu, album-select, album-stories, album-stories-menu, update-limits",
+      "result": "PASS",
+      "seconds": 136,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass, light: away-library, away-offline",
+      "result": "PASS",
+      "seconds": 34,
+      "detail": ""
+    },
+    {
+      "test": "No crashes or errors in the log",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass of the Liquid type, dark: album, album-scrolled, album-filter, album-menu, album-select, album-stories, album-stories-menu, update-limits",
+      "result": "PASS",
+      "seconds": 123,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass of the Liquid type, dark: away-library, away-offline",
+      "result": "PASS",
+      "seconds": 32,
+      "detail": ""
+    },
+    {
+      "test": "No crashes or errors in the log",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass of the Liquid type, light: album, album-scrolled, album-filter, album-menu, album-select, album-stories, album-stories-menu, update-limits",
+      "result": "PASS",
+      "seconds": 110,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass of the Liquid type, light: away-library, away-offline",
+      "result": "PASS",
+      "seconds": 29,
+      "detail": ""
+    },
+    {
+      "test": "No crashes or errors in the log",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": ""
+    }
+  ],
+  "frames": []
+}
