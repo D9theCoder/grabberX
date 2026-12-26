@@ -41,6 +41,11 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   refused for almost a second, and the file can look missing meanwhile.
 - A run of one post (`isOnePostRun`) says nothing about its account: no update may take its settings.
 - After an `await`, read again what was decided before it. A saved time later than it could be says that the clock was wrong.
+- An update relies on the order of the list gallery-dl reads, and gallery-dl can change it (`listsPhotosFirst` in
+  `packages/shared/src/lib/gallery-dl-version.ts`). Before pinning another build in `scripts/fetch-gallery-dl.mjs`, see `docs/PACKAGING.md` §5.
+- Giving up a request doesn't close its connection. Everything on the phone that talks to the PC uses `PcConnections.kt`, or it stays detached
+  after the PC slept.
+- Whether an update runs on the phone is asked of `useUpdatesHere` (`apps/mobile/src/state/use-updates-here.ts`), never of whether the PC is away.
 - Whatever is kept by an account's name goes into "all that is kept of an account follows its folder" (`state.property.test.ts`).
 
 ## Look at what you changed

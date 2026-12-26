@@ -4,8 +4,9 @@ import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNotAdd } from "../core/own-files";
 import { whyNotSet } from "../core/set-account";
 import { whyNot } from "../core/runs";
-import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { useLibrary } from "../state/library-context";
+import { whyHere } from "../core/update-with";
+import { useUpdatesHere } from "../state/use-updates-here";
 import {
   AccountLinkIcon,
   AddFilesIcon,
@@ -190,7 +191,7 @@ export function LibraryMenu({
   // Covers don't order by file count.
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   const away = problem?.kind === "unreachable";
-  const here = away && phoneDownloadsAvailable;
+  const here = useUpdatesHere();
   const blocked = whyNot(away, access, "canDownload");
   const noFolder = whyNotAdd(away, access);
   const choose = afterClosing(onClose);
@@ -212,7 +213,7 @@ export function LibraryMenu({
         label="Update all"
         icon={ReloadIcon}
         disabled={busy || !listing?.accounts.length || (!here && blocked !== null)}
-        hint={here ? "On this phone, as your PC can't be reached." : blocked}
+        hint={here ? whyHere(prefs.updateWith) : blocked}
         onPress={choose(onUpdateAll)}
       />
       <SheetRow label="New folder…" icon={NewFolderIcon} disabled={busy || noFolder !== null} hint={noFolder} onPress={choose(onNewFolder)} />

@@ -48,6 +48,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Two downloads never work in one folder at once, no more run than the limit, a stopped one never starts, each folder keeps its order, and every one ends | Proved for up to 4 downloads, 3 folders and limits 1 to 3 (548,721 states); tried on the real queue | `queue.py`, `run-queue.property` |
 | A Stop ends a download whose page is read another way, whatever it waits for, and nothing starts after it | Tried | `run-queue.property` |
 | After an update that ends well nothing is missing, whatever stopped, failed or was forgotten before it | Every short history (3 events; 5 with `PROVE`); tried on longer ones | `update-model.property` |
+| The same with a gallery-dl that lists an X account's photos before its videos, and what one passed over before grabberX knew comes with the next update | Tried | `update-model.property`, `gallery-dl-version.property` |
+| The PC's gallery-dl never gets older by itself, is at least as new as the app's after an update of grabberX, and one the user updated further stays | Tried | `seed-gallery-dl.property` |
 | A post made after a run began is newer than the point that run leaves | Proved for the ids of X and Instagram; tried with a slow clock | `arithmetic.py`, `cutoff.property` |
 | Parallel workers share the files out: none is missed, none is taken twice | Proved for 1 to 128 workers | `arithmetic.py`, `command.property` |
 | A site that counts requests is never walked by two workers, also when its page is pasted | Tried | `command.property`, `links.property` |
@@ -152,6 +154,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Leaving Settings, by any way back and from any depth, finds every tab and every screen in it as it was | Tried, in expo-router's own reducers | `way-back.property` |
 | Something shared to the app opens Download in the same tabs, also over Settings | Tried, in expo-router's own reducers | `way-back.property` |
 | The app's start never waits longer than it said, and never fails | Tried | `phone.property` |
+| A connection that died makes no PC look away while it answers, and a PC that is away is asked once | Tried | `reach-pc.property`, `PcConnectionsTest.kt` (Gradle) |
+| Sharing with phones comes up by itself however often its port was taken, and stays off once turned off | Tried | `service.property` |
+| An update started on the phone runs where Settings says, and on Automatic here only while the PC is away | Tried | `update-with.property` |
 
 ### The screen
 
@@ -236,6 +241,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | b07dc09 | An album called `claude_instagram` updated an account of that name | Example: `folder-site`; rule: `set-account.property` |
 | 18aba0f | A post's link took the whole account on the PC | Example: `typed-link`; rule: `account-input.property`; browser: `shortcuts.spec` |
 | 18aba0f | Instagram stories always said "1 failed" | Example: `parse-line` |
+| after 1.2.26 | Updates on the PC left out an X account's new videos | Rule: `update-model.property`, `seed-gallery-dl.property`; example: `missed-videos` |
 
 ### Library, files and state
 
@@ -281,6 +287,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
 | e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |
 | after 1.2.25 | Smooth motion on the phone stopped after some seeks while its button stayed on | Rule: `PacingTest.kt` (Gradle) |
+| after 1.2.26 | The phone lost the PC until grabberX was opened again | Rule: `reach-pc.property`, `service.property`, `PcConnectionsTest.kt` (Gradle); example: `gateway` |
 | after 1.2.25 | A processed video in Settings couldn't be zoomed | None: drawn by the phone. It uses the viewer's own gestures |
 | f3aa77d8, a6885d74, ae7efb36, 597f97f0 | Crashes and starts of smooth motion | None: native code on a phone's graphics card |
 

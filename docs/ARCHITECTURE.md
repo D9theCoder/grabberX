@@ -503,7 +503,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** `electron-builder` (NSIS, per-user) wraps the Next `standalone` output. The Electron main
   process (`electron/main.cjs`) uses loopback port 47821 (any free one if taken; a fixed port keeps `localStorage`), starts `server.js` as a utility process and
   loads it in a window. `gallery-dl.exe` ships as a pinned, SHA-256-checked seed and is copied to
-  `%APPDATA%\gatherin` on first run, where `gallery-dl --update` can replace it.
+  `%APPDATA%\gatherin` on first run, where `gallery-dl --update` can replace it. A new release of grabberX puts its own over an older copy
+  (`seedGalleryDl`), because a copy nobody renews misses files without a word.
 - **Why:** Users get a double-click install with no Node, no terminal and no `npm run`. The server code is
   unchanged; only paths, the port and the first-run flow became configurable (`apps/desktop/src/server/env.ts`).
 - **Consequences:** App files (`resources/`) are replaced on update and never hold data. State lives in
@@ -763,6 +764,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   sign for private, Tailscale and link-local addresses and `localhost`.
 - **Listing:** the library index, kept as a file on the phone and updated with `since`.
   A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.
+- **Connections:** requests, pictures and transfers share one pool with pings (`PcConnections.kt`), so a connection that died with a sleep or a
+  change of network ends within seconds. `reachPc` lets go of it and looks again before it says that the PC is away.
 - **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open (both replaced since: ADR-40, ADR-41). What the phone
   holds is read from file names on disk (`<key>.<preset>.<bytes>`), so there is no database to fall out of step.
 - **Delete:** requests are split by size as well as count, because `/m/api/act` refuses a body over 16 KB.
@@ -1370,6 +1373,9 @@ which on many made-up inputs, with the bug each one would have caught.
   on the PC first, as cut off, and marked done only once every file has arrived (`phone-sync.ts`). Until then the PC starts
   from its older checkpoint. The phone follows the same rule for its own updates (`phoneUpdateSpec`).
 - **Files in transit:** parts of 8 MB, continued after a lost connection, checked by SHA-256 as a whole, then renamed into place.
+- **Who updates** is the user's choice (Settings → Phone → **Update accounts with**, `core/update-with.ts`): **Automatic** is the PC, and the phone
+  while the PC is away; **PC** and **This phone** hold always. It is about updates started on the phone, each update button there asks
+  `useUpdatesHere`. The PC's own buttons and its automatic updates run on the PC whatever is chosen, because the PC can't reach a phone (ADR-11).
 - **Not done:** scheduled updates on the phone, and Pixiv, whose login gallery-dl makes on a PC.
 
 ### ADR-37: A phone may read Google Drive by itself
@@ -1615,6 +1621,8 @@ which on many made-up inputs, with the bug each one would have caught.
   at the first page with nothing new.
 - **On the phone** (ADR-36) the same file runs in the phone's own gallery-dl: `phone-downloads/android/build.gradle` takes it from `scripts/extractors`, and
   `Engine.kt` fetches yt-dlp from PyPI when a page is first read. There is no ffmpeg, so a video comes as a file that has its sound.
+- **gallery-dl from 5 December 2026 on** refuses a small file whose size the server doesn't say, if it all came at once. The page reader corrects
+  the count for its own downloads (`_count_the_start`). gallery-dl's own extractors still have that fault, and say so as a failed file.
 - **What a page gives only to a browser** is ADR-43.
 - **Alternatives:** cyberdrop-dl knows about 120 more sites, mostly forums and file hosts, but needs Python, 105 MB and a database of its
   own, which our archive and folders know nothing of. Tried: it runs without a window and downloaded an archive.org page, but answered

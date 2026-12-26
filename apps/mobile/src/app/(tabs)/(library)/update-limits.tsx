@@ -15,10 +15,11 @@ import { contentOffered, isSameLimit, isSameTake, MEDIA, MEDIA_LABELS, NOTHING_T
 import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { act, ApiError, fetchTakes } from "../../../core/api";
 import { updatedAllMessage, updatedHereMessage, whyNot } from "../../../core/runs";
-import { phoneDownloadsAvailable } from "../../../../modules/phone-downloads";
 import { addFirstFileAsk } from "../../../state/first-file-ask";
 import { useLibrary } from "../../../state/library-context";
 import { takesOnPhone, updateOnPhone } from "../../../state/phone";
+import { whyHere } from "../../../core/update-with";
+import { useUpdatesHere } from "../../../state/use-updates-here";
 import { useAct, usePc } from "../../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { PrimaryButton, SecondaryButton } from "../../../ui/controls";
@@ -128,12 +129,14 @@ export default function UpdateLimitsScreen() {
   const tabSpace = useTabSpace();
   const onScroll = useTabScroll();
   const pc = useAct();
-  const { access } = useLibrary();
+  const { access, prefs } = useLibrary();
   const [edited, setDraft] = useState<Draft | null>(null);
   const [take, setTake] = useState<TakePatch>({});
 
-  const here = pc.away && phoneDownloadsAvailable;
-  const blocked = here ? null : whyNot(pc.away, access, "canDownload");
+  const here = useUpdatesHere();
+  /** Only the PC keeps a choice for later updates. */
+  const saveBlocked = whyNot(pc.away, access, "canDownload");
+  const blocked = here ? null : saveBlocked;
   // What they get now, from whichever of the two does the update.
   const onPc = usePc(`takes:${name}`, (session) => fetchTakes(session, names), () => null);
   const [onPhone, setOnPhone] = useState<AccountTake[]>([]);
@@ -200,7 +203,7 @@ export default function UpdateLimitsScreen() {
 
   /** Keeps the choice for later updates and starts none. Only the PC can: a phone keeps it with its download. */
   async function keepOnly() {
-    if (blocked) return pc.say(blocked, true);
+    if (saveBlocked) return pc.say(saveBlocked, true);
     if (!ready) return;
     const done = await pc.perform("take", async (session) => {
       try {
@@ -270,7 +273,9 @@ export default function UpdateLimitsScreen() {
         </Text>
 
         <View style={styles.actions}>
-          {here ? null : (
+          {here ? (
+            pc.away ? null : <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || saveBlocked !== null} onPress={() => void keepOnly()} />
+          ) : (
             <View style={styles.pair}>
               <SecondaryButton label="Update once" disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(true)} style={styles.half} />
               <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || blocked !== null} onPress={() => void keepOnly()} style={styles.half} />
@@ -279,7 +284,7 @@ export default function UpdateLimitsScreen() {
           <PrimaryButton label={here ? "Update" : "Save and update"} busy={pc.busy === "update"} disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(false)} />
           {here ? null : <Text style={[type.small, { color: colors.ink2 }]}>Save sets this for later updates, automatic ones too. Update once uses it now and leaves later updates as they were.</Text>}
           {empty ? <Text style={[type.small, { color: colors.danger }]}>{NOTHING_TAKEN}</Text> : null}
-          {blocked ? <Text style={[type.small, { color: colors.ink2 }]}>{blocked}</Text> : here ? <Text style={[type.small, { color: colors.ink2 }]}>On this phone, as your PC can't be reached. How far back is for this update only.</Text> : null}
+          {blocked ? <Text style={[type.small, { color: colors.ink2 }]}>{blocked}</Text> : here ? <Text style={[type.small, { color: colors.ink2 }]}>{`${whyHere(prefs.updateWith)} How far back is for this update only${pc.away ? "" : ", unless you save it"}.`}</Text> : null}
         </View>
       </ScrollView>
     </Screen>

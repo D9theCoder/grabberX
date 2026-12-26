@@ -126,9 +126,9 @@ describe("the room for played videos", () => {
 
 describe("prefs on the phone", () => {
   it("come back as saved, and go to their defaults without letting go of anything kept here", async () => {
-    await savePrefs({ ...list, mayFavorite: false });
-    expect(await loadPrefs()).toEqual({ ...list, mayFavorite: false });
-    expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, mayFavorite: "yes", thumbs: { keepUp: 1, saving: "no" } }))).toEqual(DEFAULT_PREFS);
+    await savePrefs({ ...list, mayFavorite: false, updateWith: "phone" });
+    expect(await loadPrefs()).toEqual({ ...list, mayFavorite: false, updateWith: "phone" });
+    expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, updateWith: "tablet", mayFavorite: "yes", thumbs: { keepUp: 1, saving: "no" } }))).toEqual(DEFAULT_PREFS);
 
     const keep = { ...DEFAULT_PREFS.keep, favorites: true, openedLimitMB: 5000, pinned: { "a/1.jpg": 1 }, workers: 4 };
     const kept = { keep: { ...keep, workers: DEFAULT_PREFS.keep.workers }, openedAt: { a: 1 }, seen: {}, thumbs: { keepUp: true, saving: true }, mayFavorite: true, driveOff: true };

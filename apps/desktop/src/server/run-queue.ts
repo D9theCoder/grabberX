@@ -21,6 +21,7 @@ import { browser as defaultBrowser } from "@/server/browse-page";
 import type { BrowsedPage } from "@/server/browse-page";
 import { freeGB as defaultFreeGB } from "@/server/disk-space";
 import { FolderBusyError, isFolderMoving } from "@/server/folder-claims";
+import { commandSettings as defaultCommandSettings } from "@/server/gallery-dl";
 import { askPerson } from "@/server/own-browser";
 import type { AskPerson } from "@/server/own-browser";
 import { findPageReader } from "@/server/page-reader";
@@ -96,6 +97,7 @@ const cloneRun = (run: Run): Run => structuredClone(run);
 interface QueueDeps {
   getSettings?: () => Promise<Settings>;
   startProcess?: StartProcess;
+  commandSettings?: typeof defaultCommandSettings;
   probeTotal?: ProbeTotal;
   readArchiveTip?: typeof defaultReadArchiveTip;
   saveCachedTotal?: typeof defaultSaveCachedTotal;
@@ -195,6 +197,7 @@ export class RunQueue {
     this.deps = {
       getSettings: deps.getSettings ?? loadSettings,
       startProcess: deps.startProcess ?? startProcess,
+      commandSettings: deps.commandSettings ?? defaultCommandSettings,
       probeTotal: deps.probeTotal ?? defaultProbeTotal,
       readArchiveTip: deps.readArchiveTip ?? defaultReadArchiveTip,
       saveCachedTotal: deps.saveCachedTotal ?? defaultSaveCachedTotal,
@@ -229,8 +232,10 @@ export class RunQueue {
     if (isFolderMoving(folder)) throw new FolderBusyError(folder);
     await this.ready;
     const settings = await this.deps.getSettings();
-    const steps = buildCommand(spec, { mediaRoot: settings.mediaRoot, cookies: settings.cookies });
-    const id = await this.idLock(() => this.allocateRunId(folderNameFor(spec)));
+    const { steps, id } = await this.idLock(async () => ({
+      steps: buildCommand(spec, await this.deps.commandSettings(settings)),
+      id: await this.allocateRunId(folderNameFor(spec)),
+    }));
     const order = (this.requestCount += 1);
     const run: Run = {
       id,

@@ -253,6 +253,8 @@ With the PC out of reach the phone downloads by itself, at full quality, and sen
 (ADR-36). The module `modules/phone-downloads` holds gallery-dl's runner (Python), the queue, the sign-in page and the sync
 (Kotlin). `src/state/phone.ts` is its JS side and `src/core/phone-files.ts` lays its files over the PC's list.
 
+- **Settings → Phone → Update accounts with** chooses who updates accounts when you ask for it on the phone: **Automatic** (the PC, or
+  the phone while the PC is away), **PC** or **This phone**.
 - The phone signs in to X and Instagram itself, under Settings → Phone. Bluesky, Reddit and other links need no sign-in.
   Pixiv only downloads on the PC.
 - Files are kept in the app, or in `Pictures/grabberX` with **Show in the phone's gallery** (Android 11 and later).

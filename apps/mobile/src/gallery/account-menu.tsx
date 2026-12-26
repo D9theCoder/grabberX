@@ -5,8 +5,8 @@ import { keptAccountOf } from "../core/keep";
 import { filesByAccount } from "../core/library";
 import { isPhoneOnly } from "../core/phone-files";
 import { whyNot } from "../core/runs";
-import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { updateOnPhone } from "../state/phone";
+import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
@@ -42,8 +42,7 @@ export function useAccountMenu(
   const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
 
-  // Away from the PC the phone updates accounts itself.
-  const here = pc.away && phoneDownloadsAvailable;
+  const here = useUpdatesHere();
   const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
 
   async function updateOne(folder: string) {
