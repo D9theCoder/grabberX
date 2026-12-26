@@ -16,7 +16,7 @@ interface LookValue {
   /** Material 3, Android's own design (docs/DESIGN.md §8.3). */
   material: boolean;
   setLook: (look: Look) => void;
-  setGlassSettings: (settings: GlassSettings) => void;
+  setGlassSettings: (changes: Partial<GlassSettings>) => void;
   /** The system asks for surfaces that nothing shows through. */
   solid: boolean;
   /** The system asks for less motion. */
@@ -93,25 +93,29 @@ export function LookProvider({ children }: { children: ReactNode }) {
   const [dynamic, setDynamic] = useState(() => (material ? readDynamic() : ""));
   const dynamicInitial = useRef(material);
   const glassLoaded = useRef(look === "glass");
+  const glassSet = useRef(glassSettings);
   const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     if (glassLoaded.current) return;
     glassLoaded.current = true;
-    setGlass(loadGlass());
+    setGlass((glassSet.current = loadGlass()));
   }, []);
 
   const setLook = useCallback((next: Look) => {
     if (next === "glass" && !glassLoaded.current) {
       glassLoaded.current = true;
-      setGlass(loadGlass());
+      setGlass((glassSet.current = loadGlass()));
     }
     setState(next);
     saveLook(next);
   }, []);
 
-  const setGlassSettings = useCallback((next: GlassSettings) => {
+  const setGlassSettings = useCallback((changes: Partial<GlassSettings>) => {
     glassLoaded.current = true;
+    // Over what was set last, not over what is drawn: on a busy phone a second choice can come before the first is drawn.
+    const next = { ...glassSet.current, ...changes };
+    glassSet.current = next;
     setGlass(next);
     clearTimeout(saving.current);
     saving.current = setTimeout(() => saveGlass(next), SAVE_AFTER_MS);

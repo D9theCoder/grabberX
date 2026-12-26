@@ -51,8 +51,7 @@ function valueText(key: SliderKey, value: number): string {
 export const GlassOptions = memo(function GlassOptions() {
   const colors = useColors();
   const settings = useGlassSettings();
-  const { setGlassSettings } = useLook();
-  const set = (patch: Partial<GlassSettings>) => setGlassSettings({ ...settings, ...patch });
+  const { setGlassSettings: set } = useLook();
   const hybrid = settings.surface === "hybrid";
   // Which glass it is stays as chosen: Reset is for how that glass looks.
   const standard = { ...STANDARD_GLASS, surface: settings.surface };
@@ -106,7 +105,7 @@ export const GlassOptions = memo(function GlassOptions() {
         ))}
       </Disclosure>
       <Row label="Standard glass">
-        <TextButton label="Reset" accessibilityLabel="Reset the glass" disabled={!changed} onPress={() => setGlassSettings(standard)} />
+        <TextButton label="Reset" accessibilityLabel="Reset the glass" disabled={!changed} onPress={() => set(standard)} />
       </Row>
     </Group>
   );
