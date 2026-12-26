@@ -15,6 +15,8 @@ async function openFirst(page: Page) {
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator("video")).toBeVisible();
   await expect.poll(() => dialog.locator("video").evaluate((el: HTMLVideoElement) => el.duration)).toBeGreaterThan(5);
+  // While the viewer opens, a click at its left still reaches the sidebar under it.
+  await expect.poll(() => dialog.evaluate((el) => el.contains(document.elementFromPoint(100, innerHeight / 2)))).toBe(true);
   const video = <T>(read: (el: HTMLVideoElement) => T) => dialog.locator("video").evaluate(read);
   const scale = () => video((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
   return { dialog, video, scale };
