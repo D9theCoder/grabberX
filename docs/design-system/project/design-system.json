@@ -3,7 +3,7 @@
   "assetGroups": {},
   "blobs": {},
   "createdOnFiles": {
-    "at": "2026-12-26T20:15:37Z",
+    "at": "2026-11-11T11:00:00Z",
     "v": 1
   },
   "docs": {
@@ -13,7 +13,7 @@
   "groups": [],
   "lastChange": {
     "by": "kevin",
-    "at": "2026-12-26T19:06:44Z",
+    "at": "2026-12-26T20:15:37Z",
     "via": "Claude Code",
     "note": "Synced from the repo (docs/design-system at 09d625d): in Liquid Glass, buttons, fields and pop-up buttons on a page or in a dialog are painted capsules, never glass."
   },
