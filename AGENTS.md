@@ -42,6 +42,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - A run of one post (`isOnePostRun`) says nothing about its account: no update may take its settings.
 - After an `await`, read again what was decided before it. A saved time later than it could be says that the clock was wrong.
 - Whatever is kept by an account's name goes into "all that is kept of an account follows its folder" (`state.property.test.ts`).
+- When CI fails, first compare the time of each test with the last green run. A glass test must not need WebGL: CI has no graphics card. After changing words on
+  the screen, search `apps/desktop/e2e` for the old ones.
 
 ## Look at what you changed
 
@@ -134,11 +136,13 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
   `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.5, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
-  Update it only with the `liquid-glass-update` skill. Five things in those files are ours, and the kit's own install command
+  Update it only with the `liquid-glass-update` skill. Six things in those files are ours, and the kit's own install command
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, `data-glass-src`, a small picture in place of a big
   one (`dom-snapshot.ts`, ADR-33), **Magnify** on Hybrid (one line of the shader in `engine.ts`), and no shader program with every part (`LAST` in `engine.ts`:
-  Direct3D takes over half a minute to compile it, and the next page waits). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
+  Direct3D takes over half a minute to compile it, and the next page waits). Without a graphics card the kit's plain CSS look is used
+  (`onGraphicsCard` in `apps/desktop/src/lib/software-gl.ts`): the shader would freeze each page for up to 20 s. CI has none, so there only one test in
+  `look.spec` draws real glass. A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb. Build a dialog on
   `PaneDialog` (`components/ui/glass.tsx`), the kit's pane on solid ground with a part inside that scrolls, never on `GlassDialogContent` itself.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
