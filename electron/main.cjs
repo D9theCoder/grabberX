@@ -703,17 +703,18 @@ async function boot() {
   recordCrashes();
   log.line(`grabberX ${app.getVersion()} starting (packaged=${app.isPackaged}, home=${home})`);
 
-  try {
-    log.line(`gallery-dl seed: ${lib.seedGalleryDl(seedGalleryDlPath, galleryDlPath)} (${galleryDlPath})`);
-  } catch (error) {
-    // Left to throw, it would leave a process with no window holding the single-instance lock.
-    log.line(`could not copy gallery-dl to ${galleryDlPath}: ${error.message}`);
-  }
-
   registerIpc();
   guardSession();
   createWindow();
   void showPage("Starting grabberX…", SPLASH_BAR);
+
+  // Before the server, which would hold the file open once a download runs.
+  try {
+    log.line(`gallery-dl seed: ${await lib.seedGalleryDl(seedGalleryDlPath, galleryDlPath, app.getVersion())} (${galleryDlPath})`);
+  } catch (error) {
+    // The one that is there goes on being used.
+    log.line(`could not copy gallery-dl to ${galleryDlPath}: ${error.message}`);
+  }
 
   try {
     await startServer();

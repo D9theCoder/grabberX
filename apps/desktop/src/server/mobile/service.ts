@@ -117,13 +117,23 @@ async function startListener(autoOffAt: number | null): Promise<void> {
   setRunning(Object.assign(certs, { handle, timer, autoOffAt }));
 }
 
-/** Called once from instrumentation.ts. Does nothing unless the user turned sharing on and it has not run out. */
-export function startMobileIfEnabled(): Promise<void> {
+/** How soon a port that was taken is tried again: soon at first, then once a minute for as long as sharing is on. */
+const RETRY_MS = [2000, 5000, 15_000, 60_000];
+
+/**
+ * Called once from instrumentation.ts. Does nothing unless the user turned sharing on and it has not run out. The port
+ * can be taken for a while (the grabberX before an update still closing, Windows holding it back after a start), and
+ * every phone would be without the PC until the next restart if it were tried once only.
+ */
+export function startMobileIfEnabled(attempt = 0): Promise<void> {
   return transition(async () => {
     const saved = await readSaved();
-    if (!saved.enabled) return;
+    if (!saved.enabled || running()) return;
     if (saved.autoOffAt !== null && saved.autoOffAt <= Date.now()) return writeSaved({ enabled: false, autoOffAt: null });
-    await startListener(saved.autoOffAt).catch((error) => console.error("grabberX: could not start the mobile gallery.", error));
+    await startListener(saved.autoOffAt).catch((error) => {
+      if (attempt < RETRY_MS.length) console.error("grabberX: could not start the mobile gallery; trying again.", error);
+      setTimeout(() => void startMobileIfEnabled(attempt + 1), RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]).unref();
+    });
   });
 }
 

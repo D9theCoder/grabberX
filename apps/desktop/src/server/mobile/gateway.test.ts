@@ -275,6 +275,22 @@ describe("the running gateway", () => {
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   });
 
+  it("lets a phone in that left more connections open than it may have", async () => {
+    const left: Socket[] = [];
+    try {
+      for (let at = 0; at < MAX_CONNECTIONS_PER_PEER + 5; at += 1) {
+        await new Promise<void>((resolve) => {
+          const sock = netConnect(gateway.port, "127.0.0.1", resolve);
+          sock.on("error", () => {});
+          left.push(sock);
+        });
+      }
+      expect((await get("/m/pair")).status).toBe(200);
+    } finally {
+      for (const sock of left) sock.destroy();
+    }
+  });
+
   it("tells a browser that followed the pairing link to use the app, without reaching the app", async () => {
     const res = await get("/m/pair");
     expect(res.status).toBe(200);

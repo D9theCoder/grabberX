@@ -301,6 +301,12 @@ export function createGatewayHandler(options: GatewayOptions) {
   };
 }
 
+/**
+ * How long a quiet connection waits before the PC asks whether the phone is still there. One that left the Wi-Fi or
+ * fell asleep closes nothing, and without the question its connection would count as open until grabberX restarts.
+ */
+const KEEP_ALIVE_MS = 60_000;
+
 /** A phone on plain HTTP has a connection for each file. */
 export const MAX_CONNECTIONS_PER_PEER = ROOM_AT_ONCE;
 
@@ -337,22 +343,31 @@ export function startGateway(options: GatewayOptions & { port: number; host?: st
   }
 
   const sockets = new Set<Socket>();
-  const perPeer = new Map<string, number>();
+  /** Each phone's open connections, the oldest first. */
+  const perPeer = new Map<string, Set<Socket>>();
 
   function acceptSocket(socket: Socket): boolean {
     const peer = socket.remoteAddress ? normalizeAddress(socket.remoteAddress) : "";
-    const open = (perPeer.get(peer) ?? 0) + 1;
-    if (!isPrivatePeer(peer) || open > MAX_CONNECTIONS_PER_PEER) {
+    if (!isPrivatePeer(peer)) {
       socket.destroy();
       return false;
     }
+    const open = perPeer.get(peer) ?? new Set();
     perPeer.set(peer, open);
+    // The oldest gives way, not the new one: that many are open only where a phone left them behind, and turning the
+    // new one away would lock the phone out for good.
+    if (open.size >= MAX_CONNECTIONS_PER_PEER) {
+      const [oldest] = open;
+      open.delete(oldest!);
+      oldest!.destroy();
+    }
+    open.add(socket);
     sockets.add(socket);
+    socket.setKeepAlive(true, KEEP_ALIVE_MS);
     socket.on("close", () => {
       sockets.delete(socket);
-      const left = (perPeer.get(peer) ?? 1) - 1;
-      if (left <= 0) perPeer.delete(peer);
-      else perPeer.set(peer, left);
+      open.delete(socket);
+      if (open.size === 0 && perPeer.get(peer) === open) perPeer.delete(peer);
     });
     return true;
   }
@@ -400,6 +415,8 @@ export function startGateway(options: GatewayOptions & { port: number; host?: st
     server.once("error", reject);
     server.listen(options.port, options.host ?? "0.0.0.0", () => {
       server.off("error", reject);
+      // A connection that couldn't be taken. Without a listener it would end the whole server.
+      server.on("error", (error) => console.error("grabberX: the mobile gallery couldn't take a connection.", error));
       const address = server.address();
       resolve({
         server,

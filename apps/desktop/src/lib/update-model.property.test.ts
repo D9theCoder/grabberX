@@ -37,6 +37,8 @@ class World {
   /** Newest first, as the history is. */
   runs: Run[] = [];
   gap: HistoryGap | undefined;
+  /** The gallery-dl of November 2026, which lists an X account's photos and then its videos, and whether grabberX knows. */
+  photosFirst: "no" | "known" | "unknown" = "no";
   readonly account: string;
   /** Another account of the site, that may share the folder. */
   readonly second: string;
@@ -64,6 +66,13 @@ class World {
     return { site: this.site, account, folder: this.account, media, layout: { kind: "byType" }, simulate: false, advanced: { ...DEFAULT_ADVANCED, ...advanced } };
   }
 
+  /** What gallery-dl walks through for an address. */
+  private listed(url: string, feed: Post[]): Post[] {
+    if (this.photosFirst === "no" || !url.includes("/media")) return feed;
+    const only = new URL(url).searchParams.get("filter");
+    return (["photo", "video"] as const).filter((kind) => !only || only === kind).flatMap((kind) => feed.filter(({ files }) => files.includes(kind === "photo" ? "image" : "video")));
+  }
+
   /** One download. It is cut off after `budget` new files; how it is cut off decides what the record says. */
   run(spec: JobSpec, budget: number, cut: RunStatus, feed = this.posts.filter(({ by }) => by === spec.account)): Run {
     this.now += HOUR;
@@ -72,9 +81,9 @@ class World {
     const { range, abortAfterSkipped = Infinity } = spec.advanced;
     const cutoff = cutoffOf(spec);
     let status: RunStatus = "done";
-    steps: for (const { label } of buildCommand(spec, settingsOf())) {
+    steps: for (const { label, argv } of buildCommand(spec, { ...settingsOf(), photosFirst: this.photosFirst === "known" })) {
       let [seen, inRow] = [0, 0];
-      walk: for (const post of feed) {
+      walk: for (const post of this.listed(argv.at(-1)!, feed)) {
         const isOlder = cutoff !== undefined && (this.site === "bluesky" ? post.at <= Number(cutoff) * 1000 : post.id <= BigInt(cutoff));
         if (isOlder) break;
         if (spec.dateTo && post.at >= Date.parse(spec.dateTo) + 24 * HOUR) continue;
@@ -209,6 +218,30 @@ describe("updates of an account", () => {
     timeout: 60_000,
     examples: [[["x", "all"] as [ModelSite, Media], repliesLater]],
   });
+
+  const xActions = fc.tuple(fc.constantFrom<Media>("all", "all", "images", "videos"), actions, fc.boolean());
+  holds("also with a gallery-dl that lists an X account's photos before its videos", [xActions], ([media, acts, shared]) => {
+    const own = new World("x", media);
+    own.photosFirst = "known";
+    play(own, [...acts, last], shared);
+  }, { runs: 1000, timeout: 60_000 });
+
+  holds("what such a gallery-dl passed over while grabberX didn't know of it comes with the first update after the repair", [fc.array(files, { minLength: 1, maxLength: 12 }), fc.array(files, { minLength: 1, maxLength: 12 }), fc.nat(3)], (before, later, forgotten) => {
+    const own = new World("x", "all");
+    for (const post of before) own.post(post);
+    own.update(Infinity, "failed");
+    own.photosFirst = "unknown";
+    for (const post of later) {
+      own.post(post);
+      own.update(Infinity, "failed");
+    }
+    own.forget(own.runs.slice(own.runs.length - forgotten));
+    own.photosFirst = "no";
+    own.now += HOUR;
+    own.gap = { at: new Date(own.now).toISOString() };
+    const run = own.update(Infinity, "failed")!;
+    expect(own.missing(run.spec)).toBe(0);
+  }, { runs: 300, examples: [[[["image"]], [["video"], ["image"]], 0] as [Post["files"][], Post["files"][], number]] });
 
   holds("after a finished update, the next one looks only at what is new", [world, actions, fc.array(files, { maxLength: 12 })], ([site, media], acts, news) => {
     const own = new World(site, media);

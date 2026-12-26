@@ -21,6 +21,7 @@ import type { AccountCheck, PendingCheck } from "@/server/check-history";
 import { browser } from "@/server/browse-page";
 import type { BrowsedPage, BrowsePage } from "@/server/browse-page";
 import { settleFolderSources } from "@/server/folder-site";
+import { commandSettings } from "@/server/gallery-dl";
 import { listAccounts } from "@/server/library";
 import { findPageReader } from "@/server/page-reader";
 import { resolveAccountDir } from "@/server/paths";
@@ -424,7 +425,7 @@ export class UpdateChecker {
       const startedAt = now();
       let storiesRead = true;
       let newFiles = 0;
-      const planned = checkSteps(spec, settings, archiveCopy);
+      const planned = checkSteps(spec, await commandSettings(settings), archiveCopy);
       const own = planned.some(isTikTokStep) ? await this.deps.pageReader() : null;
       let steps = own ? planned.map((step) => (isTikTokStep(step) ? tiktokStep(step, entry.folder, own.extractors) : step)) : planned;
       let readsPage = false;

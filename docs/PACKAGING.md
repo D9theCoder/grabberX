@@ -252,6 +252,8 @@ Shown inside the app (a Settings-like screen) when `settings.json` does not exis
 ### 5. gallery-dl as a separate, updatable component
 
 X breaks scrapers often, so a frozen copy will rot. Ship the exe inside the installer as a seed, copy it on first run to `%APPDATA%\gather\bin\gallery-dl.exe`, and point `galleryDlPath` there.
+After an update of grabberX, the first start puts the bundled gallery-dl over an older copy (`seedGalleryDl`, once for each release; `gallery-dl.exe.seed` names it). One that is newer stays.
+To pin another build, change `BUILD_TAG` and `SHA256` in `scripts/fetch-gallery-dl.mjs`, then run `npm run fetch:gallery-dl` and `npm test -- page-reader`.
 Add "Check for updates" in Settings. Confirm with `gallery-dl --help` whether the standalone exe supports `--update`; otherwise download the latest release asset from the gallery-dl GitHub releases into `bin\` (write to a temp name, then rename). Show the version in Settings.
 Licence: gallery-dl is GPL-2.0. Include its `LICENSE` in the installer and link to its source in an About screen.
 

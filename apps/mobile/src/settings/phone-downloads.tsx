@@ -5,10 +5,11 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { freeSyncedPhoneFiles, phoneDownloadsAvailable, setPhoneFilesOpen, signInOnPhone, signOutOnPhone, updatePhoneEngine } from "../../modules/phone-downloads";
 import { counted } from "../core/look";
 import { syncLine } from "../core/phone-runs";
-import { useMedia } from "../state/library-context";
+import { UPDATE_WITH, UPDATE_WITH_HINTS } from "../core/update-with";
+import { useLibrary, useMedia } from "../state/library-context";
 import { usePhone, wakePhone } from "../state/phone";
 import { TextButton } from "../ui/controls";
-import { Group, Row, SwitchRow } from "../ui/group";
+import { Group, Row, Segmented, StackedRow, SwitchRow } from "../ui/group";
 import { confirm } from "../ui/overlays";
 
 type Where = "open" | "engine" | "free" | keyof typeof PHONE_SIGN_IN;
@@ -16,6 +17,7 @@ type Where = "open" | "engine" | "free" | keyof typeof PHONE_SIGN_IN;
 /** Downloads this phone does itself: its sign-ins, where files go, and what the PC has of them. */
 export function PhoneDownloadsSettings() {
   const { away } = useMedia();
+  const { prefs, setUpdateWith } = useLibrary();
   const { state } = usePhone();
   const [busy, setBusy] = useState<Where | null>(null);
   const [failed, setFailed] = useState<{ where: Where; text: string } | null>(null);
@@ -42,6 +44,11 @@ export function PhoneDownloadsSettings() {
 
   return (
     <>
+      <Group title="Updates" footer="For updates you start on this phone. Your PC's automatic updates go on either way.">
+        <StackedRow label="Update accounts with" hint={UPDATE_WITH_HINTS[prefs.updateWith]}>
+          <Segmented label="Update accounts with" value={prefs.updateWith} options={UPDATE_WITH} onChange={setUpdateWith} stretch />
+        </StackedRow>
+      </Group>
       <Group
         title="Sign in on this phone"
         footer="You sign in on the site's own page. grabberX keeps the session, encrypted, on this phone only and never sees your password."
@@ -62,7 +69,7 @@ export function PhoneDownloadsSettings() {
       </Group>
       <Group
         title="Downloads on this phone"
-        footer="When your PC can't be reached, this phone downloads by itself at full quality and keeps what it gets. Deleting here never deletes on the PC by itself."
+        footer="This phone downloads at full quality and keeps what it gets, and your PC gets the files when it can be reached. Deleting here never deletes on the PC by itself."
       >
         <Row label="Sync with your PC" hint={line.text} tone={line.danger ? "danger" : undefined}>
           {away ? null : <TextButton label="Sync now" disabled={state.sync.running} onPress={() => wakePhone(true)} />}

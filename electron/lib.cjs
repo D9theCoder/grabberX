@@ -1,4 +1,5 @@
 // Helpers for main.cjs that do not need Electron, so vitest can run them.
+const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
@@ -111,13 +112,49 @@ function createLog(dir, maxBytes = 1024 * 1024) {
   };
 }
 
-/** Copies the bundled gallery-dl next to the user's state on first run; never overwrites an updated copy. */
-function seedGalleryDl(seedPath, targetPath) {
-  if (fs.existsSync(targetPath)) return "present";
-  if (!fs.existsSync(seedPath)) return "no-seed";
+/** What `gallery-dl --version` prints, or null when it can't be asked. */
+function galleryDlVersion(exe) {
+  return new Promise((resolve) => {
+    execFile(exe, ["--version"], { timeout: 20_000, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout.trim()));
+  });
+}
+
+/** Whether version `a` came before `b`. A daily build ("1.33.0-dev:2026.12.26") comes before the release of its number. */
+function isOlderGalleryDl(a, b) {
+  const [left, right] = [a, b].map((version) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:-dev:(\d{4})\.(\d{2})\.(\d{2}))?$/.exec(version ?? "");
+    return match && [1, 2, 3].map((part) => Number(match[part])).concat(match[4] ? Number(match[4] + match[5] + match[6]) : Infinity);
+  });
+  if (!left || !right) return false;
+  const at = left.findIndex((part, index) => part !== right[index]);
+  return at !== -1 && left[at] < right[at];
+}
+
+/**
+ * Copies the bundled gallery-dl next to the user's state on first run, and over an older copy there once for each
+ * `release` of grabberX: sites change, and a copy nobody updated misses files without a word. One the user updated
+ * further stays. `versionOf` is for tests.
+ */
+async function seedGalleryDl(seedPath, targetPath, release, versionOf = galleryDlVersion) {
+  if (!fs.existsSync(seedPath)) return fs.existsSync(targetPath) ? "present" : "no-seed";
+  const compared = `${targetPath}.seed`;
+  const isNew = !fs.existsSync(targetPath);
+  if (!isNew) {
+    if (fs.existsSync(compared) && fs.readFileSync(compared, "utf8") === release) return "present";
+    const [own, bundled] = await Promise.all([versionOf(targetPath), versionOf(seedPath)]);
+    // One that didn't answer is asked again at the next start.
+    if (!own || !bundled) return "present, version unknown";
+    if (!isOlderGalleryDl(own, bundled)) {
+      fs.writeFileSync(compared, release);
+      return `present (${own})`;
+    }
+  }
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.copyFileSync(seedPath, targetPath);
-  return "copied";
+  // Swapped in whole, so a copy that is cut off never stands in the place of one that works.
+  fs.copyFileSync(seedPath, `${targetPath}.new`);
+  fs.renameSync(`${targetPath}.new`, targetPath);
+  fs.writeFileSync(compared, release);
+  return isNew ? "copied" : "renewed";
 }
 
 /** True when `url` is on the app's own origin; everything else opens in the user's browser. */
@@ -258,6 +295,7 @@ module.exports = {
   activeRuns,
   createLog,
   seedGalleryDl,
+  isOlderGalleryDl,
   isOwnOrigin,
   parseServerMessage,
 };

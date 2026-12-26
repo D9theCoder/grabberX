@@ -17,7 +17,9 @@ import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -77,6 +79,15 @@ class GrabberxSystemModule : Module() {
 
     // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
     Function("dynamicColors") { dynamicColors() }
+
+    // After the PC didn't answer in time: the next request then doesn't wait on the same dead connection. A request that
+    // was just given up takes a moment to let go of it.
+    AsyncFunction("dropConnections") Coroutine { ->
+      withContext(Dispatchers.IO) {
+        delay(100)
+        PcConnections.drop()
+      }
+    }
 
     // The pins of the PCs this phone is paired with, which HTTPS to them is checked against (PcTrust, ADR-18).
     Function("setTrustedPcs") { pins: List<String> ->
@@ -145,6 +156,11 @@ class GrabberxSystemModule : Module() {
       override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = tell(reachesInternet(capabilities))
 
       override fun onLost(network: Network) = tell(false)
+
+      // Another network, as from Wi-Fi to mobile data: what was open went over the one before.
+      override fun onAvailable(network: Network) {
+        thread { PcConnections.drop() }
+      }
     }
     try {
       manager.registerDefaultNetworkCallback(callback)

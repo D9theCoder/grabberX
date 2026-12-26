@@ -14,13 +14,14 @@ import { act, fetchDownloads } from "../../../core/api";
 import { counted } from "../../../core/look";
 import { mergeRuns, phoneRuns } from "../../../core/phone-runs";
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns, updatedAllMessage, updatedHereMessage, whyNot } from "../../../core/runs";
+import { whyHere } from "../../../core/update-with";
 import { PausedBadge } from "../../../gallery/paused-badge";
-import { phoneDownloadsAvailable } from "../../../../modules/phone-downloads";
 import { RunRow } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { updateOnPhone, usePhone } from "../../../state/phone";
 import type { UpdateAnswer } from "../../../state/phone";
 import { useUpdates } from "../../../state/use-updates";
+import { useUpdatesHere } from "../../../state/use-updates-here";
 import { useAct, usePc } from "../../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
@@ -40,14 +41,14 @@ export default function UpdatesScreen() {
   const tabSpace = useTabSpace();
   const onScroll = useTabScroll();
   const pc = useAct();
-  const { access } = useLibrary();
+  const { access, prefs } = useLibrary();
   const { updates, check, accounts, paused, overview, reloadRuns } = useUpdates();
   const downloads = usePc("downloads", fetchDownloads, (data) => (data && recentRuns(data.runs).active ? ACTIVE_POLL_MS : IDLE_POLL_MS));
   const { state: phone } = usePhone();
   const active = mergeRuns(downloads.data?.runs, phone ? phoneRuns(phone) : [], phone?.jobs ?? []).filter((run) => isActiveStatus(run.status));
 
-  // Away from the PC the phone updates accounts itself, but only the PC can look for new posts.
-  const here = pc.away && phoneDownloadsAvailable;
+  // Only the PC can look for new posts, whichever of the two updates.
+  const here = useUpdatesHere();
   const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
   const checkBlocked = whyNot(pc.away, access, "canDownload");
   const resumeBlocked = whyNot(pc.away, access, "canChangeSettings");
@@ -244,7 +245,7 @@ export default function UpdatesScreen() {
           </Group>
         ) : null}
 
-        <Group footer={here ? "This phone downloads them itself while your PC is away." : "Paused accounts are skipped."}>
+        <Group footer={here ? `${whyHere(prefs.updateWith)} Paused accounts are skipped.` : "Paused accounts are skipped."}>
           <Row label="Update every account" hint={updateBlocked}>
             <SecondaryButton label="Update" accessibilityLabel="Update every account" busy={pc.busy === "update"} disabled={busy || updateBlocked !== null} onPress={() => void update(undefined)} />
           </Row>

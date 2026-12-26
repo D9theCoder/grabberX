@@ -204,6 +204,22 @@ export async function fetchAccess(session: Session, fetchImpl: Fetch = fetch): P
   });
 }
 
+/**
+ * `fetchAccess` with a second look before the PC counts as gone. A connection from before the PC slept or the phone
+ * changed networks swallows a request without a word, so `renew` lets go of it. The second look is only for a PC that
+ * answered a moment ago (`answered`): away from it, it would only take longer to say so.
+ */
+export async function reachPc(session: Session, renew: () => Promise<void>, answered: boolean, fetchImpl: Fetch = fetch): Promise<PhoneAccess> {
+  try {
+    return await fetchAccess(session, fetchImpl);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.kind !== "unreachable") throw error;
+    await renew();
+    if (!answered) throw error;
+    return fetchAccess(session, fetchImpl);
+  }
+}
+
 export function logout(session: Session, fetchImpl: Fetch = fetch): Promise<unknown> {
   return post(session, "/m/api/logout", {}, REACH_TIMEOUT_MS, fetchImpl);
 }
@@ -320,13 +336,13 @@ export async function restoreFiles(session: Session, account: string, paths: rea
 
 export type ListingResult = { kind: "unchanged" } | { kind: "disabled" } | { kind: "listing"; listing: Listing };
 
-export async function fetchListing(session: Session, previous: Listing | null, fetchImpl: Fetch = fetch): Promise<ListingResult> {
+export async function fetchListing(session: Session, previous: Listing | null, fetchImpl: Fetch = fetch, stop?: AbortSignal): Promise<ListingResult> {
   const query = previous ? `?since=${encodeURIComponent(previous.version)}` : "";
   const headers = { ...authHeaders(session), ...(previous ? { "if-none-match": `"${previous.version}"` } : {}) };
   const url = `${session.baseUrl}/m/api/offline/index${query}`;
   const response = await request(fetchImpl, url, { headers }, LONG_TIMEOUT_MS, async (answer) =>
     answer.status === 304 ? null : json<OfflineIndexResponse>(answer),
-  );
+  stop);
   if (response === null) return { kind: "unchanged" };
   // Only a PC before 1.1.41 lists nothing while offline copies are off; a newer one lists the library either way.
   if (!response.enabled && response.version === "disabled") return { kind: "disabled" };
@@ -334,7 +350,7 @@ export async function fetchListing(session: Session, previous: Listing | null, f
   if (listing) return { kind: "listing", listing };
   if (previous === null) throw new ApiError("refused", "The PC sent a list this app couldn't read.");
   // The changes don't add up to what the PC has: ask again for everything.
-  return fetchListing(session, null, fetchImpl);
+  return fetchListing(session, null, fetchImpl, stop);
 }
 
 /** The newest runs, and whether this phone may start one. */

@@ -28,6 +28,7 @@ class Transfers(atOnce: Int = AT_ONCE) {
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
+    .pingInterval(10, TimeUnit.SECONDS)
     .build()
 
   private val calls = ConcurrentHashMap<String, Call>()

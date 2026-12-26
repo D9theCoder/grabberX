@@ -1,5 +1,7 @@
 import "server-only";
 import { stat } from "node:fs/promises";
+import { listsPhotosFirst } from "@grabberx/shared/lib/gallery-dl-version";
+import type { Settings } from "@grabberx/shared/lib/spec";
 import { collect } from "@/server/runner";
 
 export interface ExeResult {
@@ -33,6 +35,12 @@ export async function installedVersion(exe: string): Promise<string | null> {
   if (version === "") return null;
   versions.set(key, version);
   return version;
+}
+
+/** What `buildCommand` has to know, with what the gallery-dl in use needs. */
+export async function commandSettings({ galleryDlPath, mediaRoot, cookies }: Settings): Promise<Pick<Settings, "mediaRoot" | "cookies"> & { photosFirst?: boolean }> {
+  const photosFirst = listsPhotosFirst(await installedVersion(galleryDlPath).catch(() => null));
+  return { mediaRoot, cookies, ...(photosFirst ? { photosFirst } : {}) };
 }
 
 /** The last non-empty line, which is where gallery-dl prints the verdict of --update-check and -U. */

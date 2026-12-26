@@ -27,6 +27,8 @@ import type { KeepStore } from "../core/keep-engine";
 import { NO_THUMBS } from "../core/thumb-engine";
 import type { ThumbPrefs, ThumbStore } from "../core/thumb-engine";
 import { driveCopyOf } from "../core/drive-files";
+import { parseUpdateWith } from "../core/update-with";
+import type { UpdateWith } from "../core/update-with";
 import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
 import { isWholeHere, wholeSource } from "./keep";
@@ -80,6 +82,8 @@ export interface Prefs {
   keep: KeepPrefs;
   /** Whether the PC let this phone change favorites when it last answered, for while it is away. Null before it ever did. */
   mayFavorite: boolean | null;
+  /** Which of the two updates accounts when asked on this phone (Settings → Phone). */
+  updateWith: UpdateWith;
   /** The person removed Google Drive from this phone (Settings → Storage), so it isn't fetched again though the PC allows it. */
   driveOff: boolean;
 }
@@ -106,6 +110,7 @@ export const DEFAULT_PREFS: Prefs = {
   saveInBackground: true,
   keep: DEFAULT_KEEP,
   mayFavorite: null,
+  updateWith: "auto",
   driveOff: false,
 };
 
@@ -326,6 +331,7 @@ export function parsePrefs(text: string): Prefs {
     saveInBackground: value.saveInBackground !== false,
     keep: parseKeep(value.keep),
     mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
+    updateWith: parseUpdateWith(value.updateWith),
     driveOff: value.driveOff === true,
   };
 }

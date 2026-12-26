@@ -18,6 +18,8 @@ interface Native {
   isOnline?(): boolean | null;
   dynamicColors(): Record<string, string> | null;
   /** Absent in a build from before it. */
+  dropConnections?(): Promise<void>;
+  /** Absent in a build from before it. */
   setTrustedPcs?(pins: string[]): boolean;
   addListener(event: "onShare", listener: (event: { text: string }) => void): { remove(): void };
   addListener(event: "onOnline", listener: (event: { online: boolean }) => void): { remove(): void };
@@ -132,6 +134,11 @@ export function dynamicColors(): Record<string, string> | null {
     // An app built before the function was added.
     return null;
   }
+}
+
+/** Closes the connections nothing is being read from, so the next request makes a new one. */
+export async function dropConnections(): Promise<void> {
+  await native?.dropConnections?.().catch(() => {});
 }
 
 /**
