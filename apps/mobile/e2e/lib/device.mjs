@@ -399,6 +399,21 @@ export class Device {
     }
   }
 
+  /**
+   * Whether Android left the app's window part of the way down. Its splash screen moves the window up by 20 dp as it goes, and on a slow
+   * emulator that can stop halfway: everything then lies too low until the app starts again.
+   */
+  async lowered() {
+    const { stdout } = await run(ADB, ["-s", this.serial, "exec-out", "screencap"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
+    const row = stdout.readUInt32LE(0) * 4;
+    const pixels = stdout.length - stdout.readUInt32LE(0) * stdout.readUInt32LE(4) * 4;
+    const black = (y) => {
+      for (let at = pixels + y * row; at < pixels + (y + 1) * row; at += 4) if (stdout[at] + stdout[at + 1] + stdout[at + 2] > 0) return false;
+      return true;
+    };
+    return black(0) && !black(Math.round(this.height * 0.03));
+  }
+
   /** Whether it is still there. An emulator can stop by itself. */
   async here() {
     const devices = await adbRaw(["devices"], { timeout: 20_000 }).catch(() => "");

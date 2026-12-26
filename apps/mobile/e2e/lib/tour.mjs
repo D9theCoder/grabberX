@@ -24,12 +24,16 @@ export async function tour({ device, pc }, ask, results = []) {
     await device.tapOn(name);
     await sleep(1500);
   };
-  const home = async () => {
+  const home = async (tries = 3) => {
     await device.relaunch();
     await device.waitFor(new RegExp(`^${FIRST_ALBUM}(, [^,]+)?, \\d+ files?`), 60_000);
     if (!matching(await device.nodes(), card(FIRST_ALBUM))[0]) await view("Grid");
     await device.waitFor(card(FIRST_ALBUM));
     await sleep(1000);
+    if (tries > 1 && (await device.lowered())) {
+      console.log("  Android left the window too low: the app starts again");
+      await home(tries - 1);
+    }
   };
   const theme = async (name) => {
     await device.nightMode(name === "dark" ? "yes" : "no");

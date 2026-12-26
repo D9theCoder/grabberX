@@ -78,8 +78,6 @@ export function readAsk(text) {
     looks: Object.keys(LOOKS).filter((look) => (looks.length > 0 ? looks.includes(look) : look !== "liquid")),
     themes: themes.length > 0 ? THEMES.filter((theme) => themes.includes(theme)) : THEMES,
     routes: [...new Set(routes)],
-    /** Nothing but films. */
-    films: routes.length === 0 && [...chosen].every((picture) => ON_REQUEST.includes(groupOf(picture))),
     /** Whether `look` has this picture, and it was asked for. */
     wants: (look, picture) => chosen.has(picture) && (isGlass(look) || !GLASS_ONLY.includes(groupOf(picture))) && (look === "liquid" || !LIQUID_ONLY.includes(picture)),
   };

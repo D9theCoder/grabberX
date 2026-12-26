@@ -102,8 +102,8 @@ Say which pictures in words. Looks, themes and screens each narrow the choice, a
 
 `press` holds a finger on the glass, `tune` changes its settings and `motion` films it, so only Liquid Glass has them. `motion` comes only when you name it
 (or one film, such as `motion-menu`), as its 18 films take about half an hour a theme. Each is one picture of the frames in order, with their times: look for a
-jump, a flash, the wrong glass, or a piece that is gone for a moment. Without a graphics card few frames are drawn in a second, so gaps say nothing, and films
-are taken on a screen 720 px wide. Hybrid gets the fewest frames there: SwiftShader works out every branch of a shader for every pixel, a phone's GPU only those it
+jump, a flash, the wrong glass, or a piece that is gone for a moment. Without a graphics card few frames are drawn in a second, so gaps say nothing, and Liquid
+Glass is photographed and filmed on a screen 720 px wide. Hybrid gets the fewest frames there: SwiftShader works out every branch of a shader for every pixel, a phone's GPU only those it
 needs (five times the work of Liquid there, at most twice on a graphics card). `away` is without the PC. The list is in
 `apps/mobile/e2e/lib/ask.mjs`, and the way to each screen in `lib/tour.mjs`: add new screens in both.
 

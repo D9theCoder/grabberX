@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readAsk } from "./lib/ask.mjs";
+import { isGlass, readAsk } from "./lib/ask.mjs";
 
 const asked = process.argv.slice(2).join(" ");
 let ask;
@@ -28,8 +28,11 @@ const { ARTIFACTS, cleanUp, openSession } = await import("./lib/session.mjs");
 const { tour } = await import("./lib/tour.mjs");
 const { makeSheets, writeReadme } = await import("./lib/pictures.mjs");
 
-/** Without a graphics card a frame takes over a second, and most of a movement falls between two. Fewer pixels make it more frames. */
-const small = ask.films && process.env.E2E_SLOW === "1";
+/**
+ * Without a graphics card a frame of glass takes over a second: most of a movement falls between two, and taps come before what they are
+ * meant for. Fewer pixels make it more frames.
+ */
+const small = ask.looks.every(isGlass) && process.env.E2E_SLOW === "1";
 
 const results = [];
 let error = null;
