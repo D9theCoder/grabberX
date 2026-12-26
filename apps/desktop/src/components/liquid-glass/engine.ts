@@ -2935,7 +2935,8 @@ function createEngine(): GlassEngine | null {
   // is made to draw before it is needed (`warm`). Last of all, where the browser compiles beside the
   // page, follow the ones with every part: glass nobody announced (the next page of an app, a page
   // that goes dark) is drawn with those at once, until its own is there.
-  const LAST = [EVERY, EVERY & ~FACED]
+  // (Ours: none. Direct3D takes over half a minute for the one with a face, and the next page waits for it.)
+  const LAST: number[] = []
   const asked = new Set<number>()
   let asking = false
   const following: number[] = []
@@ -3076,7 +3077,8 @@ function createEngine(): GlassEngine | null {
       asked.clear()
       if (dead) return
       for (const face of [PARTS.face, 0]) {
-        const alike = needs.filter((need) => (need & PARTS.face) === face)
+        // (Ours: what only opens later has a program of its own, or the page's glass waits seconds for it.)
+        const alike = needs.filter((need) => (need & PARTS.face) === face && !(need & PARTS.frame))
         const all = alike.reduce((sum, need) => sum | need, 0)
         if (alike.length && !lightest(all, (p) => p.ready !== null)) start(all)
       }

@@ -54,6 +54,14 @@ const CUSTOM = [
     ],
   },
   {
+    name: "no program with every part, and none for what opens later on the first draw (Direct3D compiles them for seconds)",
+    file: "engine.ts",
+    edits: [
+      { find: "  const LAST = [EVERY, EVERY & ~FACED]\n", replace: "  // (Ours: none. Direct3D takes over half a minute for the one with a face, and the next page waits for it.)\n  const LAST: number[] = []\n" },
+      { find: "        const alike = needs.filter((need) => (need & PARTS.face) === face)\n", replace: "        // (Ours: what only opens later has a program of its own, or the page's glass waits seconds for it.)\n        const alike = needs.filter((need) => (need & PARTS.face) === face && !(need & PARTS.frame))\n" },
+    ],
+  },
+  {
     name: "glass={false} on GlassButtonGroup",
     file: "glass-button-group.tsx",
     edits: [

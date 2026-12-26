@@ -134,10 +134,11 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
   `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.5, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
-  Update it only with the `liquid-glass-update` skill. Four things in those files are ours, and the kit's own install command
+  Update it only with the `liquid-glass-update` skill. Five things in those files are ours, and the kit's own install command
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, `data-glass-src`, a small picture in place of a big
-  one (`dom-snapshot.ts`, ADR-33), and **Magnify** on Hybrid (one line of the shader in `engine.ts`). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
+  one (`dom-snapshot.ts`, ADR-33), **Magnify** on Hybrid (one line of the shader in `engine.ts`), and no shader program with every part (`LAST` in `engine.ts`:
+  Direct3D takes over half a minute to compile it, and the next page waits). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb. Build a dialog on
   `PaneDialog` (`components/ui/glass.tsx`), the kit's pane on solid ground with a part inside that scrolls, never on `GlassDialogContent` itself.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
