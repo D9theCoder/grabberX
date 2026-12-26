@@ -23,7 +23,9 @@ function parseSmooth(text: string | null): Smooth {
     keepPlayed: value.keepPlayed !== false,
     // Mobile data as well unless chosen otherwise: it is cheap for most, and the video plays sooner without the PC.
     keepPlayedOn: value.keepPlayedOn === "wifi" ? "wifi" : "any",
-    // Only while plugged in unless chosen otherwise: making a copy is heavy work for the graphics card and the battery.
+    // On by default unless the user previously turned phone-smoothed saving off.
+    keepPhoneLive: typeof value.keepPhoneLive === "boolean" ? value.keepPhoneLive : value.keepPhone !== "off",
+    // Only while plugged in unless chosen otherwise: background re-smoothing is heavy work for the GPU and battery.
     keepPhone: value.keepPhone === "off" || value.keepPhone === "always" ? value.keepPhone : "charging",
     // The PC's copy is usually the better one.
     copyWinner: value.copyWinner === "phone" || value.copyWinner === "newest" ? value.copyWinner : "pc",

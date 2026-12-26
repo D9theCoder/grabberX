@@ -38,12 +38,14 @@ internal class SmoothEffect(
     if (!offline) ScreenGates.add(gate)
   }
 
-  override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
-      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate)
+  override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
+    val recorder = if (offline) null else LiveRecorder(context.applicationContext, Copies.of(context.applicationContext))
+    return if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
+      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate, recorder)
     } else {
-      SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate)
+      SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, recorder)
     }
+  }
 }
 
 /**
@@ -113,8 +115,8 @@ internal data class Rate(val num: Long, val den: Long) {
   val fps: Double get() = num.toDouble() / den
 }
 
-/** The source's frame rate, from the gaps between its frames, or `known` when it was given. */
-internal class RateMeter(private val known: Rate? = null) {
+/** The source's frame rate, from the gaps between its frames, or `known` / `externalKnown` when given. */
+internal class RateMeter(private val known: Rate? = null, private val externalKnown: () -> Rate? = { null }) {
   private val gaps = ArrayDeque<Long>()
   private var last = C.TIME_UNSET
 
@@ -138,6 +140,16 @@ internal class RateMeter(private val known: Rate? = null) {
 
   fun rate(): Rate? {
     if (known != null) return known
+    // Fast path: container format already gave a standard frame rate on frame 0.
+    externalKnown()?.let { return it }
+    // Fast lock-in: if the first 3 gaps agree within 10% and match a standard rate, don't wait for 6 frames.
+    if (gaps.size in 3..5) {
+      val sorted = gaps.sorted()
+      val median = sorted[sorted.size / 2]
+      if (median > 0 && sorted.last() - sorted.first() <= median / 10) {
+        commonOrNull(1_000_000.0 / median)?.let { return it }
+      }
+    }
     if (gaps.size < 6) return null
     return of(1_000_000.0 / gaps.sorted()[gaps.size / 2])
   }
@@ -309,6 +321,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   /** Making a file: frames are waited for, never left out, and a failure stops the file instead of passing frames through. */
   protected val offline: Boolean = false,
   knownRate: Rate? = null,
+  private val recorder: LiveRecorder? = null,
 ) : GlShaderProgram {
   private var inputListener: GlShaderProgram.InputListener = object : GlShaderProgram.InputListener {}
   private var outputListener: GlShaderProgram.OutputListener = object : GlShaderProgram.OutputListener {}
@@ -316,7 +329,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   private var errorExecutor = Executor { it.run() }
 
   private var pool: ExecutorService? = null
-  protected val meter = RateMeter(knownRate)
+  protected val meter = RateMeter(knownRate) { if (offline) null else gate.knownRate }
   protected var opening: Opening<O>? = null
   protected var replacing: Opening<O>? = null
   protected var broken = false
@@ -346,6 +359,9 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected var nextIndex = 0L
   protected var nextFrame = 0L
   protected var starting = true
+  /** Source frames processed since the last start, seek, or loop — used to ramp up buffering without a startup stall. */
+  protected var framesSinceStart = 0
+  private var passTracked = false
   private var wanting = false
   protected var ending = false
     private set
@@ -378,6 +394,10 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected abstract fun keptLimit(): Int
   /** Gives back what a queued frame holds. */
   protected abstract fun discard(tick: T)
+  /** Current quality tier of the active engine (0 = full requested quality). */
+  protected open fun activeTier(): Int = 0
+  /** Current smoothed output frame rate, or 0 if not yet known. */
+  protected open fun targetFpsNow(): Double = meter.rate()?.let(::wantedFps) ?: 0.0
   /** Queues what is still missing when the stream ends. */
   protected open fun finish() = Unit
   protected open fun resized() = Unit
@@ -403,9 +423,32 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     guard(presentationTimeUs) {
       configure(inputTexture.width, inputTexture.height)
       meter.add(presentationTimeUs)
-      if (!process(inputTexture, presentationTimeUs)) {
+      // Detect loop wrap-around when ExoPlayer loops without calling signalEndOfCurrentInputStream().
+      if (!offline && lastEmittedUs > 500_000L && presentationTimeUs in 0L..LiveCaptureTracker.START_TOLERANCE_US) {
+        recorder?.finishPass()
+        passTracked = false
+      }
+      val smoothed = process(inputTexture, presentationTimeUs)
+      if (!offline && recorder != null && !passTracked) {
+        passTracked = true
+        recorder.startPass(
+          spec = gate.captureSpec,
+          width = workWidth,
+          height = workHeight,
+          fps = targetFpsNow(),
+          firstTimeUs = presentationTimeUs,
+          speed = speed,
+          tier = activeTier(),
+          stride = stride,
+          engineReady = smoothed && hasEngine(),
+        )
+      }
+      if (!smoothed) {
+        recorder?.taint()
         // Behind frames still draining after a switch of engine, so none is dropped or reordered.
         if (ticks.isEmpty()) emitCopy(inputTexture, presentationTimeUs) else keep(inputTexture, presentationTimeUs, queue = true)
+      } else {
+        framesSinceStart++
       }
     }
     inputListener.onInputFrameProcessed(inputTexture)
@@ -442,6 +485,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   override fun flush() {
+    recorder?.abortCurrent()
+    passTracked = false
     drop()
     free.addAll(used)
     used.clear()
@@ -456,6 +501,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   override fun release() {
     try {
+      recorder?.abortCurrent()
+      passTracked = false
       drop()
       close()
       pool?.shutdown()
@@ -562,6 +609,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     }
     if (ending && ticks.isEmpty()) {
       ending = false
+      recorder?.finishPass()
+      passTracked = false
       restart(resetTimestamps = true)
       meter.jumped()
       outputListener.onCurrentOutputStreamEnded()
@@ -583,6 +632,9 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   protected fun send(texture: GlTextureInfo, timeUs: Long) {
+    if (!offline && recorder?.isRecording == true) {
+      copy?.let { recorder.recordFrame(texture, timeUs, activeTier(), stride, it) }
+    }
     used.add(texture)
     lastEmittedUs = timeUs
     outputListener.onOutputFrameAvailable(texture, timeUs)
@@ -624,7 +676,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   protected fun draw(source: GlTextureInfo, target: GlTextureInfo) {
     render(copy!!, target) { setSamplerTexIdUniform("uTex", source.texId, 0) }
-    GlUtil.checkGlError()
   }
 
   /** A start, a seek or a new engine: nothing before it is a neighbour of what comes next. */
@@ -638,6 +689,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     // Engines may cache by frame number, so numbers are never used twice for different pictures.
     nextIndex += 1000
     starting = true
+    framesSinceStart = 0
     if (resetTimestamps) lastEmittedUs = Long.MIN_VALUE
   }
 
@@ -647,6 +699,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     pacing.adopted(warmNs)
     nextIndex += 1000
     starting = true
+    framesSinceStart = 0
   }
 
   /** Forgets the frames being computed. */
@@ -664,6 +717,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   protected fun enterPassthrough() {
+    recorder?.taint()
     drainToSourceTicks()
     close()
     pacing.rest()
@@ -705,6 +759,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   protected fun miss() {
+    recorder?.taint()
     if (!ending) pacing.miss()
   }
 

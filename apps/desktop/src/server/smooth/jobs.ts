@@ -217,16 +217,16 @@ const WATCHED_MS = 5000;
 
 /**
  * Keeps a copy of a stream that starts at the beginning. Watched to the end, the stream itself becomes the copy;
- * stopped part way, the video is made again in the background once nothing is playing.
+ * stopped part way, the video is made again in the background once nothing is playing (when `finishInBackground` is on).
  */
-export function keepStream(stream: SmoothStream, work: Work, fromStart: boolean): Readable {
+export function keepStream(stream: SmoothStream, work: Work, fromStart: boolean, finishInBackground = true): Readable {
   const began = Date.now();
   const finishLater = () => {
-    if (Date.now() - began >= WATCHED_MS) enqueue(work);
+    if (finishInBackground && Date.now() - began >= WATCHED_MS) enqueue(work);
   };
   if (!fromStart) {
     // Watched to its end or not, this stream lacks the beginning, so the copy still has to be made.
-    void stream.done.then(finishLater);
+    if (finishInBackground) void stream.done.then(finishLater);
     return stream.body;
   }
 

@@ -57,7 +57,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const opened = { held: keepState.openedHeld, bytes: keepState.openedBytes };
   const saved = useSyncExternalStore(thumbs?.subscribe ?? NO_SYNC, thumbs?.snapshot ?? NOTHING);
   const { sizes, reload } = usePhoneSizes(shown);
-  const { keepPlayed, keepPhone } = useSmooth();
+  const { keepPlayed, keepPhoneLive } = useSmooth();
   const [limit, setLimit] = useState<SizeLimit | null>(null);
   const [askKept, setAskKept] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -237,7 +237,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         {keepsPlayedCopies ? (
           <Row
             label="Played smooth videos"
-            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed || keepPhone !== "off" ? "" : ". Not kept now: turn it on in Settings, Motion"}`}
+            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed || keepPhoneLive ? "" : ". Not kept now: turn it on in Settings, Motion"}`}
             onPress={
               sizes && playedLimitMB !== null
                 ? () =>

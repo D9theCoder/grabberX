@@ -51,7 +51,7 @@ export async function GET(request: Request): Promise<Response> {
   const keep = !copy && cache.keep && (work.plan.speed === 1 || cache.keepSpeeds);
   let live: Awaited<ReturnType<typeof openLiveSmooth>>;
   try {
-    live = await openLiveSmooth(libs, work, Number(params.get("start")) || 0, keep, request.signal);
+    live = await openLiveSmooth(libs, work, Number(params.get("start")) || 0, keep, request.signal, cache.finishInBackground);
   } catch (error) {
     console.error("grabberX: smooth motion didn't start.", error);
     return fail("Smooth motion couldn't run on this video.", 500);

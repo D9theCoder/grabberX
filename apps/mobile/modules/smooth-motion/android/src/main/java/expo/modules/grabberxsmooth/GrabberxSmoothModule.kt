@@ -8,6 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -23,6 +26,10 @@ import kotlinx.coroutines.withContext
 
 internal class SmoothGate {
   @Volatile var active = false
+  /** Container frame rate detected from ExoPlayer's video format so smoothing starts on frame 0 instead of waiting 6 frames. */
+  @Volatile var knownRate: Rate? = null
+  /** Live-capture request for the currently active video (zero-extra-GPU hardware-encoded tee). */
+  @Volatile var captureSpec: LiveCaptureSpec? = null
 }
 
 class SmoothOptions : Record {
@@ -67,6 +74,16 @@ class GrabberxSmoothModule : Module() {
       setActive(player, active)
     }
 
+    Function("setLiveCapture") { player: VideoPlayer, key: String, sourceUri: String, headers: Map<String, String>, persist: Boolean ->
+      gateFor(player).captureSpec = LiveCaptureSpec(key, sourceUri, headers, persist) { capturedKey, uri, persisted ->
+        sendEvent("onLiveCaptured", mapOf("key" to capturedKey, "uri" to uri, "persisted" to persisted))
+      }
+    }
+
+    Function("clearLiveCapture") { player: VideoPlayer ->
+      gateFor(player).captureSpec = null
+    }
+
     /** The address the player reads one of the PC's saved copies at, kept on the phone as it plays (`CopyProvider`). */
     Function("copyUri") { url: String, headers: Map<String, String>, key: String ->
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) null else Copies.of(context).uriOf(CopyOrigin(url, headers, key))
@@ -82,16 +99,23 @@ class GrabberxSmoothModule : Module() {
 
     AsyncFunction("pinnedCopyBytes") Coroutine { -> onDisk { Copies.of(context).store.pinnedSize().toDouble() } }
 
-    AsyncFunction("clearCopies") Coroutine { -> onDisk { Copies.of(context).clear() } }
+    AsyncFunction("clearCopies") Coroutine { ->
+      EngineCache.evictAll()
+      LiveRecorder.clearLoopCache(context)
+      onDisk { Copies.of(context).clear() }
+    }
 
-    AsyncFunction("emptyCopies") Coroutine { -> onDisk { Copies.of(context).empty() } }
+    AsyncFunction("emptyCopies") Coroutine { ->
+      LiveRecorder.clearLoopCache(context)
+      onDisk { Copies.of(context).empty() }
+    }
 
     /** The start of a copy that may be opened next, fetched now. Failing is fine: it is fetched when it is opened. */
     AsyncFunction("warmCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
       onDisk { runCatching { Copies.of(context).warm(CopyOrigin(url, headers, key)) }.isSuccess }
     }
 
-    Events("onCopyProgress", "onExportProgress")
+    Events("onCopyProgress", "onExportProgress", "onLiveCaptured")
 
     /** Fetches the whole of a copy and holds on to it, so it plays without the PC. False when it was cancelled. */
     AsyncFunction("cacheCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
@@ -132,7 +156,10 @@ class GrabberxSmoothModule : Module() {
 
     AsyncFunction("playedCopyKeys") Coroutine { -> onDisk { Copies.of(context).playedKeys() } }
 
-    AsyncFunction("emptyPlayedCopies") Coroutine { -> onDisk { Copies.of(context).emptyPlayed() } }
+    AsyncFunction("emptyPlayedCopies") Coroutine { ->
+      LiveRecorder.clearLoopCache(context)
+      onDisk { Copies.of(context).emptyPlayed() }
+    }
 
     AsyncFunction("cachedCopyKeys") Coroutine { -> onDisk { Copies.of(context).cachedKeys() } }
 
@@ -172,9 +199,22 @@ class GrabberxSmoothModule : Module() {
   /** Effects only reach a player that hasn't shown video yet, so this is called as it is made. */
   @OptIn(UnstableApi::class)
   private fun attach(player: VideoPlayer, options: SmoothOptions) {
-    val effect = SmoothEffect(options, screenFps(), gateFor(player))
+    val gate = gateFor(player)
+    val effect = SmoothEffect(options, screenFps(), gate)
     // After the player's own first `prepare`, which was posted to the same thread when it was made.
-    Handler(Looper.getMainLooper()).post { player.player.setVideoEffects(listOf(effect)) }
+    Handler(Looper.getMainLooper()).post {
+      val exo = player.player
+      fun syncFormatRate() {
+        val fps = exo.videoFormat?.frameRate?.toDouble()
+        gate.knownRate = if (fps != null && fps > 1.0 && fps < 1000.0) RateMeter.commonOrNull(fps) else null
+      }
+      syncFormatRate()
+      exo.addListener(object : Player.Listener {
+        override fun onTracksChanged(tracks: Tracks) = syncFormatRate()
+        override fun onVideoSizeChanged(videoSize: VideoSize) = syncFormatRate()
+      })
+      exo.setVideoEffects(listOf(effect))
+    }
   }
 
   private fun setActive(player: VideoPlayer, active: Boolean) {
