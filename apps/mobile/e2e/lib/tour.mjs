@@ -24,17 +24,21 @@ export async function tour({ device, pc }, ask, results = []) {
     await device.tapOn(name);
     await sleep(1500);
   };
-  const home = async (tries = 3) => {
+  /** Starts the app afresh and waits until it is `ready`, and once more when Android left its window too low. */
+  const start = async (ready, tries = 3) => {
     await device.relaunch();
-    await device.waitFor(new RegExp(`^${FIRST_ALBUM}(, [^,]+)?, \\d+ files?`), 60_000);
-    if (!matching(await device.nodes(), card(FIRST_ALBUM))[0]) await view("Grid");
-    await device.waitFor(card(FIRST_ALBUM));
-    await sleep(1000);
-    if (tries > 1 && (await device.lowered())) {
-      console.log("  Android left the window too low: the app starts again");
-      await home(tries - 1);
-    }
+    await ready();
+    if (tries === 1 || !(await device.lowered())) return;
+    console.log("  Android left the window too low: the app starts again");
+    await start(ready, tries - 1);
   };
+  const home = () =>
+    start(async () => {
+      await device.waitFor(new RegExp(`^${FIRST_ALBUM}(, [^,]+)?, \\d+ files?`), 60_000);
+      if (!matching(await device.nodes(), card(FIRST_ALBUM))[0]) await view("Grid");
+      await device.waitFor(card(FIRST_ALBUM));
+      await sleep(1000);
+    });
   const theme = async (name) => {
     await device.nightMode(name === "dark" ? "yes" : "no");
     await sleep(1000);
@@ -188,10 +192,11 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.waitFor(TILE);
         await shot("album", 2200);
         if (wants("album-scrolled")) {
-          await device.drag(0.45);
-          await device.drag(0.45);
+          // A slow emulator moves the page less than the finger went.
+          const filter = /^Filter and sort\./;
+          for (let swipe = 0; swipe < 2 || (swipe < 8 && !matching(await device.nodes(), filter)[0]); swipe++) await device.drag(0.45);
           await shot("album-scrolled", 1500);
-          await open(/^Filter and sort\./);
+          await open(filter);
           await shot("album-filter");
           await back();
           await device.drag(-0.45);
@@ -414,15 +419,13 @@ export async function tour({ device, pc }, ask, results = []) {
           if (!wants("away-offline")) return;
           // The PC being away is one thing, no connection at all another: that has a tab of its own.
           await device.shell("cmd connectivity airplane-mode enable");
-          await device.relaunch();
-          await device.waitFor(/^Offline/, 60_000);
+          await start(() => device.waitFor(/^Offline/, 60_000));
           await shot("away-offline", 2500);
         },
         async () => {
           await device.shell("cmd connectivity airplane-mode disable");
           pc.plug(false);
-          await device.relaunch();
-          await device.waitFor(/^Detached/, 60_000);
+          await start(() => device.waitFor(/^Detached/, 60_000));
           // The notice about it leaves by itself.
           await sleep(4000);
         },
