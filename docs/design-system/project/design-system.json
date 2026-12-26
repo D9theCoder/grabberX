@@ -13,9 +13,9 @@
   "groups": [],
   "lastChange": {
     "by": "kevin",
-    "at": "2026-11-12T00:50:43Z",
+    "at": "2026-12-26T19:06:44Z",
     "via": "Claude Code",
-    "note": "Dark theme for every color token; on-stage token for the lightbox; Themes section; compact Run layout rules; new ThemeToggle, ContextMenu and SelectionBar; Thumbnail select mode. Also brings in the gallery components (Breadcrumb, FolderCard, Thumbnail, Toolbar, Lightbox) and the stage token from the repo."
+    "note": "Synced from the repo (docs/design-system at 55751b6): matches the current app. Link color, menu spring, dark shadows and sizes; rewritten component guides; Stat removed, Cover guide added."
   },
   "layout": "files",
   "libraries": [
