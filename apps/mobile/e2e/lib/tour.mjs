@@ -385,7 +385,7 @@ export async function tour({ device, pc }, ask, results = []) {
         }
       });
 
-      await motion({ device, pc, go, home });
+      await motion({ device, pc, go, home, look });
 
       for (const route of ask.routes) {
         await go([route], async ({ shot }) => {

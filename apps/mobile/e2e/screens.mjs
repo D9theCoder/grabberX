@@ -28,6 +28,9 @@ const { ARTIFACTS, cleanUp, openSession } = await import("./lib/session.mjs");
 const { tour } = await import("./lib/tour.mjs");
 const { makeSheets, writeReadme } = await import("./lib/pictures.mjs");
 
+/** Without a graphics card a frame takes over a second, and most of a movement falls between two. Fewer pixels make it more frames. */
+const small = ask.films && process.env.E2E_SLOW === "1";
+
 const results = [];
 let error = null;
 for (const again of [false, true]) {
@@ -35,6 +38,7 @@ for (const again of [false, true]) {
   error = null;
   try {
     session = await openSession({ favorites: true, again });
+    if (small) await session.device.resize(720);
     await tour(session, ask, results);
   } catch (cause) {
     error = cause;
@@ -45,6 +49,7 @@ for (const again of [false, true]) {
     if (error) await session.device.screenshot(join(ARTIFACTS, "failed-stopped-here.png")).catch(() => {});
     const { faults, log } = await session.device.faults().catch((cause) => ({ faults: [cause.message], log: "" }));
     await writeFile(join(ARTIFACTS, "logcat.txt"), log);
+    if (small) await session.device.resize();
     results.push({ test: "No crashes or errors in the log", result: faults.length > 0 ? "FAIL" : "PASS", seconds: 0, detail: faults[0] ?? "" });
   }
   // One more time with a fresh emulator when this one stopped by itself, for what is still missing. On GitHub (E2E_RETRIES) also

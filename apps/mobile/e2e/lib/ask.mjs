@@ -78,6 +78,8 @@ export function readAsk(text) {
     looks: Object.keys(LOOKS).filter((look) => (looks.length > 0 ? looks.includes(look) : look !== "liquid")),
     themes: themes.length > 0 ? THEMES.filter((theme) => themes.includes(theme)) : THEMES,
     routes: [...new Set(routes)],
+    /** Nothing but films. */
+    films: routes.length === 0 && [...chosen].every((picture) => ON_REQUEST.includes(groupOf(picture))),
     /** Whether `look` has this picture, and it was asked for. */
     wants: (look, picture) => chosen.has(picture) && (isGlass(look) || !GLASS_ONLY.includes(groupOf(picture))) && (look === "liquid" || !LIQUID_ONLY.includes(picture)),
   };
@@ -95,7 +97,13 @@ export function partsOf(text) {
   const films = rest.filter(isFilm);
   const still = rest.filter((word) => !isFilm(word));
   const shares = films.length > 0 && still.length > 0 ? [["", still], ["-films", films]] : [["", rest]];
-  return ask.looks.flatMap((look) => ask.themes.flatMap((theme) => shares.map(([name, share]) => ({ name: `${look}-${theme}${name}`, asked: [look, theme, ...share].join(" ") }))));
+  const parts = ask.looks.flatMap((look) => ask.themes.flatMap((theme) => shares.map(([name, share]) => ({ name: `${look}-${theme}${name}`, asked: [look, theme, ...share].join(" "), look }))));
+  // Only Liquid Glass has films, so another look needs no emulator for them.
+  const busy = parts.filter(({ asked, look }) => {
+    const { routes, wants } = readAsk(asked);
+    return routes.length > 0 || Object.values(SCREENS).flat().some((picture) => wants(look, picture));
+  });
+  return (busy.length > 0 ? busy : parts).map(({ name, asked }) => ({ name, asked }));
 }
 
 // On GitHub: the message of the commit to what the workflow's next steps are told.

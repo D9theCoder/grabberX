@@ -75,7 +75,7 @@ const ALL = band(0, 1);
  * Every motion of the glass, one after the other. `go` runs one group from a fresh app, as in tour.mjs, and gives it `film(name,
  * part, action)`.
  */
-export async function motion({ device, pc, go, home }) {
+export async function motion({ device, pc, go, home, look }) {
   const find = async (label) => {
     const node = matching(await device.nodes(), label).sort((a, b) => b.y - a.y)[0];
     if (!node) throw new Error(`${label} isn't on the screen.`);
@@ -192,7 +192,9 @@ export async function motion({ device, pc, go, home }) {
     if (wants("motion-type")) {
       // The kind of glass, and every piece of it at once. An app from before there were two has only styles to change.
       const kinds = matching(await device.nodes(), /^(Hybrid|Liquid|Standard|Clear|Frosted)$/);
-      const order = ["Liquid", "Hybrid", "Frosted", "Clear", "Standard"].flatMap((label) => kinds.filter((node) => (node.desc || node.text) === label).slice(0, 1));
+      // The films after this one need the type that was asked for, so that one comes last.
+      const types = look === "liquid" ? ["Hybrid", "Liquid"] : ["Liquid", "Hybrid"];
+      const order = [...types, "Frosted", "Clear", "Standard"].flatMap((label) => kinds.filter((node) => (node.desc || node.text) === label).slice(0, 1));
       await film("motion-type", ALL, async () => {
         for (const kind of order) {
           await device.taps([kind]);
@@ -214,8 +216,8 @@ export async function motion({ device, pc, go, home }) {
     if (wants("motion-slider")) {
       await press("Fine-tune");
       await device.scrollTo("Transparency");
-      // The word and the slider under it have one name.
-      const slider = await find("Transparency");
+      // The slider under the word is named with its value.
+      const slider = await find(/^Transparency, /);
       const at = (share) => slider.left + slider.width * share;
       await film("motion-slider", around(device, [slider], 60), async () => {
         await device.down(at(0.5), slider.y);
@@ -328,16 +330,27 @@ export async function motion({ device, pc, go, home }) {
   });
 
   await go(["motion-tilt"], async ({ film }) => {
-    // What the emulator's accelerometer says, m/s²: upright, then with one side higher after the other.
-    const lean = (x, y) => device.adb("emu", "sensor", "set", "acceleration", `${x}:${y}:0.8`);
+    await album();
+    const say = (sensor, ...values) => device.adb("emu", "sensor", "set", sensor, values.join(":"));
+    let now = 0;
+    // Android joins the gyroscope and the accelerometer, and believes a turn only when both speak of it. In radians, one side higher.
+    const lean = async (to) => {
+      await say("gyroscope", 0, 0, to - now);
+      await sleep(1000);
+      await say("gyroscope", 0, 0, 0);
+      await say("acceleration", 9.81 * Math.sin(to), 9.81 * Math.cos(to), 0);
+      now = to;
+    };
+    await lean(0);
+    await sleep(3000);
     await film("motion-tilt", ALL, async () => {
       try {
-        for (const [x, y] of [[4.5, 8.7], [-4.5, 8.7], [0, 9.77], [0, 6.5]]) {
-          await lean(x, y);
-          await sleep(3000);
+        for (const to of [0.45, 0, -0.45]) {
+          await lean(to);
+          await sleep(2000);
         }
       } finally {
-        await lean(0, 9.77);
+        await lean(0);
       }
     });
   });

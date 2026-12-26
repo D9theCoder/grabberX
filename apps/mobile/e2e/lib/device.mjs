@@ -12,6 +12,7 @@ const sharp = createRequire(new URL("../../../desktop/package.json", import.meta
 export const PACKAGE = "com.grabberx.mobile";
 /** An emulator without a graphics card (E2E_SLOW) can take ten seconds over a screen, so every wait there may last longer. */
 const PATIENCE = process.env.E2E_SLOW === "1" ? 3 : 1;
+const FILM_WIDTH = 540;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SDK = process.env.ANDROID_HOME ?? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk");
@@ -232,11 +233,24 @@ export class Device {
         "settings put global animator_duration_scale 1; " +
         "wm size; wm density",
     );
-    const [width, height] = info.match(/(\d+)x(\d+)/).slice(1).map(Number);
+    this.#measure(info);
+  }
+
+  /** From what `wm size; wm density` say. A size set by hand wins over the screen's own; both are lines of the answer. */
+  #measure(info) {
+    const [width, height] = [...info.matchAll(/(\d+)x(\d+)/g)].at(-1).slice(1).map(Number);
     this.width = width;
     this.height = height;
-    // A size set by hand wins over the screen's own; both are lines of the answer.
     this.density = Number(info.match(/density: (\d+)/g).at(-1).match(/\d+/)[0]) / 160;
+  }
+
+  /** Gives the screen `width` px with everything on it as large as it was, for fewer pixels to draw. Without `width` it is itself again. */
+  async resize(width) {
+    const share = width / this.width;
+    const change = width
+      ? `wm size ${width}x${Math.round(this.height * share)}; wm density ${Math.round(this.density * 160 * share)}`
+      : "wm size reset; wm density reset";
+    this.#measure(await this.shell(`${change}; wm size; wm density`));
   }
 
   /** Dark or light for the whole phone, as its settings would: "yes", "no", or "auto" to go back to what it was. */
@@ -307,9 +321,14 @@ export class Device {
 
   /** Scrolls down (or up) until `wanted` sits clear of the bars at both ends of the screen. */
   async scrollTo(wanted, { up = false, swipes = 14 } = {}) {
+    let before;
     for (let i = 0; i <= swipes; i++) {
-      const node = matching(await this.nodes(), wanted).find((found) => found.top > this.height * 0.1 && found.bottom < this.height * 0.86);
+      const found = matching(await this.nodes(), wanted);
+      const node = found.find(({ top, bottom }) => top > this.height * 0.1 && bottom < this.height * 0.86);
       if (node) return node;
+      // At the end of the page nothing moves any more, and what is there lies clear of the bars.
+      if (found[0] && found[0].top === before) return found[0];
+      before = found[0]?.top;
       await this.drag(up ? -0.25 : 0.25);
     }
     throw new Error(`Scrolled ${swipes} times without finding ${wanted}.`);
@@ -451,12 +470,12 @@ export class Device {
   }
 
   /**
-   * Films the screen while `action` goes on, at half the size, to `file` (MP4). Android writes a frame only when something changed.
+   * Films the screen while `action` goes on, 540 px wide, to `file` (MP4). Android writes a frame only when something changed.
    * The commands that `action` sends go through the other connection, so they don't wait for the film to end.
    */
   async film(file, action) {
     const there = "/sdcard/gx-film.mp4";
-    const size = `${Math.round(this.width / 4) * 2}x${Math.round(this.height / 4) * 2}`;
+    const size = `${FILM_WIDTH}x${Math.round((this.height * FILM_WIDTH) / this.width / 2) * 2}`;
     const filming = this.adb("shell", `screenrecord --size ${size} --bit-rate 16000000 --time-limit 120 ${there}`);
     filming.catch(() => {});
     await sleep(1500);
