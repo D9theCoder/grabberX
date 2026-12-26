@@ -939,7 +939,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
   turns to icons too when its words don't fit beside the sort. Those are Classic's; the other looks draw the row their own
   way (§8.2, §8.3) with one button that turns the order round. An album with stories has **Posts**, **All** or **Stories** first in that row, as one
-  button with a menu; Show is icons then, and the order one icon, in every look. It scrolls away with the title. Then one round
+  button with a menu; Show is icons then, right beside it as on the PC, and the order one icon at the end of the row, in every look. It scrolls away with the title. Then one round
   button above the tab bar, on the right, opens the same choices as a menu. It is blue while Show is not All, and hidden while selecting. **Singles** (§6.2.1) has a title for each website
   where others have one for each month, with the count at its end, in the Library and in Offline; in Liquid Glass the toolbar names the
   website as it names a month. A PC too old to send the websites leaves it by month. There is no "New since

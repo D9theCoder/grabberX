@@ -75,7 +75,7 @@ function StoryPicker({ view, onView }: NonNullable<Props<GalleryFilter>["stories
   return (
     <>
       {glass ? (
-        <SelectPill value={storyName(view)} accessibilityLabel={spoken} onPress={() => setOpen(true)} />
+        <SelectPill tall value={storyName(view)} accessibilityLabel={spoken} onPress={() => setOpen(true)} />
       ) : (
         <Pressable
           ref={button}
@@ -204,10 +204,12 @@ function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onF
   const options: readonly SegmentOption<T>[] = icons ? filters.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] })) : filters;
   return (
     <View style={[styles.row, styles.inset]} onLayout={measure("row")}>
-      {stories ? <View style={styles.shrink}><StoryPicker {...stories} /></View> : null}
-      {/* Measured in words only, so the width they need is still known while icons stand in for them. */}
-      <View onLayout={icons ? undefined : measure("words")}>
-        <Segmented<T> label="Show" value={filter} options={options} onChange={onFilter} dense={icons} />
+      <View style={styles.show}>
+        {stories ? <View style={styles.shrink}><StoryPicker {...stories} /></View> : null}
+        {/* Measured in words only, so the width they need is still known while icons stand in for them. */}
+        <View onLayout={icons ? undefined : measure("words")}>
+          <Segmented<T> label="Show" value={filter} options={options} onChange={onFilter} dense={icons} />
+        </View>
       </View>
       <View onLayout={measure("sort")}>
         {glass ? (
@@ -269,6 +271,7 @@ function MaterialTools<T extends GalleryFilter>({ stories, filters, filter, onFi
 const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.medium, gap: space.small },
   inset: { marginHorizontal: space.screen },
+  show: { flexDirection: "row", alignItems: "center", flexShrink: 1, gap: space.small },
   shrink: { flexShrink: 1 },
   pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: 20 },
   menuChip: { paddingRight: 8 },

@@ -299,13 +299,13 @@ export function SwitchRow({
 
 /** Shows the choice made; a tap lists the others. */
 /** SelectRow's value on its own in Liquid Glass, for a choice that heads a list. Its owner shows the menu it grows into. */
-export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; onPress: () => void }) {
+export function SelectPill({ value, accessibilityLabel, disabled, tall, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; tall?: boolean; onPress: () => void }) {
   const colors = useColors();
   const chosen = useAnchorBody();
   const painted = useCapsuleFill();
   const ink = disabled ? colors.ink3 : colors.ink;
   const shown = (
-    <View style={[styles.picker, styles.glassPicker]}>
+    <View style={[styles.picker, styles.glassPicker, tall && styles.tallPicker]}>
       <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: ink }]}>
         {value}
       </Text>
@@ -329,7 +329,7 @@ export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { v
       style={styles.pickerTarget}
     >
       <MenuAnchor body={chosen} label={shown} face={painted}>
-        <PillBody>{shown}</PillBody>
+        <PillBody style={tall && styles.tallBody}>{shown}</PillBody>
       </MenuAnchor>
     </PressScale>
   );
@@ -812,6 +812,8 @@ const styles = StyleSheet.create({
   tonal: { borderRadius: 20 },
   value: { maxWidth: "65%" },
   word: { flexShrink: 1 },
+  tallPicker: { minHeight: TOUCH },
+  tallBody: { borderRadius: TOUCH / 2 },
   glassWord: { fontWeight: "600" },
   arrows: { opacity: 0.6 },
   summary: { maxWidth: "45%", flexShrink: 1 },
