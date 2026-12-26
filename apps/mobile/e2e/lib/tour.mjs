@@ -40,6 +40,18 @@ export async function tour({ device, pc }, ask, results = []) {
     await device.tap(node.x, node.y);
     await sleep(700);
   };
+  /** Taps with `tap` until `there` says it worked: a slow emulator still draws the end of a scroll or a menu, which takes the first tap. */
+  const surely = async (what, tap, there) => {
+    for (let go = 0; go < 3; go++) {
+      if (go > 0) console.log(`  ${what} did not take the tap: once more`);
+      await tap();
+      for (let look = 0; look < 12; look++) {
+        if (there(await device.nodes())) return;
+        await sleep(400);
+      }
+    }
+    throw new Error(`${what} did not take three taps.`);
+  };
   /** Taps what opens a menu or a question, and waits until there is something on the screen that wasn't. */
   const open = async (wanted, tap = () => device.tapOn(wanted)) => {
     const labels = async () => (await device.nodes()).map((node) => node.desc || node.text).filter(Boolean);
@@ -182,13 +194,12 @@ export async function tour({ device, pc }, ask, results = []) {
           await device.drag(-0.45);
         }
         if (wants("album-menu")) {
-          await open(/^(Account|.*) options$/);
+          await open("Account options");
           await shot("album-menu");
           await back();
         }
         if (wants("album-select")) {
-          await device.tapOn("Select");
-          await device.waitFor("Select items");
+          await surely("Select", () => device.tapOn("Select"), (nodes) => matching(nodes, "Select items").length > 0);
           for (const tile of inTheClear(await device.nodes(), PHOTO).slice(0, 2)) await device.tap(tile.x, tile.y);
           await shot("album-select");
           await back();
@@ -335,7 +346,7 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.tapOn("Settings");
         await device.tapOn("General");
         const choose = async (label) => {
-          await press(label);
+          await surely(label, () => press(label), (nodes) => matching(nodes, label).some((node) => node.checked));
           // Back to where the pieces of glass over the stripes are in view.
           await device.scrollTo("Preview", { up: true });
         };
@@ -343,21 +354,19 @@ export async function tour({ device, pc }, ask, results = []) {
         try {
           if (wants("tune-frosted")) {
             await choose("Frosted");
-            await press("Tint: Pink");
-            await device.scrollTo("Preview", { up: true });
+            await choose("Tint: Pink");
             await shot("tune-frosted");
             await press("Reset the glass");
             await device.scrollTo("Preview", { up: true });
           }
           if (wants("tune-clear", "tune-library", "tune-menu", "tune-album")) {
             await choose("Clear");
-            await press("Tint: Blue");
-            await device.scrollTo("Preview", { up: true });
+            await choose("Tint: Blue");
             await shot("tune-clear");
             // Over pictures, with a strong colour.
             if (wants("tune-library", "tune-menu", "tune-album")) {
               await choose("Frosted");
-              await press("Tint: Pink");
+              await choose("Tint: Pink");
               await home();
               await shot("tune-library", 1500);
               await open("Library options");
