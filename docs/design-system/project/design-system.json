@@ -3,7 +3,7 @@
   "assetGroups": {},
   "blobs": {},
   "createdOnFiles": {
-    "at": "2026-11-11T11:00:00Z",
+    "at": "2026-12-26T20:15:37Z",
     "v": 1
   },
   "docs": {
@@ -15,7 +15,7 @@
     "by": "kevin",
     "at": "2026-12-26T19:06:44Z",
     "via": "Claude Code",
-    "note": "Synced from the repo (docs/design-system at 55751b6): matches the current app. Link color, menu spring, dark shadows and sizes; rewritten component guides; Stat removed, Cover guide added."
+    "note": "Synced from the repo (docs/design-system at 09d625d): in Liquid Glass, buttons, fields and pop-up buttons on a page or in a dialog are painted capsules, never glass."
   },
   "layout": "files",
   "libraries": [
