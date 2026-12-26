@@ -1,0 +1,30 @@
+{
+  "asked": "glass light dark album-menu",
+  "results": [
+    {
+      "test": "Liquid Glass, dark: album-menu",
+      "result": "PASS",
+      "seconds": 40,
+      "detail": ""
+    },
+    {
+      "test": "No crashes or errors in the log",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": ""
+    },
+    {
+      "test": "Liquid Glass, light: album-menu",
+      "result": "PASS",
+      "seconds": 45,
+      "detail": ""
+    },
+    {
+      "test": "No crashes or errors in the log",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": ""
+    }
+  ],
+  "frames": []
+}
