@@ -39,6 +39,7 @@ import {
   useIsFullscreen,
   togglePlayback,
   useSkipFlash,
+  useVideoPlayback,
   useVideoPrefs,
   useVideoSettings,
 } from "@/components/gallery/video-hooks";
@@ -315,10 +316,14 @@ export function Lightbox({
 
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
-  const idle = useIdleReveal(immersive);
   /** A menu or panel of the control bar is open. */
   const [barOpen, setBarOpen] = useState(false);
-  const barShown = idle.visible || barOpen;
+  const playback = useVideoPlayback(videoEl);
+  const chromePinned = barOpen || showDetails || confirming || scrubbing || status.length > 0 || (file?.kind === "video" && playback.paused);
+  // Auto-hide viewer chrome after 3 s of inactivity for both images and videos across all themes.
+  const idle = useIdleReveal(!chromePinned);
+  const chromeShown = chromePinned || idle.visible;
+  const barShown = chromeShown;
   useGlassOverMedia(glass ? dialog : null, id, `${showDetails}:${immersive}`, scrubbing);
   const ghostElement = useRef<HTMLImageElement>(null);
   const starPop = useJustOn(current ? isFavorite(current) : false);
@@ -676,7 +681,7 @@ export function Lightbox({
       event.preventDefault();
       return;
     }
-    if (immersive) idle.reveal();
+    idle.reveal();
     // An open menu in the viewer takes arrows and Escape for itself.
     if ((event.target as Element).closest("[role=menu]")) return;
     if (event.key === "Tab") {
@@ -840,111 +845,120 @@ export function Lightbox({
       data-theme={glass || shadcn ? "dark" : undefined}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      onPointerMoveCapture={immersive ? idle.reveal : undefined}
-      onPointerDownCapture={immersive ? idle.reveal : undefined}
+      onPointerMoveCapture={idle.reveal}
+      onPointerDownCapture={idle.reveal}
       className={`fixed inset-0 z-50 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)] ${
         immersive && !barShown ? "cursor-none" : ""
       }`}
     >
       <div ref={backdrop} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
-      {immersive ? null : (
-        <div ref={header} data-viewer-part="header" className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
-          <div className="flex min-w-0 items-center gap-3">
-            {glassGroup(
-              glass,
-              "Viewer",
-              <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
-                <CrossIcon />
-              </ToolbarButton>,
-            )}
-            <ViewerTitle glass={glass}>
-              <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
-                {index + 1} of {files.length}
-              </span>
-              <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
-              {file.remote ? (
-                <span title="On Google Drive" className="inline-flex flex-none items-center text-on-stage/75">
-                  <CloudIcon className="size-3.5" />
-                </span>
-              ) : null}
-              {current.parts > 1 ? (
-                <span className="flex-none text-small text-on-stage/80 tabular-nums">
-                  {current.part + 1} of {current.parts} in this post
-                </span>
-              ) : null}
-            </ViewerTitle>
-          </div>
-          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
-            {glassGroup(
-              glass,
-              "This file",
-              <>
-                <ToolbarButton
-                  label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
-                  pressed={favorite}
-                  onClick={() => onToggleFavorite(current)}
-                >
-                  <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
-                </ToolbarButton>
-                <ToolbarButton
-                  label="Download"
-                  onClick={(event) => {
-                    // With a smoothed copy on screen there are two files to choose from.
-                    if (smoothed === null) downloadFiles(account, [file.path]);
-                    else menu.open(event, file.name, [...smoothedItem, { label: "Download original video", onSelect: () => downloadFiles(account, [file.path]) }]);
-                  }}
-                >
-                  <DownloadIcon />
-                </ToolbarButton>
-              </>,
-            )}
-            {glassGroup(
-              glass,
-              "View",
-              <>
-                {files.length > 1 ? (
-                  <ToolbarButton
-                    label={slideshow ? "Stop slideshow" : "Slideshow"}
-                    pressed={slideshow}
-                    onClick={() => setSlideshow((on) => !on)}
-                  >
-                    {slideshow ? <StopIcon /> : <PlayIcon />}
-                  </ToolbarButton>
-                ) : null}
-                <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
-                  <InfoIcon />
-                </ToolbarButton>
-              </>,
-            )}
-            {glassGroup(
-              glass,
-              "More",
-              <>
-                {file.remote ? null : (
-                  <>
-                    <ToolbarButton label="Show in folder" onClick={openInExplorer}>
-                      <FolderIcon />
-                    </ToolbarButton>
-                    <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
-                      <CopyIcon />
-                    </ToolbarButton>
-                  </>
-                )}
-                <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-                  <TrashIcon />
-                </ToolbarButton>
-                <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
-                  <ExpandIcon />
-                </ToolbarButton>
-              </>,
-            )}
-          </Toolbar>
-        </div>
-      )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-        {/* Holds the picture and the video bar, so its height and the arrows' middle are the same for both kinds. */}
+        {immersive ? null : (
+          <div
+            ref={header}
+            data-viewer-part="header"
+            {...idle.holdProps}
+            className={cn(
+              "absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 px-2 py-1.5 transition-opacity duration-200",
+              glass ? "pointer-events-none [&>*]:pointer-events-auto" : "bg-linear-to-b from-stage/85 via-stage/45 to-transparent pb-6",
+              chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
+            )}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              {glassGroup(
+                glass,
+                "Viewer",
+                <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
+                  <CrossIcon />
+                </ToolbarButton>,
+              )}
+              <ViewerTitle glass={glass}>
+                <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
+                  {index + 1} of {files.length}
+                </span>
+                <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
+                {file.remote ? (
+                  <span title="On Google Drive" className="inline-flex flex-none items-center text-on-stage/75">
+                    <CloudIcon className="size-3.5" />
+                  </span>
+                ) : null}
+                {current.parts > 1 ? (
+                  <span className="flex-none text-small text-on-stage/80 tabular-nums">
+                    {current.part + 1} of {current.parts} in this post
+                  </span>
+                ) : null}
+              </ViewerTitle>
+            </div>
+            <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
+              {glassGroup(
+                glass,
+                "This file",
+                <>
+                  <ToolbarButton
+                    label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
+                    pressed={favorite}
+                    onClick={() => onToggleFavorite(current)}
+                  >
+                    <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
+                  </ToolbarButton>
+                  <ToolbarButton
+                    label="Download"
+                    onClick={(event) => {
+                      // With a smoothed copy on screen there are two files to choose from.
+                      if (smoothed === null) downloadFiles(account, [file.path]);
+                      else menu.open(event, file.name, [...smoothedItem, { label: "Download original video", onSelect: () => downloadFiles(account, [file.path]) }]);
+                    }}
+                  >
+                    <DownloadIcon />
+                  </ToolbarButton>
+                </>,
+              )}
+              {glassGroup(
+                glass,
+                "View",
+                <>
+                  {files.length > 1 ? (
+                    <ToolbarButton
+                      label={slideshow ? "Stop slideshow" : "Slideshow"}
+                      pressed={slideshow}
+                      onClick={() => setSlideshow((on) => !on)}
+                    >
+                      {slideshow ? <StopIcon /> : <PlayIcon />}
+                    </ToolbarButton>
+                  ) : null}
+                  <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
+                    <InfoIcon />
+                  </ToolbarButton>
+                </>,
+              )}
+              {glassGroup(
+                glass,
+                "More",
+                <>
+                  {file.remote ? null : (
+                    <>
+                      <ToolbarButton label="Show in folder" onClick={openInExplorer}>
+                        <FolderIcon />
+                      </ToolbarButton>
+                      <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
+                        <CopyIcon />
+                      </ToolbarButton>
+                    </>
+                  )}
+                  <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+                    <TrashIcon />
+                  </ToolbarButton>
+                  <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
+                    <ExpandIcon />
+                  </ToolbarButton>
+                </>,
+              )}
+            </Toolbar>
+          </div>
+        )}
+        {/* Full-bleed stage: chrome floats over it so hiding chrome or resizing the window never crushes the media. */}
         <div data-viewer-part={immersive ? undefined : "stage"} className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
@@ -1071,54 +1085,82 @@ export function Lightbox({
         </div>
         </div>
 
-        {file.kind === "video" ? (
-          // Fullscreen lays the bar over the picture so hiding it never resizes the video.
-          <div
-            ref={controls}
-            data-viewer-part={immersive ? undefined : "controls"}
-            {...(immersive ? idle.holdProps : {})}
-            className={
-              immersive
-                ? cn(
-                    "absolute inset-x-0 bottom-0 z-20 transition-opacity duration-150",
-                    glass ? "px-4 pb-4" : shadcn ? "bg-linear-to-t from-stage from-20% via-stage/75 via-60% to-transparent pt-14" : "pointer-events-none px-6 pb-6",
-                    barShown ? "" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
-                  )
-                : undefined
-            }
-          >
-            <VideoControls
-              video={videoEl}
-              prefs={prefs}
-              smooth={file.remote ? "unavailable" : smooth.state}
-              onAlgorithm={() => setAlgorithmPicks((count) => count + 1)}
-              speed={speed}
-              onSpeedChange={setSpeed}
-              loop={loop}
-              onLoop={() => setLoop((on) => !on)}
-              onPanel={setBarOpen}
-              onSkip={(delta) => skip(video.current, delta)}
-              onFullscreen={toggleFullscreen}
-              fullscreen={fullscreen}
-              onPointerDone={() => dialog.current?.focus()}
-            />
-            {resumed && !immersive ? (
-              <p data-viewer-part="resumed" className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
-                <span className="text-on-stage/80">Resumed where you left off</span>
-                <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
-                  Start over
-                </button>
-              </p>
-            ) : null}
-          </div>
-        ) : null}
+        {/* Floating bottom overlay: video controls + filmstrip (hidden on short windows) + status bar. */}
+        <div
+          {...idle.holdProps}
+          className={cn(
+            "absolute inset-x-0 bottom-0 z-20 flex flex-col transition-opacity duration-200",
+            glass
+              ? "pointer-events-none [&>*]:pointer-events-auto"
+              : shadcn
+                ? "bg-linear-to-t from-stage from-20% via-stage/75 via-60% to-transparent pt-10"
+                : "bg-linear-to-t from-stage/85 via-stage/55 to-transparent pt-8",
+            chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
+          )}
+        >
+          {file.kind === "video" ? (
+            <div
+              ref={controls}
+              data-viewer-part={immersive ? undefined : "controls"}
+              className={immersive ? (glass ? "px-4 pb-4" : shadcn ? "" : "px-6 pb-6") : glass ? "px-4 pb-2" : undefined}
+            >
+              <VideoControls
+                video={videoEl}
+                prefs={prefs}
+                smooth={file.remote ? "unavailable" : smooth.state}
+                onAlgorithm={() => setAlgorithmPicks((count) => count + 1)}
+                speed={speed}
+                onSpeedChange={setSpeed}
+                loop={loop}
+                onLoop={() => setLoop((on) => !on)}
+                onPanel={setBarOpen}
+                onSkip={(delta) => skip(video.current, delta)}
+                onFullscreen={toggleFullscreen}
+                fullscreen={fullscreen}
+                onPointerDone={() => dialog.current?.focus()}
+              />
+              {resumed && !immersive ? (
+                <p data-viewer-part="resumed" className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
+                  <span className="text-on-stage/80">Resumed where you left off</span>
+                  <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
+                    Start over
+                  </button>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {files.length > 1 && !immersive ? (
+            <div ref={strip} data-viewer-part="strip" className="min-w-0 flex-none [@media(max-height:520px)]:hidden">
+              <Filmstrip
+                files={files}
+                index={index}
+                height={FRAME_HEIGHT}
+                widthOf={frameWidth}
+                gapOf={frameGap}
+                labelOf={filmLabel}
+                renderThumb={filmThumb}
+                onScrub={onScrub}
+                onPick={(position) => {
+                  go(position - index);
+                  // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
+                  dialog.current?.focus();
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
         {ARROWS.map(({ step, label, Icon, side }) => (
           <span
             key={step}
             ref={step < 0 ? previousArrow : nextArrow}
             data-viewer-part="arrow"
-            className={cn("absolute top-1/2 z-10 -translate-y-1/2", side)}
+            {...idle.holdProps}
+            className={cn(
+              "absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-200",
+              side,
+              chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
+            )}
           >
             {glassGroup(
               glass,
@@ -1130,25 +1172,6 @@ export function Lightbox({
           </span>
         ))}
         </div>
-        {files.length > 1 && !immersive ? (
-          <div ref={strip} data-viewer-part="strip" className="min-w-0 flex-none">
-            <Filmstrip
-              files={files}
-              index={index}
-              height={FRAME_HEIGHT}
-              widthOf={frameWidth}
-              gapOf={frameGap}
-              labelOf={filmLabel}
-              renderThumb={filmThumb}
-              onScrub={onScrub}
-              onPick={(position) => {
-                go(position - index);
-                // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
-                dialog.current?.focus();
-              }}
-            />
-          </div>
-        ) : null}
         </div>
 
         {showDetails && !immersive ? (
@@ -1204,9 +1227,15 @@ export function Lightbox({
 
       {transition.overlay}
 
-      {/* A failed action still has to be readable in fullscreen. */}
-      {immersive && !status ? null : (
-        <div ref={statusBar} data-viewer-part="status" role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
+      {/* A failed action still has to be readable in fullscreen; only takes space when non-empty. */}
+      {!status ? null : (
+        <div
+          ref={statusBar}
+          data-viewer-part="status"
+          role="status"
+          aria-live="polite"
+          className="absolute inset-x-0 bottom-0 z-30 border-t border-on-stage/20 bg-stage/90 px-4 py-1 text-small text-on-stage/85"
+        >
           {status}
         </div>
       )}

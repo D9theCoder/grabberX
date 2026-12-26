@@ -4,6 +4,7 @@
  * and flies back into it.
  */
 import { File } from "expo-file-system";
+import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import type { ImageLoadEventData, ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -169,8 +170,12 @@ export function Viewer({
   // Mounted a moment after the flight in has set off, to come up with the bars.
   const [stripped, setStripped] = useState(!entrance);
   const [full, setFull] = useState(false);
-  // Goes up with every touch of the controls in full screen, which keeps them up a while longer.
+  // Goes up with every touch of the controls, which keeps them up a while longer.
   const [touched, setTouched] = useState(0);
+  const [bottomChromeHeight, setBottomChromeHeight] = useState(0);
+  // Compact viewport (split-screen or pop-out window): drop the filmstrip and tighten chrome so media stays readable.
+  const compact = window.height < 520;
+  const tapHaptic = () => void Haptics.selectionAsync().catch(() => {});
   // While the picture is in flight, the pages hold back their own copy of it.
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(entrance ? "opening" : "open");
   // Width over height learned from loaded pictures, for files the PC's listing has no size for.
@@ -224,18 +229,31 @@ export function Viewer({
     size,
     aspect: known ?? size.width / size.height,
     video: isVideo,
-    onIndex: setIndex,
+    onIndex: (next) => {
+      if (next !== index) tapHaptic();
+      setIndex(next);
+    },
     onTap: () => {
+      tapHaptic();
       if (fullOn) {
         setBars((on) => !on);
+        setTouched((count) => count + 1);
         return;
       }
       if (isVideo) {
+        // When controls have auto-hidden, the first tap brings them back; while visible, tap toggles playback.
+        if (!bars) {
+          setBars(true);
+          setTouched((count) => count + 1);
+          return;
+        }
         togglePlay();
+        setTouched((count) => count + 1);
         return;
       }
       setDetails(false);
       setBars((on) => !on);
+      setTouched((count) => count + 1);
     },
     onSkip: skip,
     onToggle: () => togglePlay(),
@@ -258,6 +276,7 @@ export function Viewer({
     onZoomSettled: (scale) => {
       setSharp((on) => scale > SHARP_AT || (on && scale > 1.01));
       setZoomed(scale > 1.01);
+      if (scale > 1.05) setBars(false);
     },
   });
 
@@ -410,24 +429,26 @@ export function Viewer({
   useEffect(() => {
     if (full && !isVideo) leaveFull();
   }, [full, isVideo]);
+  // Auto-hide viewer chrome after inactivity for both photos and videos (all themes), keeping controls up while a video
+  // is paused or while the user is interacting with a menu, details sheet, speed picker, or filmstrip.
   useEffect(() => {
-    // With the menu or the speeds open the bar they came out of stays.
-    if (!fullOn || !bars || menu || speeds) return;
+    if (!bars || menu || speeds || details || scrubbing) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const hideAfterMs = compact ? 2000 : 3000;
     const wait = () => {
       clearTimeout(timer);
+      if (isVideo && player && !player.playing) return;
       timer = setTimeout(() => {
-        if (player?.playing) setBars(false);
-      }, 3000);
+        if (!isVideo || player?.playing) setBars(false);
+      }, hideAfterMs);
     };
     wait();
-    // A double tap starts a paused video without touching the controls.
-    const started = player?.addListener("playingChange", wait);
+    const started = isVideo ? player?.addListener("playingChange", wait) : undefined;
     return () => {
       clearTimeout(timer);
       started?.remove();
     };
-  }, [fullOn, bars, menu, speeds, touched, player]);
+  }, [bars, menu, speeds, details, scrubbing, touched, player, isVideo, compact, index]);
 
   playerRef.current = player;
   const videoSourceRef = useRef<VideoClip | null>(null);
@@ -513,6 +534,7 @@ export function Viewer({
 
   function skip(direction: -1 | 1) {
     if (!player) return;
+    tapHaptic();
     const line = pc?.timeline;
     if (line) line.seek((line.seeking ?? line.offset + player.currentTime) + direction * SKIP_SECONDS);
     else player.seekBy(direction * SKIP_SECONDS);
@@ -818,7 +840,10 @@ export function Viewer({
         <StarIcon color={ON_STAGE} filled={favorite} />
       </Pop>
     ),
-    onPress: () => void actions.favorite(file.account, [file.postKey], !favorite),
+    onPress: () => {
+      tapHaptic();
+      void actions.favorite(file.account, [file.postKey], !favorite);
+    },
   };
   const info = {
     label: "Details",
@@ -884,38 +909,10 @@ export function Viewer({
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: STAGE }, backdrop]} />
       </Backdrop>
       <View style={styles.fill}>
-        {/* Full screen keeps the header's place in the tree, so the stage under it is not mounted again. */}
-        <Animated.View style={[styles.header, { paddingTop: insets.top }, fullOn && styles.gone, fromTop]} pointerEvents={bars ? "auto" : "none"}>
-          <StageRound label="Close" onPress={() => void close()}>
-            {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
-          </StageRound>
-          <View style={[styles.titles, material && styles.titlesAtStart]} accessibilityLiveRegion="polite">
-            <Text numberOfLines={1} style={[type.body, styles.day]}>
-              {title.day}
-            </Text>
-            <Text numberOfLines={1} style={[type.small, styles.sub]}>
-              {subtitle}
-            </Text>
-          </View>
-          <MenuAnchor
-            body={more}
-            label={
-              <View style={styles.tool}>
-                <MoreIcon color={ON_STAGE} strokeWidth={3} />
-              </View>
-            }
-          >
-            <HoldMenu onOpen={() => openMenu()}>
-              <StageRound label="More options" onPress={() => openMenu()}>
-                <MoreIcon color={ON_STAGE} strokeWidth={3} />
-              </StageRound>
-            </HoldMenu>
-          </MenuAnchor>
-        </Animated.View>
-
+        {/* Full-bleed media stage: always 100% of the viewport so split-screen / pop-out never crushes media. */}
         <Animated.View
           collapsable={false}
-          style={[styles.fill, styles.clip, staged]}
+          style={[StyleSheet.absoluteFill, styles.clip, staged]}
           onLayout={(event) => {
             // The viewer covers the window from its corner, so this is already where the stage is in the window.
             const { x, y, width, height } = event.nativeEvent.layout;
@@ -989,11 +986,11 @@ export function Viewer({
           <SkipFlash flash={flash} />
           {message ? (
             <View
-              // In full screen the bar lies over the picture, and the message keeps clear of it.
+              // Keep the message above whichever bottom chrome is visible right now.
               style={[
                 styles.message,
                 { borderRadius: messageRadius },
-                fullOn && { bottom: VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 },
+                { bottom: bars ? Math.max(bottomChromeHeight + 8, insets.bottom + 8) : insets.bottom + 12 },
                 (undo || closeNote) && styles.messageWithAction,
               ]}
               pointerEvents={undo || closeNote ? "box-none" : "none"}
@@ -1011,62 +1008,113 @@ export function Viewer({
           ) : null}
         </Animated.View>
 
-        {(videoSource || pc) && !details ? (
-          <Animated.View
-            style={[styles.videoControls, fromBottom, fullOn && [styles.overVideo, glass && styles.overVideoClear, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]]}
-            pointerEvents={bars ? "auto" : "none"}
-            onTouchStart={fullOn ? () => setTouched((count) => count + 1) : undefined}
-          >
-            {fullOn && !glass ? (
-              <View style={styles.fade} pointerEvents="none">
-                <LinearGradient colors={["rgba(0,0,0,0)", OVER_VIDEO]} style={styles.fill} />
-              </View>
-            ) : null}
-            {player ? (
-              <VideoControls
-                key={data.id}
-                player={player}
-                duration={data.duration}
-                timeline={pc?.timeline ?? null}
-                muted={prefs.videoMuted}
-                speed={speed}
-                smooth={canSmooth ? smooth.on : null}
-                onSmooth={() => changeSmooth({ on: !smooth.on })}
-                onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
-                onSpeed={setSpeed}
-                onSkip={skip}
-                full={fullOn}
-                onMore={openMenu}
-                onPanel={setSpeeds}
-                onFullscreen={() => {
-                  if (fullOn) return leaveFull();
-                  setDetails(false);
-                  setBars(true);
-                  setFull(true);
-                }}
-              />
-            ) : null}
-          </Animated.View>
-        ) : null}
-
-        <Animated.View style={[styles.filmstrip, fullOn && styles.aside, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
-          {stripped ? (
-            <Filmstrip view={view} index={index} onScrub={setScrubbing} onPick={pick} />
-          ) : null}
-        </Animated.View>
+        {/* Floating top header overlay (Apple Photos style) across Classic, Material 3, and Liquid Glass. */}
         <Animated.View
-          accessibilityRole="toolbar"
-          style={[styles.toolbar, { paddingBottom: Math.max(16, insets.bottom) }, fullOn && styles.aside, fromBottom]}
+          style={[
+            styles.header,
+            styles.headerOverlay,
+            compact && styles.headerCompact,
+            { paddingTop: insets.top, paddingLeft: Math.max(4, insets.left), paddingRight: Math.max(4, insets.right) },
+            fullOn && styles.gone,
+            fromTop,
+          ]}
           pointerEvents={bars ? "auto" : "none"}
-          onLayout={(event) => setToolbarHeight(event.nativeEvent.layout.height)}
+          onTouchStart={() => setTouched((count) => count + 1)}
         >
-          {groups.map((group, at) => (
-            <Group key={at}>
-              {group.map((tool) => (
-                <Tool key={tool.label} {...tool} onBlocked={(why) => actions.say(why, true)} />
-              ))}
-            </Group>
-          ))}
+          {!glass ? (
+            <LinearGradient colors={[OVER_VIDEO, "rgba(0,0,0,0)"]} style={styles.topScrim} pointerEvents="none" />
+          ) : null}
+          <StageRound label="Close" onPress={() => void close()}>
+            {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
+          </StageRound>
+          <View style={[styles.titles, material && styles.titlesAtStart]} accessibilityLiveRegion="polite">
+            <Text numberOfLines={1} style={[type.body, styles.day]}>
+              {title.day}
+            </Text>
+            <Text numberOfLines={1} style={[type.small, styles.sub]}>
+              {subtitle}
+            </Text>
+          </View>
+          <MenuAnchor
+            body={more}
+            label={
+              <View style={styles.tool}>
+                <MoreIcon color={ON_STAGE} strokeWidth={3} />
+              </View>
+            }
+          >
+            <HoldMenu onOpen={() => openMenu()}>
+              <StageRound label="More options" onPress={() => openMenu()}>
+                <MoreIcon color={ON_STAGE} strokeWidth={3} />
+              </StageRound>
+            </HoldMenu>
+          </MenuAnchor>
+        </Animated.View>
+
+        {/* Floating bottom chrome overlay: video controls, filmstrip (hidden in compact viewports), and toolbar. */}
+        <Animated.View
+          style={[
+            styles.bottomOverlay,
+            glass ? styles.overVideoClear : null,
+            { paddingLeft: insets.left, paddingRight: insets.right },
+            fromBottom,
+          ]}
+          pointerEvents={bars ? "box-none" : "none"}
+          onTouchStart={() => setTouched((count) => count + 1)}
+          onLayout={(event) => setBottomChromeHeight(event.nativeEvent.layout.height)}
+        >
+          {!glass ? (
+            <LinearGradient colors={["rgba(0,0,0,0)", OVER_VIDEO]} style={styles.bottomScrim} pointerEvents="none" />
+          ) : null}
+
+          {(videoSource || pc) && !details ? (
+            <View style={[styles.videoControls, fullOn && { paddingBottom: insets.bottom }]} pointerEvents={bars ? "auto" : "none"}>
+              {player ? (
+                <VideoControls
+                  key={data.id}
+                  player={player}
+                  duration={data.duration}
+                  timeline={pc?.timeline ?? null}
+                  muted={prefs.videoMuted}
+                  speed={speed}
+                  smooth={canSmooth ? smooth.on : null}
+                  onSmooth={() => changeSmooth({ on: !smooth.on })}
+                  onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
+                  onSpeed={setSpeed}
+                  onSkip={skip}
+                  full={fullOn}
+                  onMore={openMenu}
+                  onPanel={setSpeeds}
+                  onFullscreen={() => {
+                    if (fullOn) return leaveFull();
+                    setDetails(false);
+                    setBars(true);
+                    setFull(true);
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={[styles.filmstrip, (fullOn || compact) && styles.aside]} pointerEvents={bars && !compact ? "auto" : "none"}>
+            {stripped && !compact ? (
+              <Filmstrip view={view} index={index} onScrub={setScrubbing} onPick={pick} />
+            ) : null}
+          </View>
+          <View
+            accessibilityRole="toolbar"
+            style={[styles.toolbar, { paddingBottom: Math.max(compact ? 8 : 16, insets.bottom) }, fullOn && styles.aside]}
+            pointerEvents={bars ? "auto" : "none"}
+            onLayout={(event) => setToolbarHeight(event.nativeEvent.layout.height)}
+          >
+            {groups.map((group, at) => (
+              <Group key={at}>
+                {group.map((tool) => (
+                  <Tool key={tool.label} {...tool} onBlocked={(why) => actions.say(why, true)} />
+                ))}
+              </Group>
+            ))}
+          </View>
         </Animated.View>
       </View>
 
@@ -1488,6 +1536,11 @@ const styles = StyleSheet.create({
   clip: { overflow: "hidden" },
   hidden: { opacity: 0 },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 4, minHeight: 56 },
+  headerOverlay: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2 },
+  headerCompact: { minHeight: 44 },
+  topScrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: -24 },
+  bottomOverlay: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 2 },
+  bottomScrim: { position: "absolute", top: -48, left: 0, right: 0, bottom: 0 },
   titles: { flex: 1, alignItems: "center" },
   titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },
   day: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },

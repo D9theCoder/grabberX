@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
@@ -46,6 +47,7 @@ export const Filmstrip = memo(function Filmstrip({
       // A tap can land while a hand scroll is still settling, which would then never say it is over.
       if (byHand.current) onScrub(false);
       byHand.current = false;
+      if (position !== current.current) void Haptics.selectionAsync().catch(() => {});
       onPick(position);
     },
     [onPick, onScrub],
@@ -104,6 +106,7 @@ export const Filmstrip = memo(function Filmstrip({
         if (!byHand.current) return;
         if (found !== current.current) {
           current.current = found;
+          void Haptics.selectionAsync().catch(() => {});
           onPick(found);
         }
         // A fling reports no end of its own on every phone: quiet scrolling means it stopped. So each scroll after the
