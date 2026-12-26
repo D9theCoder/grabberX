@@ -60,7 +60,7 @@ describe("a post's own words", () => {
 
 describe("glass", () => {
   const settings = fc.record({ transparency: fc.integer({ min: 0, max: 100 }), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), highRefresh: fc.boolean() });
-  const frame = fc.record({ frost: fc.double({ min: 0, max: 1, noNaN: true }), hx: fc.integer({ min: 8, max: 900 }), hy: fc.integer({ min: 8, max: 400 }), blur: fc.nat(8) }).map(({ frost, hx, hy, blur }) => ({ hx, hy, shadow: 0.4, cursorLight: true, pointerLight: true, tune: { rim: 1, fresnel: 1, reflection: 1, caustic: 1, saturation: 1 }, refraction: { refract: 40, magnify: 0.1, dispersion: 0.05, frost, blur, radial: undefined, bezel: undefined } }));
+  const frame = fc.record({ frost: fc.double({ min: 0, max: 1, noNaN: true }), hx: fc.integer({ min: 8, max: 900 }), hy: fc.integer({ min: 8, max: 400 }), blur: fc.nat(8) }).map(({ frost, hx, hy, blur }) => ({ hx, hy, shadow: 0.4, cursorLight: true, pointerLight: true, tune: { rim: 1, fresnel: 1, reflection: 1, caustic: 1, saturation: 1 }, frame: { shine: 0.2, sheen: 0.1, hairline: 0.4 }, refraction: { refract: 40, magnify: 0.1, dispersion: 0.05, frost, blur, radial: undefined, bezel: undefined } }));
 
   holds("the standard settings leave every piece as the kit made it", [frame], (piece) => {
     const same = tuneGlass(piece, STANDARD_GLASS);
@@ -77,7 +77,7 @@ describe("glass", () => {
     const [lower, higher] = [Math.min(less, own.transparency), Math.max(less, own.transparency)];
     const drawn = tuneGlass(piece, own);
     return near(at(0).frost, 1) && near(at(100).frost, 0) && at(lower).frost >= at(higher).frost - 1e-9 && at(own.transparency).blur === piece.refraction.blur + own.blur &&
-      near(drawn.shadow, (0.4 * own.shadow) / 100) && near(drawn.tune.rim, own.shine / 100) && (own.pointerLight || !drawn.cursorLight) && (own.bend > 0 || drawn.refraction!.refract === 0);
+      near(drawn.shadow, (0.4 * own.shadow) / 100) && near(drawn.tune.rim, own.shine / 100) && near(drawn.frame.shine, (0.2 * own.shine) / 100) && near(drawn.frame.sheen, (0.1 * own.shine) / 100) && drawn.frame.hairline === 0.4 && (own.pointerLight || !drawn.cursorLight) && (own.bend > 0 || drawn.refraction!.refract === 0);
   });
   holds("a shortcut names itself", [fc.constantFrom(...GLASS_STYLES)], ({ transparency, blur }) => transparency >= 0 && blur <= 20);
 });

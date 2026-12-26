@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadIcon, SearchIcon, StarIcon } from "@/components/icons";
+import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
 import { useGlassSettings } from "@/components/look-provider";
@@ -106,7 +107,7 @@ function Preview() {
         grabberX
       </span>
       <div className="relative flex h-full items-center justify-center gap-6">
-        <GlassButtonGroup aria-label="Preview buttons" material="clear" size="lg">
+        <GlassButtonGroup aria-label="Preview buttons" material="clear" tint={CLEAR_TINT} size="lg">
           <GlassButtonGroupItem aria-label="Preview search">
             <SearchIcon />
           </GlassButtonGroupItem>
@@ -117,7 +118,7 @@ function Preview() {
             <DownloadIcon />
           </GlassButtonGroupItem>
         </GlassButtonGroup>
-        <GlassButton material="clear" size="lg" className={cn("px-8")}>
+        <GlassButton material="clear" tint={CLEAR_TINT} size="lg" className={cn("px-8")}>
           Preview
         </GlassButton>
       </div>

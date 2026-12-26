@@ -133,7 +133,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `apps/desktop/src/components/liquid-glass` (upstream's files, version 3.4.26, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
+  `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.5, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
   Update it only with the `liquid-glass-update` skill. Three things in those files are ours, and the kit's own install command
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
@@ -155,7 +155,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from, so
   a newly used kit component must start from the same baseline as the rest: clear glass at `tint={0.6}` and `blur={0}`
   (`GlassLayer`'s defaults), even where the kit's own default is heavier (`GlassInput` and `GlassSearch` frost 0.74 and
-  blur 3.5 px, which makes the settings look ignored). Don't hard-code a look the settings can't reach; any other
+  blur 3.5 px, which makes the settings look ignored). The app stays on the kit's `liquid` glass
+  (`GlassSurfaceProvider` in `look-provider.tsx`): `hybrid` and `frosted`, the kit's defaults since 4.0, ignore the transparency and the tint. Clear glass
+  gets `tint={CLEAR_TINT}` (`glass-tuning.tsx`), or the kit covers and blurs text behind it by itself. Don't hard-code a look the settings can't reach; any other
   `optics` override needs a comment saying why. Check a new piece against a non-standard Glass setting before finishing.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`apps/desktop/src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and

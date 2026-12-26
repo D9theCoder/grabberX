@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createContext, useContext } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { UpDownIcon } from "@/components/icons";
+import { CLEAR_TINT } from "@/components/glass-tuning";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { Switch as KitSwitch } from "@/components/liquid-glass/controls/Switch";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
@@ -50,6 +51,7 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
       {...(rest as Partial<ComponentProps<typeof GlassButton>>)}
       size={height}
       material={primary || !bar ? "tinted" : "clear"}
+      tint={CLEAR_TINT}
       icon={(word || pane) && !loading ? icon : undefined}
       aria-label={word ?? rest["aria-label"]}
       title={rest.title ?? word}
@@ -73,7 +75,7 @@ export function GlassKitButton({ variant = "secondary", size = "md", loading = f
 export function GlassKitLink({ href, children }: { href: string; children: string }) {
   const bar = useContext(PlaceContext) === "bar";
   return (
-    <GlassButton asChild size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} className={bar ? undefined : SOFT}>
+    <GlassButton asChild size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} tint={CLEAR_TINT} className={bar ? undefined : SOFT}>
       <Link href={href}>{children}</Link>
     </GlassButton>
   );
@@ -108,7 +110,7 @@ export function GlassPicker<Value extends string>({ label, value, options, onCha
   const bar = useContext(PlaceContext) === "bar";
   return (
     <GlassMenu>
-      <GlassButtonGroup aria-label={label} size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} disabled={disabled} className={cn("max-w-full", !bar && SOFT, className)}>
+      <GlassButtonGroup aria-label={label} size={bar ? "md" : "sm"} material={bar ? "clear" : "tinted"} tint={CLEAR_TINT} disabled={disabled} className={cn("max-w-full", !bar && SOFT, className)}>
         <GlassMenuTrigger asChild>
           <GlassButtonGroupItem aria-label={label} className="min-w-0">
             <span className="inline-flex min-w-0 items-center gap-2">

@@ -17,6 +17,8 @@ What is ours:
 | `glass-button-group.tsx` | `glass={false}` | The video player's buttons draw glass over the video |
 | `dom-snapshot.ts` | `data-glass-src`, a small picture in place of a big one (ADR-33) | The viewer stops for a moment at each big photo |
 | `apps/desktop/src/components/glass-tuning.tsx` (outside the kit) | Applies **Settings → Glass** to every piece | The settings change nothing |
+| `apps/desktop/src/components/look-provider.tsx` (outside the kit) | `GlassSurfaceProvider surface="liquid"` | The kit's own `hybrid` glass, which ignores the transparency and the tint |
+| `tint={CLEAR_TINT}` on clear glass (outside the kit) | No cover over text of the kit's own | Glass over text blurs, with the blur set to 0 |
 
 The exact text of the first three is `CUSTOM` in `scripts/kit.mjs`. That list is the source of truth: a new change to a kit
 file goes there too, or the next update removes it.
@@ -37,7 +39,7 @@ Run everything from the repo root.
 3. **Read the diff.** `git diff -- apps/desktop/src/components/liquid-glass`. Look for new defaults and renamed props in the
    components we use (`apps/desktop/src/components/ui/glass.tsx` is the main user). In `engine.ts`, compare what
    `glass-tuning.tsx` relies on: `COHESION`, `PULL`, `getGlassEngine`, the engine's `add`, `remove` and `wake`, and a view's
-   `lens` and `dirty`. New optics that make glass heavier at rest have to start from our baseline (`AGENTS.md`, "Every piece of
+   `lens`, `dirty` and `parts` (the pieces of the shader it is first drawn with). New optics that make glass heavier at rest have to start from our baseline (`AGENTS.md`, "Every piece of
    glass").
 4. **Packages.** If upstream asks for a newer `@ui-sdk/*` than the one installed, update it in `apps/desktop/package.json` and run
    `npm install` from the root. An installed version that is newer already is fine.
@@ -62,7 +64,7 @@ npm run test:e2e -- smooth.spec.ts --workers=1
   timeouts; run a failed test again alone before you look for a cause.
 - Look at the result as well. In the Liquid Glass look, take pictures of Settings with the standard glass and with another
   style and tint (Frosted and Pink): the preview, a slider and an open list must all follow. A temporary spec in
-  `apps/desktop/e2e/` can do this with `chooseGlass` from `helpers.ts`; delete it afterwards.
+  `apps/desktop/e2e/` can do this with `chooseLook` from `helpers.ts` and the `gather-glass` cookie; delete it afterwards.
 
 ## Tell the user
 

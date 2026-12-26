@@ -826,7 +826,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   components, but every piece of glass registers with the kit's one engine. `components/glass-tuning.tsx` wraps the
   engine's `add` and changes each piece's frame just before it is drawn; the merge, stretch and tint settings use the
   kit's `COHESION`, `PULL` and `--glass-tint`. This leans on the engine's internals, so check it after updating the
-  kit.
+  kit. Since 4.0 the kit's default glass is `hybrid`, whose tone and frost are not in what `glass-tuning.tsx` can change, so `LookProvider`
+  keeps every piece on `liquid`, the glass from before.
 - **Build:** the kit is not written for `noUncheckedIndexedAccess`. `npm run typecheck` runs `scripts/typecheck.mjs`,
   which ignores errors inside the kit's folder only, `next build` reads `apps/desktop/tsconfig.build.json`, and lint skips the
   folder.

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { ShadcnToolbarButton } from "@/components/ui/shadcn";
@@ -17,7 +18,7 @@ export function Toolbar({ label, children, className }: ToolbarProps) {
   if (useGlass()) {
     // Of `glassGroup`s it only spaces them; of bare buttons it is their one body of glass.
     return (
-      <GlassButtonGroup material="clear" size="lg" aria-label={label} className={className}>
+      <GlassButtonGroup material="clear" tint={CLEAR_TINT} size="lg" aria-label={label} className={className}>
         {children}
       </GlassButtonGroup>
     );
@@ -36,7 +37,7 @@ export function Toolbar({ label, children, className }: ToolbarProps) {
 export function glassGroup(glass: boolean, label: string, children: ReactNode, className?: string): ReactNode {
   if (!glass) return children;
   return (
-    <GlassButtonGroup material="clear" size="lg" aria-label={label} className={className}>
+    <GlassButtonGroup material="clear" tint={CLEAR_TINT} size="lg" aria-label={label} className={className}>
       {children}
     </GlassButtonGroup>
   );

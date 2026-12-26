@@ -80,6 +80,8 @@ export interface GlassFrame {
     radial?: number;
     bezel?: { depth: number; bend: number; zoom?: number; split?: number; shine?: number };
   };
+  /** The light round the edge of what opens over the page. */
+  frame?: { shine: number; sheen: number };
   /** The panel of an open menu. */
   blob?: { material?: { frost: number; blur: number; saturation?: number; color?: [number, number, number] } };
 }
@@ -110,6 +112,8 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
       saturation: (tune?.saturation ?? 1) * saturation,
     },
   };
+
+  if (frame.frame) next.frame = { ...frame.frame, shine: frame.frame.shine * shine, sheen: frame.frame.sheen * shine };
 
   const own = frame.refraction;
   if (own) {

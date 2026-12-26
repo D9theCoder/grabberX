@@ -12,6 +12,12 @@ import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
  * engine. So each piece is changed here, as it registers with that engine, and the kit's files stay as they are.
  */
 
+/**
+ * The kit's own tint for clear glass. Said out loud, because glass that is given none covers and blurs text behind it by
+ * an amount no setting can take away.
+ */
+export const CLEAR_TINT = 0.6;
+
 const views = new Set<GlassView>();
 let current = STANDARD_GLASS;
 let hooked = false;
@@ -28,6 +34,8 @@ function hookedEngine() {
       return frame && tuneGlass(frame, current);
     };
     views.add(view);
+    // The kit can't know that the settings bend this glass another way, and would compile that shader on the first frame.
+    if (view.parts && current.bendStyle !== "rim") view.parts = [...view.parts, "bend"];
     add.call(engine, view);
   };
   engine.remove = (view) => {

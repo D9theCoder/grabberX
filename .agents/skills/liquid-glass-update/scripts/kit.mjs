@@ -54,9 +54,9 @@ const CUSTOM = [
       },
       {
         find: "  tempo,\n  className = '',\n  ...rest\n}: GlassButtonGroupProps)",
-        replace: "  tempo,\n  className = '',\n  glass = true,\n  ...rest\n}: GlassButtonGroupProps)",
+        replace: "  tempo,\n  className = '',\n  glass: drawn = true,\n  ...rest\n}: GlassButtonGroupProps)",
       },
-      { find: "optics={vertical ? STACKED : undefined} />}", replace: "optics={vertical ? STACKED : undefined} disabled={!glass} />}" },
+      { find: "optics={vertical ? STACKED : undefined} />}", replace: "optics={vertical ? STACKED : undefined} disabled={!drawn} />}" },
     ],
   },
   {
@@ -167,7 +167,7 @@ if (problems.length) {
 }
 if (mode === "apply" && changed.length) {
   if (problems.length) console.error("\nNothing was written.");
-  else if (execFileSync("git", ["status", "--porcelain", "--", KIT], { cwd: ROOT, encoding: "utf8" }).trim()) {
+  else if (execFileSync("git", ["status", "--porcelain", "--untracked-files=no", "--", KIT], { cwd: ROOT, encoding: "utf8" }).trim()) {
     console.error(`\nNothing was written: ${KIT} has uncommitted changes.`);
     process.exitCode = 1;
   } else {

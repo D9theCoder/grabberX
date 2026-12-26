@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { GlassTuning } from "@/components/glass-tuning";
+import { GlassSurfaceProvider } from "@/components/liquid-glass/glass-surface";
 import { GLASS_COOKIE, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { readLook, saveLookCookie, useLook } from "@/lib/appearance";
@@ -36,7 +37,10 @@ export function LookProvider({ initial, initialGlass, children }: { initial: Loo
       <Settings.Provider value={value}>
         {look === "glass" ? <GlassTuning settings={settings} /> : null}
         {/* Mounted in every look, so choosing another keeps the page it is chosen on. */}
-        <TooltipProvider>{children}</TooltipProvider>
+        {/* The kit's own default, `hybrid`, has a tone and a frost that Settings → Glass can't reach. */}
+        <GlassSurfaceProvider surface="liquid">
+          <TooltipProvider>{children}</TooltipProvider>
+        </GlassSurfaceProvider>
         {look === "shadcn" ? <Toaster /> : null}
       </Settings.Provider>
     </LookContext.Provider>

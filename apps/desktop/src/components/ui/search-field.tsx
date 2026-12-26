@@ -2,6 +2,7 @@
 
 import type { KeyboardEvent, Ref } from "react";
 import { SearchIcon } from "@/components/icons";
+import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { ShadcnSearch } from "@/components/ui/shadcn";
@@ -35,8 +36,8 @@ export function SearchField(props: SearchFieldProps) {
         // Clear glass: it frosts and bends the thumbnails that scroll under it.
         material="clear"
         // The kit's search field is frosted more than its other glass (0.74, 3.5 px); start where the rest does
-        // (GlassLayer's 0.6 and no blur), so the Glass settings shape it the same way as every other piece.
-        tint={0.6}
+        // (`CLEAR_TINT` and no blur), so the Glass settings shape it the same way as every other piece.
+        tint={CLEAR_TINT}
         blur={0}
         // The kit's field throws a wide shadow, made to stand alone on a form; beside buttons it reads as a smudge.
         optics={{ shadow: 0.6, shadowSoftness: 1, shadowOffset: 0.5 }}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { BackIcon } from "@/components/icons";
 import { buttonVariants } from "@/components/shadcn/button";
+import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { cn } from "@/lib/cn";
@@ -20,7 +21,7 @@ export function BackLink({ href, label, className }: { href: string; label: stri
   }
   if (glass) {
     return (
-      <GlassButton asChild className={cn("w-10 !px-0", className)}>
+      <GlassButton asChild tint={CLEAR_TINT} className={cn("w-10 !px-0", className)}>
         <Link href={href} aria-label={label} title={label}>
           <BackIcon strokeWidth={2.25} />
         </Link>
