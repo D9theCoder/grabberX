@@ -16,6 +16,7 @@ import { RenameDialog } from "@/components/library/rename-dialog";
 import { SetAccountDialog } from "@/components/library/set-account-dialog";
 import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
 import { TidyDialog } from "@/components/library/tidy-dialog";
+import { useGlass } from "@/components/look-provider";
 import { mixedSiteNames, splitSummaryMessage } from "@grabberx/shared/lib/site-split";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
@@ -130,6 +131,7 @@ export function LibraryView({
   const cards = useAccountCards(rows);
   const router = useRouter();
   // Null until the saved choice is read after mount, so a remembered list never flashes covers first.
+  const glass = useGlass();
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
@@ -262,7 +264,7 @@ export function LibraryView({
               const first = needle ? shown[0] : undefined;
               if (event.key === "Enter" && first) router.push(`/library/${encodeURIComponent(first.entry.folder)}`);
             }}
-            className="mr-auto w-full sm:w-52"
+            className="mr-auto w-full sm:max-w-52 sm:min-w-36 sm:flex-1"
           />
           <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value })} options={options} />
           {view === "covers" ? (
@@ -274,7 +276,7 @@ export function LibraryView({
             />
           ) : null}
           {view === "covers" ? (
-            <Button aria-pressed={selecting} icon={<SelectIcon />} onClick={() => (selecting ? endSelection() : setSelecting(true))}>
+            <Button aria-pressed={selecting} icon={glass ? undefined : <SelectIcon />} onClick={() => (selecting ? endSelection() : setSelecting(true))}>
               Select
             </Button>
           ) : null}

@@ -25,6 +25,7 @@ import {
   ResumeIcon,
   ViewedIcon,
 } from "../ui/menu-icons";
+import { SettingsIcon } from "../ui/icons";
 import { SplitRow } from "./split-sheet";
 import { openScreen } from "../ui/go";
 import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
@@ -77,6 +78,7 @@ export function AccountMenu({
   onRename,
   onDelete,
   onLimits,
+  onSettings,
   onAddFiles,
   onSetAccount,
   updateBlocked,
@@ -104,6 +106,8 @@ export function AccountMenu({
   onDelete: () => void;
   /** Opens Update settings. */
   onLimits: () => void;
+  /** Null where the toolbar has a button for Settings. */
+  onSettings: (() => void) | null;
   onAddFiles: () => void;
   /** Null in Singles, which holds files of many. */
   onSetAccount: (() => void) | null;
@@ -150,6 +154,7 @@ export function AccountMenu({
         hint={noDelete}
         onPress={choose(onDelete)}
       />
+      {onSettings ? <SheetRow label="Settings" icon={SettingsIcon} onPress={choose(onSettings)} /> : null}
     </Menu>
   );
 }

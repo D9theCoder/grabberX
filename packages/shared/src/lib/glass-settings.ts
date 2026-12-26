@@ -47,6 +47,8 @@ const schema = z.object({
   merge: toggle(true),
   /** Uncaps glass animation frame rate to match high-refresh displays (off = 60 to 90 fps, in even steps of the screen's own rate). */
   highRefresh: toggle(false),
+  /** Nearly solid glass while Windows' Transparency effects are off. */
+  followSystem: toggle(true),
 });
 
 export type GlassSettings = z.infer<typeof schema>;
@@ -78,6 +80,12 @@ export function parseGlassSettings(text: string | null | undefined): GlassSettin
   } catch {
     return STANDARD_GLASS;
   }
+}
+
+/** What the user chose, or for someone who asked the system for less transparency, the same glass more solid and more blurred. */
+export function calmGlass(settings: GlassSettings, reduced: boolean): GlassSettings {
+  if (!reduced || !settings.followSystem) return settings;
+  return { ...settings, transparency: Math.min(settings.transparency, 10), frost: Math.max(settings.frost, 160), blur: Math.max(settings.blur, 12) };
 }
 
 /** Lengths in px, colours 0 to 1. The kit shows a light `l` behind the glass as `lift + l * (gain - curve * l)`. */

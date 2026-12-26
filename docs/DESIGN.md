@@ -69,7 +69,7 @@ remembered (`localStorage` `gather-look`, copied to a cookie so the server sends
 script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `<html>` before the first paint.
 
 **Liquid Glass** is drawn with [Liquid Glass UI](https://liquidglass.onemorethink.dev), a kit of React components that use
-WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency effects is on.
+WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows that setting (see Accessibility).
 
 - **Material.** Glass is only for what floats over content (toolbars, tab bars, menus, the selection bar) and for controls over
   photos and video. An account page's Back and actions lie over its cover, so they are glass too. Everything on a flat page or in a dialog is painted, in Hybrid and in Liquid: buttons, links drawn as
@@ -79,9 +79,9 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
   under it.
 - **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
-  scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Update** and the
-  other main actions keep their words. Back is a round button.
-- **Menus and questions.** A picker grows into its menu, which is glass; on a page the picker itself is painted. A confirmation is the kit's alert, with Cancel first. Every dialog keeps the kit's shape,
+  scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Select**, **Update** and the
+  other main actions keep their words. Until its glass is drawn, a bar has a frosted ground of its own, so what scrolls under it never shows through its words. Back is a round button.
+- **Menus and questions.** A picker grows into its menu, which is glass; on a page the picker itself is painted. A confirmation is the kit's alert, with Cancel first and the answer that removes something in red. Every dialog keeps the kit's shape,
   buttons and motion, on the plain surface of the right-click menu: white, or `surface` in the dark. Nothing of the page shows through it.
 - **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
   case.
@@ -90,13 +90,13 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
   the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules under the video
   (§6.4), floating over it only in full screen. The selection's actions are a floating bar over the grid.
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
-  glass stands still. Without WebGL2, or where no graphics card draws the page (Remote
+  glass stands still. While Windows' Transparency effects are off, glass is nearly solid and more blurred, and the cover colour goes, unless **Follow Windows' transparency** is off (`calmGlass`). Without WebGL2, or where no graphics card draws the page (Remote
   Desktop, a virtual machine), the controls keep a plain CSS look.
 - **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
   **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more),
   **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, edge bending, color fringe, magnify,
   color strength, shine and shadow, switches for the light that follows the mouse,
-  the stretch on drag, buttons melting together and **Match display refresh rate** (off: at most 60 frames a second), and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
+  the stretch on drag, buttons melting together, **Follow Windows' transparency** and **Match display refresh rate** (off: at most 60 frames a second), and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
   Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Standard is the kit's own look. In Hybrid the tint is laid thinly over
   light glass on a light page and dark glass on a dark one, so words stay readable in any color. A change shows at once on every piece of glass,
   except the kit's switches and sliders, which have their own. The settings change what is glass: toolbars, tab bars, menus, the selection bar
@@ -473,7 +473,7 @@ No folder browsing.
 - **Toolbar**, sticky at the top of the window (`paper`, `line` below): **All · Posts · Stories** (only in an Instagram or TikTok album that has both; Posts at first, and
   highlights count as stories; an album of stories alone hides nothing). **Show** All · Photos · Videos · Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
   280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
-  All and Newest. In Liquid Glass it is one row: the order is one icon button that turns it round, Show and Select are icons, and there is no Thumbnail size: Ctrl+wheel or a pinch over the grid
+  All and Newest. In Liquid Glass it is one row: the order is one icon button that turns it round, Show is icons, Select is the word, and there is no Thumbnail size: Ctrl+wheel or a pinch over the grid
   changes it, or **Larger** and **Smaller thumbnails** in the right-click menu (which every look has).
 - **New since your last visit** is the first section while Show is All and Sort is Newest and files were added
   after the account was last marked seen, with **Mark all seen**. Those posts do not repeat further down. Added
@@ -932,7 +932,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   remembered). Badges: file count for a stacked post, length for a video, a star for a favorite, and top left how
   the file is on this phone: a small phone when it is there for good (its own download or a kept file), a small clock when
   it is only cached because it was opened and goes when that room runs out (`onPhoneAs`). The header has
-  **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
+  **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select**, always the word, and a **⋯** menu (in Liquid Glass with **Settings** at its end, in place of the toolbar's button, so that the month has room; **Pause**
   or **Resume automatic updates**, **Rename folder**, **Delete folder**, and
   **Split folder…** while the folder holds two sites, which the subtitle then names: a sheet with the PC's plan, each new folder's name
   open to change). Under the title, one row: Show (All, Photos, Videos,

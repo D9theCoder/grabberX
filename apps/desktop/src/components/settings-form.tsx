@@ -275,50 +275,54 @@ export function SettingsForm({
           </TabsList>
         </Tabs>
       ) : (
-        <div
-          role="tablist"
-          aria-label="Settings"
-          onKeyDown={onTabKey}
-          data-glass-host={glass ? "" : undefined}
-          className={cn(
-            "sticky z-10 flex justify-center",
-            glass && !hybrid && "bg-sunken",
-            glass
-              ? "isolate top-2.5 mx-auto mt-2.5 w-fit gap-1 rounded-full p-1"
-              : "top-0 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
-          )}
-        >
-          {/* The kit's GlassTabs, on the app's own tabs: they stay tabs, with their panels and keys. Its glass has to come first. */}
-          {hybrid ? <GlassLayer tint={CLEAR_TINT} swell={false} optics={BAR_OPTICS} /> : null}
-          {glass ? <GlassLens value={tab} /> : null}
-          {TABS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              id={`tab-${id}`}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              aria-controls={`panel-${id}`}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => showTab(id)}
-              className={cn(
-                "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
-                glass ? "rounded-full" : "rounded-md",
-                hybrid ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
-                !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
-              )}
-            >
-              {glass && tab === id ? (
-                <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", hybrid ? "bg-black/[0.075] dark:bg-black/[0.34]" : "bg-white dark:bg-neutral-700")} />
-              ) : null}
-              <span className="relative z-20 flex flex-col items-center gap-1">
-                <Icon className="size-5" />
-                {label}
-              </span>
-              {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
-              {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
-            </button>
-          ))}
+        // In glass it lies in a toolbar, for the fade that a page passes into under one.
+        <div data-toolbar={glass ? "" : undefined} className={glass ? "flex justify-center pt-2.5" : "contents"}>
+          <div
+            role="tablist"
+            aria-label="Settings"
+            onKeyDown={onTabKey}
+            data-glass-host={glass ? "" : undefined}
+            className={cn(
+              "flex justify-center",
+              // Hybrid's ground is the kit's own for its tabs, and stands in until the glass is drawn: that can take seconds.
+              glass && (hybrid ? "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70" : "bg-sunken"),
+              glass
+                ? "isolate w-fit gap-1 rounded-full p-1"
+                : "sticky top-0 z-10 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
+            )}
+          >
+            {/* The kit's GlassTabs, on the app's own tabs: they stay tabs, with their panels and keys. Its glass has to come first. */}
+            {hybrid ? <GlassLayer tint={CLEAR_TINT} swell={false} optics={BAR_OPTICS} /> : null}
+            {glass ? <GlassLens value={tab} /> : null}
+            {TABS.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                id={`tab-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                aria-controls={`panel-${id}`}
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => showTab(id)}
+                className={cn(
+                  "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
+                  glass ? "rounded-full" : "rounded-md",
+                  hybrid ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
+                  !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
+                )}
+              >
+                {glass && tab === id ? (
+                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", hybrid ? "bg-black/[0.075] dark:bg-black/[0.34]" : "bg-white dark:bg-neutral-700")} />
+                ) : null}
+                <span className="relative z-20 flex flex-col items-center gap-1">
+                  <Icon className="size-5" />
+                  {label}
+                </span>
+                {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
+                {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

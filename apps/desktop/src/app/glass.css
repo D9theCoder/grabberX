@@ -266,6 +266,20 @@
   }
 }
 
+/* Less transparency was asked for (`GlassTuning`). The glass turns nearly solid by itself; this is what stands in for it. */
+:root[data-look="glass"][data-less-transparency] {
+  & [data-glass-host][class~="backdrop-blur-md"] {
+    background: var(--color-surface);
+    backdrop-filter: none;
+  }
+  & [data-viewer] [data-glass-host][class~="backdrop-blur-md"] {
+    background: var(--glass-tint);
+  }
+  & [data-extension] {
+    display: none;
+  }
+}
+
 @keyframes gx-veil-in {
   from {
     opacity: 0;

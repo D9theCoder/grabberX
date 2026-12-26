@@ -50,8 +50,9 @@ import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
+import { openSettings } from "../../../../ui/go";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
-import { MoreIcon, RefreshIcon, SaveIcon, SelectIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
+import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
 import { Portal } from "../../../../ui/portal";
 import { Screen, usePullRefresh, useTopSpace } from "../../../../ui/screen";
@@ -315,8 +316,8 @@ export default function AccountScreen() {
               onSelectAll={selection.selectAll}
             />
           ) : (
-            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill}>
-              {/* The glass toolbar has the month in its middle, so it has room for the icon only. */}
+            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill} settings={!glass}>
+              {/* The glass toolbar has the month in its middle, so Update is an icon there and Settings is in the menu. */}
               <TextButton
                 label={glass ? undefined : updateLabel}
                 accessibilityLabel={updateLabel}
@@ -326,9 +327,7 @@ export default function AccountScreen() {
                 onPress={() => void update()}
               />
               <TextButton
-                label={glass ? undefined : "Select"}
-                accessibilityLabel="Select"
-                icon={glass ? <SelectIcon color={colors.accent} /> : undefined}
+                label="Select"
                 disabled={tiles.length === 0}
                 onPress={selection.start}
               />
@@ -460,6 +459,7 @@ export default function AccountScreen() {
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
+        onSettings={glass ? () => openSettings(navigation, true) : null}
         onAddFiles={() => askAddFiles(name, actions.say)}
         onSetAccount={singles ? null : setAccount}
         updateBlocked={updateBlocked}

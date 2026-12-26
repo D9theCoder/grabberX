@@ -63,7 +63,6 @@ export const PhotosIcon = createIcon(ICON_PATHS.photos);
 export const SmoothIcon = createIcon(ICON_PATHS.smooth);
 export const DownloadCircleIcon = createIcon(ICON_PATHS.downloadCircle);
 export const ClockIcon = createIcon(ICON_PATHS.clock);
-export const SelectIcon = createIcon(ICON_PATHS.select);
 export const SettingsIcon = createIcon(ICON_PATHS.sliders);
 export const InfoIcon = createIcon(ICON_PATHS.info);
 export const ExternalIcon = createIcon(ICON_PATHS.external);

@@ -9,7 +9,7 @@ import { MediaGrid } from "@/components/gallery/media-grid";
 import { accountSections, fileIdOf } from "@grabberx/shared/gallery/sections";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { SortToggle } from "@/components/gallery/sort-toggle";
-import { CheckIcon, FilmIcon, GridIcon, PictureIcon, SelectIcon, StarIcon } from "@/components/icons";
+import { FilmIcon, GridIcon, PictureIcon, SelectIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
@@ -195,8 +195,9 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             {/* Glass keeps one row in a small window: the size is changed over the grid, as on the phone. */}
             {glass ? null : <Segmented label="Thumbnail size" size="sm" value={size} onChange={(value) => setSize(value as ThumbSize)} options={SIZES} />}
             {glass ? (
-              <Button variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} icon={selecting ? <CheckIcon /> : <SelectIcon />} onClick={toggle}>
-                {selecting ? "Done" : "Select"}
+              // The word alone: no icon says "Select" by itself.
+              <Button variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} onClick={toggle}>
+                <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
               </Button>
             ) : (
               <Button size="sm" variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} onClick={toggle} className="h-10 shadcn:h-8">

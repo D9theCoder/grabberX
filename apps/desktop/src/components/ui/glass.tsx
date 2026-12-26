@@ -46,6 +46,7 @@ const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full 
 const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
 const QUIET = "border-line bg-fill text-ink";
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
+const REMOVES = "border-transparent bg-danger text-on-primary enabled:hover:brightness-108";
 
 function PaintedButton({ variant, size, loading = false, icon, children, className, disabled, type = "button", ...rest }: ButtonProps) {
   const alone = useContext(PlaceContext) === "page" && icon && typeof children === "string" ? children : undefined;
@@ -70,7 +71,7 @@ function PaintedButton({ variant, size, loading = false, icon, children, classNa
         PRESSES,
         "gap-1.5",
         size === "lg" ? "h-12 px-6 text-[15px]" : alone ? "size-8" : "h-8 px-4",
-        variant === "primary" ? FILLED : cn(QUIET, "enabled:hover:bg-fill-2"),
+        variant === "primary" ? FILLED : variant === "danger" ? REMOVES : cn(QUIET, "enabled:hover:bg-fill-2"),
         loading && "relative",
         className,
       )}
@@ -343,7 +344,7 @@ export function GlassAlert({ open, onCancel, title, children, confirmLabel, onCo
           <GlassKitButton disabled={busy} onClick={onCancel}>
             Cancel
           </GlassKitButton>
-          <GlassKitButton variant="primary" loading={busy} onClick={onConfirm}>
+          <GlassKitButton variant="danger" loading={busy} onClick={onConfirm}>
             {confirmLabel}
           </GlassKitButton>
         </div>

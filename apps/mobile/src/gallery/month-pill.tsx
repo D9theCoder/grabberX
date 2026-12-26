@@ -3,10 +3,10 @@
  * title has scrolled up past them. It keeps its own state, so a new month redraws the pill and nothing else.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { DURATION } from "@grabberx/shared/lib/motion-core";
-import { monthAt } from "../core/selection";
+import { monthAt, shortMonth } from "../core/selection";
 import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "../ui/detached";
 import { Glass } from "../ui/glass";
 import { useLook } from "../ui/look";
@@ -15,6 +15,8 @@ import { bars, space, type, useColors } from "../ui/theme";
 import { MONTH_HEIGHT } from "./tile";
 import type { useGrid } from "./use-grid";
 
+/** On a narrower screen a whole month doesn't fit between an album's buttons. */
+const WHOLE_MONTH_FROM = 400;
 const HEIGHT = 32;
 const TWO_LINES = 44;
 
@@ -60,6 +62,7 @@ export function useMonthPill(grid: ReturnType<typeof useGrid>, topInset: number,
 function MonthPill({ store, quiet }: { store: ReturnType<typeof createStore>; quiet?: boolean }) {
   const title = useSyncExternalStore(store.subscribe, store.get);
   const colors = useColors();
+  const { width } = useWindowDimensions();
   // This pill has the header's middle to itself, so it says for the header that the PC can't be reached.
   const connection = useConnectionLabel();
   const label = quiet ? null : connection;
@@ -68,7 +71,7 @@ function MonthPill({ store, quiet }: { store: ReturnType<typeof createStore>; qu
     <Animated.View entering={FadeIn.duration(DURATION.base)} exiting={FadeOut.duration(DURATION.fast)} pointerEvents={label ? "box-none" : "none"}>
       <Glass radius={(label ? TWO_LINES : HEIGHT) / 2} style={[styles.pill, label && styles.twoLines]}>
         <Text numberOfLines={1} style={[type.label, styles.text, { color: colors.ink }]}>
-          {title}
+          {width < WHOLE_MONTH_FROM ? shortMonth(title) : title}
         </Text>
         {label ? <ConnectionLabel label={label} /> : null}
       </Glass>

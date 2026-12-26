@@ -93,11 +93,15 @@ for (const look of ["glass", "shadcn"] as const) {
       await page.getByRole("button", { name: "Close (Esc)" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
-      await page.getByRole("button", { name: "Select", exact: true }).click();
+      await page.getByRole("button", { name: "Select", exact: true }).filter({ hasText: "Select" }).click();
       await page.locator("[data-index='0']").click();
       const selection = page.getByRole("toolbar", { name: "Selection" });
       await selection.getByRole("button", { name: "Delete" }).click();
       await expect(question).toContainText("Delete");
+      if (look === "glass") {
+        const answer = question.getByRole("button", { name: "Delete" });
+        await expect(answer).toHaveCSS("background-color", /^rgb\((215, 0, 21|255, 69, 58)\)$/);
+      }
       if (look === "glass") {
         // As solid as the right-click menu: nothing of the page shows through the words.
         expect(await groundOf(question.locator("[data-pane-ground]"))).toBe(menuGround);
@@ -181,6 +185,46 @@ test("controls on a page and in a dialog are painted, in both types of glass", a
     await visit(page, "/library");
     await expect(page.locator("[data-toolbar] [data-glass-host]").first()).toBeVisible();
   }
+});
+
+test("the tab bar of Settings covers what scrolls under it before its glass is drawn", async ({ page, context, baseURL }) => {
+  await chooseLook(page, "glass");
+  for (const surface of ["hybrid", "liquid"]) {
+    await context.addCookies([
+      { name: "gather-look", value: "glass", url: baseURL! },
+      { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
+    ]);
+    await visit(page, "/settings");
+    const bar = page.getByRole("tablist", { name: "Settings" });
+    await expect(bar).not.toHaveAttribute("data-glass-ready");
+    const cover = await bar.evaluate((element) => {
+      const context2d = document.createElement("canvas").getContext("2d")!;
+      context2d.fillStyle = getComputedStyle(element).backgroundColor;
+      context2d.fillRect(0, 0, 1, 1);
+      return context2d.getImageData(0, 0, 1, 1).data[3]! / 255;
+    });
+    expect(cover, surface).toBeGreaterThan(0.6);
+    // It stays in place, over the fade, however far the page has gone.
+    await page.mouse.move(600, 400);
+    await page.mouse.wheel(0, 900);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+    expect((await bar.boundingBox())!.y).toBeLessThan(20);
+    await expect(page.locator("[data-toolbar]", { has: bar })).toHaveCount(1);
+  }
+});
+
+test("glass follows Windows' transparency, unless told not to", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
+  const devtools = await context.newCDPSession(page);
+  await devtools.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+  await visit(page, "/settings");
+  const ground = () => page.getByRole("tablist", { name: "Settings" }).evaluate((element) => getComputedStyle(element).backdropFilter);
+  await expect.poll(ground).toBe("none");
+  // A segmented control keeps its own track, or the chosen part would not stand out.
+  await expect(page.getByRole("radiogroup", { name: "Glass type" })).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await page.getByRole("switch", { name: "Follow Windows' transparency" }).click();
+  await expect.poll(ground).toContain("blur");
 });
 
 test("the glass settings are there in Liquid Glass only, and are kept", async ({ page, context, baseURL }) => {

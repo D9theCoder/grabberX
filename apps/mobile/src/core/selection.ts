@@ -42,6 +42,9 @@ export function monthAt(rows: readonly GridRow[], months: readonly number[], top
   return title;
 }
 
+/** "September 2026" as "Sep 2026", for a toolbar without the room. Any other title stays as it is. */
+export const shortMonth = (title: string) => title.replace(/^(\p{L}{3})\p{L}+ (\d{4})$/u, "$1 $2");
+
 /**
  * The tile under a point, for a drag. Over a month title or past the end of a short row it answers the tile
  * before, so a sweep never loses its place; above the first tile it answers the first.

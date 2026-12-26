@@ -38,10 +38,15 @@ const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?
   { key: "shadow", label: "Shadow", max: 200 },
 ];
 
-const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "highRefresh"; label: string; hint?: string }> = [
+const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "followSystem" | "highRefresh"; label: string; hint?: string }> = [
   { key: "pointerLight", label: "Light follows the mouse" },
   { key: "stretch", label: "Buttons stretch when dragged" },
   { key: "merge", label: "Buttons that touch melt together" },
+  {
+    key: "followSystem",
+    label: "Follow Windows' transparency",
+    hint: "While Transparency effects are off in Windows, glass is nearly solid.",
+  },
   {
     key: "highRefresh",
     label: "Match display refresh rate",

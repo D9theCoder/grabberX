@@ -6,7 +6,7 @@ import { blockCount, SEALED_HEADER_BYTES, SEALED_TAG_BYTES, sealedSize } from ".
 import { findDuplicates, hammingHex, informative, SIMILAR_BITS } from "./duplicates";
 import type { Fingerprinted } from "./duplicates";
 import { mediaKindOf } from "./media-types";
-import { GLASS_STYLES, glassStyleOf, parseGlassSettings, STANDARD_GLASS, tuneGlass } from "./glass-settings";
+import { calmGlass, GLASS_STYLES, glassStyleOf, parseGlassSettings, STANDARD_GLASS, tuneGlass } from "./glass-settings";
 import { algorithmOf, ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, engineOptions, interpolationSettingsSchema, INTERPOLATION_TARGETS, methodOf, outputFps, SIZE_LIMITS, speedFps, withAlgorithm, withMethod, workingSize } from "./interpolation";
 import type { InterpolationTarget } from "./interpolation";
 import { clamp, containRect, rubberBand } from "./motion-core";
@@ -59,8 +59,15 @@ describe("a post's own words", () => {
 });
 
 describe("glass", () => {
-  const settings = fc.record({ surface: fc.constantFrom("hybrid" as const, "liquid" as const), transparency: fc.integer({ min: 0, max: 100 }), frost: fc.nat(200), edge: fc.nat(200), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), highRefresh: fc.boolean() });
+  const settings = fc.record({ surface: fc.constantFrom("hybrid" as const, "liquid" as const), transparency: fc.integer({ min: 0, max: 100 }), frost: fc.nat(200), edge: fc.nat(200), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), highRefresh: fc.boolean(), followSystem: fc.boolean() });
   const frame = fc.record({ frost: fc.double({ min: 0, max: 1, noNaN: true }), hx: fc.integer({ min: 8, max: 900 }), hy: fc.integer({ min: 8, max: 400 }), blur: fc.nat(8) }).map(({ frost, hx, hy, blur }) => ({ hx, hy, shadow: 0.4, cursorLight: true, pointerLight: true, tune: { rim: 1, fresnel: 1, reflection: 1, caustic: 1, saturation: 1 }, frame: { shine: 0.2, sheen: 0.1, hairline: 0.4 }, refraction: { refract: 40, magnify: 0.1, dispersion: 0.05, frost, blur, radial: undefined, bezel: undefined } }));
+
+  holds("less transparency, asked of Windows, makes glass more solid and never less blurred, unless it is told not to follow", [settings, fc.boolean()], (own, reduced) => {
+    const calm = calmGlass(own, reduced);
+    if (!reduced || !own.followSystem) return calm === own;
+    const { transparency, frost, blur, ...rest } = calm;
+    return transparency <= Math.min(own.transparency, 10) && frost >= own.frost && blur >= own.blur && JSON.stringify({ ...own, transparency, frost, blur }) === JSON.stringify({ ...own, ...rest, transparency, frost, blur });
+  });
 
   const part = fc.double({ min: 0, max: 1, noNaN: true });
   const faced = fc.tuple(frame, fc.record({ dark: fc.boolean(), lift: part, gain: part, curve: part, saturation: fc.constantFrom<number>(1.2, 1.3), bezel: fc.integer({ min: 2, max: 20 }), pull: part, share: fc.constantFrom(undefined, 0.4, 1), frost: fc.constantFrom(undefined, 10), kitLight: fc.constantFrom(undefined, 0.6), split: fc.constantFrom(undefined, 0) })).map(([piece, face]) => ({

@@ -18,7 +18,7 @@ const phoneSchema = z.object({
   shrinkTabs: z.boolean().catch(true),
 });
 
-/** `highRefresh` comes with the PC's settings and has nothing to do on a phone; `merge` melts nearby buttons together. */
+/** `highRefresh` and `followSystem` come with the PC's settings and have nothing to do on a phone; `merge` melts nearby buttons together. */
 export type GlassSettings = PcGlassSettings & z.infer<typeof phoneSchema>;
 
 /** The phone draws its own glass, which is told what the PC's `liquid` is. */

@@ -4,7 +4,7 @@ import { useLayoutEffect } from "react";
 import { COHESION, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
 import type { GlassView } from "@/components/liquid-glass/engine";
 import { FRAME_CAP } from "@/lib/frame-cap";
-import { STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
+import { calmGlass, STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 /*
@@ -65,6 +65,19 @@ function apply(settings: GlassSettings) {
  * then.
  */
 export function GlassTuning({ settings }: { settings: GlassSettings }) {
-  useLayoutEffect(() => apply(settings), [settings]);
+  useLayoutEffect(() => {
+    const less = window.matchMedia("(prefers-reduced-transparency: reduce)");
+    const root = document.documentElement;
+    const draw = () => {
+      root.toggleAttribute("data-less-transparency", less.matches && settings.followSystem);
+      apply(calmGlass(settings, less.matches));
+    };
+    draw();
+    less.addEventListener("change", draw);
+    return () => {
+      less.removeEventListener("change", draw);
+      root.removeAttribute("data-less-transparency");
+    };
+  }, [settings]);
   return null;
 }
