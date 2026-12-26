@@ -195,6 +195,16 @@ describe("the glass that is drawn without a phone", () => {
     expect(shown({ ...held, tilt }, {}, dark)).toBe(shown(held, {}, dark));
   });
 
+  holds("a lens that lands is lit in its own middle, and as brightly on every option of its track", [fc.double({ min: -120, max: 120, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }), fc.boolean(), settings], (x, press, dark, changes) => {
+    const lens = of({ width: 300, height: 40, lens: true, press, landed: 44, track: { x, width: 90, height: 40 } }, changes, dark);
+    const middle = of({ width: 300, height: 40, lens: true, press, landed: 44, track: { x: 0, width: 90, height: 40 } }, changes, dark);
+    expect(lens.glowX).toBeCloseTo(lens.bodyX, 6);
+    expect(lens.glowY).toBeCloseTo(lens.bodyY, 6);
+    expect([lens.glow, lens.glowReach]).toEqual([middle.glow, middle.glowReach]);
+    // `select` and `selectReach` of GLOW, the PC's.
+    expect(lens.glow).toBeCloseTo(0.45 * 3.55, 5);
+  });
+
   it("still says what the Kotlin says where it was copied by hand", () => {
     // Look whether the JavaScript in scripts/glass/app-glass.mjs still does the same, then put the new fingerprint there.
     expect(changedSince()).toEqual([]);

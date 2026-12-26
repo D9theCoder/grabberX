@@ -22,6 +22,9 @@ const HAND_COPIED = {
   // pieceOf, heldAt, tiltedBy and meltTogether below.
   "GlassSurfaceView.kt: smallness": "c87323bb6a52",
   "GlassSurfaceView.kt: flashReach": "2476a2de339b",
+  // landedOn below.
+  "GlassSurfaceView.kt: flashState": "2c3fcc9d9cce",
+  "GlassSurfaceView.kt: landed": "9e2bb3329401",
   "GlassSurfaceView.kt: motion": "f7d832b4dc54",
   "GlassSurfaceView.kt: followNeighbors": "944421d9f153",
   // heldAt: how far a held button swells.
@@ -85,10 +88,11 @@ const STILL = {
 /**
  * One piece of glass. Sizes are in dp. `tint` paints it in a colour of its own, `grown` is how far a menu has come out of its
  * control (`rest`), `floating` a bar that stands off the page, `overGlass` a lens over a track of glass. `kind` is what the app calls it (control, media, surface, panel), `held` a finger on
- * it as {x, y} from its middle, `tilt` how the phone leans, `drop` a droplet {out, size, room}, `lens` a knob that turns clear, open by `press`.
+ * it as {x, y} from its middle, `tilt` how the phone leans, `drop` a droplet {out, size, room}, `lens` a knob that turns clear, open by `press`, and
+ * `landed` the height of the track that a lens on a `track` has just come to rest on, whose light is at its brightest.
  */
 export function pieceOf(piece, { settings, dark, density, screen }) {
-  const { width, height, radius = Math.min(width, height) / 2, kind = "control", held, lens, rest, press = 0, drop, tint, ground, shadow = true, floating = false, grown = 1, overGlass = false, tilt } = piece;
+  const { width, height, radius = Math.min(width, height) / 2, kind = "control", held, lens, rest, press = 0, drop, tint, ground, shadow = true, floating = false, grown = 1, overGlass = false, tilt, landed } = piece;
   const { tint: chosen, ...material } = glassMaterial(settings, kind);
   const made = Object.assign(ask("GlassMaterial")(), material, {
     cornerRadius: radius,
@@ -111,6 +115,7 @@ export function pieceOf(piece, { settings, dark, density, screen }) {
   if (tilt) Object.assign(motion, tiltedBy(tilt, motion));
   if (lens) motion.press = press;
   if (piece.track) motion.shape = trackLens(piece.track, press, density);
+  if (landed) Object.assign(motion, landedOn(landed, motion.shape, density));
   // The whole button swells a little too, not only its glass (GlassPressView.kt).
   const scale = held && !lens && settings.stretch ? Math.min(1 + ask("PRESS_SCALE"), 1 + (2 * ask("MAX_GROW_DP")) / width) : 1;
   if (scale !== 1) Object.assign(motion, { growX: motion.growX / scale, growY: motion.growY / scale });
@@ -171,6 +176,12 @@ function trackLens({ x, width, height }, press, density) {
   const halfY = (height / 2) * (1 + ask("TRAVEL_H") * p) * density;
   const unit = Math.max(0.01, ((height * (1 + ask("TRAVEL_H"))) / ask("DESIGN_HEIGHT")) * density);
   return ask("GlassShape")(x * density, 0, halfX, halfY, -1, unit);
+}
+
+/** The light on a lens as it lands on a track `height` dp tall: that of a choice, in the middle of the lens. */
+function landedOn(height, shape, density) {
+  const Glow = ask("Glow");
+  return { glowX: shape.centerX, glowY: shape.centerY, glowReach: height * density * Glow.SELECT_REACH, glow: Glow.SELECT * Glow.AMOUNT };
 }
 
 /** Gives each piece of one group the ones close enough to melt into it. `at` is each piece's middle, px. */

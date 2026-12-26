@@ -392,9 +392,11 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     if (press.snap(value)) redraw()
   }
 
-  /** One brief flash from the middle: a lens landing. */
-  internal fun flashNow() {
-    startFlash(0f, 0f, true)
+  /** A lens has landed on a track `track` dp tall: lit once and briefly by the light of a choice, as on the PC. */
+  internal fun landed(track: Float) {
+    startFlash(0f, 0f, true, Glow.SELECT)
+    flashChoice = true
+    choiceHeight = track
     clock.wake()
   }
 
@@ -479,8 +481,10 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   /** The flash on this glass: where, how far and how strong; all 0 when it is dark. */
   private fun flashState(into: FloatArray) {
     val on = glow.x > 0.004f
-    into[0] = if (on) flashX else 0f
-    into[1] = if (on) flashY else 0f
+    // The light of a lens that has landed lies in the middle of the lens, not in that of the track it travels over.
+    val landed = if (flashBrief) shape else null
+    into[0] = if (on) flashX + (landed?.centerX ?: 0f) else 0f
+    into[1] = if (on) flashY + (landed?.centerY ?: 0f) else 0f
     into[2] = if (on) flashReach() else 0f
     into[3] = if (on) max(0f, glow.x) * Glow.AMOUNT else 0f
   }

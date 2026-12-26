@@ -571,7 +571,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
     // It stays clear until it is within 6 % of an option's width of where it is going.
     val traveling = at == null && abs(x.x - goalX) > target.width * 0.06f
     // A lens that arrives by itself is lit softly as it lands.
-    if (wasTraveling && !traveling && !pressed && !apart && !leaving) lens?.flashNow()
+    if (wasTraveling && !traveling && !pressed && !apart && !leaving) lens?.landed(capsule?.let { it.height / resources.displayMetrics.density } ?: (optionHeight + 2f * fillOutset))
     wasTraveling = traveling
     val open = pressed || traveling || apart
     moving = press.step(if (open) 1f else 0f, PRESS_OMEGA, PRESS_ZETA, dt) || moving

@@ -32,9 +32,9 @@ const shade = (sheet, part = 1) => `rgba(0,0,0,${(sheet.dark ? 0.34 : 0.075) * p
 /**
  * Tabs with `words` on a track in the middle of the sheet, and its lens over a place `at` dp from there, open by `press`, as GlassTrackView.kt draws
  * them. On Hybrid the lens is there only while it is open; at rest the chosen one has a shade beneath it. With `ground`, the colour of the page it
- * lies on, the track is painted in both types of glass.
+ * lies on, the track is painted in both types of glass. `landed` lights the lens as it comes to rest there.
  */
-function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, floating = false, ground, x = sheet.width / 2 }) {
+function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, floating = false, ground, landed = false, x = sheet.width / 2 }) {
   const hybrid = sheet.settings.surface === "hybrid" && !ground;
   const inset = height > 50 ? 4 : 2;
   const slot = (width - 2 * inset) / words.length;
@@ -52,7 +52,7 @@ function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, fl
   });
   if (hybrid && press === 0) return;
   sheet.glass([
-    { x, y, width: width - 2 * inset, height: high, lens: true, press, overGlass: hybrid, track: { x: at, width: slot, height: high }, ground, tint: { color: sheet.dark ? "#636366" : "#ffffff", strength: 1 } },
+    { x, y, width: width - 2 * inset, height: high, lens: true, press, overGlass: hybrid, track: { x: at, width: slot, height: high }, ground, tint: { color: !sheet.dark ? "#ffffff" : ground ? "#404040" : "#3a3a3c", strength: 1 }, ...(landed ? { landed: height } : {}) },
   ]);
 }
 
@@ -128,16 +128,18 @@ export const SCENES = {
     },
   },
   travel: {
-    about: "the lens of a tab bar and of a segmented control, a moment at a time on its way from one option to the next",
-    height: 760,
+    about: "the lens of a tab bar and of a segmented control, a moment at a time on its way from one option to the next, and lit as it lands on each",
+    height: 890,
     draw(sheet) {
       photos(sheet);
       const steps = [[0, 0], [0.12, 0.45], [0.4, 0.95], [0.7, 1.08], [0.93, 0.7], [1, 0.25], [1, 0]];
-      sheet.rect(0, 540, sheet.width, 220, sheet.dark ? "#000000" : "#f5f5f7");
+      const ground = sheet.dark ? "#000000" : "#f5f5f7";
+      sheet.rect(0, 540, sheet.width, 350, ground);
       steps.forEach(([gone, press], i) => tabs(sheet, 40 + i * 76, { words: TABS, width: 328, height: 62, at: -120 + 80 * gone, press, icons: true, floating: true }));
       steps.slice(0, 5).forEach(([gone, press], i) =>
-        tabs(sheet, 566 + i * 42, { words: ["Photos", "Videos", "Both"], width: 270, height: 32, at: -88.7 + 88.7 * gone, press, ground: sheet.dark ? "#000000" : "#f5f5f7" }),
+        tabs(sheet, 566 + i * 42, { words: ["Photos", "Videos", "Both"], width: 270, height: 32, at: -88.7 + 88.7 * gone, press, ground }),
       );
+      [-88.7, 0, 88.7].forEach((at, i) => tabs(sheet, 776 + i * 42, { words: ["Photos", "Videos", "Both"], width: 270, height: 32, at, press: 0.35, ground, landed: true }));
     },
   },
   menu: {

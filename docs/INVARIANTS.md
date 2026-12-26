@@ -166,6 +166,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Every setting of Hybrid glass reaches the phone's too, and those of Liquid alone don't. It is solid at 0 and clear at 100 | Tried | `glass-render` |
 | A menu of Hybrid glass begins as the very glass of its button | Tried | `glass-render` |
 | A phone held still draws the glass as if it had no tilt light. Leaned, the higher side is lit; a finger's light goes first; a field's face never gets any | Tried | `glass-render` |
+| A lens that lands is lit in its own middle, as brightly on every option of its track and as on the PC (it was lit from the middle of the track, twice as brightly) | Tried | `glass-render` |
 | The phone's glass asks for every layer it is made of again when Android has emptied one | The Kotlin is read | `glass-layers` |
 | Taking pictures of the phone app never runs for `main`, a tag or a pull request, and no release waits for it | The workflow files are read | `phone-screens` |
 | Each full row of tiles fills the width, and the tile under a finger is the tile drawn there | Tried | `grid.property` |
