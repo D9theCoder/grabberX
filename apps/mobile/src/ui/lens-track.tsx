@@ -14,18 +14,23 @@ export const LENS_HEIGHT = bars.floatingTabs;
 export const LENS_INSET = 4;
 export const LENS_ITEM = LENS_HEIGHT - 2 * LENS_INSET;
 
-/** What lies beneath the chosen option of a track of Hybrid glass (glass-tabs.tsx). */
-export const usePressedInto = () => (useColorScheme() === "dark" ? "rgba(0,0,0,0.34)" : "rgba(0,0,0,0.075)");
+/** What lies beneath the chosen option of a track whose capsule is glass itself (`glass-tabs.tsx`). */
+export function usePressedInto() {
+  const dark = useColorScheme() === "dark";
+  // Liquid clear glass over a pure black page would swallow a black shade, so dark Liquid lifts the pill instead.
+  if (!useHybrid()) return dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.075)";
+  return dark ? "rgba(0,0,0,0.34)" : "rgba(0,0,0,0.075)";
+}
 
 export function useLensColors() {
   const colors = useColors();
-  const dark = useColorScheme() === "dark";
   const { tabColor } = useGlassSettings();
   const pressed = usePressedInto();
-  // The PC's tabs of Hybrid glass keep every word in the text colour, and only the shade beneath says which is chosen.
+  // Hybrid/Frosted tabs keep every word in the text colour, and only the shade beneath says which is chosen.
+  // Liquid floating tabs also sit on a glass capsule, so their resting pill uses the translucent shade instead of
+  // opaque white (which vanishes on a white page) while keeping the accent colour on the chosen tab.
   if (useHybrid()) return { selected: tabColor ?? colors.ink, pill: pressed };
-  // Darker than a segmented control's: the word on this pill is in the accent, which the lighter grey swallows.
-  return { selected: tabColor ?? colors.accent, pill: dark ? "#3a3a3c" : colors.segment };
+  return { selected: tabColor ?? colors.accent, pill: pressed };
 }
 
 export function LensTrack({
@@ -44,15 +49,14 @@ export function LensTrack({
 } & Pick<GlassTrackProps, "index" | "dragging" | "lit" | "onPick">) {
   const colors = useColors();
   const { still } = useLook();
-  const hybrid = useHybrid();
   const { selected, pill } = useLensColors();
   const spots = useMemo(() => entries.flatMap((_, at) => [at * slot, slot]), [entries.length, slot]);
   if (!GlassTrackView) return <View style={styles.row}>{children}</View>;
 
-  // What the lens shows beneath it, and what lies on its frosted pill: the same options, in other colours.
-  const copies = (colorOf: (current: boolean) => string, ghost: "back" | "front") => (
+  // What the lens bends beneath it while it moves or is held.
+  const copy = (colorOf: (current: boolean) => string) => (
     <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.row]}>
+      <Backdrop active ghost="back" style={[StyleSheet.absoluteFill, styles.row]}>
         {entries.map((entry) => (
           <View key={entry.key} style={[itemStyle, { width: slot }]}>
             {entry.draw(colorOf(entry.current))}
@@ -69,13 +73,12 @@ export function LensTrack({
       optionTop={0}
       optionHeight={LENS_ITEM}
       highlight={processColor(pill) as number}
-      overGlass={hybrid}
+      overGlass
       still={still}
     >
       <View style={styles.row}>{children}</View>
-      {copies((current) => (current ? selected : throughColor(colors.ink, selected, colors.fill, colors.paper)), "back")}
-      {hybrid ? null : copies(() => selected, "front")}
-      <TrackLens color={pill} overGlass={hybrid} />
+      {copy((current) => (current ? selected : throughColor(colors.ink, selected, colors.fill, colors.paper)))}
+      <TrackLens color={pill} overGlass />
     </GlassTrackView>
   );
 }

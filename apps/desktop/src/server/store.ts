@@ -370,7 +370,7 @@ async function recoverDamagedSettings(): Promise<void> {
 type SavedSettings = { kind: "missing" } | { kind: "busy"; error: unknown } | { kind: "ok"; saved: Partial<Settings> };
 
 /** What the settings file holds. A damaged file is replaced from the backup first. */
-async function readSavedSettingsNow(): Promise<SavedSettings> {
+async function readSavedSettingsNow(isCurrent: () => boolean): Promise<SavedSettings> {
   const file = settingsFile();
   const info = await statOf(file);
   const stamp = info && fileStamp(file, info);
@@ -391,15 +391,18 @@ async function readSavedSettingsNow(): Promise<SavedSettings> {
     return again.kind === "busy" ? again : { kind: "missing" };
   }
   const saved = settingsFrom(read.value);
-  if (stamp && isSettled(info.mtimeMs, readAt)) cache.entry = { stamp, saved };
+  if (stamp && isSettled(info.mtimeMs, readAt) && isCurrent()) cache.entry = { stamp, saved };
   return { kind: "ok", saved };
 }
 
 function readSavedSettings(): Promise<SavedSettings> {
   const cache = settingsCache();
-  return (cache.reading ??= readSavedSettingsNow().finally(() => {
-    cache.reading = null;
-  }));
+  if (cache.reading) return cache.reading;
+  const job: Promise<SavedSettings> = readSavedSettingsNow(() => cache.reading === job).finally(() => {
+    if (cache.reading === job) cache.reading = null;
+  });
+  cache.reading = job;
+  return job;
 }
 
 const defined = <T extends object>(value: T) => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;

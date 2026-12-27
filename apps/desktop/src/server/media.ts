@@ -93,7 +93,7 @@ function realAccountDir(accountDir: string): Promise<string | null> {
   const { entries, inFlight } = realDirs();
   const pending = inFlight.get(accountDir);
   if (pending) return pending;
-  const job = (async () => {
+  const run = async (isCurrent: () => boolean): Promise<string | null> => {
     const info = await stat(accountDir).catch(() => null);
     const hit = entries.get(accountDir);
     if (info && hit && hit.mtimeMs === info.mtimeMs && hit.ino === info.ino) return hit.real;
@@ -101,9 +101,12 @@ function realAccountDir(accountDir: string): Promise<string | null> {
     if (!info) return null;
     const readAt = Date.now();
     const real = await realpath(accountDir).catch(() => null);
-    if (real !== null && isSettled(info.mtimeMs, readAt)) remember(entries, accountDir, { real, mtimeMs: info.mtimeMs, ino: info.ino }, 512);
+    if (real !== null && isSettled(info.mtimeMs, readAt) && isCurrent()) {
+      remember(entries, accountDir, { real, mtimeMs: info.mtimeMs, ino: info.ino }, 512);
+    }
     return real;
-  })().finally(() => {
+  };
+  const job: Promise<string | null> = run(() => inFlight.get(accountDir) === job).finally(() => {
     if (inFlight.get(accountDir) === job) inFlight.delete(accountDir);
   });
   inFlight.set(accountDir, job);

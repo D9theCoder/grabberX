@@ -110,10 +110,11 @@ export function SmoothedPlayer({
   useBackLayer(true, () => (full ? leaveFull() : onClose()));
 
   useEffect(() => {
-    if (!full || !bars || menu || speeds) return;
+    if (!bars || menu || speeds) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       clearTimeout(timer);
+      if (!player.playing) return;
       timer = setTimeout(() => {
         if (player.playing) setBars(false);
       }, BARS_MS);
@@ -124,7 +125,7 @@ export function SmoothedPlayer({
       clearTimeout(timer);
       started.remove();
     };
-  }, [full, bars, menu, speeds, touched, player]);
+  }, [bars, menu, speeds, touched, player]);
 
   const shown = useSharedValue(1);
   useEffect(() => {
@@ -139,7 +140,10 @@ export function SmoothedPlayer({
   }, [flash]);
 
   const toggle = () => (player.playing ? player.pause() : player.play());
-  const onTap = () => (full ? setBars((on) => !on) : toggle());
+  const onTap = () => {
+    setBars((on) => !on);
+    setTouched((count) => count + 1);
+  };
   function skip(direction: -1 | 1) {
     player.seekBy(direction * SKIP_SECONDS);
     setFlash((previous) => {
@@ -190,7 +194,11 @@ export function SmoothedPlayer({
           <View style={[StyleSheet.absoluteFill, styles.stage]} />
         </Backdrop>
         <View style={styles.fill}>
-          <View style={[styles.header, { paddingTop: insets.top }, full && styles.gone]}>
+          <Animated.View
+            style={[styles.header, { paddingTop: insets.top }, full && styles.gone, barStyle]}
+            pointerEvents={bars ? "auto" : "none"}
+            onTouchStart={() => setTouched((count) => count + 1)}
+          >
             <StageRound label="Close" onPress={onClose}>
               {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
             </StageRound>
@@ -209,7 +217,7 @@ export function SmoothedPlayer({
                 </StageRound>
               </HoldMenu>
             </MenuAnchor>
-          </View>
+          </Animated.View>
 
           <View
             style={[styles.fill, styles.clip]}
@@ -242,7 +250,7 @@ export function SmoothedPlayer({
               barStyle,
             ]}
             pointerEvents={bars ? "auto" : "none"}
-            onTouchStart={full ? () => setTouched((count) => count + 1) : undefined}
+            onTouchStart={() => setTouched((count) => count + 1)}
           >
             {full && !glass ? (
               <View style={styles.fade} pointerEvents="none">

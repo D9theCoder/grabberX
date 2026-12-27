@@ -1,6 +1,7 @@
 /** Tactile feedback settings and trigger for the phone app. */
 import * as Haptics from "expo-haptics";
 import { useSyncExternalStore } from "react";
+import { nativeHaptic } from "../../modules/system";
 import { readDocNow, writeDocNow } from "./storage";
 
 export type HapticFeel = "soft" | "light" | "medium" | "firm";
@@ -59,13 +60,14 @@ export function triggerHaptic(feelOverride?: HapticFeel): void {
   const settings = read();
   if (!feelOverride && !settings.on) return;
   const feel = feelOverride ?? settings.feel;
+  if (nativeHaptic(feel)) return;
   const pulse =
     feel === "soft"
       ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft)
       : feel === "medium"
         ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
         : feel === "firm"
-          ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid)
+          ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
           : Haptics.selectionAsync();
   void pulse.catch(() => {});
 }

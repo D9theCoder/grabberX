@@ -1,8 +1,6 @@
 package expo.modules.grabberxsmooth
 
-import android.opengl.EGL14
 import android.opengl.GLES20
-import android.opengl.GLES30
 import android.util.Log
 import androidx.media3.common.GlTextureInfo
 import androidx.media3.common.util.GlProgram
@@ -161,13 +159,6 @@ internal class SmoothShaderProgram(
   private val planes = IntArray(3)
   private var planeWidth = 0
   private var planeHeight = 0
-  /** Double-buffered GLES 3.0 PBOs for non-blocking GPU->CPU readback during live playback. */
-  private val pbos = IntArray(2)
-  private var pboSize = 0
-  private var pboSlot = 0
-  private var pendingPboIndex = -1L
-  private var pushedIndex = -1L
-  private var usePbo: Boolean? = null
 
   // Only what changes the cost of a frame: the frame rate and method don't, and a cap learnt for one holds for another.
   private val settingsKey = "${options.superOpt}|${options.analyseOpt}|${options.halfSearch}|${options.maxShort}"
@@ -195,8 +186,6 @@ internal class SmoothShaderProgram(
   override fun targetFpsNow(): Double = engine?.output?.fps ?: super.targetFpsNow()
 
   override fun closeEngine() {
-    pendingPboIndex = -1L
-    pushedIndex = -1L
     engine?.close()
     engine = null
   }
@@ -210,53 +199,20 @@ internal class SmoothShaderProgram(
   }
 
   override fun finish() {
-    engine?.let { current ->
-      flushPendingPbo(current)
-      schedule(current, everything = true)
-    }
+    engine?.let { schedule(it, everything = true) }
   }
 
   override fun resized() {
     packed?.release()
     packed = null
     readBack = null
-    releasePbos()
   }
 
   override fun releaseGl() {
     pack?.delete()
     convert?.delete()
     packed?.release()
-    releasePbos()
     if (planes[0] != 0) GLES20.glDeleteTextures(3, planes, 0)
-  }
-
-  private fun releasePbos() {
-    pendingPboIndex = -1L
-    pushedIndex = -1L
-    if (pbos[0] != 0) {
-      GLES20.glDeleteBuffers(2, pbos, 0)
-      pbos[0] = 0
-      pbos[1] = 0
-      pboSize = 0
-    }
-  }
-
-  private fun supportsPbo(): Boolean {
-    usePbo?.let { return it }
-    if (offline) {
-      usePbo = false
-      return false
-    }
-    val display = EGL14.eglGetCurrentDisplay()
-    val context = EGL14.eglGetCurrentContext()
-    val version = IntArray(1)
-    val ok = display != EGL14.EGL_NO_DISPLAY &&
-      context != EGL14.EGL_NO_CONTEXT &&
-      EGL14.eglQueryContext(display, context, EGL14.EGL_CONTEXT_CLIENT_VERSION, version, 0) &&
-      version[0] >= 3
-    usePbo = ok
-    return ok
   }
 
   private fun ensureWorkBuffers() {
@@ -266,17 +222,7 @@ internal class SmoothShaderProgram(
     }
     if (packed == null && workWidth > 0 && workHeight > 0) {
       packed = texture(workWidth / 4, workHeight * 3 / 2)
-      val bytes = workWidth * workHeight * 3 / 2
-      readBack = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
-      if (supportsPbo()) {
-        GLES20.glGenBuffers(2, pbos, 0)
-        for (i in 0..1) {
-          GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbos[i])
-          GLES20.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, bytes, null, GLES30.GL_STREAM_READ)
-        }
-        GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
-        pboSize = bytes
-      }
+      readBack = ByteBuffer.allocateDirect(workWidth * workHeight * 3 / 2).order(ByteOrder.nativeOrder())
     }
   }
 
@@ -436,11 +382,7 @@ internal class SmoothShaderProgram(
   private fun feed(engine: Engine, input: GlTextureInfo, timeUs: Long) {
     ensureWorkBuffers()
     val frame = keep(input, timeUs, queue = false)
-    if (starting) {
-      pendingPboIndex = -1L
-      pushedIndex = -1L
-    }
-    pushFrame(engine, frame.index, frame.texture)
+    engine.push(frame.index, readPlanes(frame.texture))
     pace(engine)
 
     // The first frame after a start or a seek shows at once; during a mid-video swap it queues behind draining frames.
@@ -514,7 +456,7 @@ internal class SmoothShaderProgram(
 
   /** Starts computing every frame whose neighbours have all arrived. */
   private fun schedule(engine: Engine, everything: Boolean) {
-    val newest = if (pbos[0] != 0) pushedIndex.takeIf { it >= 0L } ?: return else kept.lastOrNull()?.index ?: return
+    val newest = kept.lastOrNull()?.index ?: return
     // Frames are held back `behind` source frames, so that many sources' worth of frames are queued at once. A smaller
     // limit dropped frames of 24 and 30 fps video that the card had time for.
     val maxQueued = maxOf(WORKERS * 2, ceil(behind(engine) * (1.0 / engine.step - 1.0)).toInt() + WORKERS)
@@ -620,56 +562,17 @@ internal class SmoothShaderProgram(
     engine.spare.add(pixels)
   }
 
-  /** Hands a source frame to open-svpflow, using non-blocking double-buffered PBO readback on GLES 3.0+ when live. */
-  private fun pushFrame(engine: Engine, index: Long, source: GlTextureInfo) {
+  /** A frame as open-svpflow takes it, converted on the graphics card so only its bytes are read back. */
+  private fun readPlanes(source: GlTextureInfo): ByteBuffer {
     val target = packed!!
     render(pack!!, target) {
       setSamplerTexIdUniform("uTex", source.texId, 0)
       setFloatsUniform("uSize", floatArrayOf(source.width.toFloat(), source.height.toFloat()))
     }
-    if (pbos[0] == 0) {
-      val pixels = readBack!!
-      pixels.clear()
-      GLES20.glReadPixels(0, 0, target.width, target.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
-      engine.push(index, pixels)
-      pushedIndex = index
-      return
-    }
-    val write = pboSlot
-    val read = 1 - pboSlot
-    pboSlot = read
-    // Kick off async GPU->PBO transfer for the current frame (non-blocking).
-    GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbos[write])
-    GLES30.glReadPixels(0, 0, target.width, target.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, 0)
-    // Drain the previous frame's PBO which finished transferring while this frame was decoding.
-    val prevIndex = pendingPboIndex
-    pendingPboIndex = index
-    if (prevIndex >= 0L) {
-      mapAndPushPbo(engine, pbos[read], prevIndex)
-    } else {
-      GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
-    }
-  }
-
-  private fun flushPendingPbo(engine: Engine) {
-    val prevIndex = pendingPboIndex
-    if (pbos[0] == 0 || prevIndex < 0L) return
-    pendingPboIndex = -1L
-    mapAndPushPbo(engine, pbos[1 - pboSlot], prevIndex)
-  }
-
-  private fun mapAndPushPbo(engine: Engine, pbo: Int, index: Long) {
-    GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo)
-    val mapped = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, pboSize, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
-    if (mapped != null) {
-      try {
-        engine.push(index, mapped)
-        pushedIndex = index
-      } finally {
-        GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
-      }
-    }
-    GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+    val pixels = readBack!!
+    pixels.clear()
+    GLES20.glReadPixels(0, 0, target.width, target.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+    return pixels
   }
 
   private fun upload(engine: Engine, pixels: ByteBuffer) {

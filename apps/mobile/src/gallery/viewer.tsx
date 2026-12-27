@@ -1,7 +1,7 @@
 /**
  * One file over the whole screen, as the PC's phone view draws it: swipe sideways for the next file, up for
- * details, down to close. A tap hides the bars on a photo and plays or pauses a video. It opens out of its tile
- * and flies back into it.
+ * details, down to close. A tap hides or shows the controls; a double tap in the middle of a video plays or pauses it.
+ * It opens out of its tile and flies back into it.
  */
 import { File } from "expo-file-system";
 import { Image } from "expo-image";
@@ -43,7 +43,7 @@ import { LSFG_WAITS, syncLsfg, useLsfg } from "../state/lsfg";
 import { bufferFor, prepare, readyPicture, releaseViewerMedia, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import { triggerHaptic } from "../state/haptics";
 import type { VideoClip } from "../state/media-ready";
-import { useLiveSmoothCapture, usePhoneSmoothed } from "../state/phone-copies";
+import { usePhoneSmoothed } from "../state/phone-copies";
 import { useCachedCopies, useCopyState, useKeepPlayed } from "../state/smooth-copies";
 import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
@@ -183,7 +183,7 @@ export function Viewer({
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   // Photos Google Drive didn't give, by the connection they were asked for over.
   const [lost, setLost] = useState<{ connection: number; ids: ReadonlySet<string> }>({ connection: -1, ids: new Set() });
-  const [clip, setClip] = useState<{ id: string; player: VideoPlayer } | null>(null);
+  const [clip, setClip] = useState<{ id: string; key: string; player: VideoPlayer } | null>(null);
   const more = useAnchorBody();
   const stageBox = useRef<Rect | null>(null);
   const entered = useRef(false);
@@ -235,17 +235,6 @@ export function Viewer({
     onTap: () => {
       if (fullOn) {
         setBars((on) => !on);
-        setTouched((count) => count + 1);
-        return;
-      }
-      if (isVideo) {
-        // When controls have auto-hidden, the first tap brings them back; while visible, tap toggles playback.
-        if (!bars) {
-          setBars(true);
-          setTouched((count) => count + 1);
-          return;
-        }
-        togglePlay();
         setTouched((count) => count + 1);
         return;
       }
@@ -305,9 +294,6 @@ export function Viewer({
   // in to smooth it again on this phone.
   const cachedCopies = useCachedCopies();
   const [badSmoothed, setBadSmoothed] = useState<string | null>(null);
-  // Short looping videos (or live-captured copies) seamlessly swap to the hardware-encoded smooth file after 1 clean pass.
-  const [liveLoop, setLiveLoop] = useState<{ fileId: string; clip: VideoClip } | null>(null);
-  const activeLiveLoop = liveLoop?.fileId === data.id ? liveLoop.clip : null;
   const chosenEntry = isVideo ? copyOfFile(cachedCopies, data, smooth.copyWinner) : null;
   // A copy kept by itself, of the side "Which copy wins" passes over, steps aside while the winning side can smooth the
   // video now, so that side's own copy comes to replace it. Decided before it is held, so it never switches mid-play.
@@ -329,12 +315,12 @@ export function Viewer({
     phoneOverride,
   });
   // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
-  const onPhone = smoothPlan.smoothOnPhone && activeLiveLoop === null;
+  const onPhone = smoothPlan.smoothOnPhone;
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
   const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders.path}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const heldId = smoothPlan.useCached ? cachedId : null;
   const heldClip = useMemo(() => (session && heldId !== null ? savedCopyClip(session, heldId) : null), [session, heldId]);
-  const original = activeLiveLoop ?? heldClip ?? plain;
+  const original = heldClip ?? plain;
   const playerRef = useRef<VideoPlayer | null>(null);
   const pc = usePcSmooth({
     session,
@@ -359,19 +345,10 @@ export function Viewer({
     [playedId, data.account, data.folder, data.filename, data.v],
   );
   useKeepPlayed(session, played);
-  // Not the last file's player: it is released as soon as its page lets it go.
-  const player = clip && videoSource && clip.id === data.id ? clip.player : null;
-  // Hardware-encoded live capture while smoothing on this phone: avoids a second GPU pass and eliminates short-loop lag.
-  const liveTarget = isVideo && player && onPhone && !smoothPlan.useCached ? data : null;
-  useLiveSmoothCapture(player, liveTarget, plain, loop, ({ key: capturedKey, uri: capturedUri, persisted }) => {
-    if (!loop) return;
-    if (persisted && session) {
-      setLiveLoop({ fileId: data.id, clip: savedCopyClip(session, capturedKey) });
-    } else if (capturedUri) {
-      setLiveLoop({ fileId: data.id, clip: { uri: capturedUri, contentType: "progressive" } });
-    }
-  });
+  // Not the last file's or previous smoothKey's player: ViewerVideo releases it synchronously on key/file change.
+  const player = clip && videoSource && clip.id === data.id && clip.key === smoothKey ? clip.player : null;
   // The video this phone smooths itself from the original, kept as a smooth copy of its own when Settings → Motion says.
+  const liveTarget = isVideo && player && onPhone && !smoothPlan.useCached ? data : null;
   usePhoneSmoothed(session, liveTarget);
   // The PC's listing may have no size for a video; the player knows it once it has loaded.
   const track = player?.videoTrack?.size;
@@ -972,7 +949,7 @@ export function Viewer({
                                 : undefined
                           }
                           speed={speed}
-                          onPlayer={(made) => setClip(made && { id: entry.id, player: made })}
+                          onPlayer={(made) => setClip(made && { id: entry.id, key: smoothKey, player: made })}
                         />
                       ) : null}
                     </Page>
@@ -1528,10 +1505,10 @@ const styles = StyleSheet.create({
   clip: { overflow: "hidden" },
   hidden: { opacity: 0 },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 4, minHeight: 56 },
-  headerOverlay: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2 },
+  headerOverlay: { position: "absolute", top: 0, left: 0, right: 0 },
   headerCompact: { minHeight: 44 },
   topScrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: -24 },
-  bottomOverlay: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 2 },
+  bottomOverlay: { position: "absolute", left: 0, right: 0, bottom: 0 },
   bottomScrim: { position: "absolute", top: -48, left: 0, right: 0, bottom: 0 },
   titles: { flex: 1, alignItems: "center" },
   titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },

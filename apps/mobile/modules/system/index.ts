@@ -17,6 +17,8 @@ interface Native {
   isUnmetered?(): boolean | null;
   isOnline?(): boolean | null;
   dynamicColors(): Record<string, string> | null;
+  /** Absent in a build from before native haptics. */
+  haptic?(feel: string): void;
   /** Absent in a build from before it. */
   dropConnections?(): Promise<void>;
   /** Absent in a build from before it. */
@@ -111,6 +113,17 @@ export function isOnline(): boolean | null {
     return native?.isOnline?.() ?? null;
   } catch {
     return null;
+  }
+}
+
+/** Plays a native Android haptic pulse with distinct intensity ("soft" | "light" | "medium" | "firm"). Returns true if handled natively. */
+export function nativeHaptic(feel: string): boolean {
+  if (typeof native?.haptic !== "function") return false;
+  try {
+    native.haptic(feel);
+    return true;
+  } catch {
+    return false;
   }
 }
 

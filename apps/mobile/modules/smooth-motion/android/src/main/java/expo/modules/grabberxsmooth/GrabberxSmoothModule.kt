@@ -202,17 +202,19 @@ class GrabberxSmoothModule : Module() {
     val effect = SmoothEffect(options, screenFps(), gate)
     // After the player's own first `prepare`, which was posted to the same thread when it was made.
     Handler(Looper.getMainLooper()).post {
-      val exo = player.player
-      fun syncFormatRate() {
-        val fps = exo.videoFormat?.frameRate?.toDouble()
-        gate.knownRate = if (fps != null && fps > 1.0 && fps < 1000.0) RateMeter.commonOrNull(fps) else null
+      runCatching {
+        val exo = player.player
+        fun syncFormatRate() {
+          val fps = exo.videoFormat?.frameRate?.toDouble()
+          gate.knownRate = if (fps != null && fps > 1.0 && fps < 1000.0) RateMeter.commonOrNull(fps) else null
+        }
+        syncFormatRate()
+        exo.addListener(object : Player.Listener {
+          override fun onTracksChanged(tracks: Tracks) = syncFormatRate()
+          override fun onVideoSizeChanged(videoSize: VideoSize) = syncFormatRate()
+        })
+        exo.setVideoEffects(listOf(effect))
       }
-      syncFormatRate()
-      exo.addListener(object : Player.Listener {
-        override fun onTracksChanged(tracks: Tracks) = syncFormatRate()
-        override fun onVideoSizeChanged(videoSize: VideoSize) = syncFormatRate()
-      })
-      exo.setVideoEffects(listOf(effect))
     }
   }
 

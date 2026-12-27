@@ -386,6 +386,12 @@ export function useGrid({
   }
 
   function beginPinch(x: number, y: number, chosen: number) {
+    // A 3-finger system gesture (e.g. screenshot swipe) can cancel the pinch before this RN callback runs.
+    if (!pinchOn.value) {
+      setPinching(false);
+      uncover(true);
+      return;
+    }
     pinchedAt.current = Date.now();
     setPinching(true);
     cover(x, y, chosen, LEVELS, false);
@@ -613,7 +619,8 @@ export function useGrid({
 
   const claim = (event: { numberOfTouches: number; handlerTag: number }) => {
     "worklet";
-    if (event.numberOfTouches >= 2) GestureStateManager.activate(event.handlerTag);
+    if (event.numberOfTouches === 2) GestureStateManager.activate(event.handlerTag);
+    else if (pinchOn.value && event.numberOfTouches > 2) GestureStateManager.deactivate(event.handlerTag);
   };
   const pinch = usePinchGesture({
     enabled: Boolean(onColumns),
@@ -622,7 +629,10 @@ export function useGrid({
     onTouchesDown: claim,
     onTouchesMove: claim,
     onTouchesUp: (event) => {
-      if (pinchOn.value && event.numberOfTouches < 2) GestureStateManager.deactivate(event.handlerTag);
+      if (pinchOn.value && event.numberOfTouches !== 2) GestureStateManager.deactivate(event.handlerTag);
+    },
+    onTouchesCancel: (event) => {
+      if (pinchOn.value) GestureStateManager.deactivate(event.handlerTag);
     },
     onActivate: (event) => {
       pinchOn.value = true;

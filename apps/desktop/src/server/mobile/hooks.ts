@@ -101,8 +101,9 @@ import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf, speedOf } from "@/server/smooth/screen";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { toolsDirFor } from "@/server/smooth/stream";
+import { globalSingleton } from "@/server/singleton";
 import { clearStorage, pcStorage, setStorageLimit } from "@/server/storage";
-import { getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
+import { gatherHome, getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
@@ -667,7 +668,7 @@ interface CachedIndexBody {
   gzip?: Promise<Buffer>;
 }
 
-const indexBodyCache = new Map<string, CachedIndexBody>();
+const indexBodyCache = () => globalSingleton("mobile.index-body-cache", () => new Map<string, CachedIndexBody>());
 
 function acceptsGzip(req: IncomingMessage): boolean {
   const header = req.headers["accept-encoding"];
@@ -677,15 +678,16 @@ function acceptsGzip(req: IncomingMessage): boolean {
 }
 
 function cachedIndexEntry(key: string, build: () => unknown): CachedIndexBody {
-  let entry = indexBodyCache.get(key);
+  const cache = indexBodyCache();
+  let entry = cache.get(key);
   if (entry) {
-    indexBodyCache.delete(key);
-    indexBodyCache.set(key, entry);
+    cache.delete(key);
+    cache.set(key, entry);
     return entry;
   }
   entry = { json: Buffer.from(JSON.stringify(build()), "utf8") };
-  indexBodyCache.set(key, entry);
-  if (indexBodyCache.size > INDEX_CACHE_MAX) indexBodyCache.delete(indexBodyCache.keys().next().value!);
+  cache.set(key, entry);
+  if (cache.size > INDEX_CACHE_MAX) cache.delete(cache.keys().next().value!);
   return entry;
 }
 
@@ -705,9 +707,14 @@ const onOfflineIndex = paired(async (req, res) => {
   };
   const entry: CachedIndexBody = result.payload.incremental
     ? { json: Buffer.from(JSON.stringify(buildBody()), "utf8") }
-    : cachedIndexEntry(`${result.version}|${old ? "old" : "new"}`, buildBody);
+    : cachedIndexEntry(`${gatherHome()}|${result.version}|${old ? "old" : "new"}`, buildBody);
   const useGzip = acceptsGzip(req) && entry.json.length >= GZIP_MIN_BYTES;
-  const body = useGzip ? await (entry.gzip ??= gzipAsync(entry.json)) : entry.json;
+  const body = useGzip
+    ? await (entry.gzip ??= gzipAsync(entry.json).catch((error) => {
+        entry.gzip = undefined;
+        throw error;
+      }))
+    : entry.json;
   const headers: Record<string, string> = {
     ...securityHeaders(),
     "content-type": "application/json; charset=utf-8",

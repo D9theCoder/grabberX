@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, useColorScheme, useWindowDimensions, View } from
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Glass, GlassRow, useHybrid, useRealGlass } from "./glass";
+import { Glass, GlassRow, useRealGlass } from "./glass";
 import { SearchIcon } from "./icons";
 import { LENS_HEIGHT as HEIGHT, LENS_INSET as INSET, LENS_ITEM, LensTrack, useLensColors } from "./lens-track";
 import { useGlassSettings, useLook } from "./look";
@@ -224,13 +224,12 @@ function Label({ tab, color }: { tab: Tab; color: string }) {
 function SearchButton({ searching, selected, onSearch }: { searching: boolean; selected: string; onSearch: () => void }) {
   const colors = useColors();
   const real = useRealGlass();
-  const hybrid = useHybrid();
   const { pill } = useLensColors();
   const Button = real ? Pressable : PressScale;
   return (
     <Glass control floating radius={HEIGHT / 2} style={styles.search}>
-      {/* Hybrid's tabs show the chosen one by this shade alone, and Search is one of them. */}
-      {hybrid && searching ? <View style={[styles.chosen, { backgroundColor: pill }]} pointerEvents="none" /> : null}
+      {/* Floating glass tabs show the chosen one by this translucent shade, and Search is one of them. */}
+      {searching ? <View style={[styles.chosen, { backgroundColor: pill }]} pointerEvents="none" /> : null}
       <Button
         accessibilityRole="tab"
         accessibilityLabel="Search"

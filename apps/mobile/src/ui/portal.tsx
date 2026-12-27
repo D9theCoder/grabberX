@@ -28,7 +28,7 @@ export function PortalHost({ children }: { children: ReactNode }) {
     <PortalContext value={put}>
       <View style={[styles.fill, { backgroundColor: colors.paper }]}>{children}</View>
       {[...nodes].map(([key, node]) => (
-        <View key={key} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        <View key={key} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
           {node}
         </View>
       ))}

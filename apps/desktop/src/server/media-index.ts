@@ -70,11 +70,13 @@ function load(folder: string): Promise<FolderIndex> {
   if (hit) return Promise.resolve(remember(memory, key, hit, MEMORY_MAX));
   const pending = loading.get(key);
   if (pending) return pending;
-  const job = (async (): Promise<FolderIndex> => {
+  const run = async (isCurrent: () => boolean): Promise<FolderIndex> => {
     const parsed = (await readJson(indexFile(folder))) as FolderIndex | undefined;
     const index: FolderIndex = parsed?.v === 1 && parsed.entries && typeof parsed.entries === "object" ? parsed : { v: 1, entries: {} };
-    return remember(memory, key, index, MEMORY_MAX);
-  })().finally(() => {
+    if (isCurrent()) return remember(memory, key, index, MEMORY_MAX);
+    return index;
+  };
+  const job: Promise<FolderIndex> = run(() => loading.get(key) === job).finally(() => {
     if (loading.get(key) === job) loading.delete(key);
   });
   loading.set(key, job);

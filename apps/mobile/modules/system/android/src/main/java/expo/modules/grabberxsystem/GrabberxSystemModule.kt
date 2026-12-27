@@ -11,6 +11,9 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.functions.Coroutine
@@ -79,6 +82,9 @@ class GrabberxSystemModule : Module() {
 
     // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
     Function("dynamicColors") { dynamicColors() }
+
+    // Real distinct haptic strengths using Android VibrationEffect primitives / full amplitude range.
+    Function("haptic") { feel: String -> performHaptic(feel) }
 
     // After the PC didn't answer in time: the next request then doesn't wait on the same dead connection. A request that
     // was just given up takes a moment to let go of it.
@@ -188,6 +194,70 @@ class GrabberxSystemModule : Module() {
 
   private fun isPowerSaving(): Boolean =
     (appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+
+  private fun performHaptic(feel: String) {
+    val context = appContext.reactContext ?: return
+    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+    } else {
+      @Suppress("DEPRECATION")
+      context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    } ?: return
+    if (!vibrator.hasVibrator()) return
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val supportsTick = vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
+        val supportsClick = vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
+        val supportsLowTick = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+          vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
+        if (supportsTick && supportsClick) {
+          val effect = when (feel) {
+            "soft" -> VibrationEffect.startComposition()
+              .addPrimitive(if (supportsLowTick) VibrationEffect.Composition.PRIMITIVE_LOW_TICK else VibrationEffect.Composition.PRIMITIVE_TICK, 0.25f)
+              .compose()
+            "light" -> VibrationEffect.startComposition()
+              .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f)
+              .compose()
+            "medium" -> VibrationEffect.startComposition()
+              .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.78f)
+              .compose()
+            "firm" -> VibrationEffect.startComposition()
+              .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1.0f)
+              .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.65f, 12)
+              .compose()
+            else -> VibrationEffect.startComposition()
+              .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f)
+              .compose()
+          }
+          vibrator.vibrate(effect)
+          return
+        }
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val (durationMs, amplitude) = when (feel) {
+          "soft" -> 10L to 40
+          "light" -> 16L to 105
+          "medium" -> 26L to 185
+          "firm" -> 40L to 255
+          else -> 16L to 105
+        }
+        val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
+        vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amp))
+      } else {
+        val durationMs = when (feel) {
+          "soft" -> 10L
+          "light" -> 18L
+          "medium" -> 28L
+          "firm" -> 42L
+          else -> 18L
+        }
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(durationMs)
+      }
+    } catch (_: RuntimeException) {
+      // Missing permission or hardware error; never crash on haptic feedback.
+    }
+  }
 
   /**
    * The phone's palettes by name, `accent1_600` to `#rrggbb`, read from the system's own colors

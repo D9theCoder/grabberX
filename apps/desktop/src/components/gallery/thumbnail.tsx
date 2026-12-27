@@ -83,7 +83,15 @@ function VideoFallback({
   onDuration: (seconds: number) => void;
 }) {
   const sent = useRef(false);
+  const mounted = useRef(true);
   const [posterUrl, setPosterUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(
     () => () => {
@@ -117,7 +125,7 @@ function VideoFallback({
         // The #t=0.1 seek lands a moment after loadeddata; draw once the frame is there.
         const capture = () =>
           sendPoster(element, account, relative, (blob) => {
-            setPosterUrl(URL.createObjectURL(blob));
+            if (mounted.current) setPosterUrl(URL.createObjectURL(blob));
             element.removeAttribute("src");
             element.load();
           });

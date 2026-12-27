@@ -95,6 +95,8 @@ export function useCardZoom({
   const [morph, setMorph] = useState<CardMorph | null>(null);
   const morphing = useRef<CardMorph | null>(null);
   const morphs = useRef(0);
+  /** True once uncover has started for the current morph, so a late rAF `onShown` can never re-hide the list. */
+  const uncovering = useRef(false);
   /** Where the list for the next column count starts, and how it is shown once it has painted. */
   const pending = useRef<{ columns: HomeColumns; offset: number; then: "fade" | "live" } | null>(null);
   const waiting = useRef<(() => void) | null>(null);
@@ -108,11 +110,14 @@ export function useCardZoom({
   }
   /** The list shows again and what was drawn over it goes. */
   function uncover() {
+    uncovering.current = true;
     const current = morphing.current;
     if (!current) {
+      cancelAnimation(listShown);
       listShown.value = 1;
       return;
     }
+    cancelAnimation(listShown);
     listShown.value = withTiming(1, FAST, (finished) => {
       "worklet";
       if (finished) scheduleOnRN(clearMorph, current.id);
@@ -125,6 +130,12 @@ export function useCardZoom({
   }
 
   function beginLive(x: number, y: number, start: number) {
+    // A 3-finger system gesture (e.g. screenshot swipe) can cancel the pinch before this RN callback runs.
+    if (!pinchOn.value) {
+      hold(false);
+      uncover();
+      return;
+    }
     hold(true);
     const { cards, layouts, frame, offset } = latest.current;
     if (cards.length === 0) return;
@@ -134,8 +145,10 @@ export function useCardZoom({
     const sight = cardsInSight(layouts, offsets, cards.length, shape);
     // A screenful at six across in all three grids is far fewer; this only guards against a freak frame.
     const kept = sight.length > MOST_MOVING ? sight.slice(0, MOST_MOVING) : sight;
+    const id = ++morphs.current;
+    uncovering.current = false;
     show({
-      id: ++morphs.current,
+      id,
       start,
       layouts,
       offsets,
@@ -143,7 +156,7 @@ export function useCardZoom({
       header: shape.header,
       level,
       onShown: () => {
-        listShown.value = 0;
+        if (morphing.current?.id === id && !uncovering.current) listShown.value = 0;
       },
     });
   }
@@ -152,7 +165,10 @@ export function useCardZoom({
   function landLive(target: number) {
     hold(false);
     const current = morphing.current;
-    if (!current) return;
+    if (!current) {
+      uncover();
+      return;
+    }
     const next = HOME_COLUMN_CHOICES[target]!;
     if (target === latest.current.at) {
       uncover();
@@ -222,14 +238,18 @@ export function useCardZoom({
 
   const claim = (event: { numberOfTouches: number; handlerTag: number }) => {
     "worklet";
-    if (event.numberOfTouches >= 2) GestureStateManager.activate(event.handlerTag);
+    if (event.numberOfTouches === 2) GestureStateManager.activate(event.handlerTag);
+    else if (pinchOn.value && event.numberOfTouches > 2) GestureStateManager.deactivate(event.handlerTag);
   };
   const pinch = usePinchGesture({
     enabled,
     onTouchesDown: claim,
     onTouchesMove: claim,
     onTouchesUp: (event) => {
-      if (pinchOn.value && event.numberOfTouches < 2) GestureStateManager.deactivate(event.handlerTag);
+      if (pinchOn.value && event.numberOfTouches !== 2) GestureStateManager.deactivate(event.handlerTag);
+    },
+    onTouchesCancel: (event) => {
+      if (pinchOn.value) GestureStateManager.deactivate(event.handlerTag);
     },
     onActivate: (event) => {
       pinchOn.value = true;

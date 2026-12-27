@@ -960,8 +960,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   8 s, which brings the files back from the PC's Recycle Bin (`files.restore`), in the viewer too. Press and hold works
   as in §6.5.
 - **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down puts
-  them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a photo;
-  double-tap on a video skips 5 s on the left or right third. The header has Close and a **⋯** menu with
+  them away first). A tap hides or shows the controls (for both photos and videos). Pinch or double-tap zooms a photo;
+  double-tap on a video skips 5 s on the left or right third and plays or pauses in the middle. The header has Close and a **⋯** menu with
   Share, **Slideshow** (with more than one file) and, for a video, Loop and Autoplay. The slideshow runs as on the PC
   (§6.4), dipping out and in over 500 ms; starting it hides the bars, a tap brings them back, and it waits while
   details or the menu are open. Details shows the caption, date and link from the post's metadata as on the PC, read

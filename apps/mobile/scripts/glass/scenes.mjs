@@ -30,22 +30,25 @@ function caption(sheet, y, words) {
   sheet.text(14, y, words, { size: 10.5, start: true });
 }
 
-/** What lies beneath the chosen option of a track of Hybrid glass (`usePressedInto` in lens-track.tsx). */
-const shade = (sheet, part = 1) => `rgba(0,0,0,${(sheet.dark ? 0.34 : 0.075) * part})`;
+/** What lies beneath the chosen option of a track whose capsule is glass itself (`usePressedInto` in lens-track.tsx). */
+const shade = (sheet, part = 1) =>
+  sheet.settings.surface === "liquid" && sheet.dark
+    ? `rgba(255,255,255,${0.16 * part})`
+    : `rgba(0,0,0,${(sheet.dark ? 0.34 : 0.075) * part})`;
 
 /**
  * Tabs with `words` on a track in the middle of the sheet, and its lens over a place `at` dp from there, open by `press`, as GlassTrackView.kt draws
- * them. On Hybrid the lens is there only while it is open; at rest the chosen one has a shade beneath it. With `ground`, the colour of the page it
- * lies on, the track is painted in both types of glass. `landed` lights the lens as it comes to rest there.
+ * them. On a glass capsule (`!ground`) the lens is there only while it is open; at rest the chosen one has a translucent shade beneath it. With `ground`,
+ * the colour of the page it lies on, the track is painted in every type of glass. `landed` lights the lens as it comes to rest there.
  */
 function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, floating = false, ground, landed = false, x = sheet.width / 2 }) {
-  const hybrid = sheet.settings.surface !== "liquid" && !ground;
+  const overGlass = !ground;
   const inset = height > 50 ? 4 : 2;
   const slot = (width - 2 * inset) / words.length;
   const high = height - 2 * inset;
   if (!ground) sheet.glass([{ x, y, width, height, floating }]);
   else sheet.rect(x - width / 2, y - height / 2, width, height, sheet.dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)", height / 2);
-  if (hybrid) {
+  if (overGlass) {
     const [wide, tall] = [slot * (1 + 0.12 * press), high * (1 + 0.35 * press)];
     if (press < 1) sheet.rect(x + at - wide / 2, y - tall / 2, wide, tall, shade(sheet, 1 - press), tall / 2);
   }
@@ -54,9 +57,9 @@ function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, fl
     if (icons) sheet.circle(middle, y - 9, 8, sheet.dark ? "#f5f5f7" : "#1d1d1f");
     sheet.text(middle, icons ? y + 19 : y + 4, word, { size: icons ? 11 : 13 });
   });
-  if (hybrid && press === 0) return;
+  if (overGlass && press === 0) return;
   sheet.glass([
-    { x, y, width: width - 2 * inset, height: high, lens: true, press, overGlass: hybrid, track: { x: at, width: slot, height: high }, ground, tint: { color: !sheet.dark ? "#ffffff" : ground ? "#404040" : "#3a3a3c", strength: 1 }, ...(landed ? { landed: height } : {}) },
+    { x, y, width: width - 2 * inset, height: high, lens: true, press, overGlass, track: { x: at, width: slot, height: high }, ground, tint: { color: !sheet.dark ? "#ffffff" : ground ? "#404040" : "#3a3a3c", strength: 1 }, ...(landed ? { landed: height } : {}) },
   ]);
 }
 
@@ -89,13 +92,15 @@ export const SCENES = {
     height: 470,
     draw(sheet) {
       sheet.rect(0, 0, sheet.width, sheet.height, sheet.dark ? "#000000" : "#ffffff");
-      const row = [{ x: 60, width: 76, words: "Select" }, { x: 156, width: 92 }, { x: 236, width: 44 }];
+      tabs(sheet, 40, { words: ["Grid", "List"], width: 108, height: 44, at: -26, x: 70 });
+      const row = [{ x: 186, width: 76, words: "Select" }, { x: 274, width: 88 }];
       sheet.glass(row.map(({ x, width }) => ({ x, y: 40, width, height: 44 })));
       row.forEach(({ x, words }) => (words ? sheet.text(x, 45, words, { size: 15, bold: true }) : sheet.circle(x, 40, 5, sheet.dark ? "#f5f5f7" : "#1d1d1f")));
       sheet.glass([round(60, 104, { held: { x: 0, y: 0 } }), { x: 156, y: 104, width: 92, height: 44, held: { x: 20, y: 6 } }]);
       sheet.glass([{ x: 180, y: 170, width: 328, height: 54, kind: "surface" }]);
       sheet.glass([{ x: 180, y: 280, width: 268, height: 120, radius: 24, kind: "panel" }]);
-      sheet.glass([{ x: 144, y: 410, width: 256, height: 62, floating: true }, { x: 313, y: 410, width: 62, height: 62, floating: true }]);
+      tabs(sheet, 410, { words: TABS, width: 256, height: 62, at: -93, icons: true, floating: true, x: 144 });
+      sheet.glass([{ x: 313, y: 410, width: 62, height: 62, floating: true }]);
     },
   },
   press: {

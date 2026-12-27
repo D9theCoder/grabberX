@@ -100,7 +100,7 @@ function makePlayer(phoneSmooth: boolean): VideoPlayer {
   return player;
 }
 
-const poolOptions = { spares: 2, later: (task: () => void) => setTimeout(task, 300), before: bufferFor };
+const poolOptions = { spares: 1, later: (task: () => void) => setTimeout(task, 300), before: bufferFor };
 /** Plain players (no native smooth hook) so cached smoothed copies and unsmoothed videos are never double-smoothed. */
 const plainPlayers = createPlayerPool<VideoClip, VideoPlayer>(() => makePlayer(false), poolOptions);
 /** Players with phone-side smooth motion attached, used for phone smoothing and detached fallback. */
@@ -109,11 +109,9 @@ const poolOf = new WeakMap<VideoPlayer, PlayerPool<VideoClip, VideoPlayer>>();
 
 export const videoPlayers = {
   preload(source: VideoClip, phoneSmooth = false) {
-    (phoneSmooth ? plainPlayers : smoothPlayers).drain();
     (phoneSmooth ? smoothPlayers : plainPlayers).preload(source);
   },
   take(source: VideoClip, phoneSmooth = false): VideoPlayer {
-    (phoneSmooth ? plainPlayers : smoothPlayers).drain();
     const pool = phoneSmooth ? smoothPlayers : plainPlayers;
     const player = pool.take(source);
     poolOf.set(player, pool);

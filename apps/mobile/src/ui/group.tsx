@@ -578,12 +578,14 @@ function GlassSegmented<T extends string>({
   // The lens is placed by where the pressable options are laid out, so the copies it looks at must be laid out alike.
   const segment = [styles.segment, dense && styles.dense];
   const colors = useColors();
-  // In a floating toolbar the track is glass; on a page or in a sheet it is painted, in both types of glass.
+  // In a floating toolbar the track is glass; on a page or in a sheet it is painted, in every type of glass.
   const floating = use(InToolbar);
   const hybrid = useHybrid() && floating;
   const pressed = usePressedInto();
   const flat = useColorScheme() === "dark" ? "#404040" : colors.segment;
-  const pill = hybrid ? pressed : flat;
+  // Floating tracks sit on a glass capsule in all glass types, so their resting pill is a translucent shade rather than
+  // opaque white (which vanishes on a white page in Liquid mode). Painted tracks keep the solid white/grey pill.
+  const pill = floating ? pressed : flat;
   const { still } = useLook();
   const [spots, setSpots] = useState<number[]>([]);
   const [height, setHeight] = useState(0);
@@ -603,6 +605,7 @@ function GlassSegmented<T extends string>({
   );
   const ground = use(InGroup) ? colors.sunken : colors.paper;
   // Hybrid tells the chosen option by the shade beneath it, so every word has the whole of the text colour.
+  // Liquid floating tracks show both the shade and full ink on the chosen option.
   const word = hybrid ? colors.ink : colors.ink2;
   const through = throughColor(word, colors.ink, colors.fill, ground);
   const words = options.map((option, at) => (
@@ -627,7 +630,7 @@ function GlassSegmented<T extends string>({
       }}
       style={[segment, styles.glassSegment]}
     >
-      {segmentFace(option, option.disabled ? colors.ink3 : word, true)}
+      {segmentFace(option, option.disabled ? colors.ink3 : floating && option.value === value ? colors.ink : word, true)}
     </Pressable>
   ));
   const track = (
@@ -640,7 +643,7 @@ function GlassSegmented<T extends string>({
           optionTop={0}
           optionHeight={height}
           highlight={processColor(pill) as number}
-          overGlass={hybrid}
+          overGlass={floating}
           {...(floating
             ? null
             : {
@@ -657,8 +660,8 @@ function GlassSegmented<T extends string>({
         >
           <View style={styles.words}>{words}</View>
           {copies((disabled) => (disabled ? colors.ink3 : through), "back")}
-          {hybrid ? null : copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
-          <TrackLens color={pill} overGlass={hybrid} />
+          {floating ? null : copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
+          <TrackLens color={pill} overGlass={floating} />
         </GlassTrackView>
       ) : (
         words
