@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import { newestOfPhoneRun } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount, PhoneFileAnswer } from "@grabberx/shared/lib/phone-downloads";
 import { isSinglesFolder, mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
@@ -192,7 +193,7 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
     ...(storyFailed ? { storyError: before?.storyError ?? errorKindOf(log ?? "") } : {}),
   };
   if (status === "done" && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
-    const newest = tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
+    const newest = newestOfPhoneRun(spec, tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder)), startedAt);
     if (newest) run.newestPostId = newest;
   }
   await saveRun(run);

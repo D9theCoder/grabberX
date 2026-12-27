@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Advanced, JobSpec, LibraryEntry, Run } from "@grabberx/shared/lib/spec";
+import { checkpointFromIso } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER } from "@/lib/folder-source";
 import { buildUpdateSpec, enrichLibraryEntry, resolveLayout } from "@/lib/update-spec";
 import { jobSpec, runOf as run, settingsOf } from "@/test/kit";
@@ -16,6 +17,19 @@ function plan(runs: Run[], folder = "username", entry: LibraryEntry = { folder, 
   if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
   return result.data;
 }
+
+describe("a phone's download that went on while the PC did its own", () => {
+  const id = (iso: string) => checkpointFromIso("x", iso, 0)!;
+  const newest = id("2026-11-20T00:00:00Z");
+  const tip = { tweetId: newest, timelineId: newest };
+  const base = run(at("10"), spec(), { counts: saved(3), startedAt: "2026-11-10T09:00:00.000Z", newestPostId: id("2026-11-09T00:00:00Z") });
+  const late = (endedAt: string) => run(at("05"), spec({}, { range: 3 }), { phone: true, counts: saved(3), startedAt: "2026-11-05T09:00:00.000Z", endedAt });
+
+  it("left files above what is known, so the update looks from where the PC's own one ended", () => {
+    expect(plan([base, late("2026-11-06T09:00:00.000Z")], "username", ENTRY, { archiveTip: tip }).spec.advanced.sincePostId).toBe(newest);
+    expect(plan([base, late("2026-11-21T09:00:00.000Z")], "username", ENTRY, { archiveTip: tip }).spec.advanced.sincePostId).toBe(base.newestPostId);
+  });
+});
 
 describe("resolveLayout", () => {
   it("takes the latest real run's layout, by when it started, then the one on disk, then by type", () => {

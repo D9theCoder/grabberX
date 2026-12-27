@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
+import { checkpointFromIso } from "@grabberx/shared/lib/twitter-id";
 import { fileSandbox, jobSpec, put, putArchive } from "@/test/kit";
 
 const box = fileSandbox();
@@ -100,6 +101,14 @@ describe("a phone's runs", () => {
     expect(await cutoff()).toBe("1800000000000000001");
     const saved = await store.getRun((last.body as unknown as { runId: string }).runId);
     expect(saved).toMatchObject({ status: "done", phone: true, newestPostId: "1800000000000000001" });
+  });
+
+  it("doesn't take a newer file, which a download of its own left there, for one the phone's download came to", async () => {
+    const newer = checkpointFromIso("x", "2026-12-01T00:00:00Z", 0)!;
+    await putArchive(box.media, "alice", [`twitter${newer}_0_1`]);
+    const answer = await sync.recordPhoneRun(run("done", { startedAt: "2026-11-01T00:00:00.000Z", endedAt: "2026-12-02T00:00:00.000Z" }));
+    const saved = await store.getRun((answer.body as unknown as { runId: string }).runId);
+    expect(saved?.newestPostId).toBe(checkpointFromIso("x", "2026-11-01T00:00:00.000Z"));
   });
 
   it("keeps why a run has no stories, and doesn't take a run of stories alone for one that read the posts", async () => {
