@@ -6,26 +6,7 @@ import type { JobSpec, Run } from "@grabberx/shared/lib/spec";
 import { takesPosts } from "@grabberx/shared/lib/stories";
 import { checkpointFromIso, cutoffOf, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
-
-/** A real run of the account as a whole: not a preview, one post, the newest files or a date window. Of what, is another matter. */
-export function isWholeAccountRun(spec: JobSpec): boolean {
-  const { simulate, dateFrom, dateTo, advanced } = spec;
-  const narrowed = advanced.range !== undefined || dateFrom !== undefined || dateTo !== undefined;
-  return !simulate && !isOnePostRun(spec) && !narrowed;
-}
-
-function sameAccount(a: JobSpec, b: JobSpec): boolean {
-  if (a.site !== b.site) return false;
-  return a.site === "url" ? a.account === b.account : a.account.toLowerCase() === b.account.toLowerCase();
-}
-
-/** Whether `spec` takes every kind of file and post that `target` wants. */
-function asksForAllOf(spec: JobSpec, target: JobSpec): boolean {
-  if (!sameAccount(spec, target) || (spec.media !== "all" && spec.media !== target.media)) return false;
-  const [own, wanted] = [spec.advanced, target.advanced];
-  if ([own.filesizeMin, own.filesizeMax].some(Boolean) && (own.filesizeMin !== wanted.filesizeMin || own.filesizeMax !== wanted.filesizeMax)) return false;
-  return target.site !== "x" || (!(wanted.retweets && !own.retweets) && !(wanted.replies && !own.replies));
-}
+import { asksForAllOf, isWholeAccountRun } from "@grabberx/shared/lib/whole-run";
 
 /** The record of a run that was cut off with the app never got to say what it had saved. */
 const mayHaveSaved = (run: Run) => run.counts.saved > 0 || (run.status === "interrupted" && run.startedAt !== undefined);
@@ -62,6 +43,7 @@ function coverageOf(runs: readonly Run[], target: JobSpec, kept?: HistoryGap, do
     // Over a gap, a run that stops at files it has, or above the gap, ends well and has filled nothing. A TikTok run that wasn't
     // sure of the list's end leaves one too, below all it saved, and says so with a newest post of 0.
     const filled = (!now.gap && now.since !== "0") || (run.spec.advanced.abortAfterSkipped === undefined && (cutoff === undefined || (below !== undefined && BigInt(cutoff) <= BigInt(below))));
+    if (metNothing(run)) continue;
     if (filled && (run.status === "done" || run.sawAll) && isWholeAccountRun(run.spec) && asksForAllOf(run.spec, target)) {
       now = { gap: false, since: checkpointOf(run, target), base: run };
     } else if (mayHaveSaved(run)) {
@@ -80,6 +62,15 @@ function coverageOf(runs: readonly Run[], target: JobSpec, kept?: HistoryGap, do
  */
 const runsLike = (target: JobSpec, runs: readonly Run[]) => runs.filter((run) => !run.spec.simulate && takesPosts(run.spec) && siteOfSpec(run.spec) === siteOfSpec(target));
 
+/**
+ * Whether a phone was still downloading when `base` began. Its files arrive all at once later, and nothing is known of the
+ * posts between those: a phone's app that was closed goes on hours later, for each kind of file by itself.
+ */
+const isLater = (run: Run, base: Run) => run.phone === true && run.counts.saved > 0 && !(Date.parse(run.endedAt ?? "") <= Date.parse(base.startedAt ?? ""));
+
+/** A phone's download of the whole account that met no file at all: the site may have said nothing that day. */
+const metNothing = ({ phone, counts, spec }: Run) => phone === true && counts.saved + counts.skipped + counts.failed === 0 && spec.advanced.abortAfterSkipped === undefined && cutoffOf(spec) === undefined;
+
 export interface StopPoint {
   /** Nothing is missing below the newest saved post, so the first files that are here already end the download. */
   caughtUp: boolean;
@@ -97,6 +88,7 @@ export function stopPoint(target: JobSpec, runs: readonly Run[], { archiveTip, g
   // On TikTok that run says itself how far the list was seen to, which with photos only can be far above the newest saved
   // one, and with several downloads at once below it. Without anything in the archive the folder was emptied.
   if (base && site === "tiktok" && newest) return { caughtUp: base.newestPostId !== "0", cutoff: base.newestPostId ?? newest };
+  if (base && since && own.some((run) => isLater(run, base))) return { caughtUp: true, cutoff: site ? minPostId(newest, since) : undefined };
   if (base) return { caughtUp: true, cutoff: newest ?? (site && isDateCutoff(site) ? since : undefined) };
   // No run is on record, or all of them only met files that were here: the archive came from elsewhere and is whole.
   const trusted = own.length === 0 || (newest !== undefined && own.some((run) => run.counts.skipped > 0));

@@ -24,6 +24,7 @@
 /apps/mobile/expo-env.d.ts
 /apps/mobile/e2e/.artifacts/
 /build/gallery-dl/
+/build/phone-gallery-dl/
 /build/ffmpeg/
 *.tsbuildinfo
 next-env.d.ts

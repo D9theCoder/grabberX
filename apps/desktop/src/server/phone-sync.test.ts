@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
+import { checkpointFromIso } from "@grabberx/shared/lib/twitter-id";
 import { fileSandbox, jobSpec, put, putArchive } from "@/test/kit";
 
 const box = fileSandbox();
@@ -100,6 +101,36 @@ describe("a phone's runs", () => {
     expect(await cutoff()).toBe("1800000000000000001");
     const saved = await store.getRun((last.body as unknown as { runId: string }).runId);
     expect(saved).toMatchObject({ status: "done", phone: true, newestPostId: "1800000000000000001" });
+  });
+
+  it("doesn't take a newer file, which a download of its own left there, for one the phone's download came to", async () => {
+    const newer = checkpointFromIso("x", "2026-12-01T00:00:00Z", 0)!;
+    await putArchive(box.media, "alice", [`twitter${newer}_0_1`]);
+    const answer = await sync.recordPhoneRun(run("done", { startedAt: "2026-11-01T00:00:00.000Z", endedAt: "2026-12-02T00:00:00.000Z" }));
+    const saved = await store.getRun((answer.body as unknown as { runId: string }).runId);
+    expect(saved?.newestPostId).toBe(checkpointFromIso("x", "2026-11-01T00:00:00.000Z"));
+  });
+
+  it("puts a run from a phone whose clock is wrong where it was by the site's clock, and knows it again", async () => {
+    const at = { startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z" };
+    const log = "[bluesky][info] A post\n[grabberX][info] This phone's clock is 432000 seconds ahead\n";
+    const spec = jobSpec({ site: "bluesky", account: "ada.example" }, DEFAULT_ADVANCED);
+    const first = await sync.recordPhoneRun(run("arriving", { id: "ada-1", spec, ...at, log }));
+    const last = await sync.recordPhoneRun(run("done", { id: "ada-1", spec, ...at, log }));
+    expect(last.body).toEqual(first.body);
+    const saved = await store.getRun((last.body as unknown as { runId: string }).runId);
+    expect(saved).toMatchObject({ startedAt: "2026-11-01T00:00:00.000Z", endedAt: "2026-11-01T01:00:00.000Z" });
+  });
+
+  it("goes by the phone's first word on its clock for the start and by its last for the end, and by no post's title", async () => {
+    const clock = (seconds: number) => `[grabberX][info] This phone's clock is ${seconds} seconds ahead\n`;
+    const save = async (id: string, log: string) => {
+      const answer = await sync.recordPhoneRun(run("stopped", { id, spec: jobSpec({ account: "bea" }, DEFAULT_ADVANCED), startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z", log }));
+      return store.getRun((answer.body as unknown as { runId: string }).runId);
+    };
+    expect(await save("bea-1", clock(-432_000) + clock(0))).toMatchObject({ startedAt: "2026-11-11T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z" });
+    expect(await save("bea-2", clock(0) + clock(86_400))).toMatchObject({ startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-05T01:00:00.000Z" });
+    expect(await save("bea-3", `[twitter][info] ${clock(86_400)}# /m/bea/${clock(86_400)}`)).toMatchObject({ startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z" });
   });
 
   it("keeps why a run has no stories, and doesn't take a run of stories alone for one that read the posts", async () => {

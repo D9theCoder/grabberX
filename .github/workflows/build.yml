@@ -87,6 +87,8 @@ jobs:
       - run: npm ci -w apps/mobile --no-audit --no-fund
       - run: npm run typecheck
         working-directory: apps/mobile
+      # phone-walk.test.mjs runs the phone's downloader on the real gallery-dl; without it those tests are skipped.
+      - run: python3 -m pip install --quiet --target build/phone-gallery-dl gallery-dl==1.32.23
       - run: npm test
         working-directory: apps/mobile
 

@@ -18,11 +18,15 @@ const iso = (at: number) => (at > 0 ? new Date(at).toISOString() : undefined);
 export const wantsBrowser = (job: PhoneJob): boolean =>
   job.status === "failed" && job.spec.site === "url" && (job.reason ?? "").split("\n").some(needsBrowser);
 
+/** In the words of `Downloads.kt`: what the failed files said may sound like something wrong with the whole account. */
+const MISSING_FILES = "Everything else is here, but some files couldn't be downloaded.";
+
 function failureOf(job: PhoneJob): string {
   const { label } = siteDef(job.spec.site);
   const site = job.spec.site === "url" ? "The site" : label;
   if (job.reason === "diskFull") return "This phone is almost full. Free up some space, then run it again.";
   const lines = (job.reason ?? "").split("\n").filter(Boolean);
+  if (lines[0]?.includes(MISSING_FILES)) return `${MISSING_FILES} Later updates try them again.`;
   if (lines.some((line) => line.includes("ChallengeError"))) return "This site checks for a real person. Press Open the site, and pass the check there.";
   if (lines.some((line) => line.includes("A browser has to"))) return "This page has a video player. Press Open the site to get its video.";
   switch (pickErrorKind(new Set(lines.flatMap((line) => classifyError(line) ?? [])))) {

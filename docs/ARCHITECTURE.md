@@ -1386,7 +1386,7 @@ which on many made-up inputs, with the bug each one would have caught.
   to gallery-dl in memory, and never sent to the PC or written to a log.
 - **Work in the background:** a foreground service, one download at a time, the queue in SQLite. Android 15 allows it six hours
   a day with the app closed; what is left goes back in line and continues when the app opens. A run that was cut off goes on
-  without "stop after n files that are here", which would end it at its own files.
+  without "stop after n files that are here", which would end it at its own files, and on X and Instagram at the page it had come to (ADR-52).
 - **Taking turns at a site:** with the PC in reach the phone asks before a run and every 25 s during it
   (`POST /m/api/phone/lease`). The PC refuses while it downloads from that site, and holds its own runs for the site while the
   phone has it. The phone's requests count in the PC's request budget. A phone that goes away lets go after 90 s. Out of reach,
@@ -1396,7 +1396,7 @@ which on many made-up inputs, with the bug each one would have caught.
   PC never replaces a file, and one it knows but no longer has was deleted there and stays so.
 - **No gap in an account:** an update starts from the last run that read the whole account. The phone's run is therefore recorded
   on the PC first, as cut off, and marked done only once every file has arrived (`phone-sync.ts`). Until then the PC starts
-  from its older checkpoint. The phone follows the same rule for its own updates (`phoneUpdateSpec`).
+  from its older checkpoint. The phone's own updates go by what its downloads said of how far they got (ADR-52).
 - **Files in transit:** parts of 8 MB, continued after a lost connection, checked by SHA-256 as a whole, then renamed into place.
 - **Who updates** is the user's choice (Settings → Phone → **Update accounts with**, `core/update-with.ts`): **Automatic** is the PC, and the phone
   while the PC is away; **PC** and **This phone** hold always. It is about updates started on the phone, each update button there asks
@@ -1918,3 +1918,58 @@ which on many made-up inputs, with the bug each one would have caught.
   adults, or was taken down, would have every later update read the account down to it.
 - **Not tried** against the real TikTok. The order of its list, by the day a post came out, is gallery-dl's own assumption: its cursor goes by it.
 - **Revisit if:** gallery-dl hands posts on page by page, or TikTok's list gets another order.
+
+### ADR-52: The phone knows how far down an account it has everything
+
+- **Context:** the phone's updates of an account the PC doesn't plan had no post to stop at, only "stop after 20 files in a row that are here", for photos and for videos.
+  With fewer than 20 videos they read the whole list. So did every update after one that was cut off, or that had one file the site didn't give, for as long as it didn't
+  (`postmortems/2026-12-27-phone-updates-reread-accounts.md`). The PC knows better from its run history (`stopPoint`), but forgets how far a cut-off run came as well.
+- **Decision:** a download on the phone writes down how far it gets while it goes. `phoneJob` (`packages/shared/src/lib/phone-downloads.ts`) makes the next one from that. Four parts:
+  - `grabberx_walk.py` watches gallery-dl and tells **facts** of each step: the newest and oldest post listed, a place in the list to go on from, posts with a file that failed, and
+    whether the list was read to its end. It goes before gallery-dl's own arguments as `--grabberx <order>`.
+  - Kotlin keeps them with the job and in the `walks` table (by folder and by what was asked for), and understands none of it.
+  - `phone-walk.ts` says what they mean, a **cover**: everything is here up to one post, but for **holes** (what a cut-off run never came to) and **missed** posts.
+  - `PhoneWorld` (`packages/shared/testing`) plays both sides against made-up accounts.
+- **An update's steps** are: what is newer than the cover, each hole, posts whose files are missing, and the stories.
+- **A hole is read from the place where the run ended.** gallery-dl can begin X's and Instagram's lists in the middle; on Bluesky, Reddit and Fapello `Walk.place` puts the place into
+  the first request. Such a place is only believed when the first post it gives was seen by the run before: sites forget them, and answer with nothing, with the top or with something
+  further down. Then, and on TikTok, the list is read from the top to the last complete post.
+- **The end of a list is doubted.** gallery-dl takes any page without posts for the end, also one a site gives when it has had enough of being asked. Three guards:
+  - *Each page* goes through `Walk.ask`. One without posts is asked for twice more, after 2 and 10 seconds. If the site named an error, or gave no list at all, even once in between, the run fails.
+  - *A list that ends above a post that was there before* (`stop`, or the end of a hole) fails the run, so the PC keeps its gap and the next update looks again. The same goes for a list without
+    any post where the phone has files of the account.
+  - *A list that ends with an empty page* and nothing against it, which is how X, Bluesky and Fapello always end, lets the run end well, and the end stays a hole. Later updates look at it
+    twice more, which costs up to 4 pages each time.
+  - Both kinds are believed once the list ended at the same post in three looks, each 20 hours or more after the last (`Walk.doubt`). Several looks in a row can all fall into one bad hour.
+    An end further up than the last counts as the same, because an account may let go of its oldest posts all the time; one further down starts the looks anew.
+    TikTok's own reader has the same rule for the lists it reads (ADR-51), and says when it is done; a list it doesn't call finished isn't.
+  - What such a look finds counts as missing whatever the PC's point says, as the PC may have that point from the very download that was cut short. For the same reason a phone's download
+    that met no file at all is no base for the PC's updates (`stop-point.ts`).
+- **On TikTok the phone goes by that reader.** It keeps its doubts of the list's end and the posts that failed in the account's archive, which the PC's archive is added to, so the phone keeps neither
+  a second time: its update is one step, with the newest post of the list's first page as the next point to stop at. Where it has no such point it gives 0, as the PC does. Without any the reader
+  would take the update for a wish to have the whole account read. A download with a file that failed ends as failed, as on the other sites.
+- **A file that fails holds nothing up.** Its post is noted and asked for by its own address: by the next two updates, then after a day, after three, and then once a week, ten posts
+  in an update at most. After ten tries, or when the site said on three days that it isn't there, nobody waits for it any more. The same waits as TikTok's reader has (ADR-51).
+  Until then the run ends as failed, with words of its own, because the PC would take a run that ended well for a complete account.
+- **No clock is trusted but the site's.** On Bluesky a post has the time its poster's device says. One dated ahead counts for nothing in how far the phone is, or updates would stop above every
+  post until that day. "Now" is the `Date` of the site's answers. TikTok's list begins at it too: gallery-dl asks for what is older than
+  the phone's own time, so with a clock that is behind, the newest posts were never listed. The log of a run says how far the phone's clock is off, at the site's first answer, whenever it
+  moves, and at the end, also of a run that is stopped. The PC goes by the first such line for when the run began and by the last for when it ended (`phone-sync.ts`).
+- **More than 20 files failing in a row** say something of the connection, and nothing of the posts: the facts go back to what they were before the first of them.
+- **From before this version**, the cover is the newest file in the phone's archive, but no later than the start of the last download that read the whole account. The archive is read for it once.
+  Bluesky's and Reddit's archives say nothing of time, and the phone's clock can be wrong, so there such an account is read whole once.
+  A TikTok account with a download that ended well although something failed is read whole once: those versions passed over posts that couldn't be read.
+- **The PC's point** counts too, if its plan takes all that the phone's update does. A plan for photos says nothing of the videos.
+- **Doubt never moves the cover.** It stays where it was when a post has no known place in the list, when gallery-dl can't be watched, when a list ends too early, and when gallery-dl lists X's photos and videos apart, as it did in November 2026. The phone takes the newest gallery-dl by itself, so that can come back.
+- **On the PC,** a phone's download that went on after one of the PC's own began can have left files above posts nobody has. `stopPoint` then goes by where the PC's own ended, and
+  `recordPhoneRun` never takes a file for the newest one that is newer than the start of the phone's download.
+- **Sites in no known order** (a pasted link) keep the old rule, 20 files in a row for photos and for videos.
+- **Measured** with gallery-dl 1.32.23 against a pretend X account of 100 pages, pages asked for before and now: one new photo 107 and 1; after an update of 20 pages that was cut off
+  halfway 121 and 13; the update after one with a dead file 102 and 1; going on with a first download cut off at page 60: 101 and 45, on Instagram and Reddit 42. A first download asks for 3 pages more than the account has on the sites that end with an empty page.
+- **Known and accepted:** the PC is sent the last 200 KB of a log. Where the clock was set right during a run with a longer one, the first line may be gone, and the start is then corrected by a later one.
+- **Known and accepted:** an Instagram post that is pinned while a cut-off run waits, and let go again before the next update, can be missed: it was at the top while the rest was read.
+- **Rejected:** a stop at the archive's newest file alone, which is what skipped posts for good before (`postmortems/2026-12-23-updates-skipped-posts.md`); and reading on past the first known
+  post for a while, which costs pages in every update and proves nothing.
+- **Not tried** on a real phone or against the real sites.
+- **Known and accepted:** a site that gives posts, says that these were the last, and is wrong, is believed. So is one that ends an account at the same post in three such looks.
+- **Revisit if:** gallery-dl can begin TikTok's list in the middle, or the PC is to go on in the middle too.

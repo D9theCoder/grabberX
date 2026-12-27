@@ -2,8 +2,8 @@
 import { useSyncExternalStore } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
 import { siteKey } from "@grabberx/shared/lib/request-site";
-import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
-import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+import { needsArchive, PHONE_SIGN_IN, phoneJob, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
+import type { PhoneAccount, PhoneKnown } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
@@ -27,8 +27,10 @@ import {
   phoneDownloadsAvailable,
   readPageOnPhone,
   readPhoneAccounts,
+  readPhoneArchive,
   readPhoneFiles,
   readPhoneState,
+  readPhoneWalks,
   resumePhoneWork,
   signInOnPhone,
 } from "../../modules/phone-downloads";
@@ -210,11 +212,22 @@ export async function downloadOnPhone(specs: readonly JobSpec[]): Promise<number
  */
 export async function downloadFromPage(spec: JobSpec): Promise<number | null> {
   const id = newId();
-  return (await readPageOnPhone(spec.account, id)) ? (await queueOnPhone([spec], id)).length : null;
+  return (await readPageOnPhone(spec.account, id)) ? (await queueOnPhone([spec], { id })).length : null;
 }
 
-/** `downloadOnPhone`, answering the ids of the jobs it queued. `id` is for a single one, when it had to be known before. */
-async function queueOnPhone(specs: readonly JobSpec[], id?: string): Promise<string[]> {
+/** All that says how far this phone's copy of the account is complete. */
+async function knownOf(spec: JobSpec, folder: string): Promise<PhoneKnown> {
+  const account = onPc(folder);
+  const runs = (phone.state?.jobs ?? []).filter((job) => job.folder === folder);
+  const known = { plan: account?.spec ?? null, onPc: account !== undefined, runs, walks: await readPhoneWalks(folder) };
+  return needsArchive(spec, known) ? { ...known, entries: await readPhoneArchive(folder) } : known;
+}
+
+/**
+ * `downloadOnPhone`, answering the ids of the jobs it queued. `id` is for a single one, when it had to be known before.
+ * `update`: they take what is new since the last ones.
+ */
+async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: { id?: string; update?: boolean } = {}): Promise<string[]> {
   await startPhone();
   const dirs = phone.state;
   if (!dirs) throw new Error("This phone can't download by itself.");
@@ -235,12 +248,13 @@ async function queueOnPhone(specs: readonly JobSpec[], id?: string): Promise<str
   const jobs: NewPhoneJob[] = [];
   for (const { spec: asOf, whose } of opened) {
     const folders = { accounts: phone.accounts, files: phone.files, jobs: (phone.state ?? dirs).jobs };
-    const spec = whose ? inFolderOf(asOf, whose, folders) : inKnownFolder(newTikTokSpec(asOf), folders);
-    const folder = folderNameFor(spec);
+    const target = whose ? inFolderOf(asOf, whose, folders) : inKnownFolder(newTikTokSpec(asOf), folders);
+    const folder = folderNameFor(target);
     // One download of an account at a time, as on the PC.
     if (busy.has(folder.toLowerCase())) continue;
     busy.add(folder.toLowerCase());
-    jobs.push({ id: id ?? newId(), folder, site: siteKey(spec), spec, steps: phoneSteps(spec, dirs), simulate: spec.simulate });
+    const { spec, steps, walk, walkKey } = phoneJob(target, dirs, await knownOf(target, folder), update);
+    jobs.push({ id: id ?? newId(), folder, site: siteKey(spec), spec, steps, simulate: spec.simulate, ...(walk ? { walk, walkKey } : {}) });
   }
   if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
   await read([]);
@@ -339,6 +353,7 @@ export async function updateOnPhone(folders?: readonly string[], asked: { limit?
         : "This phone doesn't know your accounts yet. It learns them from the PC the next time it is in reach.",
     );
   }
-  const ids = await queueOnPhone(specs);
+  // Posts between dates asked for this once are read from the first to the last, whatever is here already.
+  const ids = await queueOnPhone(specs, { update: !asked.limit || asked.limit.kind === "newest" });
   return { started: ids.length, skipped: wanted.length - ids.length, ids };
 }

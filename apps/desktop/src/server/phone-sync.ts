@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import { newestOfPhoneRun } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount, PhoneFileAnswer } from "@grabberx/shared/lib/phone-downloads";
 import { isSinglesFolder, mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
@@ -162,17 +163,29 @@ function errorKindOf(log: string): ErrorKind {
   return pickErrorKind(new Set(errors.map(classifyError).filter((kind) => kind !== null)));
 }
 
+/**
+ * Milliseconds the phone's clock was ahead when the run began and when it ended, by the site's own (`grabberx_walk.py`):
+ * updates start from when a run began. Only a line of its own counts, as a post's title can hold any words.
+ */
+function phoneClocksIn(log: string): [number, number] {
+  const said = [...log.matchAll(/^\[grabberX\]\[info\] This phone's clock is (-?\d{1,10}) seconds ahead\r?$/gm)].map(([, seconds]) => Number(seconds) * 1000);
+  return [said[0] ?? 0, said.at(-1) ?? 0];
+}
+
 /** Puts a phone's run in History, or brings the one that is there up to date. */
 export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
   const parsed = runSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That run wasn't valid.");
-  const { id, status, counts, startedAt, endedAt, diskFull, storyFailed, log } = parsed.data;
+  const { id, status, counts, diskFull, storyFailed, log } = parsed.data;
+  const [aheadAtStart, aheadAtEnd] = phoneClocksIn(log ?? "");
+  const startedAt = new Date(Date.parse(parsed.data.startedAt) - aheadAtStart).toISOString();
+  const endedAt = new Date(Date.parse(parsed.data.endedAt) - aheadAtEnd).toISOString();
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
   const folder = folderNameFor(prepared.spec);
   const settings = await getSettings();
   const spec = await asOnThisPc(prepared.spec, folder, settings);
-  const runId = runIdFor(id, startedAt, folder);
+  const runId = runIdFor(id, parsed.data.startedAt, folder);
   const before = await getRun(runId);
   // Its file moved on when it arrived the first time; saving the run again would point it at a folder that is gone.
   if (before && isSinglesFolder(folderNameFor(before.spec))) return answer({ runId });
@@ -198,7 +211,7 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   if (status === "failed" && !diskFull && !spec.simulate && lists > 0 && lines.filter(isListEnd).length >= lists) run.sawAll = true;
   if ((status === "done" || run.sawAll) && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
     const listed = lines.map(newestListedIn).reduce(minPostId, undefined);
-    const newest = listed ?? tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
+    const newest = listed ?? newestOfPhoneRun(spec, tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder)), startedAt);
     if (newest) run.newestPostId = newest;
   }
   await saveRun(run);

@@ -8,7 +8,7 @@ import { pickErrorKind } from "./error-kind";
 import { runSummary } from "./history-groups";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema } from "./mobile-actions";
 import { classifyError, parseLine } from "./parse-line";
-import { hasGap, phoneUpdateSpec } from "./phone-downloads";
+import { hasGap, phoneJob, phoneUpdateSpec } from "./phone-downloads";
 import { ProgressTracker, progressFraction, totalEligible } from "./progress";
 import { endMessage, isActiveStatus } from "./run-copy";
 import { siteDef } from "./sites";
@@ -117,7 +117,9 @@ describe("a phone that downloads by itself", () => {
   holds("an update never stops at files that are here while posts under them are missing", [profile, advanced, fc.array(before, { maxLength: 5 }), fc.boolean()], ({ site, account }, options, history, onPc) => {
     const base = { site, account, media: "all" as const, layout: { kind: "byType" as const }, simulate: false, advanced: options };
     const runs = history.map(({ status, saved, synced, simulate, range, stop }) => ({ status, saved, synced: onPc && synced, spec: { ...base, simulate, advanced: { ...options, range: range ? 5 : undefined, abortAfterSkipped: stop ? 20 : undefined } } }));
-    const next = phoneUpdateSpec(onPc ? base : null, runs);
+    const plan = onPc ? base : null;
+    const asked = phoneUpdateSpec(plan, runs);
+    const next = asked && phoneJob(asked, { root: "/m", archives: "/a", parts: "/p" }, { plan, onPc, runs, walks: [] }, true).spec;
     const real = runs.filter((run) => !run.spec.simulate && !run.synced);
     // From the oldest on: a whole download that finished fills what is missing, unless it stops at files that are here.
     const gap = [...real].reverse().reduce((missing, { status, saved, spec: { advanced: own } }) => {
@@ -125,7 +127,7 @@ describe("a phone that downloads by itself", () => {
       return whole ? missing && own.abortAfterSkipped !== undefined : missing || saved > 0;
     }, false);
     if (!next) return !onPc && real.length === 0;
-    return (!gap || next.advanced.abortAfterSkipped === undefined) && hasGap(real, base) === gap && !next.simulate && !next.advanced.noSkip && (onPc || (next.advanced.range === undefined && next.advanced.sincePostId === undefined));
+    return (!gap || next.advanced.abortAfterSkipped === undefined) && hasGap(real, base) === gap && !next.simulate && !next.advanced.noSkip && (onPc || next.advanced.range === undefined);
   }, { runs: 500 });
 });
 

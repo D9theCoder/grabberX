@@ -195,12 +195,14 @@ class WorkService : Service() {
         1 -> "1 new file"
         else -> "${job.saved} new files"
       }
+      val isWhole = job.status != "failed" || job.reason?.startsWith(Downloads.MISSING_FILES) == true
       val text = when {
-        job.status == "failed" -> "Open it in History for the details."
+        !isWhole -> "Open it in History for the details."
         job.failed > 0 -> "Finished: $files, ${job.failed} couldn't be downloaded."
+        bad -> "Finished: $files, and some still couldn't be downloaded."
         else -> "Finished: $files."
       }
-      val title = if (job.status == "failed") "${job.folder} failed on this phone" else job.folder
+      val title = if (!isWhole) "${job.folder} failed on this phone" else job.folder
       val notice = NotificationCompat.Builder(context, ENDED)
         .setSmallIcon(ServicesR.drawable.grabberx_notify)
         .setContentTitle(title)

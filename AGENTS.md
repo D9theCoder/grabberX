@@ -495,6 +495,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - A phone that downloads by itself (ADR-36, read it first) uses `/m/api/phone/accounts`, `archive`, `lease`, `run` and `file`
   (`server/phone-sync.ts`, `server/phone-hold.ts`); the three writes need `canDownload`. Keep the order in `Sync.kt`: the run as
   `arriving`, its files, then the run with its real status. Marking it done sooner makes updates skip posts for good.
+  How far its own downloads got, and so where the next one begins, is `phone-walk.ts` with `grabberx_walk.py` (ADR-52). After a change to either, or
+  with another gallery-dl, run `phone-walk.test.mjs` with a gallery-dl in `build/phone-gallery-dl` (`docs/INVARIANTS.md`).
   Anything that changes file names, folders or archive keys must change on both sides: `phoneSteps` wraps `buildCommand`.
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.

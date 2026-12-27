@@ -25,6 +25,7 @@ pip install z3-solver; python scripts/proofs/arithmetic.py # 21 proofs, 1 s
 python scripts/proofs/queue.py                             # every state of the queue, a few seconds
 python scripts/proofs/queue.py --without                   # and what each of its guards is for
 pip install gallery-dl; python scripts/proofs/tiktok.py    # 150 histories of a TikTok account, about a minute
+pip install --target build/phone-gallery-dl gallery-dl     # once; then the phone's tests run its downloader too (`phone-walk.test`)
 ```
 
 Without `PROPERTY_RUNS` a rule gets the same inputs every time, so a build never fails by luck. A failure prints the smallest input it
@@ -50,6 +51,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A Stop ends a download whose page is read another way, whatever it waits for, and nothing starts after it | Tried | `run-queue.property` |
 | After an update that ends well nothing is missing, whatever stopped, failed or was forgotten before it | Every short history (3 events; 5 with `PROVE`); tried on longer ones | `update-model.property` |
 | The same with a gallery-dl that lists an X account's photos before its videos, and what one passed over before grabberX knew comes with the next update | Tried | `update-model.property`, `gallery-dl-version.property` |
+| After an update on the phone nothing is missing that isn't noted down, whatever failed, stopped it, closed the app, was removed from the site, was dated ahead, forgot its place or had the phone's clock wrong, with a PC beside it or not; and once files come again, updates get them | Tried on the model, and on random histories in the real gallery-dl for all six sites it can stop early on | `phone-model.property`, `phone-walk.test` (the phone) |
+| A page that a site refuses, or leaves empty, never passes for the end of an account's list: the update fails, or the end is looked at twice more, a day apart | Tried, with every kind of answer on each site | `phone-walk.test` (the phone), `phone-model.property` |
+| The phone's next update reads what is new and a page or two, however few videos there are and however the last one ended | Tried, as above | `phone-model.property`, `phone-walk.test` (the phone) |
 | The PC's gallery-dl never gets older by itself, is at least as new as the app's after an update of grabberX, and one the user updated further stays | Tried | `seed-gallery-dl.property` |
 | A TikTok post that isn't here after a download that ended well is noted down, and the updates get it once it can be had, whatever was cut off, refused, blocked, ended too soon or came out late | Tried on random histories in the real gallery-dl; one example of each case | `tiktok.py`, `tiktok-updates.test` |
 | A TikTok update asks for no more pages of the list than the new posts fill, and one | Tried, as above | `tiktok.py`, `tiktok-updates.test` |
@@ -230,6 +234,7 @@ its bug put back (`sabotage.mjs` in `.agents/skills/mutation-hunt`).
 True today, and accepted:
 
 - Names that differ only in leading zeros (`a_1`, `a_01`) count as equal when sorted, so their order is the order they came in.
+- A post whose file the phone was refused ten times, or that the site said on three days it doesn't have, is not asked for any more. A new download of the whole account asks for it once again.
 - Rows are justified for windows of 200 px and more, and shapes from 1:5 to 5:1.
 - A TikTok post that was refused ten times, over about six weeks, is asked for once a month from then on.
 - Where TikTok ends a list too soon without an error on three different days, and never lets it get further down in between, that end is believed.
@@ -270,6 +275,9 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.34 | A TikTok post that couldn't be read, or came under a list that broke off, was never tried again | Proof: `tiktok.py`; examples: `tiktok-updates.test`, `missed-videos`, `phone-sync` |
 | after 1.2.34 | Every TikTok update read the account's whole list | Proof: `tiktok.py`; example: `tiktok-updates.test` |
 | after 1.2.26 | Updates on the PC left out an X account's new videos | Rule: `update-model.property`, `seed-gallery-dl.property`; example: `missed-videos` |
+| after 1.2.34 | The phone's updates read whole accounts again: with few videos, after one that was cut off, and as long as one file failed | Rule: `phone-model.property`; examples: `phone-downloads.test`, `phone-walk.test` (the phone) |
+| after 1.2.34 | On the phone, an account of photos that was to have videos too never got its older videos | Example: `phone-downloads.test` |
+| after 1.2.34 | On the PC, files of a phone's download that went on late stood for posts nobody had | Rule: `phone-model.property`; examples: `update-spec.test`, `phone-sync.test` |
 
 ### Library, files and state
 
