@@ -1,17 +1,16 @@
 "use client";
 
 import { DownloadIcon, SearchIcon, StarIcon } from "@/components/icons";
-import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
-import { useGlassSettings } from "@/components/look-provider";
+import { useClearTint, useGlassSettings } from "@/components/look-provider";
 import { SwitchRow } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
 import { GlassSlider } from "@/components/ui/glass";
 import { Group, Row } from "@/components/ui/group";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
-import { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, glassStyleOf, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
+import { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, GLASS_TEMPOS, glassStyleOf, hasFace, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 type SliderKey = "transparency" | "frost" | "blur" | "bend" | "edge" | "fringe" | "magnify" | "saturation" | "shine" | "shadow";
@@ -24,13 +23,13 @@ const TINTS = [
   { value: "#30d158", label: "Green" },
 ];
 
-/** `only`: the glass type that has it. */
-const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?: GlassSettings["surface"] }> = [
+/** `only`: the kind of glass that has it. Hybrid and Frosted are `faced`. */
+const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?: "faced" | "liquid" }> = [
   { key: "transparency", label: "Transparency", max: 100 },
-  { key: "frost", label: "Frost", max: 200, only: "hybrid" },
+  { key: "frost", label: "Frost", max: 200, only: "faced" },
   { key: "blur", label: "Blur", max: 20, only: "liquid" },
   { key: "bend", label: "Edge bending", max: 200 },
-  { key: "edge", label: "Edge width", max: 200, only: "hybrid" },
+  { key: "edge", label: "Edge width", max: 200, only: "faced" },
   { key: "fringe", label: "Color fringe", max: 100 },
   { key: "magnify", label: "Magnify", max: 100 },
   { key: "saturation", label: "Color strength", max: 200 },
@@ -38,7 +37,7 @@ const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?
   { key: "shadow", label: "Shadow", max: 200 },
 ];
 
-const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "followSystem" | "highRefresh"; label: string; hint?: string }> = [
+const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "followSystem" | "limitFrames"; label: string; hint?: string }> = [
   { key: "pointerLight", label: "Light follows the mouse" },
   { key: "stretch", label: "Buttons stretch when dragged" },
   { key: "merge", label: "Buttons that touch melt together" },
@@ -48,9 +47,9 @@ const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "fol
     hint: "While Transparency effects are off in Windows, glass is nearly solid.",
   },
   {
-    key: "highRefresh",
-    label: "Match display refresh rate",
-    hint: "Smoother glass animation above 60 Hz; uses more CPU while moving controls.",
+    key: "limitFrames",
+    label: "Limit glass to about 60 fps",
+    hint: "Less work for the graphics card while glass moves. Off, it moves at your screen's own rate.",
   },
 ];
 
@@ -62,16 +61,17 @@ function valueText(key: SliderKey, value: number): string {
 export function GlassSettingsGroup() {
   const { settings, change } = useGlassSettings();
   const set = (patch: Partial<GlassSettings>) => change({ ...settings, ...patch });
+  const faced = hasFace(settings.surface);
   // Which glass it is stays as chosen: Reset is for how that glass looks.
   const standard = { ...STANDARD_GLASS, surface: settings.surface };
   // What only the other type has is out of sight, so it alone gives Reset nothing to do.
-  const hidden = settings.surface === "hybrid" ? { blur: 0, bendStyle: "rim" as const } : { frost: 100, edge: 100 };
+  const hidden = faced ? { blur: 0, bendStyle: "rim" as const } : { frost: 100, edge: 100 };
   const changed = JSON.stringify({ ...settings, ...hidden }) !== JSON.stringify({ ...standard, ...hidden });
 
   return (
     <Group title="Glass">
       <Preview />
-      <Row label="Glass type" info="Hybrid blurs what is behind it, so words on it stay easy to read. Liquid shows it sharp and bends it more. Without a graphics card, as over Remote Desktop, glass is drawn plain and these settings change little.">
+      <Row label="Glass type" info="Hybrid blurs what is behind it and has a bright rim, so words on it stay easy to read. Liquid shows it sharp and bends it more. Frosted is milkier and quieter. Without a graphics card, as over Remote Desktop, glass is drawn plain and these settings change little.">
         <Segmented label="Glass type" size="sm" value={settings.surface} onChange={(value) => set({ surface: value as GlassSettings["surface"] })} options={[...GLASS_SURFACES]} />
       </Row>
       <Row label="Style">
@@ -89,18 +89,21 @@ export function GlassSettingsGroup() {
       <Row label="Tint">
         <Tint value={settings.tint} onChange={(tint) => set({ tint })} />
       </Row>
-      {SLIDERS.filter(({ only }) => !only || only === settings.surface).map(({ key, label, max }) => (
+      {SLIDERS.filter(({ only }) => !only || (only === "faced") === faced).map(({ key, label, max }) => (
         <Row key={key} label={label}>
           <GlassSlider label={label} max={max} value={settings[key]} onChange={(value) => set({ [key]: value })} className="w-48" />
           {/* As wide as its longest text, so the slider never moves. */}
           <span className="w-18 text-right text-small text-ink-2 tabular-nums">{valueText(key, settings[key])}</span>
         </Row>
       ))}
-      {settings.surface === "liquid" ? (
+      {faced ? null : (
         <Row label="Bend shape">
           <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
         </Row>
-      ) : null}
+      )}
+      <Row label="Tempo" info="How fast menus, lists and labels move. Quick plays the same motion in less time.">
+        <Segmented label="Tempo" size="sm" value={settings.tempo} onChange={(value) => set({ tempo: value as GlassSettings["tempo"] })} options={[...GLASS_TEMPOS]} />
+      </Row>
       {SWITCHES.map(({ key, label, hint }) => (
         <SwitchRow key={key} label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
       ))}
@@ -115,6 +118,7 @@ export function GlassSettingsGroup() {
 
 /** Glass shows little on a plain page, so here is something for it to bend while the settings are changed. */
 function Preview() {
+  const tint = useClearTint();
   return (
     <div className="relative isolate h-32 overflow-hidden rounded-t-lg">
       <div aria-hidden="true" className="absolute inset-0 flex">
@@ -126,7 +130,7 @@ function Preview() {
         grabberX
       </span>
       <div className="relative flex h-full items-center justify-center gap-6">
-        <GlassButtonGroup aria-label="Preview buttons" material="clear" tint={CLEAR_TINT} size="lg">
+        <GlassButtonGroup aria-label="Preview buttons" material="clear" tint={tint} size="lg">
           <GlassButtonGroupItem aria-label="Preview search">
             <SearchIcon />
           </GlassButtonGroupItem>
@@ -137,7 +141,7 @@ function Preview() {
             <DownloadIcon />
           </GlassButtonGroupItem>
         </GlassButtonGroup>
-        <GlassButton material="clear" tint={CLEAR_TINT} size="lg" className={cn("px-8")}>
+        <GlassButton material="clear" tint={tint} size="lg" className={cn("px-8")}>
           Preview
         </GlassButton>
       </div>

@@ -132,13 +132,18 @@
   }
 }
 
-/* Grows out of the corner it hangs from; pair with an origin-* class that names that corner. */
+/*
+ * Grows out of the corner it hangs from; pair with an origin-* class that names that corner. `will-change` keeps the words
+ * drawn one way: without it the browser changes them to coloured edges (ClearType) on the last frame, which looks like a jump.
+ */
 @utility motion-menu-in {
   animation: gx-menu-in 312ms var(--ease-spring-menu) backwards;
+  will-change: transform;
 }
 
 @utility motion-dialog-in {
   animation: gx-dialog-in 312ms var(--ease-spring-menu) backwards;
+  will-change: transform;
 }
 
 @utility motion-fade-in {
@@ -181,6 +186,9 @@
 
 /* For the few things only the Liquid Glass look shows or hides; the rest of that look is in glass.css. */
 @custom-variant glass (&:where([data-look="glass"] *));
+
+/* A window in which the viewer's controls fit around the file and still leave it large (lightbox.tsx). */
+@custom-variant roomy (@media (width >= 48rem) and (height >= 45rem));
 
 @theme inline {
   --font-sans: var(--font-ui);

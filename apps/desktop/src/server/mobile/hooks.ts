@@ -9,7 +9,10 @@ import { stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+
+const gzipAsync = promisify(gzip);
 import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { LSFG_VERSIONS, lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
@@ -767,7 +770,7 @@ const onPhoneAccounts = read(async () => ok({ accounts: await phoneAccounts() })
 const onPhoneArchive = paired(async (req, res) => {
   const lines = await archiveLines(urlOf(req).searchParams.get("account") ?? "");
   if (lines === null) return fail(res, 404, NO_SUCH_ACCOUNT, {}, isHead(req));
-  const body = gzipSync(lines);
+  const body = await gzipAsync(lines);
   const headers = { "content-type": "text/plain; charset=utf-8", "content-encoding": "gzip", "cache-control": "no-store", "content-length": String(body.length) };
   res.writeHead(200, { ...securityHeaders(), ...headers });
   res.end(isHead(req) ? undefined : body);

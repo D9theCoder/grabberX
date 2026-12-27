@@ -39,11 +39,10 @@ internal class SmoothEffect(
   }
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
-    val recorder = if (offline) null else LiveRecorder(context.applicationContext, Copies.of(context.applicationContext))
     return if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
-      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate, recorder)
+      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate, null)
     } else {
-      SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, recorder)
+      SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, null)
     }
   }
 }

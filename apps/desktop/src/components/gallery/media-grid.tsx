@@ -277,11 +277,14 @@ export function MediaGrid({
     const top = element.getBoundingClientRect().top;
     const from = -top - OVERSCAN;
     const to = -top + window.innerHeight + OVERSCAN;
-    const shownNow = shownRowStarts(rows, from, to);
+    const shownNow = visibleRows(rows, from, to);
+    const firstNow = shownNow[0]?.start ?? -1;
+    const lastNow = shownNow[shownNow.length - 1]?.start ?? -1;
     setRange((current) => {
-      const before = shownRowStarts(rows, current.from, current.to);
-      const same = before.size === shownNow.size && [...before].every((start) => shownNow.has(start));
-      return same ? current : { from, to };
+      const before = visibleRows(rows, current.from, current.to);
+      const firstBefore = before[0]?.start ?? -1;
+      const lastBefore = before[before.length - 1]?.start ?? -1;
+      return firstBefore === firstNow && lastBefore === lastNow ? current : { from, to };
     });
     setCurrentMonth(monthAt(blocks, -top + (bar.current?.offsetHeight ?? 0) + HEADER_HEIGHT));
   }, [rows, blocks]);

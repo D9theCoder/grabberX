@@ -28,7 +28,7 @@ import { useZoom } from "@/components/gallery/use-zoom";
 import type { ZoomPinch } from "@/components/gallery/use-zoom";
 import { useViewerTransition } from "@/components/gallery/viewer-transition";
 import type { HeroTarget } from "@/components/gallery/viewer-transition";
-import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { Toolbar, ToolbarButton, useGlassGroup } from "@/components/gallery/toolbar";
 import { COHESION } from "@/components/liquid-glass/engine";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
 import { useGlass, useShadcn } from "@/components/look-provider";
@@ -39,7 +39,6 @@ import {
   useIsFullscreen,
   togglePlayback,
   useSkipFlash,
-  useVideoPlayback,
   useVideoPrefs,
   useVideoSettings,
 } from "@/components/gallery/video-hooks";
@@ -103,7 +102,10 @@ const DISSOLVE_MS = 500;
 /** The longest the previous picture is held while the next one loads. */
 const HOLD_LIMIT_MS = 700;
 const WHEEL_SWIPE = 50;
+const STATUS_MS = 5000;
 const FRAME_HEIGHT = 56;
+/** Over the file itself the shade is faint, so the words and icons carry a little of their own. */
+const LEGIBLE = "[text-shadow:0_0_3px_rgb(0_0_0/0.6)] [&_svg]:drop-shadow-[0_0_1.5px_rgb(0_0_0/0.6)]";
 const ARROWS = [
   { step: -1, label: "Previous", Icon: PrevIcon, side: "left-2" },
   { step: 1, label: "Next", Icon: NextIcon, side: "right-2" },
@@ -204,6 +206,7 @@ export function Lightbox({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [slideshow, setSlideshow] = useState(false);
   const glass = useGlass();
+  const glassGroup = useGlassGroup();
   const shadcn = useShadcn();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -316,14 +319,18 @@ export function Lightbox({
 
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
+  /** Fullscreen is the file alone, edge to edge. In a window it may have a border. */
+  const framed = !fullscreen;
   /** A menu or panel of the control bar is open. */
   const [barOpen, setBarOpen] = useState(false);
-  const playback = useVideoPlayback(videoEl);
-  const chromePinned = barOpen || showDetails || confirming || scrubbing || status.length > 0 || (file?.kind === "video" && playback.paused);
-  // Auto-hide viewer chrome after 3 s of inactivity for both images and videos across all themes.
-  const idle = useIdleReveal(!chromePinned);
-  const chromeShown = chromePinned || idle.visible;
-  const barShown = chromeShown;
+  const idle = useIdleReveal(!(barOpen || showDetails || confirming || scrubbing));
+  const chromeShown = idle.visible;
+  // An action's result is read once, and then it goes.
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(""), STATUS_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
   useGlassOverMedia(glass ? dialog : null, id, `${showDetails}:${immersive}`, scrubbing);
   const ghostElement = useRef<HTMLImageElement>(null);
   const starPop = useJustOn(current ? isFavorite(current) : false);
@@ -845,11 +852,8 @@ export function Lightbox({
       data-theme={glass || shadcn ? "dark" : undefined}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      onPointerMoveCapture={idle.reveal}
-      onPointerDownCapture={idle.reveal}
-      className={`fixed inset-0 z-50 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)] ${
-        immersive && !barShown ? "cursor-none" : ""
-      }`}
+      {...idle.viewerProps}
+      className={cn("fixed inset-0 z-50 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)]", !chromeShown && "cursor-none [&_*]:cursor-none!")}
     >
       <div ref={backdrop} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
 
@@ -859,16 +863,16 @@ export function Lightbox({
           <div
             ref={header}
             data-viewer-part="header"
-            {...idle.holdProps}
+            data-viewer-chrome=""
             className={cn(
               "absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 px-2 py-1.5 transition-opacity duration-200",
-              glass ? "pointer-events-none [&>*]:pointer-events-auto" : "bg-linear-to-b from-stage/85 via-stage/45 to-transparent pb-6",
+              glass ? "pointer-events-none [&>*]:pointer-events-auto" : `bg-linear-to-b from-stage/60 via-stage/25 to-transparent pb-3 ${LEGIBLE}`,
+              framed && "roomy:relative roomy:bg-none roomy:pb-1.5",
               chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
             )}
           >
             <div className="flex min-w-0 items-center gap-3">
               {glassGroup(
-                glass,
                 "Viewer",
                 <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
                   <CrossIcon />
@@ -893,7 +897,6 @@ export function Lightbox({
             </div>
             <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
               {glassGroup(
-                glass,
                 "This file",
                 <>
                   <ToolbarButton
@@ -916,7 +919,6 @@ export function Lightbox({
                 </>,
               )}
               {glassGroup(
-                glass,
                 "View",
                 <>
                   {files.length > 1 ? (
@@ -934,7 +936,6 @@ export function Lightbox({
                 </>,
               )}
               {glassGroup(
-                glass,
                 "More",
                 <>
                   {file.remote ? null : (
@@ -958,9 +959,12 @@ export function Lightbox({
             </Toolbar>
           </div>
         )}
-        {/* Full-bleed stage: chrome floats over it so hiding chrome or resizing the window never crushes the media. */}
+        {/*
+          * In a window with room to spare (`roomy`) the file lies between the controls, with a border round it. In a small one
+          * it has the whole window and the controls float over it, so they never crush it. Either way it stays put as they hide.
+          */}
         <div data-viewer-part={immersive ? undefined : "stage"} className="relative flex min-h-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1">
+        <div className={cn("relative flex min-h-0 flex-1", framed && "roomy:px-16 roomy:py-2")}>
         <SkipFlash flash={flash} />
         {file.kind === "video" ? <Buffering key={`${id} buffering`} video={videoEl} /> : null}
         <div
@@ -1085,16 +1089,16 @@ export function Lightbox({
         </div>
         </div>
 
-        {/* Floating bottom overlay: video controls + filmstrip (hidden on short windows) + status bar. */}
         <div
-          {...idle.holdProps}
+          data-viewer-chrome=""
           className={cn(
             "absolute inset-x-0 bottom-0 z-20 flex flex-col transition-opacity duration-200",
             glass
               ? "pointer-events-none [&>*]:pointer-events-auto"
               : shadcn
-                ? "bg-linear-to-t from-stage from-20% via-stage/75 via-60% to-transparent pt-10"
-                : "bg-linear-to-t from-stage/85 via-stage/55 to-transparent pt-8",
+                ? `bg-linear-to-t from-stage/70 via-stage/35 to-transparent pt-3 ${LEGIBLE}`
+                : `bg-linear-to-t from-stage/60 via-stage/25 to-transparent pt-3 ${LEGIBLE}`,
+            framed && "roomy:relative roomy:bg-none roomy:pt-0",
             files.length <= 1 && !immersive && "pb-4",
             chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
           )}
@@ -1156,7 +1160,7 @@ export function Lightbox({
             key={step}
             ref={step < 0 ? previousArrow : nextArrow}
             data-viewer-part="arrow"
-            {...idle.holdProps}
+            data-viewer-chrome=""
             className={cn(
               "absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-200",
               side,
@@ -1164,7 +1168,6 @@ export function Lightbox({
             )}
           >
             {glassGroup(
-              glass,
               `${label} file`,
               <ToolbarButton label={label} onClick={() => go(step)} disabled={!files[index + step]} className={glass ? undefined : "bg-stage/60"}>
                 <Icon />

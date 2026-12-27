@@ -1,4 +1,4 @@
-import * as Haptics from "expo-haptics";
+import { triggerHaptic } from "../state/haptics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePanGesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
@@ -90,7 +90,7 @@ export function useSelectGesture(options: {
         if (index === null) return;
         Object.assign(drag.current, { active: true, moved: false, startX, startY, x, y });
         setDragging(true);
-        void Haptics.selectionAsync().catch(() => {});
+        triggerHaptic();
         latest.current.onStart(index);
         // A drag in select mode has already moved by the time it counts.
         if (mode.current) {

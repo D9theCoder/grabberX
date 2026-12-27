@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect } from "react";
-import { COHESION, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
+import { COHESION, getGlassEngine, PULL, setGlassTempo } from "@/components/liquid-glass/engine";
 import type { GlassView } from "@/components/liquid-glass/engine";
 import { FRAME_CAP } from "@/lib/frame-cap";
 import { calmGlass, STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
@@ -14,7 +14,8 @@ import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 /**
  * The kit's own tint for clear glass. Said out loud, because glass that is given none covers and blurs text behind it by
- * an amount no setting can take away. (Hybrid glass has a tone of its own instead.)
+ * an amount no setting can take away. (Hybrid and Frosted glass
+ * have a tone of their own instead, and take none: `useClearTint`.)
  */
 export const CLEAR_TINT = 0.6;
 
@@ -50,8 +51,9 @@ function apply(settings: GlassSettings) {
   current = settings;
   PULL.on = settings.stretch;
   COHESION.on = settings.merge;
-  FRAME_CAP.on = !settings.highRefresh;
-  // The kit's own way to colour Liquid glass, which goes dark under a dark colour. `tuneGlass` colours Hybrid.
+  FRAME_CAP.on = settings.limitFrames;
+  setGlassTempo(settings.tempo);
+  // The kit's own way to colour Liquid glass, which goes dark under a dark colour. `tuneGlass` colours the others.
   if (settings.tint && settings.surface === "liquid") document.documentElement.style.setProperty("--glass-tint", settings.tint);
   else document.documentElement.style.removeProperty("--glass-tint");
   const engine = hookedEngine();

@@ -125,22 +125,23 @@ const claimGraphicsCard = (page: Page) =>
     };
   });
 
-test("glass is plain without a graphics card, and both types are drawn with one", async ({ page, context, baseURL }) => {
+test("glass is plain without a graphics card, and every type is drawn with one", async ({ page, context, baseURL }) => {
   // The browser of these tests draws on the processor, which takes the shader many seconds.
   test.setTimeout(240_000);
   const problems: string[] = [];
   page.on("console", (message) => /shader failed|failed to compile/.test(message.text()) && problems.push(message.text()));
   await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
   await chooseLook(page, "glass");
-  await visit(page, "/settings?tab=motion");
+  // The Glass group's sample is glass in every type.
+  await visit(page, "/settings");
   const drawn = page.locator("[data-glass-ready]");
   await expect(page.locator("[data-glass-host]").first()).toBeVisible();
   await expect(drawn).toHaveCount(0);
 
   await claimGraphicsCard(page);
-  for (const surface of ["hybrid", "liquid"]) {
+  for (const surface of ["hybrid", "liquid", "frosted"]) {
     await context.addCookies([{ name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! }]);
-    await page.goto("/settings?tab=motion");
+    await page.goto("/settings");
     await expect(drawn.first(), surface).toBeVisible({ timeout: 90_000 });
   }
   expect(problems).toEqual([]);
@@ -157,9 +158,9 @@ const glassOnThePage = (page: Page) =>
       .map((host) => host.getAttribute("aria-label") ?? host.querySelector("input")?.getAttribute("aria-label") ?? host.textContent),
   );
 
-test("controls on a page and in a dialog are painted, in both types of glass", async ({ page, context, baseURL }) => {
+test("controls on a page and in a dialog are painted, in every type of glass", async ({ page, context, baseURL }) => {
   await chooseLook(page, "glass");
-  for (const surface of ["hybrid", "liquid"]) {
+  for (const surface of ["hybrid", "liquid", "frosted"]) {
     await context.addCookies([
       { name: "gather-look", value: "glass", url: baseURL! },
       { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
@@ -189,7 +190,7 @@ test("controls on a page and in a dialog are painted, in both types of glass", a
 
 test("the tab bar of Settings covers what scrolls under it before its glass is drawn", async ({ page, context, baseURL }) => {
   await chooseLook(page, "glass");
-  for (const surface of ["hybrid", "liquid"]) {
+  for (const surface of ["hybrid", "liquid", "frosted"]) {
     await context.addCookies([
       { name: "gather-look", value: "glass", url: baseURL! },
       { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
@@ -236,40 +237,43 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await chooseLook(page, "glass");
   await visit(page, "/settings");
   const reset = page.getByRole("button", { name: "Reset" });
-  const highRefresh = page.getByRole("switch", { name: "Match display refresh rate" });
+  const limit = page.getByRole("switch", { name: "Limit glass to about 60 fps" });
+  const tempo = page.getByRole("radiogroup", { name: "Tempo" });
   const tint = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--glass-tint"));
   const standard = style.getByRole("radio", { name: "Standard" });
   await expect(standard).toBeChecked();
-  await expect(highRefresh).not.toBeChecked();
+  await expect(limit).not.toBeChecked();
   await expect(reset).toBeDisabled();
 
   // Each type of glass has settings of its own, and a style is the same style in both.
   const type = page.getByRole("radiogroup", { name: "Glass type" });
   const frost = page.getByRole("slider", { name: "Frost", exact: true });
   await expect(type.getByRole("radio", { name: "Hybrid" })).toBeChecked();
-  await style.getByRole("radio", { name: "Frosted" }).click();
+  await style.getByRole("radio", { name: "Soft" }).click();
   await expect(frost).toHaveValue("160");
   // Hybrid is coloured over its own tone, not with the kit's tint, which would turn it dark under dark words.
   await page.getByRole("radio", { name: "Pink" }).click();
   expect(await tint()).toBe("");
   await type.getByRole("radio", { name: "Liquid" }).click();
-  await expect(style.getByRole("radio", { name: "Frosted" })).toBeChecked();
+  await expect(style.getByRole("radio", { name: "Soft" })).toBeChecked();
   await expect(frost).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Bend shape" })).toBeVisible();
   const blur = page.getByRole("slider", { name: "Blur", exact: true });
   await expect(blur).toHaveValue("12");
   await page.getByRole("radio", { name: "Pink" }).click();
-  await highRefresh.click();
-  await expect(highRefresh).toBeChecked();
+  await limit.click();
+  await expect(limit).toBeChecked();
+  await tempo.getByRole("radio", { name: "Quick" }).click();
+  await expect(html(page)).toHaveAttribute("data-glass-tempo", "quick");
   await expect.poll(tint).toBe("#ff375f");
 
   // The server draws the page with the saved values, so no control moves after it appears.
   expect(await (await page.request.get("/settings")).text()).toContain('aria-checked="true" aria-label="Pink"');
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await expect(style.getByRole("radio", { name: "Frosted" })).toBeChecked();
+  await expect(style.getByRole("radio", { name: "Soft" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Pink" })).toBeChecked();
-  await expect(highRefresh).toBeChecked();
+  await expect(limit).toBeChecked();
 
   await expect(type.getByRole("radio", { name: "Liquid" })).toBeChecked();
 
@@ -278,6 +282,33 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await expect(type.getByRole("radio", { name: "Liquid" })).toBeChecked();
   await expect(standard).toBeChecked();
   await expect(blur).toHaveValue("0");
-  await expect(highRefresh).not.toBeChecked();
+  await expect(limit).not.toBeChecked();
+  await expect(html(page)).not.toHaveAttribute("data-glass-tempo");
   expect(await tint()).toBe("");
+
+  // Frosted is made as Hybrid is, so it has the same settings.
+  await type.getByRole("radio", { name: "Frosted" }).click();
+  await expect(frost).toHaveValue("100");
+  await expect(blur).toHaveCount(0);
+});
+
+test("a picker on a page opens a plain list, and what moves ends on whole pixels", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
+  // An odd width: centred in it by its margins alone, a dialog lies half a pixel off.
+  await page.setViewportSize({ width: 1181, height: 801 });
+  await visit(page, "/settings?tab=downloads");
+  const picker = page.getByRole("combobox", { name: "Stories in updates" });
+  await picker.click();
+  const list = page.locator("[data-picker-list]");
+  await expect(list.getByRole("option", { name: "Never" })).toBeVisible();
+  await expect(list.locator("canvas")).toHaveCount(0);
+  await expect(picker.locator("canvas")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+
+  await visit(page, "/settings?tab=storage");
+  await page.getByRole("button", { name: /^Limit for thumbnails/i }).click();
+  const box = (await page.getByRole("dialog").boundingBox())!;
+  for (const side of [box.x, box.y, box.width, box.height]) expect(side).toBeCloseTo(Math.round(side), 2);
 });

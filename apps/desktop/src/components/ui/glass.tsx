@@ -2,17 +2,15 @@
 
 import Link from "next/link";
 import { createContext, useContext } from "react";
-import type { ComponentProps, ReactNode } from "react";
-import { CrossIcon, UpDownIcon } from "@/components/icons";
-import { CLEAR_TINT } from "@/components/glass-tuning";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { CrossIcon } from "@/components/icons";
+import { useClearTint } from "@/components/look-provider";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { Switch as KitSwitch } from "@/components/liquid-glass/controls/Switch";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- `PaneDialog` below is where it is wrapped.
 import { GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
-import { GlassMenu, GlassMenuContent, GlassMenuRadioGroup, GlassMenuRadioItem, GlassMenuTrigger } from "@/components/liquid-glass/glass-menu";
-import { GlassPopupAnchor, GlassPopupContext } from "@/components/liquid-glass/glass-popup";
+import { GlassSelect } from "@/components/liquid-glass/glass-select";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import type { AlertProps } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/button";
@@ -42,9 +40,9 @@ export function GlassBar({ children }: { children: ReactNode }) {
 export const useInBar = () => useContext(PlaceContext) === "bar";
 
 /** The kit's shape and sizes for a button, without its glass. */
-const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
-const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
-const QUIET = "border-line bg-fill text-ink";
+export const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
+export const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
+export const QUIET = "border-line bg-fill text-ink";
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
 const REMOVES = "border-transparent bg-danger text-on-primary enabled:hover:brightness-108";
 
@@ -94,6 +92,7 @@ export function GlassKitButton(props: ButtonProps) {
 }
 
 function BarButton({ variant = "secondary", size = "md", loading = false, icon, children, className, disabled, ...rest }: ButtonProps) {
+  const tint = useClearTint();
   const word = icon && typeof children === "string" ? children : undefined;
   const primary = variant === "primary";
   const height = size === "lg" ? "lg" : "md";
@@ -103,7 +102,7 @@ function BarButton({ variant = "secondary", size = "md", loading = false, icon, 
       {...(rest as Partial<ComponentProps<typeof GlassButton>>)}
       size={height}
       material={primary ? "tinted" : "clear"}
-      tint={CLEAR_TINT}
+      tint={tint}
       icon={word && !loading ? icon : undefined}
       aria-label={word ?? rest["aria-label"]}
       title={rest.title ?? word}
@@ -125,6 +124,7 @@ function BarButton({ variant = "secondary", size = "md", loading = false, icon, 
 }
 
 export function GlassKitLink({ href, children }: { href: string; children: string }) {
+  const tint = useClearTint();
   if (!useInBar()) {
     return (
       <Link href={href} className={cn(CAPSULE, PRESSES, QUIET, "h-8 px-4 hover:bg-fill-2")}>
@@ -133,7 +133,7 @@ export function GlassKitLink({ href, children }: { href: string; children: strin
     );
   }
   return (
-    <GlassButton asChild tint={CLEAR_TINT}>
+    <GlassButton asChild tint={tint}>
       <Link href={href}>{children}</Link>
     </GlassButton>
   );
@@ -141,6 +141,7 @@ export function GlassKitLink({ href, children }: { href: string; children: strin
 
 /** The way back: a chevron alone in a circle. */
 export function GlassBackLink({ href, label, className, children }: { href: string; label: string; className?: string; children: ReactNode }) {
+  const tint = useClearTint();
   const link = (
     <Link href={href} aria-label={label} title={label}>
       {children}
@@ -148,7 +149,7 @@ export function GlassBackLink({ href, label, className, children }: { href: stri
   );
   if (useInBar()) {
     return (
-      <GlassButton asChild tint={CLEAR_TINT} className={cn("w-10 !px-0", className)}>
+      <GlassButton asChild tint={tint} className={cn("w-10 !px-0", className)}>
         {link}
       </GlassButton>
     );
@@ -220,7 +221,7 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
       value={value}
       onValueChange={onChange}
       size={bar ? "md" : "sm"}
-      // Hybrid's track is glass. Liquid's is a flat fill, and its lens, drawn only while held, is the same one.
+      // The track of Hybrid and Frosted is glass. Liquid's is a flat fill, and its lens, drawn only while held, is the same one.
       surface={bar ? undefined : "liquid"}
       className={cn("max-w-full flex-none", !className?.includes("w-full") && "w-fit", className)}
       options={options.map((option) => ({
@@ -239,61 +240,33 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
 }
 
 /**
- * What a picker on a page is while its menu is shut. The menu is glass and grows out of this capsule, so the kit's glass lies
- * ready behind it, unseen until the menu leaves: from then on the kit fades the paint out (`data-glass-morphing`), and back in.
+ * One choice among a few, in a bar: the kit's select, whose list swells out of the button and lets go of it. On a page the
+ * button is painted, and paint can't turn into glass and back without a jump, so there `Select` opens a list of its own.
  */
-function PaintedTrigger({ children, className, ...rest }: ComponentProps<"button">) {
-  const popup = useContext(GlassPopupContext);
-  return (
-    <button
-      {...rest}
-      type="button"
-      // The kit swells and pulls the button its menu grows from, as if it were glass.
-      className={cn("relative isolate inline-flex h-8 max-w-full flex-none items-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap text-ink select-none scale-100! translate-none! disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:flex-none", "[&:not([data-glass-morphing])>canvas]:invisible", className)}
-    >
-      {popup ? <GlassPopupAnchor popup={popup} /> : null}
-      <span aria-hidden="true" className="absolute inset-0 -z-1 rounded-full border border-line bg-fill transition-colors duration-140 in-[button:enabled:hover]:bg-fill-2" />
-      {children}
-    </button>
-  );
-}
-
-/** One choice among a few: a capsule that grows into its menu. */
 export function GlassPicker<Value extends string>({ label, value, options, onChange, disabled, className }: SelectProps<Value>) {
-  const bar = useInBar();
-  const chosen = (
-    <span className="inline-flex min-w-0 items-center gap-2">
-      <span className="truncate">{options.find((option) => option.value === value)?.label}</span>
-      <UpDownIcon className="opacity-60" />
-    </span>
-  );
   return (
-    <GlassMenu>
-      {bar ? (
-        <GlassButtonGroup aria-label={label} material="clear" tint={CLEAR_TINT} disabled={disabled} className={cn("max-w-full", className)}>
-          <GlassMenuTrigger asChild>
-            <GlassButtonGroupItem aria-label={label} className="min-w-0">
-              {chosen}
-            </GlassButtonGroupItem>
-          </GlassMenuTrigger>
-        </GlassButtonGroup>
-      ) : (
-        <GlassMenuTrigger asChild>
-          <PaintedTrigger aria-label={label} disabled={disabled} className={className}>
-            {chosen}
-          </PaintedTrigger>
-        </GlassMenuTrigger>
-      )}
-      <GlassMenuContent align="end" className="max-h-[min(var(--available-height),360px)]">
-        <GlassMenuRadioGroup value={value} onValueChange={(next: unknown) => onChange(next as Value)}>
-          {options.map((option) => (
-            <GlassMenuRadioItem key={option.value} value={option.value} disabled={option.disabled} closeOnSelect>
-              {option.label}
-            </GlassMenuRadioItem>
-          ))}
-        </GlassMenuRadioGroup>
-      </GlassMenuContent>
-    </GlassMenu>
+    <span className={cn("inline-grid max-w-full flex-none", className)}>
+      {/* The kit's list is as wide as its button: these make the button wide enough for the longest choice. */}
+      {options.map((option) => (
+        <span
+          key={option.value}
+          aria-hidden="true"
+          data-text={option.label}
+          className="invisible col-start-1 row-start-1 h-0 overflow-hidden px-7 text-[15px] font-semibold whitespace-nowrap before:content-[attr(data-text)]"
+        />
+      ))}
+      <GlassSelect
+        label={label}
+        value={value}
+        disabled={disabled}
+        onValueChange={(next) => next !== null && onChange(next as Value)}
+        options={options.map((option) => ({ ...option }))}
+        className={cn(
+          "relative col-start-1 row-start-1 w-full! min-w-0 gap-0! [&>:first-child]:sr-only",
+          "[&>[data-glass-host]]:h-10 [&>[data-glass-host]]:gap-2 [&>[data-glass-host]]:pr-3 [&>[data-glass-host]]:pl-4 [&>[data-glass-host]]:text-[13px] [&>[data-glass-host]]:font-semibold [&>[data-glass-host]>span]:truncate",
+        )}
+      />
+    </span>
   );
 }
 
@@ -324,7 +297,12 @@ export function PaneDialog({ open, onClose, width = "form", listScrolls = false,
         if (!next) onClose();
       }}
     >
-      <GlassDialogContent tint={1} className={cn("z-[56] text-ink", width === "wide" && "w-[min(32rem,calc(100%-2rem))]!")}>
+      <GlassDialogContent
+        tint={1}
+        data-whole-pixels
+        style={{ "--pane-width": width === "wide" ? "32rem" : width === "alert" ? "20rem" : "28rem", "--pixel": typeof window === "undefined" ? "1px" : `${1 / window.devicePixelRatio}px` } as CSSProperties}
+        className="z-[56] text-ink"
+      >
         <span data-pane-ground aria-hidden className="pointer-events-none absolute inset-px -z-1 rounded-[inherit] bg-surface" />
         <div data-pane-scroll className={cn("relative -mx-[22px] flex min-h-0 flex-col gap-4 px-[22px]", listScrolls ? "-my-1.5 py-1.5" : "-my-3.5", listScrolls ? "" : "overflow-x-hidden overflow-y-auto")}>
           {listScrolls ? children : <div className="-mx-[22px] flex flex-none flex-col gap-4 overflow-clip px-[22px] py-3.5">{children}</div>}

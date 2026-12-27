@@ -13,7 +13,7 @@ import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-play
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 import type { Session } from "../core/api";
 import { smoothedRows } from "../gallery/cache-smoothed";
-import { STAGE_TOUCH, StageRound } from "../gallery/stage-button";
+import { StageRound } from "../gallery/stage-button";
 import { useFullscreen } from "../gallery/use-fullscreen";
 import { useViewerGestures } from "../gallery/use-viewer-gestures";
 import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "../gallery/video";
@@ -202,14 +202,7 @@ export function SmoothedPlayer({
                 {item.madeWith}
               </Text>
             </View>
-            <MenuAnchor
-              body={more}
-              label={
-                <View style={styles.tool}>
-                  <MoreIcon color={ON_STAGE} strokeWidth={3} />
-                </View>
-              }
-            >
+            <MenuAnchor body={more}>
               <HoldMenu onOpen={() => openMenu()}>
                 <StageRound label="More options" onPress={() => openMenu()}>
                   <MoreIcon color={ON_STAGE} strokeWidth={3} />
@@ -299,7 +292,6 @@ const styles = StyleSheet.create({
   titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },
   title: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },
   sub: { color: ON_STAGE, opacity: 0.7 },
-  tool: { width: STAGE_TOUCH, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
   message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.85)", paddingHorizontal: 12, paddingVertical: 8 },
   messageText: { color: ON_STAGE, textAlign: "center" },
   overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: OVER_VIDEO },

@@ -1,9 +1,8 @@
 "use client";
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
-import { useGlass, useShadcn } from "@/components/look-provider";
+import { useClearTint, useGlass, useShadcn } from "@/components/look-provider";
 import { ShadcnToolbarButton } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
@@ -15,10 +14,11 @@ export interface ToolbarProps {
 
 /** A row of icon buttons. Meant for the lightbox ground (`stage`), where controls use `on-stage`. */
 export function Toolbar({ label, children, className }: ToolbarProps) {
+  const tint = useClearTint();
   if (useGlass()) {
     // Of `glassGroup`s it only spaces them; of bare buttons it is their one body of glass.
     return (
-      <GlassButtonGroup material="clear" tint={CLEAR_TINT} size="lg" aria-label={label} className={className}>
+      <GlassButtonGroup material="clear" tint={tint} size="lg" aria-label={label} className={className}>
         {children}
       </GlassButtonGroup>
     );
@@ -31,16 +31,20 @@ export function Toolbar({ label, children, className }: ToolbarProps) {
 }
 
 /**
- * Buttons that share one body of clear glass. A function, not a component: a group of groups tells them apart by
+ * Draws buttons that share one body of clear glass. A function, not a component: a group of groups tells them apart by
  * their type, so what it is given has to be the kit's own element.
  */
-export function glassGroup(glass: boolean, label: string, children: ReactNode, className?: string): ReactNode {
-  if (!glass) return children;
-  return (
-    <GlassButtonGroup material="clear" tint={CLEAR_TINT} size="lg" aria-label={label} className={className}>
-      {children}
-    </GlassButtonGroup>
-  );
+export function useGlassGroup() {
+  const glass = useGlass();
+  const tint = useClearTint();
+  return function glassGroup(label: string, children: ReactNode, className?: string): ReactNode {
+    if (!glass) return children;
+    return (
+      <GlassButtonGroup material="clear" tint={tint} size="lg" aria-label={label} className={className}>
+        {children}
+      </GlassButtonGroup>
+    );
+  };
 }
 
 export interface ToolbarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> {

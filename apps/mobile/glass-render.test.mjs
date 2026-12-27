@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { changedSince, kindOf, lensOf, meltTogether, pieceOf, settingsWith, SHADERS_OF, uniformsOf } from "./scripts/glass/app-glass.mjs";
 import { kotlin } from "./scripts/glass/kotlin.mjs";
+import { app as load } from "./e2e/load-app.mjs";
+import { LIGHT_SHADE } from "@grabberx/shared/lib/glass-settings";
+
+const { swellAt, swellOf, swellShape } = await load("core/menu-motion");
 
 // `npm run glass` draws with the app's own numbers only as long as it can read the Kotlin they are in.
 
@@ -72,12 +77,42 @@ describe("Kotlin read in Node", () => {
   });
 });
 
+describe("a button let go", () => {
+  const folder = new URL("./modules/liquid-glass/android/src/main/java/expo/modules/grabberxglass/", import.meta.url);
+  const app = kotlin(Object.fromEntries(["GlassCommon.kt", "GlassPressView.kt", "GlassSurfaceView.kt"].map((name) => [name, readFileSync(new URL(name, folder), "utf8").replaceAll("\r", "")])));
+  holds("rests as under a pointer, then swings past its rest and back, and is still before its last frame", [fc.constantFrom(60, 90, 120, 144), fc.integer({ min: 300, max: 1500 }), fc.integer({ min: 40, max: 300 })], (hz, heldFor, width) => {
+    const dt = 1 / hz;
+    const most = (2 * app("MAX_GROW_DP")) / width;
+    const [grow, wobble] = [app("Spring")(1, 0), app("Spring")(0, 0)];
+    const step = (swollen, under) =>
+      [grow.step(1 + Math.min(swollen, most), app("PRESS_OMEGA"), app("PRESS_ZETA"), dt), wobble.step(under, app("HOVER_X_OMEGA"), app("HOVER_X_ZETA"), dt)].some(Boolean);
+    // How far the edge of a button 44 dp high stands out from its rest, as `swell` draws it.
+    const edge = () => (width / 2) * (grow.x - 1) + 44 * app("HOVER_GROW") * wobble.x;
+    for (let t = 0; t < heldFor / 1000; t += dt) step(app("PRESS_SCALE"), 1);
+    const seen = [edge()];
+    for (let left = app("PULSE_SECONDS"); left > 0; left -= dt) {
+      step(app("HOVER_SCALE"), 1);
+      seen.push(edge());
+    }
+    expect(Math.min(...seen)).toBeGreaterThan(2);
+    for (let moving = true, frames = 0; moving; frames++) {
+      expect(frames).toBeLessThan(2.5 * hz);
+      moving = step(0, 0);
+      seen.push(edge());
+    }
+    expect(edge()).toBe(0);
+    expect(Math.min(...seen)).toBeLessThan(-0.5);
+    // Nothing is cut off: by the end a frame moves the edge by less than can be drawn.
+    expect(Math.max(...seen.slice(-6).map(Math.abs))).toBeLessThan(0.1);
+  });
+});
+
 describe("the glass that is drawn without a phone", () => {
   const uniformsIn = (shader) => new Map([...shader.matchAll(/^uniform (float\d?) (\w+);/gm)].map(([, type, name]) => [name, Number(type.slice(5) || 1)]));
   const uniforms = { liquid: uniformsIn(SHADERS_OF.liquid), hybrid: uniformsIn(SHADERS_OF.hybrid) };
   const size = fc.integer({ min: 20, max: 380 });
   const settings = fc.record({
-    surface: fc.constantFrom("hybrid", "liquid"),
+    surface: fc.constantFrom("hybrid", "liquid", "frosted"),
     frost: fc.integer({ min: 0, max: 200 }),
     edge: fc.integer({ min: 0, max: 200 }),
     transparency: fc.integer({ min: 0, max: 100 }),
@@ -111,7 +146,7 @@ describe("the glass that is drawn without a phone", () => {
       const lens = lensOf(pieceOf({ width, height, kind, ...extra }, context(changes, dark)));
       const told = uniformsOf(lens, 100, 100, 400, 400);
       const wanted = uniforms[kindOf(lens)];
-      expect(kindOf(lens) === "hybrid").toBe(changes.surface === "hybrid" && !extra.lens);
+      expect(kindOf(lens) === "hybrid").toBe(changes.surface !== "liquid" && !extra.lens);
       expect([...told.keys()].sort()).toEqual([...wanted.keys()].sort());
       for (const [name, values] of told) {
         expect(values.length, name).toBe(wanted.get(name));
@@ -152,8 +187,36 @@ describe("the glass that is drawn without a phone", () => {
   holds("Hybrid glass is solid at 0 and clear at 100, whatever its colour", [fc.boolean(), fc.constantFrom(null, "#ff375f"), fc.constantFrom("control", "surface", "media", "panel")], (dark, tint, kind) => {
     const [solid, clear] = [0, 100].map((transparency) => of({ ...button, kind }, { transparency, tint }, dark));
     // `lift` and `gain` are what it adds to a light and how much of the light it lets through.
-    if (kind === "panel") expect([solid.cover, clear.cover]).toEqual([1, 0]);
+    // A menu holds words, so at 100 transparency it lightens to a readable floor instead of vanishing.
+    if (kind === "panel") expect([solid.cover, clear.cover]).toEqual([1, dark ? 0.55 : 0.45]);
     else expect([solid.face.gain, solid.face.curve, clear.face.lift, clear.face.gain, clear.face.curve, clear.face.tinted]).toEqual([0, 0, 0, 1, 0, 0]);
+  });
+
+  holds("light Liquid glass has none of the shading that turns a white page grey, whatever the settings", [fc.boolean(), settings, fc.constantFrom("control", "surface", "media")], (dark, changes, kind) => {
+    const lens = of({ ...button, kind }, { ...changes, surface: "liquid", tint: null }, dark);
+    if (dark || kind === "media") expect(lens.inner).toBeCloseTo(0.1, 6);
+    else {
+      expect([lens.topReflection, lens.topBase]).toEqual([0, 0]);
+      expect(lens.inner).toBeCloseTo(0.1 * LIGHT_SHADE.inner, 6);
+      expect(lens.lineAlpha).toBeCloseTo(LIGHT_SHADE.line, 6);
+      expect(lens.lineWidth * lens.unit).toBeCloseTo(LIGHT_SHADE.lineWidth * 2.625, 4);
+    }
+  });
+
+  const rect = (width, height) => fc.record({ width: fc.integer(width), height: fc.integer(height) });
+  holds("while a menu swells, what is blurred behind it stays as it is: only the shader is told something new", [rect({ min: 40, max: 200 }, { min: 40, max: 56 }), rect({ min: 200, max: 280 }, { min: 60, max: 500 }), fc.boolean(), settings, fc.boolean()], (control, size, dark, changes, below) => {
+    const host = { ...control, x: 20, y: below ? -(size.height + control.height) / 2 - 12 : (size.height + control.height) / 2 + 12 };
+    const from = { x: 20 - control.width / 2, y: host.y - control.height / 2, ...control };
+    const place = { x: -size.width / 2, y: -size.height / 2, ...size };
+    const swell = swellOf(from, place, 24, 6, true);
+    const laid = Array.from({ length: 12 }, (_, i) => {
+      const at = (swell.length * i) / 11;
+      const shape = swellShape(swellAt(swell.open, at), swellAt(swell.bridge, at), from, place, 24);
+      const lens = of({ ...size, radius: 24, kind: "panel", host, swell: shape }, changes, dark);
+      // `sameBeneath` in LensLayers.kt.
+      return JSON.stringify([lens.padX, lens.padTop, lens.padBottom, lens.surface, lens.opaque, lens.blurSigma]);
+    });
+    expect(new Set(laid).size).toBe(1);
   });
 
   holds("a menu begins as the button it comes out of, and ends as itself", [fc.boolean(), settings], (dark, changes) => {
@@ -181,13 +244,12 @@ describe("the glass that is drawn without a phone", () => {
     expect(shown({ ...piece, tilt: { x: 0.01 * tilt.x, y: 0.01 * tilt.y } }, changes, dark)).toBe(shown(piece, changes, dark));
   });
 
-  holds("its sheen lies whole on a bar, button or knob, faint on what holds words and never on a field", [lean, fc.boolean(), settings], (tilt, dark, changes) => {
+  holds("its sheen lies whole on a bar or button, faint on what holds words, and never on a field or the knob of a switch or slider", [lean, fc.boolean(), settings, fc.double({ min: 0, max: 1, noNaN: true })], (tilt, dark, changes, press) => {
     const sheen = (more) => of({ ...button, tilt, ...more }, changes, dark).sheen;
     const whole = sheen({});
     expect(sheen({ kind: "surface" })).toBe(0);
     expect(sheen({ kind: "panel" })).toBeCloseTo(0.35 * whole, 6);
-    expect(sheen({ lens: true, press: 1 })).toBeCloseTo(whole, 6);
-    expect(sheen({ lens: true, press: 0 })).toBeGreaterThanOrEqual(whole);
+    expect(sheen({ lens: true, press })).toBe(0);
   });
 
   holds("a finger's light goes before that of the tilt", [lean, fc.boolean(), fc.constantFrom("control", "surface", "panel")], (tilt, dark, kind) => {

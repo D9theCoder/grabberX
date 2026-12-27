@@ -306,9 +306,9 @@ async function liquidGlass() {
   };
   const redrawn = (a, b, what) => assert(difference(a, b) > 0.5, `The preview looks the same ${what}.`);
 
-  await device.scrollTo("Frosted");
+  await device.scrollTo("Soft");
   const standard = await preview("06-glass-standard");
-  await device.scrollTo("Frosted");
+  await device.scrollTo("Soft");
   for (const style of ["Clear", "Frosted"]) await choose(style);
   await press("Tint: Pink");
   redrawn(standard, await preview("07-glass-frosted-pink"), "frosted and pink as standard");

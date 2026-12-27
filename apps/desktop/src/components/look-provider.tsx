@@ -2,9 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { GlassTuning } from "@/components/glass-tuning";
+import { CLEAR_TINT, GlassTuning } from "@/components/glass-tuning";
 import { GlassSurfaceProvider } from "@/components/liquid-glass/glass-surface";
-import { GLASS_COOKIE, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
+import { GLASS_COOKIE, hasFace, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { readLook, saveLookCookie, useLook } from "@/lib/appearance";
 import type { Look } from "@/lib/appearance";
@@ -51,10 +51,9 @@ export function useGlass(): boolean {
   return useContext(LookContext) === "glass";
 }
 
-/** True where the glass is the kit's `hybrid`. Its controls are used as they come: they read well on a flat page too. */
-export function useHybrid(): boolean {
-  const glass = useGlass();
-  return useContext(Settings).settings.surface === "hybrid" && glass;
+/** The tint a piece of clear glass is given: Liquid's own. Hybrid and Frosted have a tone, so they are used as they come. */
+export function useClearTint(): number | undefined {
+  return hasFace(useContext(Settings).settings.surface) ? undefined : CLEAR_TINT;
 }
 
 /** True where controls are shadcn/ui's. */

@@ -30,24 +30,39 @@ export function TileRow({ children }: { children: ReactNode }) {
 /** What a tile takes from the theme. The grid reads it once, so forty tiles don't each subscribe to it. */
 export interface TileSkin {
   glass: boolean;
+  still: boolean;
   sunken: string;
   accent: string;
   onAccent: string;
   ink: string;
   paper: string;
   badgeRadius: number;
+  badgeStyle: [typeof styles.badge, { borderRadius: number }];
+  badgeInlineStyle: [typeof styles.badgeInline, { borderRadius: number }];
   /** Marks a tile whose file is on this phone (Settings → Phone). */
   phoneBadge: boolean;
 }
 
 export function useTileSkin(): TileSkin {
   const { sunken, accent, onAccent, ink, paper } = useColors();
-  const { glass } = useLook();
+  const { glass, still } = useLook();
   const badgeRadius = useShape().badge;
   const phoneBadge = useLibrary().prefs.phoneBadge;
   return useMemo(
-    () => ({ glass, sunken, accent, onAccent, ink, paper, badgeRadius, phoneBadge }),
-    [glass, sunken, accent, onAccent, ink, paper, badgeRadius, phoneBadge],
+    () => ({
+      glass,
+      still,
+      sunken,
+      accent,
+      onAccent,
+      ink,
+      paper,
+      badgeRadius,
+      badgeStyle: [styles.badge, { borderRadius: badgeRadius }],
+      badgeInlineStyle: [styles.badgeInline, { borderRadius: badgeRadius }],
+      phoneBadge,
+    }),
+    [glass, still, sunken, accent, onAccent, ink, paper, badgeRadius, phoneBadge],
   );
 }
 
@@ -92,12 +107,11 @@ export const Tile = memo(function Tile({
   const smoothed = useSmoothed(file);
   const onPhone = useOnPhone(file, skin.phoneBadge && !selecting);
   const onPhoneIcon = onPhone === "kept" ? <PhoneIcon color={ON_STAGE} size={12} /> : onPhone ? <ClockIcon color={ON_STAGE} size={12} /> : null;
-  const badge = [styles.badge, { borderRadius: skin.badgeRadius }];
-  const badgeInline = [styles.badgeInline, { borderRadius: skin.badgeRadius }];
+  const badge = skin.badgeStyle;
+  const badgeInline = skin.badgeInlineStyle;
   // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
   // 0.9 inside its frame. Liquid Glass keeps a chosen picture its size and washes it out instead.
-  const { still } = useLook();
-  const sink = useEased(file.id, holding && !still ? HELD : 1, holding ? SINK : RISE);
+  const sink = useEased(file.id, holding && !skin.still ? HELD : 1, holding ? SINK : RISE);
   const step = useEased(file.id, selected && !skin.glass ? CHOSEN : 1, STEP_BACK);
 
   return (

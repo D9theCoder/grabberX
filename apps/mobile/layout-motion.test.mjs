@@ -11,7 +11,7 @@ const LAYOUT = /(?<![.\w])(width|height|left|right|top|bottom|margin\w*|padding\
 const KNOWN = {
   "gallery/video.tsx": 4,
   "ui/material.tsx": 1,
-  "ui/overlays.tsx": 4,
+  "ui/overlays.tsx": 1,
   "ui/plain-slider.tsx": 2,
   "ui/search-bar.tsx": 2,
   "ui/tab-bar.tsx": 1,

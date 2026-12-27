@@ -1,7 +1,6 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, glassStyleOf, STANDARD_GLASS } from "../core/glass-settings";
-import type { GlassSettings } from "../core/glass-settings";
+import { GLASS_BENDS, GLASS_STYLES, GLASS_SURFACES, GLASS_TEMPOS, glassStyleOf, hasFace, STANDARD_GLASS } from "../core/glass-settings";
 import { TextButton } from "./controls";
 import { Backdrop, Glass, GlassRow } from "./glass";
 import { Disclosure, Group, Row, Segmented, SliderRow, StackedRow, SwitchRow } from "./group";
@@ -20,13 +19,13 @@ const COLORS = [
 
 type SliderKey = "transparency" | "frost" | "blur" | "bend" | "edge" | "fringe" | "magnify" | "saturation" | "shine" | "shadow";
 
-/** `only`: the glass type that has it. */
-const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?: GlassSettings["surface"] }> = [
+/** `only`: the kind of glass that has it. Hybrid and Frosted are `faced`. */
+const SLIDERS: ReadonlyArray<{ key: SliderKey; label: string; max: number; only?: "faced" | "liquid" }> = [
   { key: "transparency", label: "Transparency", max: 100 },
-  { key: "frost", label: "Frost", max: 200, only: "hybrid" },
+  { key: "frost", label: "Frost", max: 200, only: "faced" },
   { key: "blur", label: "Blur", max: 20, only: "liquid" },
   { key: "bend", label: "Edge bending", max: 200 },
-  { key: "edge", label: "Edge width", max: 200, only: "hybrid" },
+  { key: "edge", label: "Edge width", max: 200, only: "faced" },
   { key: "fringe", label: "Color fringe", max: 100 },
   { key: "magnify", label: "Magnify", max: 100 },
   { key: "saturation", label: "Color strength", max: 200 },
@@ -52,17 +51,17 @@ export const GlassOptions = memo(function GlassOptions() {
   const colors = useColors();
   const settings = useGlassSettings();
   const { setGlassSettings: set } = useLook();
-  const hybrid = settings.surface === "hybrid";
+  const faced = hasFace(settings.surface);
   // Which glass it is stays as chosen: Reset is for how that glass looks.
   const standard = { ...STANDARD_GLASS, surface: settings.surface };
   // What only the other type has is out of sight, so it alone gives Reset nothing to do.
-  const hidden = hybrid ? { blur: 0, bendStyle: "rim" as const } : { frost: 100, edge: 100 };
+  const hidden = faced ? { blur: 0, bendStyle: "rim" as const } : { frost: 100, edge: 100 };
   const changed = JSON.stringify({ ...settings, ...hidden }) !== JSON.stringify({ ...standard, ...hidden });
 
   return (
     <Group title="Glass">
       <Preview />
-      <Row label="Glass type" hint="Hybrid blurs what is behind it. Liquid shows it sharp and bends it more.">
+      <Row label="Glass type" hint="Hybrid blurs what is behind it. Liquid shows it sharp and bends it more. Frosted is milkier and quieter.">
         <Segmented label="Glass type" value={settings.surface} options={GLASS_SURFACES} onChange={(surface) => set({ surface })} />
       </Row>
       <Row label="Style">
@@ -83,23 +82,26 @@ export const GlassOptions = memo(function GlassOptions() {
         <Swatches
           label="Selected tab color"
           value={settings.tabColor}
-          none={{ label: "Default", color: hybrid ? colors.ink : colors.accent }}
+          none={{ label: "Default", color: faced ? colors.ink : colors.accent }}
           // Liquid's default is blue already.
-          choices={hybrid || settings.tabColor === COLORS[0]!.value ? COLORS : COLORS.slice(1)}
+          choices={faced || settings.tabColor === COLORS[0]!.value ? COLORS : COLORS.slice(1)}
           onChange={(tabColor) => set({ tabColor })}
         />
       </StackedRow>
       <Disclosure label="Fine-tune">
-        {SLIDERS.filter(({ only }) => !only || only === settings.surface).map(({ key, label, max }) => (
+        {SLIDERS.filter(({ only }) => !only || (only === "faced") === faced).map(({ key, label, max }) => (
           <SliderRow key={key} label={label} max={max} value={settings[key]} text={valueText(key, settings[key])} onChange={(value) => set({ [key]: value })} />
         ))}
-        {hybrid ? null : (
+        {faced ? null : (
           <Row label="Bend shape">
             <Segmented label="Bend shape" value={settings.bendStyle} options={GLASS_BENDS} onChange={(bendStyle) => set({ bendStyle })} />
           </Row>
         )}
       </Disclosure>
       <Disclosure label="Touch and motion">
+        <Row label="Tempo" hint="How fast menus open and close.">
+          <Segmented label="Tempo" value={settings.tempo} options={GLASS_TEMPOS} onChange={(tempo) => set({ tempo })} />
+        </Row>
         {SWITCHES.map(({ key, label }) => (
           <SwitchRow key={key} label={label} value={settings[key]} onChange={(on) => set({ [key]: on })} />
         ))}

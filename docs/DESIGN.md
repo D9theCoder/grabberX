@@ -76,28 +76,33 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
   buttons, pickers (`fill`), and fields (`surface`) are capsules with a hairline edge, and the main button is filled with the accent. Switches,
   sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
   and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
+- **Light Liquid glass** has a thin, faint line for its edge in place of the kit's shading, in both apps: on a white page that shading was a grey ring
+  (`LIGHT_SHADE` in `packages/shared/src/lib/glass-settings.ts`). Dark glass, Hybrid, Frosted and the held lenses keep it.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
   under it.
 - **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
   scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Select**, **Update** and the
   other main actions keep their words. Until its glass is drawn, a bar has a frosted ground of its own, so what scrolls under it never shows through its words. Back is a round button.
-- **Menus and questions.** A picker grows into its menu, which is glass; on a page the picker itself is painted. A confirmation is the kit's alert, with Cancel first and the answer that removes something in red. Every dialog keeps the kit's shape,
+- **Menus and questions.** In a bar a picker is the kit's select: its list swells out of the button, holds on by a neck and lets go. On a page or
+  in a dialog the picker is painted, and its list is a plain panel like the right-click menu: it springs out of the button (scale and a few px of travel) while its
+  choices rise into place one after another. Paint never turns into glass and back: that ended in a jump on the last frame. For the same reason
+  what moves with words in it ends on whole pixels of the screen and keeps one layer throughout (`data-whole-pixels`, `motion-menu-in`). A confirmation is the kit's alert, with Cancel first and the answer that removes something in red. Every dialog keeps the kit's shape,
   buttons and motion, on the plain surface of the right-click menu: white, or `surface` in the dark. Nothing of the page shows through it.
 - **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
   case.
-- **Viewer and selection.** Dark in both themes. As in the other looks, the toolbar has its own row above the picture
-  and the filmstrip its own below it, so nothing covers the photo; the toolbar's buttons are glass on the dark ground,
-  the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules under the video
-  (§6.4), floating over it only in full screen. The selection's actions are a floating bar over the grid.
+- **Viewer and selection.** Dark in both themes. As in the other looks, a window with room gives the toolbar a row above the picture
+  and the filmstrip one below it (§6.4); the toolbar's buttons are glass on the dark ground,
+  the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules under the video,
+  or over it where there is no room and in full screen. The selection's actions are a floating bar over the grid.
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
   glass stands still. While Windows' Transparency effects are off, glass is nearly solid and more blurred, and the cover colour goes, unless **Follow Windows' transparency** is off (`calmGlass`). Without WebGL2, or where no graphics card draws the page (Remote
   Desktop, a virtual machine), the controls keep a plain CSS look.
 - **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
-  **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more),
-  **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, edge bending, color fringe, magnify,
+  **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more; Frosted, milkier and quieter),
+  **Style** (Standard, Clear, Soft), **Tint**, sliders for transparency, edge bending, color fringe, magnify,
   color strength, shine and shadow, switches for the light that follows the mouse,
-  the stretch on drag, buttons melting together, **Follow Windows' transparency** and **Match display refresh rate** (off: at most 60 frames a second), and **Reset**, which keeps the type. Hybrid also has **Frost** and **Edge width**,
-  Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Standard is the kit's own look. In Hybrid the tint is laid thinly over
+  the stretch on drag, buttons melting together, **Follow Windows' transparency** and **Limit glass to about 60 fps** (off, the default: glass moves at the screen's own rate), **Tempo** (Standard, or Quick, which plays menus, lists and changing labels in less time), and **Reset**, which keeps the type. Hybrid and Frosted also have **Frost** and **Edge width**,
+  Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Standard is the kit's own look. In Hybrid and Frosted the tint is laid thinly over
   light glass on a light page and dark glass on a dark one, so words stay readable in any color. A change shows at once on every piece of glass,
   except the kit's switches and sliders, which have their own. The settings change what is glass: toolbars, tab bars, menus, the selection bar
   and the viewer. Controls on a page, dialogs with all that is in them, and the right-click menu are painted, whatever these say. Kept per computer, in a cookie.
@@ -646,6 +651,11 @@ empty page says to turn on **Save metadata**.
     a playing video it would show an old frame or draw the viewer again for every one. The sliders' thumbs are glass.
   - **shadcn** has the scrubber across the top, then Play at the start with "0:42 / 2:01" and the volume, which comes out when
     pointed at, and the choices at the end. In fullscreen it lies on a fade to black.
+- **Room for the file.** In a window at least 768 px wide and 720 px high the file lies between the controls, with a border round it, and nothing covers
+  it. In a smaller one, and in fullscreen, it has the whole window and the controls float over it on a short, faint shade. The file keeps its place and
+  size when the controls go.
+- **The controls go** after 3 s with nobody there, for photos and videos, playing or paused, in a window and in fullscreen, and at once when the mouse leaves the window. The
+  mouse on a control, a drag, an open menu or the details keep them. Any move, key, scroll or press brings them back. An action's result goes by itself after 5 s.
 - **Fullscreen video** collapses everything but the picture and its control bar: no header, filmstrip, details
   panel, resume line or status row (the row returns only to report an action). Previous, Next and the keyboard still
   work, and a photo keeps the full viewer. The bar hides after 3 s without the mouse, unless the mouse is on it or
@@ -1130,11 +1140,10 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
-- **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
-  whole capsule becomes it, pours down to lie just below (or up, where only that side has room) and leaves its place
-  empty until the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
-  button. In Hybrid it is one piece of glass that turns from the button's into the menu's and back. In Liquid the menu's frosted glass gives way to the button's
-  clear glass as it gets there. The paint of a painted control goes and comes with its words, over the menu's glass.
+- **Menus and questions.** A menu swells out of the control that was pressed, as the PC's select does and in its numbers
+  (`apps/mobile/src/core/menu-motion.ts`): its glass comes out from behind the control, holds on by a neck that thins and lets go, and comes to rest 12 dp away. Then
+  its rows rise into place one after another. Closing is the same motion backwards, 2.4 times as fast, with the rows gone first; the control then gives a small nod. **Quick** plays both
+  sooner. The control stays in its place and keeps its own glass. A painted control has no neck, as paint can't hold on to glass.
   Its look is the PC's glass menu: 15/20 medium words, 12/16 medium headings, 16 dp icons, 24 dp corners around rows with 16, 14 dp inside a row, a line between
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
@@ -1171,17 +1180,18 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
   | Glass | Sheen | Why |
   | --- | --- | --- |
-  | Tab bars, toolbars, round buttons, controls over photos and video, the knobs of switches and sliders | Whole | Small or floating, with little to read |
+  | Tab bars, toolbars, round buttons, controls over photos and video | Whole | Small or floating, with little to read |
   | Menus, notices, dialogs | A third | It must stay faint behind words |
   | The search field | None, only its rim | What is typed stays clean |
+  | The knobs of switches and sliders | None | They move under the finger, whose light goes first, and are too small to gain from it |
   | Sheets, rows, tiles, and every control on a page or in a sheet | None | They are not glass |
 
 - **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement and the light that follows the tilt.
   Nothing moves except from a touch or scroll (§4.2), and that light.
 - **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour, **Glass type**,
-  **Style** (Standard, Clear, Frosted), **Tint**, and under **Fine-tune** sliders for transparency, edge bending, color fringe, magnify,
-  color strength, shine and shadow; Hybrid also has **Frost** and **Edge width**, Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Under **Touch and motion**:
-  **Light follows touch**, **Light follows tilt** (also off in Battery Saver), **Buttons stretch when pressed**, **Buttons that touch melt together** and
+  **Style** (Standard, Clear, Soft), **Tint**, and under **Fine-tune** sliders for transparency, edge bending, color fringe, magnify,
+  color strength, shine and shadow; Hybrid and Frosted also have **Frost** and **Edge width**, Liquid **Blur** and **Bend shape** (Rim, Bezel, Radial). Under **Touch and motion**:
+  **Tempo** (Standard, Quick: how fast menus open and close), **Light follows touch**, **Light follows tilt** (also off in Battery Saver), **Buttons stretch when pressed**, **Buttons that touch melt together** and
   **Shrink the tab bar on scroll**. **Selected tab color** is the phone's own, and **Reset** keeps the type. A change shows at once.
   Glass over photos and video stays dark whatever the tint. Kept on the phone. Settings saved before the type existed become Hybrid in the same style.
 

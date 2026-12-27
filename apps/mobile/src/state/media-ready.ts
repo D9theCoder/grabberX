@@ -4,7 +4,7 @@ import type { ImageRef } from "expo-image";
 import { clearVideoCacheAsync, createVideoPlayer, setVideoCacheSizeAsync } from "expo-video";
 import type { BufferOptions, VideoPlayer } from "expo-video";
 import { useEffect, useMemo, useState } from "react";
-import { Dimensions, PixelRatio } from "react-native";
+import { AppState, Dimensions, PixelRatio } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { originalSource, smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
@@ -109,9 +109,11 @@ const poolOf = new WeakMap<VideoPlayer, PlayerPool<VideoClip, VideoPlayer>>();
 
 export const videoPlayers = {
   preload(source: VideoClip, phoneSmooth = false) {
+    (phoneSmooth ? plainPlayers : smoothPlayers).drain();
     (phoneSmooth ? smoothPlayers : plainPlayers).preload(source);
   },
   take(source: VideoClip, phoneSmooth = false): VideoPlayer {
+    (phoneSmooth ? plainPlayers : smoothPlayers).drain();
     const pool = phoneSmooth ? smoothPlayers : plainPlayers;
     const player = pool.take(source);
     poolOf.set(player, pool);
@@ -235,6 +237,16 @@ export async function clearPlayedVideos(): Promise<boolean> {
     () => false,
   );
 }
+
+/** Drops idle preloaded bitmaps and spare players when leaving the viewer or going to the background. */
+export function releaseViewerMedia() {
+  pictures.clear();
+  videoPlayers.drain();
+}
+
+AppState.addEventListener("change", (state) => {
+  if (state === "background") releaseViewerMedia();
+});
 
 /** For unpairing: nothing of the library, or of the PC, may stay on the phone. */
 export async function forgetPreparedMedia() {

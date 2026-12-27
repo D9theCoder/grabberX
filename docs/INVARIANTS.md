@@ -166,11 +166,17 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
 | Glass is nearly solid while Windows' Transparency effects are off, unless told not to follow | Tried, and the real page | `look.property`, `look.spec` |
-| Every Glass setting reaches every piece, of Hybrid and of Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it | Tried | `look.property` |
+| Every Glass setting reaches every piece, of Hybrid, Frosted and Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it, but for the shading of light Liquid glass | Tried | `look.property` |
 | `npm run glass` draws the phone's glass with the app's own numbers: every value the shaders take is there and is a number, for any glass and setting | Tried | `glass-render` |
 | Every setting of Hybrid glass reaches the phone's too, and those of Liquid alone don't. It is solid at 0 and clear at 100 | Tried | `glass-render` |
 | A menu of Hybrid glass begins as the very glass of its button | Tried | `glass-render` |
-| A phone held still draws the glass as if it had no tilt light. Leaned, the higher side is lit; a finger's light goes first; a field's face never gets any | Tried | `glass-render` |
+| Light Liquid glass has none of the kit's grey shading at any setting, with the same numbers on both apps. Dark glass, the other types and what lies in a lens keep it | Tried | `look.property`, `glass-render` |
+| A phone's menu begins hidden in its control, ends exactly in its place, and closes in the PC's time, slowing down as it comes home | Tried | `menu-motion.property` |
+| While a menu swells, what is blurred behind it isn't painted again | Tried | `glass-render` |
+| A glass button let go rests as under a pointer, swings past its rest and back, and is still before its last frame | Tried | `glass-render` |
+| A phone held still draws the glass as if it had no tilt light. Leaned, the higher side is lit; a finger's light goes first; a field's face and the knob of a switch or slider never get any | Tried | `glass-render` |
+| The viewer's controls always go once nobody is there, at once when the mouse leaves the window, and never while the mouse is on one | Tried, and the real page | `idle-chrome.property`, `viewer.spec` |
+| Glass settings saved before the frame limit had its own name don't hold the glass back | Tried | `look.property` |
 | A lens that lands is lit in its own middle, as brightly on every option of its track and as on the PC (it was lit from the middle of the track, twice as brightly) | Tried | `glass-render` |
 | The phone's glass asks for every layer it is made of again when Android has emptied one | The Kotlin is read | `glass-layers` |
 | Taking pictures of the phone app never runs for `main`, a tag or a pull request, and no release waits for it | The workflow files are read | `phone-screens` |
@@ -312,6 +318,10 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 4d659d07, e7bc7efe, f449a4c8 | Fullscreen kept the header or had no way out; keys and focus of the viewer | Browser: `player.spec` |
 | d09dbe95, c91fd892, 2d4b71dd | Menus over video or a busy page couldn't be read | Browser: `smooth.spec`, `look.spec` |
 | b886728a | Uneven frames of glass on 75 to 165 Hz screens | Rule: `lib.property` (frame cap), `arithmetic.py` |
+| after 1.2.29 | A picker on a page and a dialog jumped on the last frame of their motion; glass moved at half the rate of a 144 Hz screen | Browser: `look.spec` (whole pixels, no glass in a page's picker). The jump itself: seen in recordings only |
+| after 1.2.29 | The viewer's controls stayed for good after an action, on a paused video or under a resting mouse | Rule: `idle-chrome.property`. Browser: `viewer.spec` |
+| after 1.2.29 | A grey ring round light Liquid glass on a white page | Rule: `look.property`, `glass-render` |
+| after 1.2.29 | On the phone a menu was thrown past its place out of a control that vanished, and a button came down in one hurried step | Rule: `menu-motion.property`, `glass-render`. Seen in `npm run glass -- menu`, not on a phone |
 | 2bfe93bc | Storage's errors couldn't be closed | Browser: `storage.spec` |
 | (after 1.2.15) | "Show in Library" was a Classic button in every look | The compiler: `buttonClass` can't be used outside `button.tsx`, and `LinkButton` has all three looks |
 | after 1.2.18 | In an empty library New folder closed while its files were copied, as the page became another one | Rule: `page.property` |

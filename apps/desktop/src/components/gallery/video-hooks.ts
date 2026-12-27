@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { createIdleChrome } from "@/lib/idle-chrome";
 import { DEFAULT_PREFS, parsePrefs, skipTarget } from "@grabberx/shared/gallery/video-player";
 import type { VideoPrefs } from "@grabberx/shared/gallery/video-player";
 
@@ -231,89 +232,80 @@ export function useCanFullscreen(): boolean {
   return useSyncExternalStore(noopSubscribe, () => document.fullscreenEnabled, () => false);
 }
 
-const IDLE_HIDE_MS = 3000;
-
 export interface IdleReveal {
   /** Always true while `active` is false. */
   visible: boolean;
   /** Shows the controls and starts the countdown to hide them again. */
   reveal: () => void;
-  /** Spread on the controls' wrapper: a hovered mouse or a held finger keeps them up. */
-  holdProps: {
-    onPointerEnter: (event: ReactPointerEvent) => void;
-    onPointerLeave: (event: ReactPointerEvent) => void;
-    onPointerDown: () => void;
-    onFocus: () => void;
+  /** Spread on the viewer: what is done in it shows the controls. */
+  viewerProps: {
+    onPointerMoveCapture: (event: ReactPointerEvent) => void;
+    onPointerDownCapture: (event: ReactPointerEvent) => void;
+    onWheelCapture: () => void;
+    onFocusCapture: () => void;
   };
 }
 
-/** Controls that fade out after a few idle seconds while `active` (fullscreen) and come back on `reveal()`. */
+/** What holds the controls while the mouse is on it: something to press or drag, not the empty room around it. */
+const HOLDS = "[data-viewer-chrome] :is(button, a, input, [role=slider], [data-video-controls], [data-viewer-part=strip])";
+
+/** Controls that fade out after a few idle seconds while `active`, and at once when the mouse leaves the window. */
 export function useIdleReveal(active: boolean): IdleReveal {
   const [shown, setShown] = useState(true);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The controls while a mouse is over them. */
-  const hovered = useRef<Element | null>(null);
-  const pressed = useRef(false);
+  const [chrome] = useState(() => createIdleChrome());
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const clear = useCallback(() => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
-  }, []);
-
-  const arm = useCallback(() => {
-    clear();
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      // Asked again here: a menu of the controls that closes under a resting mouse never says that the mouse left.
-      if (pressed.current || hovered.current?.matches(":hover")) arm();
-      else setShown(false);
-    }, IDLE_HIDE_MS);
-  }, [clear]);
+  const update = useCallback(() => {
+    clearTimeout(timer.current);
+    const wait = chrome.next(performance.now(), document.querySelector(`${HOLDS}:hover`) !== null);
+    setShown(chrome.shown);
+    if (wait !== null) timer.current = setTimeout(update, wait);
+  }, [chrome]);
 
   const reveal = useCallback(() => {
-    setShown(true);
-    arm();
-  }, [arm]);
+    chrome.input(performance.now());
+    if (active) update();
+  }, [active, chrome, update]);
 
   useEffect(() => {
     if (!active) return;
-    arm();
-    return () => {
-      clear();
-      hovered.current = null;
-      setShown(true);
+    reveal();
+    const root = document.documentElement;
+    const leave = () => {
+      chrome.leave();
+      update();
     };
-  }, [active, arm, clear]);
+    const release = () => {
+      chrome.release(performance.now());
+      update();
+    };
+    root.addEventListener("mouseleave", leave);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    return () => {
+      clearTimeout(timer.current);
+      root.removeEventListener("mouseleave", leave);
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      // A press that ends while something else holds the controls would never be told.
+      chrome.release(performance.now());
+    };
+  }, [active, chrome, reveal, update]);
 
-  const holdProps = {
-    onPointerEnter: (event: ReactPointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      hovered.current = event.currentTarget;
-      reveal();
+  const viewerProps = {
+    onPointerMoveCapture: (event: ReactPointerEvent) => {
+      chrome.move(event.screenX, event.screenY, performance.now(), event.buttons !== 0);
+      if (active) update();
     },
-    onPointerLeave: (event: ReactPointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      hovered.current = null;
-      arm();
+    onPointerDownCapture: () => {
+      chrome.press(performance.now());
+      if (active) update();
     },
-    onPointerDown: () => {
-      pressed.current = true;
-      reveal();
-      const release = () => {
-        pressed.current = false;
-        window.removeEventListener("pointerup", release);
-        window.removeEventListener("pointercancel", release);
-        arm();
-      };
-      window.addEventListener("pointerup", release);
-      window.addEventListener("pointercancel", release);
-    },
-    onFocus: reveal,
+    onWheelCapture: reveal,
+    onFocusCapture: reveal,
   };
 
-  return { visible: !active || shown, reveal, holdProps };
+  return { visible: !active || shown, reveal, viewerProps };
 }
 
 export interface SkipFlashState {

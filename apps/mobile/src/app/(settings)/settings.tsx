@@ -21,6 +21,7 @@ import { StorageSettings } from "../../settings/storage";
 import { SettingsTabs } from "../../settings/tabs";
 import type { SettingsTab } from "../../settings/tabs";
 import { useLibrary, useMedia } from "../../state/library-context";
+import { HAPTIC_FEELS, setHaptics, triggerHaptic, useHaptics } from "../../state/haptics";
 import { useSettled } from "../../ui/apple-stack";
 import { Notice, TextButton } from "../../ui/controls";
 import { PhoneDriveGroup } from "../../settings/phone-drive";
@@ -143,6 +144,7 @@ const Sections = memo(SettingsTabs<TabId>);
 
 const Panels = memo(function Panels({ section, choose, say }: { section: TabId; choose: (next: TabId) => void; say: ReturnType<typeof useMessage>["say"] }) {
   const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
+  const haptics = useHaptics();
   const colors = useColors();
   const { look, setLook } = useLook();
   const form = usePcSettings();
@@ -201,6 +203,29 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
           >
             <Segmented label="Album transition" value={prefs.albumTransition} options={ALBUM_TRANSITIONS} onChange={setAlbumTransition} />
           </Row>
+          <SwitchRow
+            label="Haptics"
+            hint="Subtle vibration when scrolling the strip, pinching or picking."
+            value={haptics.on}
+            onChange={(on) => {
+              setHaptics({ on });
+              if (on) triggerHaptic();
+            }}
+          />
+          {haptics.on ? (
+            <StackedRow label="Haptic strength">
+              <Segmented
+                label="Haptic strength"
+                value={haptics.feel}
+                options={HAPTIC_FEELS}
+                onChange={(feel) => {
+                  setHaptics({ feel });
+                  triggerHaptic(feel);
+                }}
+                stretch
+              />
+            </StackedRow>
+          ) : null}
         </Group>
         <PcPart away={away}>
           {viewOnly}

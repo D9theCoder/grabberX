@@ -15,10 +15,9 @@ import { BackupSettings } from "@/components/backup-settings";
 import { SettingsTabContext } from "@/components/settings-tab-link";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
-import { CLEAR_TINT } from "@/components/glass-tuning";
 import { GlassLayer } from "@/components/liquid-glass/glass-layer";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
-import { useGlass, useHybrid, useShadcn } from "@/components/look-provider";
+import { useClearTint, useGlass, useShadcn } from "@/components/look-provider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
@@ -116,7 +115,7 @@ export function SettingsForm({
   const { preference, choose } = useTheme();
   const look = useLook();
   const glass = useGlass();
-  const hybrid = useHybrid();
+  const faced = useClearTint() === undefined;
   const shadcn = useShadcn();
   const [update, setUpdate] = useState<Verdict | null>(null);
   const [checkingUpdate, startCheckUpdate] = useTransition();
@@ -284,15 +283,15 @@ export function SettingsForm({
             data-glass-host={glass ? "" : undefined}
             className={cn(
               "flex justify-center",
-              // Hybrid's ground is the kit's own for its tabs, and stands in until the glass is drawn: that can take seconds.
-              glass && (hybrid ? "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70" : "bg-sunken"),
+              // Faced glass has a ground that is the kit's own for its tabs, and stands in until the glass is drawn: that can take seconds.
+              glass && (faced ? "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70" : "bg-sunken"),
               glass
                 ? "isolate w-fit gap-1 rounded-full p-1"
                 : "sticky top-0 z-10 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
             )}
           >
             {/* The kit's GlassTabs, on the app's own tabs: they stay tabs, with their panels and keys. Its glass has to come first. */}
-            {hybrid ? <GlassLayer tint={CLEAR_TINT} swell={false} optics={BAR_OPTICS} /> : null}
+            {glass && faced ? <GlassLayer swell={false} optics={BAR_OPTICS} /> : null}
             {glass ? <GlassLens value={tab} /> : null}
             {TABS.map(({ id, label, Icon }) => (
               <button
@@ -307,12 +306,12 @@ export function SettingsForm({
                 className={cn(
                   "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
                   glass ? "rounded-full" : "rounded-md",
-                  hybrid ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
+                  glass && faced ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
                   !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
                 )}
               >
                 {glass && tab === id ? (
-                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", hybrid ? "bg-black/[0.075] dark:bg-black/[0.34]" : "bg-white dark:bg-neutral-700")} />
+                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", faced ? "bg-black/[0.075] dark:bg-black/[0.34]" : "bg-white dark:bg-neutral-700")} />
                 ) : null}
                 <span className="relative z-20 flex flex-col items-center gap-1">
                   <Icon className="size-5" />

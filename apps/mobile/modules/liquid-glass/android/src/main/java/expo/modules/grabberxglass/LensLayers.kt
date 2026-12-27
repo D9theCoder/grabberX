@@ -40,7 +40,6 @@ private const val DOWNSAMPLE = 4
 internal class LensLayers {
   private val lensNode = RenderNode("GlassLens")
   private val blurNode = RenderNode("GlassFrost")
-  private val aroundNode = RenderNode("GlassAround")
   private val painter = CanvasGlass()
   private val shaded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -52,7 +51,6 @@ internal class LensLayers {
   private var recordedWidth = 0
   private var recordedHeight = 0
   private var frosted = false
-  private var surrounded = false
   private var drawnPadX = 0
   private var drawnPadTop = 0
   private var drawnHeight = 0
@@ -104,7 +102,7 @@ internal class LensLayers {
   }
 
   /** Android empties every layer when the app leaves the screen, and says nothing: what was recorded is gone on return. */
-  private fun held() = lensNode.hasDisplayList() && (!frosted || blurNode.hasDisplayList()) && (!surrounded || aroundNode.hasDisplayList())
+  private fun held() = lensNode.hasDisplayList() && (!frosted || blurNode.hasDisplayList())
 
   /**
    * Whether what lies under the shader is the same for both, so that only the light or the shape has changed, as under a finger or
@@ -112,8 +110,7 @@ internal class LensLayers {
    */
   private fun sameBeneath(a: GlassLens, b: GlassLens) =
     a.padX == b.padX && a.padTop == b.padTop && a.padBottom == b.padBottom && a.surface == b.surface && a.opaque == b.opaque &&
-      a.blurSigma == b.blurSigma && a.sharp == b.sharp && a.around == b.around && a.aroundSigma == b.aroundSigma &&
-      a.face?.gamma == b.face?.gamma
+      a.blurSigma == b.blurSigma
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   private fun relight(lens: GlassLens, width: Int, height: Int, layerWidth: Int, layerHeight: Int) {
@@ -151,8 +148,6 @@ internal class LensLayers {
     val sigma = if (shaded) lens.blurSigma else max(lens.blurSigma, lens.fallbackSigma)
     frosted = sigma >= 0.5f && !(shaded && lens.opaque)
     val scale = if (sigma >= DOWNSAMPLE) DOWNSAMPLE else 1
-    val around = if (shaded) lens.around else 0
-    surrounded = around > 0
 
     if (frosted) {
       val frostWidth = (layerWidth + scale - 1) / scale
@@ -167,42 +162,15 @@ internal class LensLayers {
       if (changed) blurNode.setRenderEffect(toned(lens, blur(sigma / scale)))
     }
 
-    val aroundWidth = (layerWidth + 2 * around + AROUND_SCALE - 1) / AROUND_SCALE
-    val belowHeight = if (surrounded) (layerHeight + 2 * around + AROUND_SCALE - 1) / AROUND_SCALE else 0
-    if (surrounded) {
-      aroundNode.setPosition(0, 0, aroundWidth, belowHeight)
-      val into = aroundNode.beginRecording(aroundWidth, belowHeight)
-      into.drawColor(lens.surface)
-      into.scale(1f / AROUND_SCALE, 1f / AROUND_SCALE)
-      into.translate((padX + around).toFloat(), (padTop + around).toFloat())
-      paint(into)
-      aroundNode.endRecording()
-      if (changed) aroundNode.setRenderEffect(if (lens.aroundSigma < 1f) null else blur(lens.aroundSigma / AROUND_SCALE))
-    }
-
-    lensNode.setPosition(0, 0, layerWidth, layerHeight + belowHeight)
-    val into = lensNode.beginRecording(layerWidth, layerHeight + belowHeight)
+    lensNode.setPosition(0, 0, layerWidth, layerHeight)
+    val into = lensNode.beginRecording(layerWidth, layerHeight)
     into.drawColor(lens.surface)
-    into.save()
-    if (surrounded) into.clipRect(0, 0, layerWidth, layerHeight)
     if (frosted) {
       into.scale(scale.toFloat(), scale.toFloat())
       into.drawRenderNode(blurNode)
-      if (lens.sharp > 0f) {
-        into.scale(1f / scale, 1f / scale)
-        into.saveLayerAlpha(0f, 0f, layerWidth.toFloat(), layerHeight.toFloat(), (255 * lens.sharp).toInt())
-        into.translate(padX.toFloat(), padTop.toFloat())
-        paint(into)
-        into.restore()
-      }
     } else {
       into.translate(padX.toFloat(), padTop.toFloat())
       paint(into)
-    }
-    into.restore()
-    if (surrounded) {
-      into.translate(0f, layerHeight.toFloat())
-      into.drawRenderNode(aroundNode)
     }
     lensNode.endRecording()
 
@@ -227,14 +195,12 @@ internal class LensLayers {
   }
 
   /**
-   * What Hybrid glass does to its frost besides blurring: it averages colours as the PC does, and where there is no shader to
-   * give it its tone afterwards, takes that here.
+   * On API 33+, the AGSL shader applies the Hybrid tone directly without chaining an extra RuntimeShader before the
+   * Gaussian blur (which added a second offscreen pass and broke blur on some Android GPU drivers).
    */
   private fun toned(lens: GlassLens, blur: RenderEffect): RenderEffect {
     val face = lens.face ?: return blur
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      return if (face.gamma == 1f) blur else RenderEffect.createChainEffect(blur, HybridGlassShader.gamma(face.gamma))
-    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return blur
     if (face.panel >= 1f) return blur
     return RenderEffect.createChainEffect(RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(toneMatrix(face))), blur)
   }
@@ -243,7 +209,6 @@ internal class LensLayers {
   fun release() {
     lensNode.discardDisplayList()
     blurNode.discardDisplayList()
-    aroundNode.discardDisplayList()
     applied = null
     recordedSource = null
     recordedRevision = -1L

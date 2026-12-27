@@ -4,7 +4,6 @@
  * and flies back into it.
  */
 import { File } from "expo-file-system";
-import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import type { ImageLoadEventData, ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -41,7 +40,8 @@ import { isWholeHere, useKept, wholeSource } from "../state/keep";
 import { useLibrary } from "../state/library-context";
 import { useCoversApp } from "../state/viewing";
 import { LSFG_WAITS, syncLsfg, useLsfg } from "../state/lsfg";
-import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
+import { bufferFor, prepare, readyPicture, releaseViewerMedia, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
+import { triggerHaptic } from "../state/haptics";
 import type { VideoClip } from "../state/media-ready";
 import { useLiveSmoothCapture, usePhoneSmoothed } from "../state/phone-copies";
 import { useCachedCopies, useCopyState, useKeepPlayed } from "../state/smooth-copies";
@@ -175,7 +175,6 @@ export function Viewer({
   const [bottomChromeHeight, setBottomChromeHeight] = useState(0);
   // Compact viewport (split-screen or pop-out window): drop the filmstrip and tighten chrome so media stays readable.
   const compact = window.height < 520;
-  const tapHaptic = () => void Haptics.selectionAsync().catch(() => {});
   // While the picture is in flight, the pages hold back their own copy of it.
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(entrance ? "opening" : "open");
   // Width over height learned from loaded pictures, for files the PC's listing has no size for.
@@ -230,11 +229,10 @@ export function Viewer({
     aspect: known ?? size.width / size.height,
     video: isVideo,
     onIndex: (next) => {
-      if (next !== index) tapHaptic();
+      if (next !== index) triggerHaptic();
       setIndex(next);
     },
     onTap: () => {
-      tapHaptic();
       if (fullOn) {
         setBars((on) => !on);
         setTouched((count) => count + 1);
@@ -469,7 +467,8 @@ export function Viewer({
 
   useEffect(
     () => () => {
-      if (setSmoothSpeed(DEFAULT_SPEED)) videoPlayers.drain();
+      setSmoothSpeed(DEFAULT_SPEED);
+      releaseViewerMedia();
     },
     [],
   );
@@ -534,7 +533,7 @@ export function Viewer({
 
   function skip(direction: -1 | 1) {
     if (!player) return;
-    tapHaptic();
+    triggerHaptic();
     const line = pc?.timeline;
     if (line) line.seek((line.seeking ?? line.offset + player.currentTime) + direction * SKIP_SECONDS);
     else player.seekBy(direction * SKIP_SECONDS);
@@ -841,7 +840,7 @@ export function Viewer({
       </Pop>
     ),
     onPress: () => {
-      tapHaptic();
+      triggerHaptic();
       void actions.favorite(file.account, [file.postKey], !favorite);
     },
   };
@@ -1035,14 +1034,7 @@ export function Viewer({
               {subtitle}
             </Text>
           </View>
-          <MenuAnchor
-            body={more}
-            label={
-              <View style={styles.tool}>
-                <MoreIcon color={ON_STAGE} strokeWidth={3} />
-              </View>
-            }
-          >
+          <MenuAnchor body={more}>
             <HoldMenu onOpen={() => openMenu()}>
               <StageRound label="More options" onPress={() => openMenu()}>
                 <MoreIcon color={ON_STAGE} strokeWidth={3} />

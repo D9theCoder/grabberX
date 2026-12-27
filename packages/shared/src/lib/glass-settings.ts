@@ -17,18 +17,25 @@ export const GLASS_BENDS = [
 export const GLASS_SURFACES = [
   { value: "hybrid", label: "Hybrid" },
   { value: "liquid", label: "Liquid" },
+  { value: "frosted", label: "Frosted" },
+] as const;
+
+/** How fast what opens and shuts moves (the kit's `setGlassTempo`). `quick` is the same motion, played faster. */
+export const GLASS_TEMPOS = [
+  { value: "default", label: "Standard" },
+  { value: "quick", label: "Quick" },
 ] as const;
 
 const percent = (max: number, standard: number) => z.number().min(0).max(max).catch(standard);
 const toggle = (standard: boolean) => z.boolean().catch(standard);
 
 const schema = z.object({
-  surface: z.enum(["hybrid", "liquid"]).catch("hybrid"),
+  surface: z.enum(["hybrid", "liquid", "frosted"]).catch("hybrid"),
   /** 0 is solid, 50 the kit's own, 100 fully clear. */
   transparency: percent(100, 50),
-  /** Hybrid: how blurred what shows through is, as a share of the kit's own frost. */
+  /** Hybrid and Frosted: how blurred what shows through is, as a share of the kit's own frost. */
   frost: percent(200, 100),
-  /** Hybrid: how far in from the rim the bend reaches. */
+  /** Hybrid and Frosted: how far in from the rim the bend reaches. */
   edge: percent(200, 100),
   /** Liquid: blur added to what shows through, in px. */
   blur: percent(20, 0),
@@ -45,8 +52,12 @@ const schema = z.object({
   pointerLight: toggle(true),
   stretch: toggle(true),
   merge: toggle(true),
-  /** Uncaps glass animation frame rate to match high-refresh displays (off = 60 to 90 fps, in even steps of the screen's own rate). */
-  highRefresh: toggle(false),
+  tempo: z.enum(["default", "quick"]).catch("default"),
+  /**
+   * Holds glass to 60 to 90 frames a second, in even steps of the screen's own rate. It has a name of its own because every
+   * cookie from before it says `highRefresh: false`, which nobody chose.
+   */
+  limitFrames: toggle(false),
   /** Nearly solid glass while Windows' Transparency effects are off. */
   followSystem: toggle(true),
 });
@@ -55,16 +66,19 @@ export type GlassSettings = z.infer<typeof schema>;
 
 export const STANDARD_GLASS: GlassSettings = schema.parse({});
 
+/** Hybrid and Frosted have a tone, a frost and an edge of their own (the kit's `face`). Liquid is clear, with a tint. */
+export const hasFace = (surface: GlassSettings["surface"]) => surface !== "liquid";
+
 /** Shortcuts for how see-through the glass is. They leave every other setting alone. */
 export const GLASS_STYLES = [
   { value: "standard", label: "Standard", transparency: 50, blur: 0, frost: 100 },
-  { value: "clear", label: "Clear", transparency: 90, blur: 0, frost: 20 },
-  { value: "frosted", label: "Frosted", transparency: 35, blur: 12, frost: 160 },
+  { value: "clear", label: "Clear", transparency: 90, blur: 0, frost: 0 },
+  { value: "soft", label: "Soft", transparency: 35, blur: 12, frost: 160 },
 ] as const;
 
 /** The shortcut these settings amount to, or "" when they match none. */
 export function glassStyleOf({ surface, transparency, blur, frost }: GlassSettings): string {
-  const same = (style: (typeof GLASS_STYLES)[number]) => (surface === "hybrid" ? style.frost === frost : style.blur === blur);
+  const same = (style: (typeof GLASS_STYLES)[number]) => (hasFace(surface) ? style.frost === frost : style.blur === blur);
   return GLASS_STYLES.find((style) => style.transparency === transparency && same(style))?.value ?? "";
 }
 
@@ -118,13 +132,17 @@ export interface GlassFrame {
   shadow: number;
   cursorLight: boolean;
   pointerLight?: boolean;
-  tune?: { rim?: number; fresnel?: number; reflection?: number; caustic?: number; saturation?: number };
+  tune?: { rim?: number; fresnel?: number; inner?: number; reflection?: number; caustic?: number; saturation?: number };
+  /** A line on the very edge. */
+  outline?: { color: [number, number, number]; alpha: number; width: number };
   /** Absent on tinted glass, which is painted rather than seen through. */
   refraction?: {
     refract: number;
     magnify: number;
     dispersion: number;
     frost: number;
+    /** Whether a lens draws what lies on it too, as a knob or a tab's lens does. */
+    front?: boolean;
     blur?: number;
     radial?: number;
     bezel?: { depth: number; bend: number; zoom?: number; split?: number; shine?: number };
@@ -133,11 +151,20 @@ export interface GlassFrame {
   frame?: { shine: number; sheen: number };
   /** The colour of its tint. */
   color?: readonly number[];
-  /** Hybrid glass: it has its own tone, frost, bend, light and shadow, in place of most of the rest here. */
+  /** Hybrid and Frosted glass: it has its own tone, frost, bend, light and shadow, in place of most of the rest here. */
   face?: GlassFace;
   /** The panel of an open menu. */
   blob?: { material?: { frost: number; blur: number; saturation?: number; color?: [number, number, number] } };
 }
+
+/**
+ * What is left of the kit's shading on light Liquid glass. The kit gives glass its depth by darkening it, inside the rim and from
+ * the top down, which on a white page can only turn white into grey. So a thin line draws the edge there instead: its opacity and width, px.
+ * The phone has the same numbers (LIGHT_SHADE in GlassLens.kt).
+ */
+export const LIGHT_SHADE = { reflection: 0, inner: 0.2, line: 0.1, lineWidth: 0.75 };
+
+const isLight = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.5;
 
 /** The kit's own frost, on a face that names none. */
 const KIT_FROST = 10;
@@ -182,9 +209,9 @@ function tuneFace(face: GlassFace, settings: GlassSettings, dye: { color: Rgb; a
 
 export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: GlassSettings): Frame {
   const { transparency } = settings;
-  const hybrid = settings.surface === "hybrid";
-  const bendStyle = hybrid ? "rim" : settings.bendStyle;
-  const blurred = (own: number) => (hybrid ? own * (settings.frost / 100) : own + settings.blur);
+  const faced = hasFace(settings.surface);
+  const bendStyle = faced ? "rim" : settings.bendStyle;
+  const blurred = (own: number) => (faced ? own * (settings.frost / 100) : own + settings.blur);
   const bend = settings.bend / 100;
   const fringe = settings.fringe / 100;
   const saturation = settings.saturation / 100;
@@ -210,9 +237,15 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
     },
   };
 
+  if (!faced && frame.refraction?.front === false && frame.color && isLight(frame.color)) {
+    next.tune!.reflection! *= LIGHT_SHADE.reflection;
+    next.tune!.inner = (tune?.inner ?? 1) * LIGHT_SHADE.inner;
+    next.outline ??= { color: [0, 0, 0], alpha: LIGHT_SHADE.line, width: LIGHT_SHADE.lineWidth };
+  }
+
   if (frame.frame) next.frame = { ...frame.frame, shine: frame.frame.shine * shine, sheen: frame.frame.sheen * shine };
 
-  const dye = hybrid && settings.tint ? { color: rgbOf(settings.tint), alpha: transparency >= 50 ? cover(TINT_COVER.standard) : mix(TINT_COVER.standard, TINT_COVER.solid, (50 - transparency) / 50) } : undefined;
+  const dye = faced && settings.tint ? { color: rgbOf(settings.tint), alpha: transparency >= 50 ? cover(TINT_COVER.standard) : mix(TINT_COVER.standard, TINT_COVER.solid, (50 - transparency) / 50) } : undefined;
   const dyed = (color: readonly number[]) => (dye ? (color.map((part, at) => mix(part, dye.color[at]!, dye.alpha)) as Rgb) : color);
   const face = frame.face && tuneFace(frame.face, settings, dye, cover);
   if (face) next.face = face;
@@ -226,7 +259,7 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
       ...own,
       // A clear moving lens over a Hybrid glass track starts at frost 0 with no flat tint colour of its own;
       // filling it to 1 at transparency 0 would paint the lens black over the white track.
-      frost: hybrid && own.frost === 0 ? 0 : cover(own.frost),
+      frost: faced && own.frost === 0 ? 0 : cover(own.frost),
       blur: blurred(own.blur ?? 0),
       refract: own.refract * bend,
       dispersion: own.dispersion + fringe,

@@ -362,7 +362,7 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.scrollTo("Preview");
         try {
           if (wants("tune-frosted")) {
-            await choose("Frosted");
+            await choose("Soft");
             await choose("Tint: Pink");
             await shot("tune-frosted");
             await press("Reset the glass");
@@ -374,7 +374,7 @@ export async function tour({ device, pc }, ask, results = []) {
             await shot("tune-clear");
             // Over pictures, with a strong colour.
             if (wants("tune-library", "tune-menu", "tune-album")) {
-              await choose("Frosted");
+              await choose("Soft");
               await choose("Tint: Pink");
               await home();
               await shot("tune-library", 1500);

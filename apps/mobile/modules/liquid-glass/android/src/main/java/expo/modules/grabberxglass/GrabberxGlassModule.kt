@@ -29,6 +29,7 @@ class GrabberxGlassModule : Module() {
       Prop("stretch") { view: GlassPressView, value: Boolean? -> view.stretch = value ?: true }
       Prop("pull") { view: GlassPressView, value: Boolean? -> view.pull = value ?: true }
       Prop("still") { view: GlassPressView, value: Boolean? -> view.still = value ?: false }
+      Prop("nods") { view: GlassPressView, value: Int? -> view.nods = value ?: 0 }
     }
 
     View(GlassTrackView::class) {
@@ -61,7 +62,20 @@ class GrabberxGlassModule : Module() {
       Prop("shadow") { view: GlassSurfaceView, value: Boolean? -> view.material.shadow = value ?: true }
 
       Prop("hybrid") { view: GlassSurfaceView, value: Boolean? -> view.material.hybrid = value ?: false }
+      Prop("frosted") { view: GlassSurfaceView, value: Boolean? -> view.material.frosted = value ?: false }
       Prop("grown") { view: GlassSurfaceView, value: Float? -> view.material.grown = value ?: 1f }
+      Prop("shapeX") { view: GlassSurfaceView, value: Float? -> view.swelling.x = value ?: 0f }
+      Prop("shapeY") { view: GlassSurfaceView, value: Float? -> view.swelling.y = value ?: 0f }
+      Prop("shapeWidth") { view: GlassSurfaceView, value: Float? -> view.swelling.width = value ?: 0f }
+      Prop("shapeHeight") { view: GlassSurfaceView, value: Float? -> view.swelling.height = value ?: 0f }
+      Prop("emerged") { view: GlassSurfaceView, value: Float? -> view.material.emerged = value ?: 1f }
+      Prop("hostX") { view: GlassSurfaceView, value: Float? -> view.swelling.hostX = value ?: 0f }
+      Prop("hostY") { view: GlassSurfaceView, value: Float? -> view.swelling.hostY = value ?: 0f }
+      Prop("hostWidth") { view: GlassSurfaceView, value: Float? -> view.swelling.hostWidth = value ?: 0f }
+      Prop("hostHeight") { view: GlassSurfaceView, value: Float? -> view.swelling.hostHeight = value ?: 0f }
+      Prop("neckWidth") { view: GlassSurfaceView, value: Float? -> view.swelling.neckWidth = value ?: 0f }
+      Prop("neckSoft") { view: GlassSurfaceView, value: Float? -> view.swelling.neckSoft = value ?: 0f }
+      Prop("neckFade") { view: GlassSurfaceView, value: Float? -> view.swelling.neckFade = value ?: 0f }
       Prop("floating") { view: GlassSurfaceView, value: Boolean? -> view.material.floating = value ?: false }
       Prop("frost") { view: GlassSurfaceView, value: Float? -> view.material.frost = value ?: 100f }
       Prop("edge") { view: GlassSurfaceView, value: Float? -> view.material.edge = value ?: 100f }

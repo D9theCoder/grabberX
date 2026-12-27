@@ -13,7 +13,7 @@ What is ours:
 
 | Where | What | If it is lost |
 | --- | --- | --- |
-| `engine.ts`, `controls/glass/runtime.ts` | the frame cap (`createFrameCap` from `apps/desktop/src/lib/frame-cap.ts`) | "Match display refresh rate" does nothing |
+| `engine.ts`, `controls/glass/runtime.ts` | the frame cap (`createFrameCap` from `apps/desktop/src/lib/frame-cap.ts`) | "Limit glass to about 60 fps" does nothing |
 | `engine.ts`, `controls/glass/runtime.ts` | no WebGL glass without a graphics card (`onGraphicsCard` from `apps/desktop/src/lib/software-gl.ts`) | There, and on CI, each page stands still for up to 20 s |
 | `glass-button-group.tsx` | `glass={false}` | The video player's buttons draw glass over the video |
 | `engine.ts` | a face can magnify | **Magnify** does nothing on Hybrid |
@@ -73,7 +73,7 @@ npm run test:e2e -- smooth.spec.ts --workers=1
 - Stop `npm start` first, and run these when nothing heavy (an Android build) uses the PC. On a busy PC they fail with
   timeouts; run a failed test again alone before you look for a cause.
 - Look at the result as well. In the Liquid Glass look, take pictures of Settings with the standard glass and with another
-  style and tint (Frosted and Pink): the preview, a slider and an open list must all follow. A temporary spec in
+  style and tint (Soft and Pink): the preview, a slider and an open list must all follow. A temporary spec in
   `apps/desktop/e2e/` can do this with `chooseLook` from `helpers.ts` and the `gather-glass` cookie; delete it afterwards.
 
 ## Tell the user

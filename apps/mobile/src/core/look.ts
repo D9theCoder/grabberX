@@ -86,7 +86,7 @@ export interface MenuPlace {
 
 const MARGIN = 12;
 
-/** `sideOffset` of the PC's menus: how far a menu lies from the control that turned into it. */
+/** How far a menu lies from the control it came out of. */
 const GAP = 8;
 
 /**
@@ -99,10 +99,11 @@ export function placeMenu(
   insets: { top: number; bottom: number },
   width: number,
   height = Infinity,
+  gap = GAP,
 ): MenuPlace {
   const from = anchor ?? { x: screen.width / 2, y: screen.height - insets.bottom - 80, width: 0, height: 0 };
-  const under = from.y + from.height + GAP;
-  const over = screen.height - from.y + GAP;
+  const under = from.y + from.height + gap;
+  const over = screen.height - from.y + gap;
   const roomBelow = screen.height - insets.bottom - MARGIN - under;
   const roomAbove = screen.height - insets.top - MARGIN - over;
   const down = roomBelow >= Math.min(height, roomAbove);

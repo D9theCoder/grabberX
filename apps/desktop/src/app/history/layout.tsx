@@ -16,14 +16,14 @@ export default async function HistoryLayout({ children }: { children: ReactNode 
   const [runs, rows] = await Promise.all([listRunsLive(), loadLibraryRows()]);
 
   return (
-    <main className="md:flex md:items-start">
+    <main className="md:flex md:h-dvh md:overflow-hidden">
       <AutoSync scope="history" version={version} />
       <HistoryList
         runs={runs.map(({ steps: _steps, progress: _progress, ...row }) => row)}
         rows={rows}
         now={Date.now()}
       />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1 md:h-full md:overflow-y-auto md:[scrollbar-gutter:stable]">{children}</div>
     </main>
   );
 }

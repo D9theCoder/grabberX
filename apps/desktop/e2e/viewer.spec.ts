@@ -97,3 +97,39 @@ for (const look of ["classic", "glass"] as const) {
     });
   });
 }
+
+test("the viewer's controls go when nobody is there, and at once when the mouse leaves the window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`/library/${account}`);
+  await page.locator("button[data-index='0']").click();
+  const header = page.locator('[data-viewer-part="header"]');
+  const file = page.locator("[role=dialog] img[data-viewer-media]");
+  await expect(file).toBeVisible();
+  await expect(page.getByTestId("hero-layer")).toHaveCount(0);
+
+  // With room to spare nothing lies over the file, and it stays put when the controls go.
+  const strip = page.locator('[data-viewer-part="strip"]');
+  const [top, shown, bottom] = [(await header.boundingBox())!, (await file.boundingBox())!, (await strip.boundingBox())!];
+  expect(shown.y).toBeGreaterThanOrEqual(top.y + top.height);
+  expect(shown.y + shown.height).toBeLessThanOrEqual(bottom.y);
+
+  await page.mouse.move(640, 400);
+  await expect(header).toHaveCSS("opacity", "1");
+  await expect(header).toHaveCSS("opacity", "0", { timeout: 5000 });
+  expect(await file.boundingBox()).toEqual(shown);
+
+  await page.mouse.move(650, 410);
+  await expect(header).toHaveCSS("opacity", "1");
+  await page.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent("mouseleave")));
+  await expect(header).toHaveCSS("opacity", "0", { timeout: 1000 });
+
+  // On a control they stay.
+  await page.mouse.move(640, 420);
+  await page.getByRole("button", { name: "Details (I)" }).hover();
+  await page.waitForTimeout(3600);
+  await expect(header).toHaveCSS("opacity", "1");
+
+  // In a small window the file has all of it.
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect.poll(async () => Math.round((await file.boundingBox())!.height)).toBe(600);
+});

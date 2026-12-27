@@ -310,6 +310,9 @@ half4 main(float2 fragCoord) {
   float d = dist / uCssPx;
   float across = uNearCount > 0.5 ? side(local) : 1.0;
   float mask = covered(d, px) * (uNearCount > 0.5 ? step(-4.0 / uUnit, across) : 1.0);
+  float host = uHost.z > 0.0 ? hostRect(local) : 1e6;
+  float seenHere = uHost.z > 0.0 ? besideHost(host, dist, 1.0 / uUnit) : 1.0;
+  mask *= seenHere;
 
   float2 n = float2(0.0, -1.0);
   if (d < 2.5 && -dist < uPlay) {
@@ -319,15 +322,16 @@ half4 main(float2 fragCoord) {
 
   float shade = 0.0;
   if (mask < 1.0) {
-    shade = uCast.z * (1.0 - softEdge(shape(local - float2(0.0, uCast.x)) / uCast.y));
-    if (uNearCast.z > 0.0) shade += (1.0 - shade) * uNearCast.z * (1.0 - softEdge(shape(local - float2(0.0, uNearCast.x)) / uNearCast.y));
+    shade = uCast.z * (1.0 - softEdge(caster(local - float2(0.0, uCast.x)) / uCast.y));
+    if (uNearCast.z > 0.0) shade += (1.0 - shade) * uNearCast.z * (1.0 - softEdge(caster(local - float2(0.0, uNearCast.x)) / uNearCast.y));
     float border = min(min(fragCoord.x, fragCoord.y), min(uSize.x - fragCoord.x, uSize.y - fragCoord.y));
     shade *= smoothstep(0.0, 14.0, border);
     if (d < 2.5 && uHairline.x > 0.0) {
       // The dark line just outside the rim, over what lies there: darkest on the flanks.
-      float line = edgeLine(d, 0.85, px) * min(uHairline.x * mix(uHairline.y, 1.0, 1.0 - abs(n.y)) / max(luma(frost(local)), 0.35), 0.9);
+      float line = edgeLine(d, 0.85, px) * min(uHairline.x * mix(uHairline.y, 1.0, 1.0 - abs(n.y)) / max(luma(frost(local)), 0.35), 0.9) * seenHere;
       shade += (1.0 - shade) * line;
     }
+    shade *= step(0.0, host);
     if (uNearCount > 0.5) shade *= smoothstep(-12.0, 12.0, across);
   }
   float4 outsideCol = float4(0.0, 0.0, 0.0, shade);
@@ -357,7 +361,7 @@ half4 main(float2 fragCoord) {
     glass = kitLit(glass, local, dist, dir, (local.y - uBody.y) / uHalf.y, (local.x - uBody.x) / uHalf.x, normalize(float3(-grad * 42.0, 1.0)));
   }
 
-  glass = sheened(glass, local);
+  glass = sheened(glass, local, 0.45);
   float flash = flashHere(local);
   if (flash > 0.0) {
     float l = max(luma(glass), 1e-4);

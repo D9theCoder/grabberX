@@ -28,8 +28,27 @@ export type GlassSurfaceProps = ViewProps & {
   shadow?: boolean;
   /** Hybrid glass (GlassFace.kt) in place of Liquid. A lens never is. */
   hybrid?: boolean;
+  /** With `hybrid`: the quieter, milkier Frosted glass. */
+  frosted?: boolean;
   /** Hybrid: a panel on its way from the glass of the control it grows out of (0), `restHeight` dp tall, to its own (1). */
   grown?: number;
+  /**
+   * A menu on its way out of its control: its glass as a box in a view that stays where the menu will rest, dp from the view's middle.
+   * `emerged` is how far it stands out, 0 to 1, and its shadow with it.
+   */
+  shapeX?: number;
+  shapeY?: number;
+  shapeWidth?: number;
+  shapeHeight?: number;
+  emerged?: number;
+  /** That control, whose own glass is left to it, and the neck between them: `neckWidth` to either side, `neckSoft` deep, and by `neckFade` on the menu's side only. */
+  hostX?: number;
+  hostY?: number;
+  hostWidth?: number;
+  hostHeight?: number;
+  neckWidth?: number;
+  neckSoft?: number;
+  neckFade?: number;
   /** Hybrid: it stands off the page, as a tab bar does, and casts a deeper shadow. */
   floating?: boolean;
   /** Hybrid: how blurred what shows through is, and how far in from the rim the bend reaches. Percentages. */
@@ -84,6 +103,8 @@ export type GlassPressProps = ViewProps & {
   stretch?: boolean;
   pull?: boolean;
   still?: boolean;
+  /** Each change has it swell and let go once, as if a pointer passed over it. */
+  nods?: number;
 };
 
 export type GlassTrackProps = ViewProps & {

@@ -114,7 +114,7 @@ internal class LsfgShaderProgram(
   override fun targetFpsNow(): Double = meter.rate()?.let(::outputFps) ?: 0.0
 
   override fun closeEngine() {
-    engine?.let { retire(it, park = !offline && !broken && !ExportGate.running) }
+    engine?.let(::retire)
     engine = null
   }
 
@@ -188,18 +188,6 @@ internal class LsfgShaderProgram(
         if (handle != null) swap(Lsfg(handle, current.width, current.height, pending.tier, cacheKey(pending.tier))) else enterPassthrough()
       }
       return engine
-    }
-    // Fast path: reuse a warm Vulkan/LSFG engine from the previous video of the same size & quality (<1 ms).
-    if (!offline && opening == null) {
-      val tier = initialTier(out)
-      val key = cacheKey(tier)
-      EngineCache.lsfg.take(key)?.let { warmHandle ->
-        val opened = attached(Lsfg(warmHandle, workWidth, workHeight, tier, key)) ?: return null
-        engine = opened
-        adopt(WARM_NS)
-        restart(resetTimestamps = false)
-        return opened
-      }
     }
     // Opening compiles the shaders, which takes seconds the first time, so it happens beside the video.
     val pending = opening ?: startOpening(initialTier(out)).also { opening = it }
@@ -334,12 +322,8 @@ internal class LsfgShaderProgram(
     while (!LsfgNative.ready(engine.handle, slot) && System.nanoTime() < until) Thread.sleep(1)
   }
 
-  private fun retire(old: Lsfg, park: Boolean = false) {
+  private fun retire(old: Lsfg) {
     old.detach()
-    if (park) {
-      EngineCache.lsfg.park(old.cacheKey, old.handle)
-      return
-    }
     // Closing waits for the card to finish, which the video shouldn't.
     workers().execute { LsfgNative.close(old.handle) }
   }

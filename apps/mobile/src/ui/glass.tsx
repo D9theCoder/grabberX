@@ -1,13 +1,16 @@
 import { createContext, use, useId } from "react";
 import type { ReactNode } from "react";
-import { processColor, StyleSheet, useColorScheme, View } from "react-native";
+import { Platform, processColor, StyleSheet, useColorScheme, View } from "react-native";
 import type { StyleProp, ViewProps, ViewStyle } from "react-native";
 import Animated, { useAnimatedProps, useAnimatedStyle } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { GlassBackdropView, GlassPressView, GlassSheenView, GlassSurfaceView } from "../../modules/liquid-glass";
 import type { GlassBackdropProps } from "../../modules/liquid-glass";
-import { glassMaterial, SHEEN, sheenOf } from "../core/glass-settings";
-import type { GlassKind } from "../core/glass-settings";
+import { glassMaterial, hasFace, SHEEN, sheenOf } from "../core/glass-settings";
+import type { Rect } from "../core/look";
+import { smallness } from "../core/menu-motion";
+import type { SwellShape } from "../core/menu-motion";
+import { InAnchor } from "./anchor";
 import { useGlassSettings, useGlassSurface, useLook } from "./look";
 
 /**
@@ -24,12 +27,12 @@ export function useRealGlass(): boolean {
   return !solid && GlassSurfaceView !== null;
 }
 
-/** Whether the glass that is drawn is Hybrid (Settings → Glass → Glass type). It is the PC's own everywhere. */
+/** Whether the glass that is drawn is Hybrid, or Frosted, which is built like it (Settings → Glass → Glass type). It is the PC's own everywhere. */
 export function useHybrid(): boolean {
   const { glass } = useLook();
   const real = useRealGlass();
   const surface = useGlassSurface();
-  return glass && real && surface === "hybrid";
+  return glass && real && hasFace(surface);
 }
 
 /** A colour as 0 to 1 channels and alpha, over `ground`. */
@@ -161,12 +164,14 @@ function StillGlass({ radius, clear, surface, panel, shadow, floating, tint, len
 function PressedGlass({ radius, clear, surface, panel, shadow, floating, tint, ground, drop, pull = true, style, children, ...props }: GlassProps) {
   const { stretch, pointerLight } = useGlassSettings();
   const { still } = useLook();
-  if (!GlassPressView) return null;
+  const nods = use(InAnchor)?.nods;
+  const nodding = useAnimatedProps(() => ({ nods: nods ? nods.value : 0 }));
+  if (!NoddingView) return null;
   return (
-    <GlassPressView {...props} style={style} stretch={stretch} pull={pull} still={still}>
+    <NoddingView {...props} style={style} stretch={stretch} pull={pull} still={still} animatedProps={nodding}>
       <Pane radius={radius} clear={clear} surface={surface} panel={panel} shadow={shadow} floating={floating} tint={tint} ground={ground} interactive={pointerLight} glows drop={drop} grouped />
       {children}
-    </GlassPressView>
+    </NoddingView>
   );
 }
 
@@ -237,7 +242,10 @@ function Pane({
   );
 }
 
-const MorphSurface = GlassSurfaceView && Animated.createAnimatedComponent(GlassSurfaceView);
+const SwellSurface = GlassSurfaceView && Animated.createAnimatedComponent(GlassSurfaceView);
+const NoddingView = GlassPressView && Animated.createAnimatedComponent(GlassPressView);
+/** Android 13 brought the shaders that glass is cut and bent with. */
+const CUTS = Platform.OS === "android" && Platform.Version >= 33;
 
 /** Where a choice was made on a surface of glass, dp in the window, and which one it was. */
 export interface Choice {
@@ -247,25 +255,23 @@ export interface Choice {
 }
 
 /**
- * The glass of a surface that grows out of a control: its corners follow `corner` on the UI thread, and a choice made
- * on it lights around the finger, the light sized by the control, `control` dp tall. Hybrid glass follows `grown` too,
- * from the control's glass (0) to its own (1), so that one piece is both.
+ * The glass of a menu that swells out of its control (`core/menu-motion.ts`). The view lies where the menu will rest, at `place`, and
+ * `shape` moves inside it, held to the control at `from` by a neck. `from`, `place` and `shape` are in the window's dp. A choice
+ * made on it lights around the finger.
  */
-export function MorphGlass({
-  corner,
-  grown,
+export function SwellGlass({
+  shape,
+  from,
+  place,
   choice,
-  control,
   style,
-  kind = "panel",
   dark: onDark,
 }: {
-  corner: SharedValue<number>;
-  grown?: SharedValue<number>;
+  shape: SharedValue<SwellShape>;
+  from: Rect;
+  place: Rect;
   choice: Choice;
-  control: number;
   style?: StyleProp<ViewStyle>;
-  kind?: GlassKind;
   /** Dark whatever the phone's theme, as over a photo. */
   dark?: boolean;
 }) {
@@ -273,29 +279,45 @@ export function MorphGlass({
   const { still } = useLook();
   const real = useRealGlass();
   const scheme = useColorScheme();
-  const dark = onDark || kind === "media" || scheme === "dark";
-  const rounding = useAnimatedProps(() => ({ cornerRadius: corner.value, grown: grown ? grown.value : 1 }));
-  const rounded = useAnimatedStyle(() => ({ borderRadius: corner.value }));
-  if (!real || !MorphSurface) return <Animated.View style={[style, { backgroundColor: dark ? "#2c2c2e" : "#ffffff" }, rounded]} />;
-  const { tint, ...material } = glassMaterial(settings, kind);
+  const dark = onDark || scheme === "dark";
+  const middleX = place.x + place.width / 2;
+  const middleY = place.y + place.height / 2;
+  const swelling = useAnimatedProps(() => ({
+    cornerRadius: shape.value.corner,
+    shapeX: shape.value.x - middleX,
+    shapeY: shape.value.y - middleY,
+    shapeWidth: shape.value.width,
+    shapeHeight: shape.value.height,
+    neckWidth: shape.value.neckWidth,
+    neckSoft: shape.value.neckSoft,
+    emerged: shape.value.emerged,
+  }));
+  // Without shaders the glass can't be cut round the control, so it fades in as it leaves it.
+  const shown = useAnimatedStyle(() => ({ opacity: real && CUTS ? 1 : shape.value.emerged }));
+  if (!real || !SwellSurface) return <Animated.View style={[style, { backgroundColor: dark ? "#2c2c2e" : "#ffffff", borderRadius: shape.value.corner }, shown]} />;
+  const { tint, ...material } = glassMaterial(settings, "panel");
   return (
-    <MorphSurface
+    <SwellSurface
       {...material}
-      style={style}
-      animatedProps={rounding}
-      cornerRadius={corner.value}
-      grown={grown?.value}
-      restHeight={grown ? control : 0}
+      style={[style, shown]}
+      animatedProps={swelling}
+      cornerRadius={shape.value.corner}
+      hostX={from.x + from.width / 2 - middleX}
+      hostY={from.y + from.height / 2 - middleY}
+      hostWidth={from.width}
+      hostHeight={from.height}
+      neckFade={smallness(from)}
+      restHeight={from.height}
       dark={dark}
       // Hybrid glass over a photo or video takes no tint, a menu's no more than a button's.
       tintColor={colorOf(onDark && material.hybrid ? null : tint)}
       shadow
       choice={choice.count}
-      choiceHeight={control}
+      choiceHeight={from.height}
       touchX={choice.x}
       touchY={choice.y}
       tilts={settings.tiltLight && !still}
-      sheen={SHEEN[sheenOf(kind)]}
+      sheen={SHEEN[sheenOf("panel")]}
       still={still}
     />
   );

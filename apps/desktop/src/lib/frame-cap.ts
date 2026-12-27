@@ -1,5 +1,5 @@
 /** Whether glass keeps to about 60 frames a second. Off, it moves at the screen's own rate (Settings → Glass). */
-export const FRAME_CAP = { on: true };
+export const FRAME_CAP = { on: false };
 
 const FRAME_MS = 1000 / 60;
 /** What a screen's clock may be off by and still count as an even part of that. */

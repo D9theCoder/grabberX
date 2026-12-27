@@ -3,7 +3,7 @@ import { fc, holds } from "@grabberx/shared/testing/property";
 import { galleryItems } from "@grabberx/shared/testing/arbitraries";
 import type { GalleryMeta } from "@grabberx/shared/lib/gallery";
 import { accountProblemOf, worseProblem } from "@/lib/account-gone";
-import { createFrameCap } from "@/lib/frame-cap";
+import { createFrameCap, FRAME_CAP } from "@/lib/frame-cap";
 import { applyChanges, changesBetween } from "@/lib/gallery-changes";
 import { LIBRARY_COLUMNS, stepLibraryColumns } from "@/lib/library-columns";
 import { maskSecrets } from "@/lib/mask";
@@ -129,6 +129,7 @@ describe("the order of the history", () => {
 
 describe("the glass's frame cap", () => {
   holds("it draws 58 frames a second or more, and never much more than twice that", [fc.integer({ min: 24, max: 500 }), fc.integer({ min: 0, max: 40 })], (hertz, jitter) => {
+    FRAME_CAP.on = true;
     const skip = createFrameCap();
     let last = 0;
     let drawn = 0;

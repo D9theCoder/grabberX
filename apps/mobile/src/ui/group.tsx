@@ -302,7 +302,6 @@ export function SwitchRow({
 export function SelectPill({ value, accessibilityLabel, disabled, tall, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; tall?: boolean; onPress: () => void }) {
   const colors = useColors();
   const chosen = useAnchorBody();
-  const painted = useCapsuleFill();
   const ink = disabled ? colors.ink3 : colors.ink;
   const shown = (
     <View style={[styles.picker, styles.glassPicker, tall && styles.tallPicker]}>
@@ -328,7 +327,7 @@ export function SelectPill({ value, accessibilityLabel, disabled, tall, onPress 
       }}
       style={styles.pickerTarget}
     >
-      <MenuAnchor body={chosen} label={shown} face={painted}>
+      <MenuAnchor body={chosen} painted>
         <PillBody style={tall && styles.tallBody}>{shown}</PillBody>
       </MenuAnchor>
     </PressScale>
@@ -350,12 +349,11 @@ export function SelectRow<T extends string>({
   const colors = useColors();
   const { glass, material } = useLook();
   const chosen = useAnchorBody();
-  const painted = useCapsuleFill();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
   const m = useMaterial();
   const ink = material ? (disabled ? colors.ink3 : m.onSecondaryContainer) : disabled ? colors.ink3 : glass ? colors.ink : colors.accent;
-  // The PC's GlassPicker in Liquid Glass, a painted capsule whose menu of glass grows out of it,
+  // The PC's GlassPicker in Liquid Glass, a painted capsule whose menu of glass comes out of it,
   // Material's tonal button with a menu's arrow, and Classic's blue value.
   const shown = (
     <View style={[styles.picker, material ? styles.tonalPicker : glass && styles.glassPicker]}>
@@ -382,7 +380,7 @@ export function SelectRow<T extends string>({
       >
         <Labels {...text} />
         <View style={styles.value}>
-          <MenuAnchor body={chosen} label={shown} face={glass ? painted : undefined}>
+          <MenuAnchor body={chosen} painted>
             {material ? (
               <View style={[styles.tonal, { backgroundColor: disabled ? withAlpha(m.onSurface, 0.12) : m.secondaryContainer }]}>{shown}</View>
             ) : glass ? (

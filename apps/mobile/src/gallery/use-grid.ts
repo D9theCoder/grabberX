@@ -3,7 +3,7 @@
  * into), and a pinch that changes how many go across.
  */
 import type { FlashListRef } from "@shopify/flash-list";
-import * as Haptics from "expo-haptics";
+import { triggerHaptic } from "../state/haptics";
 import { useNavigation } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
@@ -400,7 +400,7 @@ export function useGrid({
   function releasePinch(target: number) {
     pinchedAt.current = Date.now();
     setPinching(false);
-    if (COLUMN_CHOICES[target] !== latest.current.layout.columns) void Haptics.selectionAsync().catch(() => {});
+    if (COLUMN_CHOICES[target] !== latest.current.layout.columns) triggerHaptic();
     headFor(target);
     // Asked for now, while the tiles are still on their way, so it is there to scroll as soon as they are let go.
     settle(target);
@@ -427,7 +427,7 @@ export function useGrid({
       fade.reset();
       return;
     }
-    void Haptics.selectionAsync().catch(() => {});
+    triggerHaptic();
     const offset = pinnedOffset(now, keptShapeOf(shown.sections, next, latest.current.width), scroll.current.offset, { x, y }, frameNow());
     fade.out(() => {
       fadeWaiting.current = true;
@@ -473,7 +473,7 @@ export function useGrid({
     const start = COLUMN_CHOICES.indexOf((pending.current?.columns ?? latest.current.layout.columns) as Columns);
     const target = COLUMN_CHOICES.indexOf(next);
     if (start === target) return;
-    void Haptics.selectionAsync().catch(() => {});
+    triggerHaptic();
     cancelAnimation(glide);
     glide.value = 0;
     across.value = target;

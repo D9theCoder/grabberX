@@ -176,11 +176,11 @@ export async function motion({ device, pc, go, home, look }) {
     await device.drag((preview.y - device.height * 0.2) / device.height);
     await sleep(800);
     if (wants("motion-picks")) {
-      const [standard, clear, frosted] = await all("Standard", "Clear", "Frosted");
-      await film("motion-picks", around(device, [standard, clear, frosted], 60), async () => {
+      const [standard, clear, soft] = await all("Standard", "Clear", "Soft");
+      await film("motion-picks", around(device, [standard, clear, soft], 60), async () => {
         await device.taps([clear]);
         await sleep(1800);
-        await device.taps([frosted, standard, clear], 0.12);
+        await device.taps([soft, standard, clear], 0.12);
         await sleep(1800);
         await device.down(clear.x, clear.y);
         await sleep(500);
@@ -194,7 +194,7 @@ export async function motion({ device, pc, go, home, look }) {
       const kinds = matching(await device.nodes(), /^(Hybrid|Liquid|Standard|Clear|Frosted)$/);
       // The films after this one need the type that was asked for, so that one comes last.
       const types = look === "liquid" ? ["Hybrid", "Liquid"] : ["Liquid", "Hybrid"];
-      const order = [...types, "Frosted", "Clear", "Standard"].flatMap((label) => kinds.filter((node) => (node.desc || node.text) === label).slice(0, 1));
+      const order = [...types, "Soft", "Clear", "Standard"].flatMap((label) => kinds.filter((node) => (node.desc || node.text) === label).slice(0, 1));
       await film("motion-type", ALL, async () => {
         for (const kind of order) {
           await device.taps([kind]);

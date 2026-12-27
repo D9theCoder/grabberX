@@ -50,7 +50,8 @@ The pictures are `apps/mobile/e2e/.artifacts/glass/<scene>.png`:
 | `rest` | Every kind of glass, untouched: buttons, over photos, field, menu, segmented control, tab bar |
 | `press` | A finger on a button, the tab bar's lens, a switch and a slider |
 | `travel` | The lens of a tab bar and of a segmented control on its way to the next option |
-| `menu` | A menu on its way out of its button |
+| `page` | The toolbar, tab bar and a menu on a page of one colour, where only the glass's own shading is seen |
+| `menu` | A menu swelling out of its button and letting go of it, a moment at a time |
 | `melt` | Neighbours that run into each other, and the search field's droplet |
 | `tilt` | The light of a phone that is leaned to each side |
 | `bends` | Rim, bezel and radial. Only Liquid has them |

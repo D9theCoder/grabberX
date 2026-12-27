@@ -74,10 +74,9 @@ class GrabberxSmoothModule : Module() {
       setActive(player, active)
     }
 
-    Function("setLiveCapture") { player: VideoPlayer, key: String, sourceUri: String, headers: Map<String, String>, persist: Boolean ->
-      gateFor(player).captureSpec = LiveCaptureSpec(key, sourceUri, headers, persist) { capturedKey, uri, persisted ->
-        sendEvent("onLiveCaptured", mapOf("key" to capturedKey, "uri" to uri, "persisted" to persisted))
-      }
+    Function("setLiveCapture") { player: VideoPlayer, _key: String, _sourceUri: String, _headers: Map<String, String>, _persist: Boolean ->
+      // Live EGL surface tee is disabled: switching EGL surfaces inside Media3's GL thread crashes on some GPUs.
+      gateFor(player).captureSpec = null
     }
 
     Function("clearLiveCapture") { player: VideoPlayer ->

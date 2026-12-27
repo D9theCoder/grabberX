@@ -77,19 +77,21 @@ half4 main(float2 fragCoord) {
   // through as a hairline.
   float across = uNearCount > 0.5 ? side(local) : 1.0;
   float mask = (1.0 - smoothstep(-aa, aa, dist)) * (uNearCount > 0.5 ? step(-4.0 * aa, across) : 1.0);
+  float host = uHost.z > 0.0 ? hostRect(local) : 1e6;
+  if (uHost.z > 0.0) mask *= besideHost(host, dist, 1.0 / uUnit);
 
   // Drop shadow: tight + ambient, kept near the glass, faded before the layer's edge.
   float shadowAlpha = 0.0;
   if (mask < 1.0 && uShadow > 0.0) {
     float vFade = smoothstep(-0.1, 0.9, ny) * 0.92 + 0.08;
-    float outside = smoothstep(-4.0, 14.0, dist);
-    float near = 1.0 - smoothstep(-6.0, uShadowSoft, shape(local - float2(0.0, uShadowOffset)));
-    float far = 1.0 - smoothstep(-10.0, uShadowSoft * 1.5, shape(local - float2(0.0, uShadowOffset * 1.6)));
+    float outside = smoothstep(-4.0, 14.0, caster(local));
+    float near = 1.0 - smoothstep(-6.0, uShadowSoft, caster(local - float2(0.0, uShadowOffset)));
+    float far = 1.0 - smoothstep(-10.0, uShadowSoft * 1.5, caster(local - float2(0.0, uShadowOffset * 1.6)));
     float border = min(min(fragCoord.x, fragCoord.y), min(uSize.x - fragCoord.x, uSize.y - fragCoord.y));
     float sh = clamp((near + far) * uShadow * vFade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, border);
     // The two of a pair cast differently while one is pressed, so their shadows cross over gradually.
     float shadowSide = uNearCount > 0.5 ? smoothstep(-12.0, 12.0, across) : 1.0;
-    shadowAlpha = (1.0 - dim1(1.0 - sh)) * shadowSide;
+    shadowAlpha = (1.0 - dim1(1.0 - sh)) * shadowSide * step(0.0, host);
   }
   float4 outsideCol = float4(0.0, 0.0, 0.0, shadowAlpha);
   if (mask <= 0.0) {
@@ -197,7 +199,8 @@ half4 main(float2 fragCoord) {
     glass += rimCol * (rimLine * rimDir * uRim + fresnel * front * uFresnel * step(0.001, uRim));
   }
 
-  glass = sheened(glass, local);
+  // The line is black on light glass, where a shade is only dirt.
+  glass = sheened(glass, local, 0.45 * uLine.r);
 
   // The flash of a press (GLOW): light let in at one point, lifting the glass's own luminance as L^(1/(1+glow)).
   float flash = flashHere(local);

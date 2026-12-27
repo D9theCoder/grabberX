@@ -1,5 +1,9 @@
 /** What the glass command draws. Each scene paints a sheet of `width` (360 unless said) by `height` dp, once light and once dark. */
 
+import { app } from "../../e2e/load-app.mjs";
+
+const { swellAt, swellOf, swellShape } = await app("core/menu-motion");
+
 const TILES = ["#ff5e62", "#ffc371", "#43cea2", "#185a9d", "#8e2de2", "#4a00e0", "#fc4a1a", "#f7b733", "#00b09b", "#96c93d", "#ee0979", "#2193b0"];
 const BLUE = "#0a84ff";
 const PINK = "#ff375f";
@@ -35,7 +39,7 @@ const shade = (sheet, part = 1) => `rgba(0,0,0,${(sheet.dark ? 0.34 : 0.075) * p
  * lies on, the track is painted in both types of glass. `landed` lights the lens as it comes to rest there.
  */
 function tabs(sheet, y, { words, width, height, at, press = 0, icons = false, floating = false, ground, landed = false, x = sheet.width / 2 }) {
-  const hybrid = sheet.settings.surface === "hybrid" && !ground;
+  const hybrid = sheet.settings.surface !== "liquid" && !ground;
   const inset = height > 50 ? 4 : 2;
   const slot = (width - 2 * inset) / words.length;
   const high = height - 2 * inset;
@@ -78,6 +82,20 @@ export const SCENES = {
       tabs(sheet, 486, { words: ["Photos", "Videos", "Both"], width: 270, height: 44, at: -88.7 });
       caption(sheet, 540, "Tab bar and search");
       sheet.glass([{ x: 144, y: 584, width: 256, height: 62, floating: true }, { x: 313, y: 584, width: 62, height: 62, floating: true }]);
+    },
+  },
+  page: {
+    about: "the toolbar, the tab bar and a menu over a page of one colour, where only the glass's own shading is seen",
+    height: 470,
+    draw(sheet) {
+      sheet.rect(0, 0, sheet.width, sheet.height, sheet.dark ? "#000000" : "#ffffff");
+      const row = [{ x: 60, width: 76, words: "Select" }, { x: 156, width: 92 }, { x: 236, width: 44 }];
+      sheet.glass(row.map(({ x, width }) => ({ x, y: 40, width, height: 44 })));
+      row.forEach(({ x, words }) => (words ? sheet.text(x, 45, words, { size: 15, bold: true }) : sheet.circle(x, 40, 5, sheet.dark ? "#f5f5f7" : "#1d1d1f")));
+      sheet.glass([round(60, 104, { held: { x: 0, y: 0 } }), { x: 156, y: 104, width: 92, height: 44, held: { x: 20, y: 6 } }]);
+      sheet.glass([{ x: 180, y: 170, width: 328, height: 54, kind: "surface" }]);
+      sheet.glass([{ x: 180, y: 280, width: 268, height: 120, radius: 24, kind: "panel" }]);
+      sheet.glass([{ x: 144, y: 410, width: 256, height: 62, floating: true }, { x: 313, y: 410, width: 62, height: 62, floating: true }]);
     },
   },
   press: {
@@ -143,17 +161,26 @@ export const SCENES = {
     },
   },
   menu: {
-    about: "a menu on its way out of its round button, a moment at a time (`pour` in overlays.tsx)",
-    height: 700,
+    about: "a menu swelling out of its control and letting go of it, a moment at a time (core/menu-motion.ts): a round button's, and a wide one's",
+    height: 1130,
     draw(sheet) {
       photos(sheet);
-      let y = 20;
-      for (const poured of [0, 0.05, 0.15, 0.3, 0.6, 1]) {
-        const [width, height] = [44 + (230 - 44) * poured, 44 + (190 - 44) * poured];
-        caption(sheet, y + 12, `${Math.round(poured * 100)}% out`);
-        sheet.glass([{ x: 346 - width / 2, y: y + height / 2, width, height, radius: Math.min(22 + 4 * poured, height / 2), kind: "panel", grown: Math.min(1, poured / 0.3), rest: { width: 44, height: 44 } }]);
-        y += height + 20;
-      }
+      const swelling = (control, menu, above) => {
+        const swell = swellOf(control, menu, 24, 4, true);
+        const middle = { x: menu.x + menu.width / 2, y: menu.y + menu.height / 2 };
+        return (at) => {
+          const shape = swellShape(swellAt(swell.open, at), swellAt(swell.bridge, at), control, menu, 24);
+          sheet.glass([{ x: control.x + control.width / 2, y: control.y + control.height / 2 + shape.sag, width: control.width * shape.squeezeX, height: control.height * shape.squeezeY }]);
+          const host = { x: control.x + control.width / 2 - middle.x, y: control.y + control.height / 2 - middle.y, width: control.width, height: control.height };
+          sheet.glass([{ ...middle, width: menu.width, height: menu.height, radius: 24, kind: "panel", host, swell: { ...shape, x: shape.x - middle.x, y: shape.y - middle.y } }]);
+          caption(sheet, above, `${Math.round(at * 1000)} ms`);
+        };
+      };
+      [0.07, 0.15, 0.3, 0.9].forEach((at, i) => {
+        const y = i * 280 + 24;
+        swelling({ x: 126, y, width: 44, height: 44 }, { x: 10, y: y + 56, width: 160, height: 180 }, y - 8)(at);
+        swelling({ x: 220, y, width: 120, height: 44 }, { x: 190, y: y + 56, width: 160, height: 180 }, y - 8)(at);
+      });
     },
   },
   tilt: {
@@ -200,7 +227,7 @@ export const SCENES = {
       const samples = [
         { transparency: 0 },
         { transparency: 90 },
-        sheet.settings.surface === "hybrid" ? { transparency: 35, frost: 200 } : { transparency: 35, blur: 12 },
+        sheet.settings.surface !== "liquid" ? { transparency: 35, frost: 200 } : { transparency: 35, blur: 12 },
         { bend: 0 },
         { bend: 200 },
         { fringe: 100 },

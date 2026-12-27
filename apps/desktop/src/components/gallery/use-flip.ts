@@ -56,6 +56,7 @@ export function useFlip(
   useLayoutEffect(() => {
     const element = container.current;
     const before = previous.current;
+    if (before && before.rects === rects && before.resetKey === resetKey && before.anchorKey === anchorKey) return;
     previous.current = { rects, resetKey, anchorKey };
     if (!element) return;
     const box = element.getBoundingClientRect();

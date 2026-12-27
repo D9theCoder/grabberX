@@ -791,14 +791,15 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   our own, in Reanimated.
 - **Two shaders, one for each glass type:** Hybrid (`HybridGlassShader.kt`, with its tone, frost and edge from `GlassFace.kt`) and Liquid
   (`DesktopGlassShader.kt`), which share the shapes, the melting and the lens (`GlassShapes.kt`). One shader for both would make each piece pay for the
-  other's work. The held lens is the same glass in both types, as in the kit. Hybrid's rim takes its colour from further away than the piece shows, so what
-  lies around it is drawn small into a layer of its own. The blur is Android's own Gaussian; the PC takes samples, whose noise is the one
+  other's work. The held lens is the same glass in both types, as in the kit. The page behind a piece is painted and blurred once. The PC's
+  Hybrid also gives its rim colour from further away and lets a tenth of the sharp page through a menu's frost; the phone leaves both out, because each painted the page
+  again in every frame, and the sharp page made a menu look unblurred. The blur is Android's own Gaussian; the PC takes samples, whose noise is the one
   difference that is left (up to about 2 of 255 on average at rest, measured piece by piece in light and dark).
 - **The light of a tilted phone** (`TiltLight.kt`) stands in for the PC's pointer, at the user's wish. It is the only sensor in the app, and what keeps it
   cheap must stay: it is on only while glass that shows it is on the screen, and off with **Light follows tilt** off, reduced motion, high contrast
   text and in Battery Saver; a hand's shake moves nothing (`TILT_DEAD`); it tells the glass only when the light has really changed; and
   such a change only sets the shader's values again, with nothing painted or blurred anew (`LensLayers.relight`). Held still, the glass is the PC's to the last bit.
-  How much of it lies on a piece's face besides its rim is `SHEEN` in `core/glass-settings.ts`.
+  How much of it lies on a piece's face besides its rim is `SHEEN` in `core/glass-settings.ts`. The knobs of switches and sliders have none and don't listen.
 - **Rules:** Android glass cannot see behind itself, so it shows only what an active `Backdrop` drawn before it holds,
   and never one it is inside. A backdrop records only while it is active and some glass is looking at it. Don't nest
   active backdrops around a screen: floating glass (tab bar, menus, sheets, drawn by `PortalHost` in the app's own
@@ -826,10 +827,10 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
-  frame cap that keeps to 60 fps on any screen and five smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
+  frame cap that can keep to 60 fps on any screen (off unless asked for) and five smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Panels are plain. A control is glass only in a bar that floats or lies over a picture (`GlassBar`) and over media; on a page or in a dialog
-  the app draws the kit's shape itself, painted (`PaintedButton`, `PaintedField`, `PaintedTrigger`), because glass with nothing behind it reads as a smudge and takes attention from what floats; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
+  the app draws the kit's shape itself, painted (`PaintedButton`, `PaintedField`, `Select`), because glass with nothing behind it reads as a smudge and takes attention from what floats; `apps/desktop/src/app/glass.css` only places and rounds them. Dialogs are the
   kit's as well (`PaneDialog`): its edge, buttons and motion on solid ground, as the page showed through the words of a clear pane. A part inside
   scrolls, because the pane itself never does.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie

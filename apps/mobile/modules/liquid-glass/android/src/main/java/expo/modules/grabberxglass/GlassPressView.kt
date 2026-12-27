@@ -17,6 +17,7 @@ import kotlin.math.sqrt
 
 /** PRESS_SCALE, HOVER_GROW and MAX_GROW_PX in engine.ts and glass-layer.tsx. */
 private const val PRESS_SCALE = 0.08f
+private const val HOVER_SCALE = 0.04f
 private const val HOVER_GROW = 0.08f
 private const val MAX_GROW_DP = 6f
 
@@ -75,6 +76,20 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
   var stretch = true
   var pull = true
   var still = false
+  /** Each change has the glass answer once, as if a pointer passed over it: its menu has just gone back in (SETTLE in glass-popup.tsx). */
+  var nods: Int? = null
+    set(value) {
+      if (field != null && value != field && !down) {
+        nod = PULSE_SECONDS
+        clock.wake()
+      }
+      field = value
+    }
+  /**
+   * Seconds left as under a pointer. A press ends here too: on the PC the pointer still rests on the button it has let go of, so the
+   * swell goes down in two steps, the second swinging past rest. A finger is gone at once, and the glass came down in one hurried step.
+   */
+  private var nod = 0f
 
   private val grow = Spring(1f)
   private val wobbleX = Spring()
@@ -89,6 +104,8 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
   private var bent = false
   /** Seconds left of a tap's minimum swell. */
   private var settle = 0f
+  private var wasHeld = false
+  private var cancelled = false
 
   private var down = false
   private var downAt = 0L
@@ -171,6 +188,8 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
 
   private fun begin(event: MotionEvent) {
     down = true
+    cancelled = false
+    nod = 0f
     downAt = SystemClock.uptimeMillis()
     settle = PULSE_SECONDS
     startX = event.rawX
@@ -204,6 +223,7 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     down = false
     if (cancelled) {
       settle = 0f
+      this.cancelled = true
     } else if (SystemClock.uptimeMillis() - downAt < PULSE_SECONDS * 1000 && stretch && !still) {
       wobbleX.v += PULSE_KICK_X
       wobbleY.v += PULSE_KICK_Y
@@ -216,6 +236,10 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     val pulsing = settle > 0f
     settle = max(0f, settle - dt)
     val held = down || settle > 0f
+    if (wasHeld && !held && !cancelled) nod = PULSE_SECONDS
+    wasHeld = held
+    val nodding = nod > 0f
+    nod = max(0f, nod - dt)
     val surface = surface()
     if (!held) surface?.letGo()
     if (still || !stretch) {
@@ -225,8 +249,10 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
 
     val w = max(width, 1) / density
     val h = max(height, 1) / density
-    val target = if (held) min(1f + PRESS_SCALE, 1f + 2f * MAX_GROW_DP / w) else 1f
-    val hover = if (held) 1f else 0f
+    val most = 2f * MAX_GROW_DP / w
+    val swollen = min(PRESS_SCALE, most)
+    val target = 1f + if (held) swollen else if (nodding) min(HOVER_SCALE, most) else 0f
+    val hover = if (held || nodding) 1f else 0f
     var moving = grow.step(target, PRESS_OMEGA, PRESS_ZETA, dt)
     moving = wobbleX.step(hover, HOVER_X_OMEGA, HOVER_X_ZETA, dt) || moving
     moving = wobbleY.step(hover, HOVER_Y_OMEGA, HOVER_Y_ZETA, dt) || moving
@@ -245,7 +271,7 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     surface?.swell(height * HOVER_GROW * wobbleX.x / grow.x, height * HOVER_GROW * wobbleY.x / grow.x)
     bendContent(surface, w, h)
 
-    return held || moving || bend > 0f
+    return held || nodding || moving || bend > 0f
   }
 
   /** How far the button has come after the finger, stretched along the way and thinned across it. */
@@ -322,6 +348,8 @@ class GlassPressView(context: Context, appContext: AppContext) : PlacedView(cont
     giveFingerBack()
     down = false
     settle = 0f
+    nod = 0f
+    wasHeld = false
     surface()?.letGo()
     reset(surface())
     super.onDetachedFromWindow()

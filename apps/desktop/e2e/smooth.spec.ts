@@ -356,17 +356,16 @@ test("the player's motion menu switches between LSFG 3.1 and 4 while a video pla
 });
 
 // The kit's stylesheet for menus arrives with the first glass menu opened and stays for the life of the page, so the
-// order matters: a menu elsewhere first, then the player's list, without a reload in between.
+// order matters: a menu elsewhere first, then the player's list, without a reload in between. Pickers in bars open glass lists.
 test("the player's motion menu can be read after a glass menu has been open elsewhere", async ({ page }) => {
   // The library lists an account that has a download record.
   await writeFile(mediaPath(account, "archive.sqlite3"), "");
   await chooseLook(page, "glass");
-  await page.goto("/settings?tab=motion");
-  await page.getByRole("button", { name: "Frame rate", exact: true }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
+  await page.goto("/library");
+  await page.getByRole("combobox", { name: "Sort accounts" }).click();
+  await expect(page.locator("[data-glass-popup]").getByRole("listbox")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await page.getByRole("link", { name: "Library" }).first().click();
+  await expect(page.locator("[data-glass-popup]")).toBeHidden();
   // By its cover: the page being left can still list a processed video, whose link opens the player.
   await page.locator(`[data-album-id="${account}"]`).getByRole("link").first().click();
   await page.locator("button[data-index]").first().click();

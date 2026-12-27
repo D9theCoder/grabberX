@@ -197,15 +197,8 @@ internal class SmoothShaderProgram(
   override fun closeEngine() {
     pendingPboIndex = -1L
     pushedIndex = -1L
-    val current = engine
+    engine?.close()
     engine = null
-    if (current == null) return
-    val key = current.cacheKey
-    if (!offline && !broken && !ExportGate.running && key != null) {
-      EngineCache.svp.park(key, current)
-    } else {
-      current.close()
-    }
   }
 
   override fun closeOpened(value: Engine) = value.close()
@@ -320,20 +313,6 @@ internal class SmoothShaderProgram(
         return engine
       }
       stop()
-    }
-    // Fast path: reuse a warm open-svpflow engine from the previous video of the same size, rate & settings (<1 ms).
-    if (!offline && opening == null) {
-      val tier = initialTier(rate)
-      val key = svpCacheKey(rate, workWidth, workHeight, tier)
-      EngineCache.svp.take(key)?.let { warm ->
-        ensureWorkBuffers()
-        engine = warm
-        adopt(warmNs())
-        val load = videoLoad(warm.source.fps, warm.output.fps)
-        if (load >= capFor(warm.tier) && canThin(warm.step)) stride = 2
-        restart(resetTimestamps = false)
-        return warm
-      }
     }
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
     val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }

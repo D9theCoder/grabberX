@@ -90,6 +90,33 @@ jobs:
       - run: npm test
         working-directory: apps/mobile
 
+  # Desktop typecheck and lint run on Linux in parallel with the Windows tests: faster npm ci and disk I/O, and
+  # ESLint's cache stays warm between runs.
+  desktop-static:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+      - name: Cache ESLint
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: ${{ runner.os }}-eslint-${{ hashFiles('eslint.config.mjs', 'apps/desktop/src/**', 'apps/desktop/e2e/**', 'packages/shared/src/**', 'electron/**', 'scripts/**') }}
+          restore-keys: ${{ runner.os }}-eslint-
+
+      # The cap is today's count of React Compiler warnings: it may go down, never up.
+      - run: npm run lint -- --max-warnings 50
+
   # The PC app has three jobs side by side: its checks, its page tests and its installer. In one job they took as long as
   # all three together. Like mobile-check, the first two need no job first.
   windows-checks:
@@ -104,11 +131,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci
-      - run: npm ci --prefix electron
-      - run: npm run typecheck
-      # The cap is today's count of React Compiler warnings: it may go down, never up.
-      - run: npm run lint -- --max-warnings 50
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix electron --no-audit --no-fund
 
       # scripts/fetch-gallery-dl.mjs downloads it again unless it matches the pinned SHA-256.
       - name: Cache gallery-dl
@@ -122,7 +146,7 @@ jobs:
       - run: npm test
 
   windows-pages:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -133,7 +157,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
 
       # Every release writes its version into the lockfile, so a key made of the whole file is new each time and never finds
       # what the last release saved.
@@ -152,8 +176,11 @@ jobs:
         id: playwright-cache
         uses: actions/cache@v4
         with:
-          path: ~/AppData/Local/ms-playwright
+          path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.packages.outputs.hash }}
+
+      - name: Install Playwright system dependencies
+        run: npx playwright install-deps chromium
 
       - name: Install Playwright Chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
@@ -199,8 +226,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci
-      - run: npm ci --prefix electron
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix electron --no-audit --no-fund
 
       # No cache of Next's build here, on purpose (see windows-pages).
       # scripts/fetch-ffmpeg.mjs skips the download when build/ffmpeg holds a verified ffmpeg.exe and .archive-sha256.
@@ -320,6 +347,8 @@ jobs:
           python-version: "3.13"
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ matrix.variant == 'beta' }}
 
       # The libraries of the next two steps, kept between runs like the PC's (see the windows job). The linker's path
       # holds the NDK's version. Both apps carry the same libraries, so they share one cache.
@@ -354,13 +383,35 @@ jobs:
           install() { sudo apt-get install -y -qq --no-install-recommends ccache; }
           install || { sudo apt-get update -qq && install; }
 
-      # Both apps compile the same. The lockfile holds the release's version, so every release goes on from the last one's
-      # cache and saves a fresh one.
+      # Strip grabberX's own version so releases with unchanged dependencies get an exact ccache hit instead of
+      # re-uploading ~500 MB on every bump. Only `release` saves; `beta` restores read-only.
+      - name: Hash mobile packages, without grabberX's own version
+        id: mobile-packages
+        shell: bash
+        run: |
+          node -e '
+            const lock = require("./package-lock.json");
+            const mobile = require("./apps/mobile/package.json");
+            delete lock.version;
+            delete lock.packages[""].version;
+            delete mobile.version;
+            console.log("hash=" + require("node:crypto").createHash("sha256").update(JSON.stringify([lock, mobile])).digest("hex"));
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Cache the compiled C++
+        if: matrix.variant == 'release'
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ${{ runner.os }}-ccache-${{ hashFiles('package-lock.json', 'apps/mobile/package.json') }}
+          key: ${{ runner.os }}-ccache-${{ steps.mobile-packages.outputs.hash }}
+          restore-keys: ${{ runner.os }}-ccache-
+
+      - name: Restore the compiled C++
+        if: matrix.variant != 'release'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ${{ runner.os }}-ccache-${{ steps.mobile-packages.outputs.hash }}
           restore-keys: ${{ runner.os }}-ccache-
 
       # The heap is the one build-apk.ps1 gives Gradle, for R8, which is the longest step here. Kotlin's
@@ -422,11 +473,12 @@ jobs:
   # leaves it a pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
   # "[beta]" in the pushed commit's message also leaves it one: only grabberX Beta is offered it until it is promoted.
   promote:
-    needs: [prepare, mobile-check, windows-checks, windows-pages, windows, android]
+    needs: [prepare, mobile-check, desktop-static, windows-checks, windows-pages, windows, android]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       !contains(github.event.head_commit.message, '[beta]') &&
       needs.prepare.result == 'success' && needs.mobile-check.result == 'success' &&
+      needs.desktop-static.result == 'success' &&
       needs.windows-checks.result == 'success' && needs.windows-pages.result == 'success' &&
       needs.windows.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest

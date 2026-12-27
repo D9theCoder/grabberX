@@ -175,6 +175,21 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       invalidate()
     }
   private var shape: GlassShape? = null
+  /** A menu on its way out of its control, dp from the middle of this view, which stays where the menu will rest. */
+  internal class Swelling {
+    var x = 0f
+    var y = 0f
+    var width = 0f
+    var height = 0f
+    var hostX = 0f
+    var hostY = 0f
+    var hostWidth = 0f
+    var hostHeight = 0f
+    var neckWidth = 0f
+    var neckSoft = 0f
+    var neckFade = 0f
+  }
+  internal val swelling = Swelling()
   /** A lens whose pill is painted on the track beneath it: at rest there is nothing of it to draw. */
   internal var resting = false
     set(value) {
@@ -343,7 +358,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   }
 
   private fun followTilt() {
-    if (tilts && windowSeen && isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) TiltLight.watch(this) else TiltLight.unwatch(this)
+    if (tilts && !material.lens && windowSeen && isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) TiltLight.watch(this) else TiltLight.unwatch(this)
   }
 
   override fun tiltChanged() {
@@ -489,6 +504,14 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     into[3] = if (on) max(0f, glow.x) * Glow.AMOUNT else 0f
   }
 
+  private fun swollen(density: Float) = with(swelling) {
+    GlassShape(x * density, y * density, width * density / 2f, height * density / 2f, material.cornerRadius * density, 0f)
+  }
+
+  private fun hostOf(density: Float) = with(swelling) {
+    Host(hostX * density, hostY * density, hostWidth * density / 2f, hostHeight * density / 2f, neckWidth * density, neckSoft * density, neckFade)
+  }
+
   private fun motion(): GlassMotion {
     val density = resources.displayMetrics.density
     val size = dropSize * density
@@ -528,7 +551,8 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       melt = MELT_DP * density,
       growX = growX,
       growY = growY,
-      shape = shape,
+      shape = if (swelling.width > 0f) swollen(density) else shape,
+      host = if (swelling.width > 0f && swelling.hostWidth > 0f) hostOf(density) else null,
     )
   }
 

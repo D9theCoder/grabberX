@@ -1,20 +1,22 @@
 import { createContext, useMemo, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import { View } from "react-native";
-import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
+import type { ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import type { Rect } from "../core/look";
 
-/** The body a menu's button sits in, such as a capsule of glass: the whole of it turns into the menu. */
+/** The body a menu's button sits in, such as a capsule of glass: the menu swells out of the whole of it. */
 export interface AnchorBody {
   node: RefObject<ViewInstance | null>;
-  /** 1 while the menu's glass stands in for the body, which then draws nothing. */
-  away: SharedValue<number>;
-  /** What lies on the body, for the menu's glass to carry while it leaves and comes back. */
-  label: ReactNode;
-  /** The paint of a body that isn't glass, which the menu's glass gives way to as it comes back. */
-  face?: StyleProp<ViewStyle>;
+  /** How it gives while the menu holds on to it: dp towards the menu, and its width and height, 1 at rest. */
+  sag: SharedValue<number>;
+  squeezeX: SharedValue<number>;
+  squeezeY: SharedValue<number>;
+  /** Goes up as its menu has gone back in, which its glass answers. */
+  nods: SharedValue<number>;
+  /** It isn't glass, so no neck of glass holds on to it. */
+  painted: boolean;
 }
 
 export type Anchor = Rect & { body?: AnchorBody };
@@ -23,19 +25,21 @@ export const InAnchor = createContext<AnchorBody | null>(null);
 
 export function useAnchorBody(): AnchorBody {
   const node = useRef<ViewInstance>(null);
-  const away = useSharedValue(0);
-  return useMemo(() => ({ node, away, label: null as ReactNode, face: undefined as StyleProp<ViewStyle> }), [away]);
+  const sag = useSharedValue(0);
+  const squeezeX = useSharedValue(1);
+  const squeezeY = useSharedValue(1);
+  const nods = useSharedValue(0);
+  return useMemo(() => ({ node, sag, squeezeX, squeezeY, nods, painted: false }), [sag, squeezeX, squeezeY, nods]);
 }
 
-/** What a menu button inside is part of. It becomes its menu, so `label` is what it shows, drawn without its glass. */
-export function MenuAnchor({ body, label, face, children }: { body: AnchorBody; label: ReactNode; face?: StyleProp<ViewStyle>; children: ReactNode }) {
-  body.label = label;
-  body.face = face;
-  // The worklet takes the value alone: `body` also holds elements, which can't be copied to the UI thread.
-  const { away } = body;
-  const gone = useAnimatedStyle(() => ({ opacity: 1 - away.value }));
+/** What a menu button inside is part of. */
+export function MenuAnchor({ body, painted = false, children }: { body: AnchorBody; painted?: boolean; children: ReactNode }) {
+  body.painted = painted;
+  // The worklet takes the values alone: `body` also holds a ref, which can't be copied to the UI thread.
+  const { sag, squeezeX, squeezeY } = body;
+  const giving = useAnimatedStyle(() => ({ transform: [{ translateY: sag.value }, { scaleX: squeezeX.value }, { scaleY: squeezeY.value }] }));
   return (
-    <Animated.View style={gone}>
+    <Animated.View style={giving}>
       <View ref={body.node} collapsable={false}>
         <InAnchor value={body}>{children}</InAnchor>
       </View>

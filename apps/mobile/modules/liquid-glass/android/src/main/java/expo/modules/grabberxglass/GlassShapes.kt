@@ -47,6 +47,8 @@ uniform float uMelt;
 uniform float4 uNearGlow0;
 uniform float4 uNearGlow1;
 uniform float2 uNearJoin;
+uniform float4 uHost;
+uniform float3 uNeck;
 
 // What lies behind, at a point in design units from the middle of the glass.
 float3 backdrop(float2 p) {
@@ -79,11 +81,32 @@ float near0(float2 p) {
 float near1(float2 p) {
   return roundRect(p - uNear1.xy, uNear1.zw, uNearR.y);
 }
-// With its neighbours melted in (COHESION): the bridge between two buttons is one surface.
-float shape(float2 p) {
+float hostRect(float2 p) {
+  return roundRect(p - uHost.xy, uHost.zw, min(uHost.z, uHost.w));
+}
+// The neck between a menu and the control it swells out of (blobSoft in engine.ts): as its softness drops it thins into a thread.
+float neck(float2 p) {
+  float n = (p.x - uHost.x) / max(uNeck.x, 1e-3);
+  float k = uNeck.y * exp(0.2 - sqrt(n * n + 0.04));
+  float back = smoothstep(-uHost.w, 0.0, (p.y - uHost.y) * sign(uBody.y - uHost.y));
+  return max(k * mix(1.0, back, uNeck.z), 1e-3);
+}
+// What casts the shadow: the control has one of its own.
+float caster(float2 p) {
   float s = own(p);
   if (uNearCount > 0.5) s = melt(s, near0(p), uMelt);
   if (uNearCount > 1.5) s = melt(s, near1(p), uMelt);
+  return s;
+}
+// How much of a menu's glass is seen where the control ends `host` away and the two together `dist` away: the control
+// draws itself, and all round it there is nothing but where the neck leaves it.
+float besideHost(float host, float dist, float px) {
+  return smoothstep(-1.5 * px, -0.5 * px, host) * smoothstep(0.0, 1.5 * px, host - dist);
+}
+// With its neighbours melted in (COHESION): the bridge between two buttons is one surface.
+float shape(float2 p) {
+  float s = caster(p);
+  if (uHost.z > 0.0) s = melt(s, hostRect(p), neck(p));
   return s;
 }
 // Positive on this glass's side of the line where it and a neighbour are as near: each draws its half of a bridge.
@@ -136,11 +159,11 @@ float flashHere(float2 p) {
   return glow * (1.0 - apart / total) + lent / total + joined;
 }
 
-// The light of a tilted phone lies softly on the side it comes from (TiltLight.kt), and leaves the other a little darker.
-float3 sheened(float3 glass, float2 p) {
+// The light of a tilted phone lies softly on the side it comes from (TiltLight.kt), and leaves the other darker by `shade`.
+float3 sheened(float3 glass, float2 p, float shade) {
   if (uTilt.x <= 0.0) return glass;
   float along = 0.5 + 0.5 * dot((p - uBody) / uHalf, uLean.xy) / max(abs(uLean.x) + abs(uLean.y), 1e-3);
-  glass *= 1.0 - 0.45 * uTilt.x * (1.0 - smoothstep(0.0, 0.65, along));
+  glass *= 1.0 - shade * uTilt.x * (1.0 - smoothstep(0.0, 0.65, along));
   return glass + (1.0 - glass) * uTilt.x * smoothstep(0.35, 1.0, along);
 }
 
@@ -195,6 +218,9 @@ internal fun RuntimeShader.setShape(lens: GlassLens, centerX: Float, centerY: Fl
   setFloatUniform("uNearGlow1", g[4], g[5], g[6], g[7])
   setFloatUniform("uNearJoin", g[8], g[9])
   setFloatUniform("uMelt", lens.melt)
+  val h = lens.host
+  setFloatUniform("uHost", h[0], h[1], h[2], h[3])
+  setFloatUniform("uNeck", h[4], h[5], h[6])
 }
 
 // Not setColorUniform: that converts into the layer's colour space, and the PC works on the sRGB values as they are.

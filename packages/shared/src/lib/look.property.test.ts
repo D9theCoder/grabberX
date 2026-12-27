@@ -6,7 +6,7 @@ import { blockCount, SEALED_HEADER_BYTES, SEALED_TAG_BYTES, sealedSize } from ".
 import { findDuplicates, hammingHex, informative, SIMILAR_BITS } from "./duplicates";
 import type { Fingerprinted } from "./duplicates";
 import { mediaKindOf } from "./media-types";
-import { calmGlass, GLASS_STYLES, glassStyleOf, parseGlassSettings, STANDARD_GLASS, tuneGlass } from "./glass-settings";
+import { calmGlass, GLASS_STYLES, GLASS_SURFACES, glassStyleOf, parseGlassSettings, STANDARD_GLASS, tuneGlass, type GlassFrame } from "./glass-settings";
 import { algorithmOf, ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, engineOptions, interpolationSettingsSchema, INTERPOLATION_TARGETS, methodOf, outputFps, SIZE_LIMITS, speedFps, withAlgorithm, withMethod, workingSize } from "./interpolation";
 import type { InterpolationTarget } from "./interpolation";
 import { clamp, containRect, rubberBand } from "./motion-core";
@@ -59,7 +59,8 @@ describe("a post's own words", () => {
 });
 
 describe("glass", () => {
-  const settings = fc.record({ surface: fc.constantFrom("hybrid" as const, "liquid" as const), transparency: fc.integer({ min: 0, max: 100 }), frost: fc.nat(200), edge: fc.nat(200), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), highRefresh: fc.boolean(), followSystem: fc.boolean() });
+  const surface = fc.constantFrom(...GLASS_SURFACES.map(({ value }) => value));
+  const settings = fc.record({ surface, transparency: fc.integer({ min: 0, max: 100 }), frost: fc.nat(200), edge: fc.nat(200), blur: fc.nat(20), bend: fc.nat(200), bendStyle: fc.constantFrom("rim" as const, "bezel" as const, "radial" as const), fringe: fc.nat(100), magnify: fc.nat(100), saturation: fc.nat(200), shine: fc.nat(200), shadow: fc.nat(200), tint: fc.option(fc.stringMatching(/^#[0-9a-f]{6}$/)), pointerLight: fc.boolean(), stretch: fc.boolean(), merge: fc.boolean(), tempo: fc.constantFrom("default" as const, "quick" as const), limitFrames: fc.boolean(), followSystem: fc.boolean() });
   const frame = fc.record({ frost: fc.double({ min: 0, max: 1, noNaN: true }), hx: fc.integer({ min: 8, max: 900 }), hy: fc.integer({ min: 8, max: 400 }), blur: fc.nat(8) }).map(({ frost, hx, hy, blur }) => ({ hx, hy, shadow: 0.4, cursorLight: true, pointerLight: true, tune: { rim: 1, fresnel: 1, reflection: 1, caustic: 1, saturation: 1 }, frame: { shine: 0.2, sheen: 0.1, hairline: 0.4 }, refraction: { refract: 40, magnify: 0.1, dispersion: 0.05, frost, blur, radial: undefined, bezel: undefined } }));
 
   holds("less transparency, asked of Windows, makes glass more solid and never less blurred, unless it is told not to follow", [settings, fc.boolean()], (own, reduced) => {
@@ -77,15 +78,23 @@ describe("glass", () => {
     refraction: { ...piece.refraction, frost: 0, blur: 10 },
   }));
 
-  holds("the standard settings leave every piece as the kit made it", [fc.oneof(frame, faced), fc.constantFrom("hybrid" as const, "liquid" as const)], (piece, surface) => {
+  holds("the standard settings leave every piece as the kit made it", [fc.oneof(frame, faced), surface], (piece, surface) => {
     const same = tuneGlass(piece, { ...STANDARD_GLASS, surface });
     const face = "face" in piece ? piece.face : undefined;
     const drawn = "face" in same ? { ...same, face: { ...same.face, frost: face?.frost === undefined && same.face.frost === 10 ? undefined : same.face.frost } } : same;
     const sorted = (value: unknown): unknown => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, own]) => [key, sorted(own)])) : value);
     return JSON.stringify(sorted(drawn)) === JSON.stringify(sorted(piece)) && same !== piece;
   });
-  holds("every setting reaches hybrid glass too: one tone at 0, no tone at 100, and the rest in proportion", [faced, settings], (piece, own) => {
-    const hybrid = { ...own, surface: "hybrid" as const };
+  const lit = fc.tuple(part, part, part).map((rgb) => rgb as [number, number, number]);
+  holds("light liquid glass isn't shaded grey at any setting, and dark glass, the other types and what lies in a lens keep the kit's shading", [frame, settings, lit, fc.boolean()], (piece, own, color, front) => {
+    const drawn = tuneGlass({ ...piece, color, refraction: { ...piece.refraction, front } }, own);
+    const light = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2] > 0.5;
+    const cleaned = own.surface === "liquid" && light && !front;
+    const tune = drawn.tune as { reflection: number; inner?: number };
+    return cleaned ? tune.reflection === 0 && tune.inner! <= 0.2 && (drawn as GlassFrame).outline!.alpha > 0 : near(tune.reflection, own.shine / 100) && tune.inner === undefined && (drawn as GlassFrame).outline === undefined;
+  });
+  holds("every setting reaches hybrid and frosted glass too: one tone at 0, no tone at 100, and the rest in proportion", [faced, settings, fc.constantFrom("hybrid" as const, "frosted" as const)], (piece, own, kind) => {
+    const hybrid = { ...own, surface: kind };
     const tint = own.tint === null ? undefined : ([1, 3, 5].map((at) => parseInt(own.tint!.slice(at, at + 2), 16) / 255) as [number, number, number]);
     const at = (transparency: number) => tuneGlass(piece, { ...hybrid, transparency });
     const [solid, clear, drawn] = [at(0).face!, at(100).face!, at(own.transparency).face!] as const;
@@ -100,12 +109,16 @@ describe("glass", () => {
     const read = parseGlassSettings(JSON.stringify({ transparency, blur }));
     return read.surface === "hybrid" && glassStyleOf(read) === value;
   });
-  holds("a style is the same style in both types of glass", [fc.constantFrom(...GLASS_STYLES), settings, fc.constantFrom("hybrid" as const, "liquid" as const)], ({ value, transparency, blur, frost }, own, surface) => glassStyleOf({ ...own, transparency, blur, frost, surface }) === value);
-  holds("saved choices are read back, and a broken one falls back alone", [settings, fc.constantFrom("transparency", "blur", "bendStyle", "tint", "merge"), fc.jsonValue()], (own, key, value) => {
+  holds("a style is the same style in every type of glass", [fc.constantFrom(...GLASS_STYLES), settings, surface], ({ value, transparency, blur, frost }, own, surface) => glassStyleOf({ ...own, transparency, blur, frost, surface }) === value);
+  holds("saved choices are read back, and a broken one falls back alone", [settings, fc.constantFrom("surface", "transparency", "blur", "bendStyle", "tint", "merge", "tempo", "limitFrames"), fc.jsonValue()], (own, key, value) => {
     const saved = parseGlassSettings(encodeURIComponent(JSON.stringify(own)));
     const broken = parseGlassSettings(JSON.stringify({ ...own, [key]: { value } }));
     const rest = ({ [key as "blur"]: _, ...others }: typeof STANDARD_GLASS) => JSON.stringify(others);
     return JSON.stringify(saved) === JSON.stringify(own) && rest(broken) === rest(own) && JSON.stringify(broken[key as "blur"]) === JSON.stringify(STANDARD_GLASS[key as "blur"]);
+  });
+  holds("settings saved before the frame limit had its own name don't hold the glass back, and keep the rest", [settings, fc.boolean()], ({ limitFrames: _, tempo: __, ...own }, highRefresh) => {
+    const read = parseGlassSettings(JSON.stringify({ ...own, highRefresh }));
+    return !read.limitFrames && read.tempo === "default" && !("highRefresh" in read) && Object.entries(own).every(([key, value]) => read[key as "blur"] === value);
   });
   holds("every setting reaches every piece of liquid glass: solid at 0, clear at 100, and never more see-through when turned down", [frame, settings, fc.nat(100)], (piece, chosen, less) => {
     const own = { ...chosen, surface: "liquid" as const };

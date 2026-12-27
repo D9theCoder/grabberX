@@ -5,7 +5,7 @@
  * back with the next count (`useFadeThrough`). Either way the cover under the fingers stays under them.
  */
 import type { FlashListRef } from "@shopify/flash-list";
-import * as Haptics from "expo-haptics";
+import { triggerHaptic } from "../state/haptics";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PixelRatio } from "react-native";
 import { GestureStateManager, usePinchGesture } from "react-native-gesture-handler";
@@ -171,7 +171,7 @@ export function useCardZoom({
       fade.reset();
       return;
     }
-    void Haptics.selectionAsync().catch(() => {});
+    triggerHaptic();
     const goal = heldCardOffset(layouts[at]!, layouts[target]!, cards.length, offset(), { x, y }, frame());
     fade.out(() => {
       pending.current = { columns: next, offset: goal, then: "fade" };
@@ -300,5 +300,5 @@ export function useCardZoom({
 }
 
 function tick() {
-  void Haptics.selectionAsync().catch(() => {});
+  triggerHaptic();
 }

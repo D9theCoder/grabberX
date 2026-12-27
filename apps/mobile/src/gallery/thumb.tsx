@@ -14,6 +14,14 @@ import { useLook } from "../ui/look";
 import { Text } from "../ui/text";
 import { useColors } from "../ui/theme";
 
+const MAX_TRACKED = 4000;
+
+function track<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > MAX_TRACKED) map.delete(map.keys().next().value!);
+}
+
 // How far down the list a file's thumbnail was found, so a recycled tile and a flying picture go straight there.
 const found = new Map<string, { step: number; connection: unknown }>();
 
@@ -23,6 +31,12 @@ const keyOf = (file: OfflineIndexFile, away: boolean, whole: string | null) => `
 const shapes = new Map<string, number>();
 
 export const shapeOf = (id: string): number | undefined => shapes.get(id);
+
+/** Drops cached thumbnail fallback steps and aspect ratios, e.g. on unpair. */
+export function clearThumbCaches(): void {
+  found.clear();
+  shapes.clear();
+}
 
 let drawn: ((id: string) => void) | null = null;
 
@@ -105,7 +119,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
         contentFit="cover"
         transition={0}
         onLoad={({ source: { width, height } }) => {
-          if (width && height) shapes.set(file.id, width / height);
+          if (width && height) track(shapes, file.id, width / height);
         }}
         onDisplay={() => {
           markDrawn(file.id);
@@ -113,7 +127,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
         }}
         onError={() => {
           const next = step + 1;
-          if (next < thumbSources(session, file, saved, away, whole).length) found.set(key, { step: next, connection });
+          if (next < thumbSources(session, file, saved, away, whole).length) track(found, key, { step: next, connection });
           setFailure({ attempt, step: next });
         }}
         style={StyleSheet.absoluteFill}

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CheckIcon, CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
@@ -54,10 +54,12 @@ export function viewUrl(account: string, item: Pick<GalleryItem, "path" | "size"
 const POSTER_WIDTH = 480;
 
 /** Draws the loaded frame and sends it, with the length, so the next visit shows a cached poster. */
-function sendPoster(video: HTMLVideoElement, account: string, relative: string) {
+function sendPoster(video: HTMLVideoElement, account: string, relative: string, onCaptured?: (blob: Blob) => void) {
   const params = new URLSearchParams({ account, path: relative, duration: String(video.duration || 0) });
-  const send = (body: Blob | null) =>
+  const send = (body: Blob | null) => {
+    if (body) onCaptured?.(body);
     void fetch(`/api/media/poster?${params.toString()}`, { method: "POST", body: body ?? new Blob() }).catch(() => {});
+  };
   if (!video.videoWidth || !video.videoHeight) return send(null);
   const scale = Math.min(1, POSTER_WIDTH / Math.max(video.videoWidth, video.videoHeight));
   const canvas = document.createElement("canvas");
@@ -81,6 +83,21 @@ function VideoFallback({
   onDuration: (seconds: number) => void;
 }) {
   const sent = useRef(false);
+  const [posterUrl, setPosterUrl] = useState<string | null>(null);
+
+  useEffect(
+    () => () => {
+      if (posterUrl) URL.revokeObjectURL(posterUrl);
+    },
+    [posterUrl],
+  );
+
+  // Once the first frame is captured, swap to a lightweight <img> so Chromium immediately frees the video decoder.
+  if (posterUrl) {
+    // eslint-disable-next-line @next/next/no-img-element -- local blob poster captured from this video
+    return <img src={posterUrl} alt="" decoding="async" draggable={false} className="pointer-events-none size-full object-cover" />;
+  }
+
   return (
     <video
       src={`${source}#t=0.1`}
@@ -98,7 +115,12 @@ function VideoFallback({
         sent.current = true;
         const element = event.currentTarget;
         // The #t=0.1 seek lands a moment after loadeddata; draw once the frame is there.
-        const capture = () => sendPoster(element, account, relative);
+        const capture = () =>
+          sendPoster(element, account, relative, (blob) => {
+            setPosterUrl(URL.createObjectURL(blob));
+            element.removeAttribute("src");
+            element.load();
+          });
         if (element.seeking) element.addEventListener("seeked", capture, { once: true });
         else capture();
       }}

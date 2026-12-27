@@ -25,14 +25,14 @@ const HAND_COPIED = {
   // landedOn below.
   "GlassSurfaceView.kt: flashState": "2c3fcc9d9cce",
   "GlassSurfaceView.kt: landed": "9e2bb3329401",
-  "GlassSurfaceView.kt: motion": "f7d832b4dc54",
+  "GlassSurfaceView.kt: motion": "070efb995fdf",
   "GlassSurfaceView.kt: followNeighbors": "944421d9f153",
   // heldAt: how far a held button swells.
-  "GlassPressView.kt: step": "3dc82200d875",
+  "GlassPressView.kt: step": "4e52a9fdbfd8",
   // trackLens below.
   "GlassTrackView.kt: apply": "6b217c84527c",
   // `draw` in paint.mjs: the layers a piece is made of.
-  "LensLayers.kt: record": "78827b7e7574",
+  "LensLayers.kt: record": "b9cc89191cf5",
 };
 
 /** A function's text from its name to the line that closes it, without the comments. */
@@ -57,6 +57,7 @@ const files = ["GlassCommon.kt", "GlassLens.kt", ...SHADERS, "GlassSurfaceView.k
 const ask = kotlin(Object.fromEntries(files.map((name) => [name, source(name)])));
 
 const { glassMaterial, parseGlassSettings, SHEEN, sheenOf, STANDARD_GLASS } = await app("core/glass-settings");
+const { smallness } = await app("core/menu-motion");
 export { STANDARD_GLASS };
 
 /** Settings → Glass with some of them changed, put through the app's own check: what it refuses is an error here. */
@@ -82,17 +83,18 @@ const clamp = (x, low, high) => Math.min(Math.max(x, low), high);
 
 const STILL = {
   light: 0, touchX: 0, touchY: 0, press: 0, glowX: 0, glowY: 0, glowReach: 0, glow: 0, leanMix: 0, leanX: 0, leanY: -1, tilt: 0,
-  dropX: 0, dropR: 0, dropK: 0, bodyPull: 1, neighbors: [], melt: ask("MELT_DP"), growX: 0, growY: 0, shape: null,
+  dropX: 0, dropR: 0, dropK: 0, bodyPull: 1, neighbors: [], melt: ask("MELT_DP"), growX: 0, growY: 0, shape: null, host: null,
 };
 
 /**
  * One piece of glass. Sizes are in dp. `tint` paints it in a colour of its own, `grown` is how far a menu has come out of its
  * control (`rest`), `floating` a bar that stands off the page, `overGlass` a lens over a track of glass. `kind` is what the app calls it (control, media, surface, panel), `held` a finger on
  * it as {x, y} from its middle, `tilt` how the phone leans, `drop` a droplet {out, size, room}, `lens` a knob that turns clear, open by `press`, and
+ * `swell` a menu on its way out of the control `host` ({x, y, width, height} from the piece's middle), as a frame of core/menu-motion.ts, and
  * `landed` the height of the track that a lens on a `track` has just come to rest on, whose light is at its brightest.
  */
 export function pieceOf(piece, { settings, dark, density, screen }) {
-  const { width, height, radius = Math.min(width, height) / 2, kind = "control", held, lens, rest, press = 0, drop, tint, ground, shadow = true, floating = false, grown = 1, overGlass = false, tilt, landed } = piece;
+  const { width, height, radius = Math.min(width, height) / 2, kind = "control", held, lens, rest, press = 0, drop, tint, ground, shadow = true, floating = false, grown = 1, overGlass = false, tilt, landed, swell, host } = piece;
   const { tint: chosen, ...material } = glassMaterial(settings, kind);
   const made = Object.assign(ask("GlassMaterial")(), material, {
     cornerRadius: radius,
@@ -104,10 +106,11 @@ export function pieceOf(piece, { settings, dark, density, screen }) {
     floating,
     grown,
     lens: Boolean(lens),
+    emerged: swell?.emerged ?? 1,
     overGlass,
     sheen: SHEEN[sheenOf(kind)],
     restWidth: rest?.width ?? 0,
-    restHeight: rest?.height ?? 0,
+    restHeight: rest?.height ?? host?.height ?? 0,
     bodyInset: drop?.room ?? 0,
   });
   const size = { width: Math.round(width * density), height: Math.round(height * density) };
@@ -115,6 +118,11 @@ export function pieceOf(piece, { settings, dark, density, screen }) {
   if (tilt) Object.assign(motion, tiltedBy(tilt, motion));
   if (lens) motion.press = press;
   if (piece.track) motion.shape = trackLens(piece.track, press, density);
+  if (swell) {
+    const px = (...lengths) => lengths.map((length) => length * density);
+    motion.shape = ask("GlassShape")(...px(swell.x, swell.y, swell.width / 2, swell.height / 2, swell.corner), 0);
+    motion.host = ask("Host")(...px(host.x, host.y, host.width / 2, host.height / 2, swell.neckWidth, swell.neckSoft), smallness(host));
+  }
   if (landed) Object.assign(motion, landedOn(landed, motion.shape, density));
   // The whole button swells a little too, not only its glass (GlassPressView.kt).
   const scale = held && !lens && settings.stretch ? Math.min(1 + ask("PRESS_SCALE"), 1 + (2 * ask("MAX_GROW_DP")) / width) : 1;

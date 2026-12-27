@@ -189,8 +189,67 @@
   }
 
   /*
-   * The viewer: as in the other looks, the toolbar sits above the picture and the film strip below it, so nothing
-   * covers the photo. The controls keep their glass on the dark ground. Its ground is dark in both themes, and
+   * The list of a picker on a page (components/ui/select.tsx): it springs out of its painted button and its choices rise into
+   * place one after another. For `will-change`, see `motion-menu-in`.
+   */
+  & [data-picker-list] {
+    --list-in: 380ms;
+    --list-out: 180ms;
+    --list-step: 24ms;
+    --list-from: -8px;
+    will-change: transform;
+    transition:
+      scale var(--list-in) var(--ease-spring-menu),
+      translate var(--list-in) var(--ease-spring-menu),
+      opacity 140ms ease-out;
+  }
+  &[data-glass-tempo="quick"] [data-picker-list] {
+    --list-in: 250ms;
+    --list-out: 130ms;
+    --list-step: 12ms;
+  }
+  & [data-picker-list][data-side="top"] {
+    --list-from: 8px;
+  }
+  & [data-picker-list][data-starting-style] {
+    scale: 0.9;
+    translate: 0 var(--list-from);
+    opacity: 0;
+  }
+  & [data-picker-list][data-ending-style] {
+    scale: 0.96;
+    translate: 0 calc(var(--list-from) / 2);
+    opacity: 0;
+    transition-duration: var(--list-out);
+    transition-timing-function: var(--ease-out);
+  }
+  & [data-picker-list] [data-menu-item] {
+    transition:
+      opacity calc(var(--list-in) * 0.6) ease-out,
+      translate calc(var(--list-in) * 0.75) var(--ease-out);
+    transition-delay: calc(var(--place, 0) * var(--list-step));
+  }
+  & [data-picker-list][data-starting-style] [data-menu-item] {
+    translate: 0 5px;
+    opacity: 0;
+  }
+
+  /*
+   * A dialog ends its way in on whole pixels of the screen. Centred by its margins it can lie half a pixel off, and the moment
+   * its motion ends the browser moves all its words to the next whole one. Its size and the room it is centred in are even.
+   * For `will-change`, see `motion-menu-in`.
+   */
+  & [data-whole-pixels] {
+    right: mod(100%, 2 * var(--pixel));
+    bottom: mod(100%, 2 * var(--pixel));
+    width: round(down, min(var(--pane-width), 100% - 2rem), 2 * var(--pixel));
+    height: calc-size(fit-content, round(up, size, 2 * var(--pixel)));
+    will-change: transform;
+  }
+
+  /*
+   * The viewer: as in the other looks, the toolbar sits above the picture and the film strip below it where the window has
+   * room, and over the picture where it has not. The controls keep their glass on the dark ground. Its ground is dark in both themes, and
    * --glass-tint is the kit's way to say what colour the glass over it takes.
    */
   & [data-viewer] {
@@ -202,15 +261,10 @@
     --color-danger: #ff6961;
   }
   & [data-viewer-part="header"] {
-    position: relative;
     z-index: 30;
     gap: 8px 16px;
     padding: 12px 12px 8px;
     border: 0;
-  }
-  /* The film strip has this margin under it. With one file there is none, and the picture or its bar lay on the window's edge. */
-  & [data-viewer-part="stage"]:last-child {
-    padding-bottom: 16px;
   }
   & [data-viewer-part="strip"] {
     margin: 8px 12px 12px;

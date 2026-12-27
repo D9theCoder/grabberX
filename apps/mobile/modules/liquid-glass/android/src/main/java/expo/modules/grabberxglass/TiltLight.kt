@@ -20,9 +20,9 @@ private const val TILT_FULL = 0.22f
 /** Less light than this is none, so that glass at rest is the PC's to the last bit. */
 private const val TILT_NONE = 0.02f
 /** A hand is never still: the light stays where it is until the phone has leaned this much further. */
-private const val TILT_DEAD = 0.06f
+private const val TILT_DEAD = 0.09f
 /** The least change that is worth drawing the glass again for. */
-private const val TILT_STEP = 0.02f
+private const val TILT_STEP = 0.035f
 /** Seconds in which however the phone is held becomes its rest, in bed as at a table. */
 private const val TILT_REST = 8f
 /** Seconds that take the shake out of what the sensor says. */
@@ -104,7 +104,7 @@ internal object TiltLight : SensorEventListener, Choreographer.FrameCallback {
     val manager = sensors ?: return
     if (wanted) {
       val sensor = manager.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-      listening = manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+      listening = manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
     } else {
       manager.unregisterListener(this)
       listening = false

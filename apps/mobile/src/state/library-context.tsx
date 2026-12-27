@@ -1257,6 +1257,7 @@ async function wipeEverything(keepDrivePair = false): Promise<void> {
     Image.clearDiskCache(),
     Image.clearMemoryCache(),
     import("./media-ready").then(({ forgetPreparedMedia }) => forgetPreparedMedia()),
+    import("../gallery/thumb").then(({ clearThumbCaches }) => clearThumbCaches()),
     forgetDrive(keepDrivePair),
     (async () => {
       wipeThumbs();
