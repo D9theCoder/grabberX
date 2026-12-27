@@ -173,6 +173,22 @@ function pcWith({ own = true } = {}) {
   return { runs, download, update: async (more?: Partial<JobSpec["advanced"]>) => download(await planned(more)) };
 }
 
+/** "Check for updates". */
+function checkOf(runs: Run[]): UpdateChecker {
+  forget();
+  const budget = new RequestBudget(Date.now, () => 0);
+  budgets.push(budget);
+  return new UpdateChecker({
+    startProcess: start, budget,
+    listAccounts: async () => [{ folder: "alice", layout: "byType" } as LibraryEntry],
+    listRuns: async () => runs,
+    getSettings: async () => settings(),
+    isActive: () => false,
+    pauseAccount: async () => {},
+    pageReader: async () => ({ extractors }),
+  });
+}
+
 /** The phone's own arguments, with its reader named on the command line, where the phone has it built in. */
 async function onPhone(spec: JobSpec, said: string[] = []): Promise<number | null> {
   forget();
@@ -197,18 +213,7 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     expect([asked.lists, asked.posts.length]).toEqual([1, 0]);
 
     posts.push(postAt(3), postAt(2));
-    forget();
-    const budget = new RequestBudget(Date.now, () => 0);
-    budgets.push(budget);
-    const checker = new UpdateChecker({
-      startProcess: start, budget,
-      listAccounts: async () => [{ folder: "alice", layout: "byType" } as LibraryEntry],
-      listRuns: async () => pc.runs,
-      getSettings: async () => settings(),
-      isActive: () => false,
-      pauseAccount: async () => {},
-      pageReader: async () => ({ extractors }),
-    });
+    const checker = checkOf(pc.runs);
     checker.start();
     await checker.idle();
     expect(checker.snapshot()).toMatchObject({ results: [{ folder: "alice", state: "stale", newFiles: 2 }] });
@@ -223,6 +228,33 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     expect(plain).toMatchObject({ status: "done" });
     expect(asked.lists).toBe(7);
     expect(missing()).toBe(0);
+  });
+
+  it("asks for one page in each check while an end is in doubt, also when a look at it is due, and leaves that to the update", async () => {
+    for (const parallel of [undefined, 3]) {
+      posts = many(60);
+      counted = 65;
+      noMore = { from: parallel ? 1 : 3 };
+      const pc = pcWith();
+      expect(await pc.download(whole({ parallel }))).toMatchObject({ status: "done", newestPostId: "0" });
+      noMore = undefined;
+      hoursPass(21);
+      posts.push(postAt(2));
+      const noted = ends();
+      for (let check = 0; check < 3; check += 1) {
+        const checker = checkOf(pc.runs);
+        checker.start();
+        await checker.idle();
+        expect(checker.snapshot()).toMatchObject({ results: [{ folder: "alice", state: "stale", newFiles: 1 }] });
+        expect(asked.lists).toBe(1);
+        checkStore.state = { status: "idle" };
+      }
+      expect(ends()).toEqual(noted);
+      expect(await pc.update({ parallel })).toMatchObject({ status: "done" });
+      expect(missing()).toBe(0);
+      await box.remove();
+      box = await makeSandbox();
+    }
   });
 
   it("lists no further than it has to for the newest files and for Stop when caught up", async () => {

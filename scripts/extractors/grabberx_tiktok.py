@@ -297,6 +297,8 @@ class Ends:
         self.moves = self.sure = False
         # Of other kinds of download: the ends they don't believe, and those they do.
         self.others, self.settled = set(), set()
+        # The newest posts that those saw to.
+        self.others_seen = []
         self.found = False
 
     def read(self):
@@ -318,6 +320,8 @@ class Ends:
             first, second = map(int, numbers[:2])
             self.found = True
             if not end.isdigit():
+                if end == "seen" and asks != self.asks:
+                    self.others_seen.append(second)
                 if asks == self.asks:
                     setattr(self, end, (first, second) if end == "seen" else True)
             elif asks == self.asks:
@@ -558,7 +562,10 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             return
         # "Stop when caught up" would never get to that end.
         self.through = self.since is None
-        if self.missed and ends.is_time():
+        if not self.config("download", True):
+            # "Check for updates" keeps no notes, so a look would be made again at each one. It only has to say what is new.
+            self.since = self.since or (ends.seen[1] if ends.seen else min(ends.others_seen, default=None))
+        elif self.missed and ends.is_time():
             self.looks = True
         elif self.since is None and ends.seen:
             self.since = ends.seen[1]

@@ -1897,7 +1897,7 @@ which on many made-up inputs, with the bug each one would have caught.
   their oldest posts as they go. After that a new end there is a doubt again, and no failure.
 - **Looks are cheap.** Only a download that had seen to all posts above the doubtful end notes down which those are. Until the next look is due an update stops at them, which is
   one page. A look reads the list to its end, and opens only posts that are new or at that end and below it. The reader sees to this itself, whatever point it is given to stop at,
-  and leaves out "stop when caught up" for it, so it holds for the phone too.
+  and leaves out "stop when caught up" for it, so it holds for the phone too. "Check for updates" makes no looks, since it works on a copy of the archive and couldn't note them down.
 - **How far a download got** is what it says itself: the newest post that was listed (`newestPostId`), of several lists the oldest such. The newest saved post says too
   little where only photos are taken, and too much where several downloads at once each saw a list of their own.
 - **What couldn't be had** is an entry in the account's archive, `tiktokmissed_<post>_<images or videos>_<tries>_<when>_<signed in>`. The next two updates try it again, then one after a
