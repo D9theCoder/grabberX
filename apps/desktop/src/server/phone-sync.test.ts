@@ -113,6 +113,20 @@ describe("a phone's runs", () => {
     expect((await saved(only))?.newestPostId).toBeUndefined();
   });
 
+  it("goes on trying the TikTok posts a phone couldn't get, and stops where the phone's list began", async () => {
+    const [missed, saved, newest] = ["7690000000000000001", "7700000000000000001", "7710000000000000001"];
+    const log = `[grabberX][info] The newest post is ${newest}\n[grabberX][info] Posts to try again: ${missed}\n`;
+    const own = run("done", { spec: jobSpec({ site: "tiktok", account: "tina" }, DEFAULT_ADVANCED), log });
+    const { archiveLines } = sync;
+    await putArchive(box.media, "tina", [`tiktok${saved}_0_`]);
+    await put(box.media, "tina/Video/one.mp4");
+    expect((await sync.recordPhoneRun({ ...own, id: "job-9", status: "arriving" })).status).toBe(200);
+    expect(await archiveLines("tina")).not.toContain("missed");
+    expect((await sync.recordPhoneRun({ ...own, id: "job-9" })).status).toBe(200);
+    expect((await archiveLines("tina"))!.split("\n")).toContain(`tiktokmissed_${missed}_1_${Date.parse("2026-01-02T03:10:05.000Z") / 1000}_0`);
+    expect((await sync.phoneAccounts()).find((entry) => entry.folder === "tina")?.spec?.advanced.sincePostId).toBe(newest);
+  });
+
   it("takes a TikTok run from a phone that still knows it as a link, into the same folder", async () => {
     const spec = jobSpec({ site: "url", account: "https://www.tiktok.com/@kim" }, DEFAULT_ADVANCED);
     const answer = await sync.recordPhoneRun(run("done", { id: "kim-1", spec }));

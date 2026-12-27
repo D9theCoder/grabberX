@@ -16,6 +16,21 @@ export const SNOWFLAKES = {
 };
 /** A TikTok id carries its creation time in Unix seconds above this many bits. */
 export const TIKTOK_SHIFT = BigInt(32);
+
+/**
+ * What `grabberx_tiktok.py` writes into an account's archive for a post that couldn't be downloaded: it was tried once, at
+ * `at` (ms), by someone who wasn't signed in. No newest post is read from it.
+ */
+export const missedPostEntry = (id: string, at: number): string => `tiktokmissed_${id}_1_${Math.floor(at / 1000)}_0`;
+
+/** The newest post that reader found in the list, saved or not. A download that ends well leaves nothing out up to there. */
+export const newestListedIn = (line: string): string | undefined => /^(?:\[\d+\/\d+\] )?\[grabberX\]\[info\] The newest post is ([1-9]\d{17,18})$/.exec(line.trim())?.[1];
+
+/** The posts that reader says it couldn't download, from a run's log. */
+export function missedPostsInLog(log: string): string[] {
+  const ids = [...log.matchAll(/^\[grabberX\]\[info\] Posts to try again: ([\d ]+)$/gm)].flatMap((match) => match[1]!.trim().split(/ +/));
+  return [...new Set(ids)].filter((id) => /^[1-9]\d{17,18}$/.test(id));
+}
 const MS_PER_SECOND = BigInt(1000);
 const DAY_MS = 24 * 3600_000;
 

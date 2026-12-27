@@ -174,8 +174,12 @@ export function postFilterFlagsFor(site: CutoffSite, sincePostId: string): strin
     // Fapello spawns one child post extractor per post, so terminate() stops both child and parent.
     fapello: `int(id) > ${sincePostId} or terminate()`,
     pixiv: `int(id) > ${sincePostId} or abort()`,
-    // gallery-dl opens each post's page before it can check the archive, so stopping here is what saves the time.
-    tiktok: `locals().get('type') == 'avatar' or locals().get('isPinnedItem') or int(id) > ${sincePostId} or abort()`,
+    // grabberX's own reader chooses the posts itself (`tiktokStep`). Without it gallery-dl lists them all, and opens each
+    // post's page before it can check the archive, so stopping here is what saves the time. A post that was planned ahead
+    // has the number of the day it was uploaded, and is listed by the day it came out.
+    tiktok:
+      `locals().get('gx_chosen') or locals().get('type') == 'avatar' or locals().get('isPinnedItem') or int(id) > ${sincePostId} ` +
+      `or int(locals().get('createTime') or 0) > ${BigInt(sincePostId) >> TIKTOK_SHIFT} or abort()`,
     bluesky: `${afterDate} or abort()`,
     reddit: `locals().get('pinned') or locals().get('stickied') or ${afterDate} or abort()`,
   };

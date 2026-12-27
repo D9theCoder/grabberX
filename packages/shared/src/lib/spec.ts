@@ -116,7 +116,10 @@ export interface Run {
   /** Set only on a whole-account run that saved and skipped nothing. */
   accountProblem?: AccountProblem;
   progress?: RunProgress;
-  /** Highest stored post id in archive.sqlite3 when this run finished done (cutoff-capable sites). */
+  /**
+   * Nothing the run was to take is missing up to this post (cutoff-capable sites, a run that finished done): the highest
+   * id in archive.sqlite3 then, or on TikTok the newest one its list had, which may be of a kind the run left out.
+   */
   newestPostId?: string;
   /**
    * When another account's folder was renamed to this run's folder name, after the folder this run belonged to

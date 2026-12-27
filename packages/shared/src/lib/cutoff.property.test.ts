@@ -1,7 +1,8 @@
 import { describe } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { profile } from "@grabberx/shared/testing/arbitraries";
-import { postInfoOf } from "./post-info";
+import { missedPostEntry, missedPostsInLog, newestListedIn, postInfoOf } from "./post-info";
+import { archiveEntrySite } from "./site-split";
 import { siteDef } from "./sites";
 import { DEFAULT_ADVANCED } from "./spec";
 import { archiveTipFromEntries, checkpointFromIso, cutoffOf, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, postFilterFlagsFor, postTimesFromEntries, tipForSpec } from "./twitter-id";
@@ -65,6 +66,24 @@ describe("where an update stops", () => {
   holds("listings in another order never get a point to stop at", [fc.stringMatching(/^[a-z]{3,10}$/)], (name) =>
     [`https://x.com/${name}/likes`, `https://x.com/i/bookmarks`, `https://www.reddit.com/user/${name}/?sort=top`, `https://www.reddit.com/r/${name}/`, `https://www.tiktok.com/@${name}/reposts`, `https://${name}.example/a`, "not a link"]
       .every((account) => cutoffSiteOf({ site: "url", account }) === null) && !isDateCutoff(null));
+});
+
+describe("a TikTok post that couldn't be had", () => {
+  const id = fc.tuple(moment, low).map(([ms, bits]) => ID_OF.tiktok(ms, bits).toString());
+
+  holds("is noted down as TikTok's, and is never taken for a post that is here", [id, moment], (post, at) => {
+    const entry = missedPostEntry(post, at);
+    return archiveEntrySite(entry) === "tiktok" && archiveTipFromEntries([entry]) === undefined && postTimesFromEntries([entry]).length === 0 && /^tiktokmissed_\d+_1_\d+_0$/.test(entry);
+  });
+
+  holds("is read from the log with every other, and nothing else is", [fc.array(id, { minLength: 1, maxLength: 9 }), fc.string({ maxLength: 40 }), id], (posts, other, newest) => {
+    const line = `[grabberX][info] The newest post is ${newest}`;
+    const log = [`x ${other}`, line, `[grabberX][info] Posts to try again: ${posts.join(" ")}`, `[tiktok][error] Posts to try again: ${newest}`].join("\n");
+    return missedPostsInLog(log).join() === [...new Set(posts)].join() && newestListedIn(line) === newest && newestListedIn(`[2/4] ${line}`) === newest && newestListedIn(`x ${line}`) === undefined;
+  });
+
+  holds("one that came out after the stop goes through gallery-dl's own filter too, however early it was uploaded", [id], (since) =>
+    postFilterFlagsFor("tiktok", since).at(-1)!.includes(`> ${BigInt(since) >> BigInt(32)} or abort()`));
 });
 
 describe("what a file's name says of its post", () => {

@@ -8,7 +8,8 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { AccountProblem, ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
-import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { newestListedIn } from "@grabberx/shared/lib/post-info";
+import { cutoffSiteOf, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem } from "@/lib/account-gone";
 import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
@@ -165,6 +166,8 @@ interface ActiveRun {
   gone?: boolean;
   /** What a warning or error line said about the account itself. */
   problem?: AccountProblem;
+  /** The newest post TikTok listed. Of several lists the oldest such: a post that came out between two may be in one only. */
+  newestListed?: string;
   logBuffer: string[];
   logBytes: number;
   logWrite: ReturnType<typeof serial>;
@@ -640,11 +643,11 @@ export class RunQueue {
     await this.finalize(active, active.stopRequested ? "stopped" : "done");
   }
 
-  /** TikTok's stories and single posts, read by grabberX's own reader where this install has it (ADR-47). */
+  /** TikTok's posts and stories, read by grabberX's own reader where this install has it (ADR-47, ADR-51). */
   private async ownReader(step: Step, spec: JobSpec): Promise<Step> {
     if (!isTikTokStep(step)) return step;
     const reader = await this.deps.pageReader();
-    return reader ? tiktokStep(step, folderNameFor(spec), reader.extractors) : step;
+    return reader ? tiktokStep(step, spec, reader.extractors) : step;
   }
 
   /**
@@ -827,7 +830,10 @@ export class RunQueue {
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
     let counted = false;
-    if (event.t === "log" && event.level === "info") this.noteAccount(active, event.line);
+    if (event.t === "log" && event.level === "info") {
+      this.noteAccount(active, event.line);
+      active.newestListed = minPostId(active.newestListed, newestListedIn(event.line));
+    }
     if (event.t === "wait" && event.reason === "rateLimit") void this.deps.budget.limited(siteKey(run.spec), event.seconds);
     if (event.t === "file" && ++active.sincePage >= POSTS_PER_PAGE) {
       active.sincePage = 0;
@@ -1076,7 +1082,7 @@ export class RunQueue {
     }
     if (completed && !run.spec.simulate && !run.spec.postId && takesPosts(run.spec) && cutoffSiteOf(run.spec) !== null) {
       const tip = await this.deps.readArchiveTip(settings.mediaRoot, folderNameFor(run.spec)).catch(() => undefined);
-      const newest = tipForSpec(run.spec, tip);
+      const newest = active.newestListed ?? tipForSpec(run.spec, tip);
       if (newest) run.newestPostId = newest;
     }
     await this.flushLog(active);

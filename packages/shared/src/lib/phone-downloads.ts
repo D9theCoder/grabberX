@@ -49,7 +49,7 @@ export function phoneSteps(spec: JobSpec, dirs: PhoneDirs): string[][] {
   delete advanced.parallel;
   const folder = folderNameFor(spec);
   return buildCommand({ ...spec, advanced }, { mediaRoot: dirs.root, cookies: advanced.cookies }).map((step) => {
-    const own = [...identityStep(isTikTokStep(step) ? tiktokStep(step, folder) : step, spec).argv];
+    const own = [...identityStep(isTikTokStep(step) ? tiktokStep(step, spec) : step, spec).argv];
     own[own.indexOf("--download-archive") + 1] = `${dirs.archives}/${folder}.sqlite3`;
     // File names as the PC's Windows allows them: the same file has the same name on both.
     const names = ["-o", "path-restrict=windows", "-o", "path-strip=windows"];

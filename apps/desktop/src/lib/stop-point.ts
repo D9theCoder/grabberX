@@ -93,6 +93,9 @@ export function stopPoint(target: JobSpec, runs: readonly Run[], { archiveTip, g
   const newest = tipForSpec(target, archiveTip);
   // Some files were saved above the gap, so the newest one says nothing about those under it.
   if (gap) return { caughtUp: false, cutoff: site !== null ? since && minPostId(newest, since) : undefined };
+  // On TikTok that run says itself how far the list was seen to, which with photos only can be far above the newest saved
+  // one, and with several downloads at once below it. Without anything in the archive the folder was emptied.
+  if (base && site === "tiktok" && newest) return { caughtUp: true, cutoff: base.newestPostId ?? newest };
   if (base) return { caughtUp: true, cutoff: newest ?? (site && isDateCutoff(site) ? since : undefined) };
   // No run is on record, or all of them only met files that were here: the archive came from elsewhere and is whole.
   const trusted = own.length === 0 || (newest !== undefined && own.some((run) => run.counts.skipped > 0));
