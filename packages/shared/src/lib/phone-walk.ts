@@ -19,12 +19,31 @@ interface Place {
   seen: Point;
 }
 
-/** Posts a download that was cut off never got to: those older than `seen` and newer than `to`, or all older ones. */
-export interface Hole extends Place {
-  to?: Point;
-  /** The list ended at this post, above `to`. When it does so again there is nothing more, and not a site that gave up early. */
-  ends?: Point;
+/**
+ * Where a list seemed to end, though the site may only have given up: the last post it had, in how many looks well apart it
+ * was so, and the last of them, in hours since 1970. `grabberx_walk.py` says after how many it is believed.
+ */
+interface Ends {
+  at: Point;
+  hour: number;
+  looks: number;
 }
+
+/**
+ * Posts a download that was cut off never got to: those older than `seen` and newer than `to`, or all older ones. With no
+ * `cursor`, the site is asked from the newest post on.
+ */
+export interface Hole extends Partial<Place> {
+  seen: Point;
+  to?: Point;
+  ends?: Ends;
+}
+
+/** As `HOURS_APART` in `grabberx_walk.py`. */
+const HOURS_APART = 20;
+
+/** Everything the site had is here, and only whether it had more is to be asked again. */
+const isTail = (hole: Hole): boolean => hole.to === undefined && hole.ends !== undefined;
 
 /** A post with a file that couldn't be downloaded. */
 export interface Missed {
@@ -34,6 +53,8 @@ export interface Missed {
   tries?: number;
   gone?: number;
   day?: number;
+  /** Found where the list had seemed to end, so the PC's point, which may come from that, says nothing of it. */
+  late?: true;
   /** Nobody waits for it any more. Kept, as a list that is read again would bring it up as new. */
   over?: true;
 }
@@ -44,15 +65,18 @@ export interface Cover {
   holes: Hole[];
   missed: Missed[];
   /** As a hole's, for a list that ended above `upTo`. */
-  ends?: Point;
+  ends?: Ends;
 }
 
 /** What a step is to do. It is handed to `grabberx_walk.py` as well. */
 export type Order =
-  /** From the newest post down to `stop`, or to the end. Posts older than `floor` weren't asked for; nobody waits for `over`. */
-  | { role: "news"; site: CutoffSite; stop?: Point; floor?: Point; over?: string[] }
+  /**
+   * From the newest post down to `stop`, or to the end. Posts older than `floor` weren't asked for; nobody waits for `over`.
+   * `slack`: so much above `stop` or `to` the account had a post for sure. `had`: it had some, wherever.
+   */
+  | { role: "news"; site: CutoffSite; stop?: Point; floor?: Point; ends?: Ends; had?: true; slack?: number; over?: string[] }
   /** What a download that was cut off left. */
-  | ({ role: "rest"; site: CutoffSite; over?: string[] } & Hole)
+  | ({ role: "rest"; site: CutoffSite; slack?: number; over?: string[] } & Hole)
   /** One post whose file couldn't be downloaded. */
   | { role: "post"; site: CutoffSite; at: Point; url: string };
 
@@ -62,6 +86,7 @@ export interface Facts extends Partial<Place> {
   low?: Point;
   missed?: Missed[];
   ended?: boolean;
+  ends?: Ends;
   gone?: boolean;
   /** Days since 1970, for a post that was asked for again. */
   day?: number;
@@ -100,25 +125,37 @@ function withMissed(before: readonly Missed[], now: readonly Missed[], down?: Po
   return [...left.values()];
 }
 
+/** What a look below a doubted end found missing, or one had found before. */
+function markLate(cover: Cover | null, now: readonly Missed[]): Missed[] {
+  const tail = cover?.holes.find(isTail);
+  const late = new Set(cover?.missed.filter((entry) => entry.late).map(({ url }) => url));
+  return now.map((entry) => (late.has(entry.url) || (tail && !newer(entry.at, tail.seen)) ? { ...entry, late: true } : entry));
+}
+
 /** For a site that goes by time, posts that show up late are looked for again (`checkpointFromIso`). */
 const settled = (site: CutoffSite, top: Point): Point => (isDateCutoff(site) ? String(BigInt(top) - BigInt(DATE_CUTOFF_BUFFER_MS / 1000)) : top);
 
-function afterNews(cover: Cover | null, order: Extract<Order, { role: "news" }>, facts: Facts): Cover | null {
+/** The point of a cover that only says when the account's list had no post. */
+const NOTHING: Point = "0";
+
+function afterNews(before: Cover | null, order: Extract<Order, { role: "news" }>, facts: Facts): Cover | null {
   const { top, low } = facts;
+  const { stop } = order;
+  const ends = facts.ends && !facts.ended ? { ends: facts.ends } : {};
   // Nothing was listed: the account may be empty, or the site said nothing.
-  if (top === undefined || low === undefined) return cover;
-  const { stop, floor } = order;
+  if (top === undefined || low === undefined) return facts.ends ? { ...(before ?? { upTo: NOTHING, holes: [], missed: [] }), ends: facts.ends } : before;
+  const cover = before?.upTo === NOTHING ? null : before;
   const upTo = cover ? max(cover.upTo, settled(order.site, top)) : settled(order.site, top);
-  const missed = facts.missed ?? [];
-  // A list that ends above the post it was to stop at was cut short by the site, or those posts are gone. Seen twice, they are.
-  const isShort = stop !== undefined && newer(low, floor === undefined ? stop : max(stop, floor));
-  const ends = facts.ended && isShort ? { ends: low } : {};
-  if (facts.ended && (!isShort || cover?.ends === low)) {
+  const missed = markLate(cover, facts.missed ?? []);
+  if (facts.ended) {
     return stop === undefined ? { upTo, holes: [], missed } : { upTo, holes: above(cover?.holes ?? [], stop), missed: withMissed(cover?.missed ?? [], missed, stop) };
   }
+  const at = facts.cursor === undefined || facts.seen === undefined ? undefined : { cursor: facts.cursor, seen: facts.seen };
+  // It was read to its end, if that was the end.
+  if (stop === undefined && ends.ends) return { upTo, holes: [{ ...(at ?? { seen: low }), ...ends }], missed };
   // No further than before, but what failed is counted, so nobody waits for it for good.
-  if (facts.cursor === undefined || facts.seen === undefined) return cover && { ...cover, ...ends, missed: withMissed(cover.missed, missed) };
-  const place = { cursor: facts.cursor, seen: facts.seen };
+  if (!at) return cover && { ...cover, ...ends, missed: withMissed(cover.missed, missed) };
+  const place = at;
   if (!cover) return { upTo, holes: [place], missed };
   // It got below what was here already, into an older hole or past it.
   if (!newer(place.seen, cover.upTo)) return { upTo, holes: intoHoles(cover.holes, place), missed: withMissed(cover.missed, missed, place.seen) };
@@ -134,12 +171,11 @@ function afterRest(cover: Cover | null, order: Extract<Order, { role: "rest" }>,
   const at = cover?.holes.findIndex((hole) => hole.to === order.to) ?? -1;
   if (!cover || at < 0) return cover;
   const hole = cover.holes[at]!;
-  const missed = withMissed(cover.missed, facts.missed ?? []);
+  const missed = withMissed(cover.missed, markLate(cover, facts.missed ?? []));
   const holes = (left: Hole[]) => [...cover.holes.slice(0, at), ...left, ...cover.holes.slice(at + 1)];
-  const { low } = facts;
-  if (facts.ended && low !== undefined && (hole.to === undefined || !newer(low, hole.to) || hole.ends === low)) return { ...cover, holes: holes([]), missed };
-  const ends = facts.ended && low !== undefined ? { ends: low } : {};
-  const place = facts.cursor !== undefined && facts.seen !== undefined && newer(hole.seen, facts.seen) ? { cursor: facts.cursor, seen: facts.seen } : {};
+  if (facts.ended) return { ...cover, holes: holes([]), missed };
+  const ends = facts.ends ? { ends: facts.ends } : {};
+  const place = facts.cursor !== undefined && facts.seen !== undefined && !newer(facts.seen, hole.seen) ? { cursor: facts.cursor, seen: facts.seen } : {};
   return { ...cover, holes: holes([{ ...hole, ...place, ...ends }]), missed };
 }
 
@@ -161,8 +197,9 @@ function afterPost(cover: Cover | null, order: Extract<Order, { role: "post" }>,
     if ((facts.missed ?? []).length === 0) return [];
     const tries = (entry.tries ?? 0) + 1;
     const gone = facts.gone ? (entry.gone && entry.day === facts.day ? entry.gone : (entry.gone ?? 0) + 1) : 0;
-    if (gone >= GONE_AFTER || tries >= TRIES) return [{ at: entry.at, url: entry.url, over: true as const }];
-    return [{ at: entry.at, url: entry.url, tries, ...(gone ? { gone } : {}), ...(facts.day === undefined ? {} : { day: facts.day }) }];
+    const late = entry.late ? { late: entry.late } : {};
+    if (gone >= GONE_AFTER || tries >= TRIES) return [{ at: entry.at, url: entry.url, ...late, over: true as const }];
+    return [{ at: entry.at, url: entry.url, ...late, tries, ...(gone ? { gone } : {}), ...(facts.day === undefined ? {} : { day: facts.day }) }];
   });
   return { ...cover, missed };
 }
@@ -180,9 +217,10 @@ export function coverAfter({ before, orders, facts = [] }: Walk): Cover | null {
 export function withPoint(cover: Cover | null, point: Point | undefined): Cover | null {
   if (point === undefined) return cover;
   if (!cover) return { upTo: point, holes: [], missed: [] };
-  const holes = cover.holes.filter((hole) => newer(hole.seen, point)).map((hole) => (hole.to === undefined || newer(point, hole.to) ? { ...hole, to: point } : hole));
+  // The PC may have it from this phone alone that the list ended there, so that is asked again all the same.
+  const holes = cover.holes.filter((hole) => isTail(hole) || (newer(hole.seen, point) && newer(cover.upTo, point))).map((hole) => (!isTail(hole) && (hole.to === undefined || newer(point, hole.to)) ? { ...hole, to: point } : hole));
   const { ends } = cover;
-  return { upTo: max(cover.upTo, point), holes: newer(cover.upTo, point) ? holes : [], ...(ends && !newer(point, cover.upTo) ? { ends } : {}), missed: cover.missed.filter((entry) => entry.over || newer(entry.at, point)) };
+  return { upTo: max(cover.upTo, point), holes, ...(ends && !newer(point, cover.upTo) ? { ends } : {}), missed: cover.missed.filter((entry) => entry.over || entry.late || newer(entry.at, point)) };
 }
 
 const askedOf = ({ site, account, accountId, media, dateFrom, dateTo, advanced }: JobSpec): Asked => ({
@@ -232,7 +270,10 @@ const stopAt = (spec: JobSpec, point: Point | undefined): JobSpec => {
 };
 
 /** The spec as the PC gets told of it: everything above this point is here once the download is done. */
-export const stopOf = (spec: JobSpec, cover: Cover | null): JobSpec => stopAt(spec, cover ? (cover.holes.length > 0 ? cover.holes.at(-1)!.to : cover.upTo) : undefined);
+export function stopOf(spec: JobSpec, cover: Cover | null): JobSpec {
+  const last = cover?.holes.filter((hole) => !isTail(hole)).at(-1);
+  return stopAt(spec, last ? last.to : cover?.upTo === NOTHING ? undefined : cover?.upTo);
+}
 
 /** Posts asked for again in one update. The others wait for the next, so an account with many costs no more than this. */
 export const RETRIES = 10;
@@ -254,25 +295,29 @@ export interface WalkStep {
 
 /**
  * A download's steps: what is new, what one that was cut off left, posts whose files are missing, and the stories. `isWhole`
- * reads the account to its end, whatever is here already. `today`: days since 1970.
+ * reads the account to its end, whatever is here already. `hour`: hours since 1970. `had`: files of the account are here.
  */
-export function walkSteps(spec: JobSpec, cover: Cover | null, folder: string, settings: Pick<Settings, "mediaRoot" | "cookies">, today: number, isWhole = false): { steps: WalkStep[]; walk: Walk } {
+export function walkSteps(spec: JobSpec, cover: Cover | null, folder: string, settings: Pick<Settings, "mediaRoot" | "cookies">, hour: number, isWhole = false, had = cover !== null): { steps: WalkStep[]; walk: Walk } {
   const site = cutoffSiteOf(spec)!;
-  const stop = isWhole ? undefined : cover?.upTo;
+  const stop = isWhole || cover?.upTo === NOTHING ? undefined : cover?.upTo;
   const posts = (of: JobSpec) => buildCommand(of, settings).filter(({ label }) => !isStory(label));
   const { content: _content, ownContent: _own, ...plain } = spec;
   const floor = spec.dateFrom && checkpointFromIso(site, `${spec.dateFrom}T00:00:00Z`, 0);
   const lost = isWhole ? [] : (cover?.missed ?? []);
   const given = lost.filter((entry) => entry.over).map(({ url }) => url);
   const over = given.length > 0 ? { over: given } : {};
-  const news: Order = { role: "news", site, ...(stop === undefined ? {} : { stop }), ...(floor ? { floor } : {}), ...over };
+  // `settled` takes the very newest post there was, and goes back from there.
+  const slack = isDateCutoff(site) ? { slack: DATE_CUTOFF_BUFFER_MS / 1000 } : {};
+  const news: Order = { role: "news", site, ...slack, ...(had && stop === undefined ? { had: true as const } : {}), ...(stop === undefined ? {} : { stop }), ...(floor ? { floor } : {}), ...(!isWhole && cover?.ends ? { ends: cover.ends } : {}), ...over };
   const down = (point: Point | undefined, order: Order): WalkStep[] => {
     const of = stopAt(plain, point);
     return posts(of).map((step) => ({ step, of, order }));
   };
   const steps = down(stop, news);
-  const holes = isWhole ? [] : (cover?.holes ?? []);
-  for (const hole of holes) steps.push(...down(hole.to, { role: "rest", site, ...hole, ...over }));
+  const today = Math.floor(hour / 24);
+  // An end that was seen a while ago looks no different now, and a look at it wouldn't count.
+  const holes = isWhole ? [] : (cover?.holes ?? []).filter((hole) => !isTail(hole) || Math.abs(hour - hole.ends!.hour) >= HOURS_APART);
+  for (const hole of holes) steps.push(...down(hole.to, { role: "rest", site, ...slack, ...hole, ...over }));
   // The ones tried least come first, and of those the newest.
   const missed = lost.filter((entry) => isDue(entry, today)).sort((a, b) => (a.tries ?? 0) - (b.tries ?? 0) || (newer(a.at, b.at) ? -1 : 1));
   const asked = missed.slice(0, RETRIES);

@@ -87,10 +87,31 @@ describe("phoneJob", () => {
     expect(BigInt((order as { stop: string }).stop)).toBeLessThan(BigInt(id("2026-01-03T00:00:00Z")));
   });
 
+  it("reads a TikTok account once more where an older version passed over posts and said that all was well", () => {
+    const tiktok = spec({ site: "tiktok" });
+    const known = (failed: number) => ({ runs: [run({ spec: tiktok, startedAt: whole.startedAt, failed })], entries: ["tiktok7450000000000000001_0_"] });
+    expect(orders(update(tiktok, known(0)))[0]).toMatchObject({ stop: "7450000000000000001" });
+    expect(orders(update(tiktok, known(2)))).toEqual([{ role: "news", site: "tiktok", had: true }]);
+    // From then on the phone knows by itself.
+    const walk = walkOf(tiktok, [{ top: "7450000000000000001", low: "7450000000000000001", ended: true }], known(2));
+    expect(orders(update(tiktok, { ...known(2), walks: [walk] }))[0]).toMatchObject({ stop: "7450000000000000001" });
+  });
+
+  it("looks at the end of a list again a day later, and beside a PC that took it for the end", () => {
+    const now = Date.parse("2026-01-10T12:00:00Z");
+    const hour = Math.floor(now / 3_600_000);
+    const walk = walkOf(spec(), [{ top: newest, low: older, cursor: "c", seen: older, ends: { at: older, hour, looks: 1 } }]);
+    const next = (at: number, known: Partial<PhoneKnown> = {}) => orders(phoneJob(spec(), dirs, { ...nothing, walks: [walk], ...known }, true, at));
+    const look = { role: "rest", site: "x", cursor: "c", seen: older, ends: { at: older, hour, looks: 1 } };
+    expect(next(now + 19 * 3_600_000)).toEqual([{ role: "news", site: "x", stop: newest }]);
+    expect(next(now + 86_400_000)).toEqual([{ role: "news", site: "x", stop: newest }, look]);
+    expect(next(now + 86_400_000, { onPc: true, plan: spec({}, { sincePostId: newest }) })).toEqual([{ role: "news", site: "x", stop: newest }, look]);
+  });
+
   it("reads everything where nothing says how far the phone is complete, and asks for the archive only where it does", () => {
     const cut = run({ status: "failed" });
     for (const runs of [[], [cut], [cut, whole]]) {
-      expect(orders(update(spec(), { runs, entries }))).toEqual([{ role: "news", site: "x" }]);
+      expect(orders(update(spec(), { runs, entries }))).toEqual([{ role: "news", site: "x", ...(runs.length > 0 ? { had: true } : {}) }]);
       expect(needsArchive(spec(), { ...nothing, runs })).toBe(false);
     }
     expect(needsArchive(spec(), { ...nothing, runs: [whole] })).toBe(true);
@@ -118,7 +139,7 @@ describe("phoneJob", () => {
     expect(orders(update(spec(), { ...known, plan: plan("all") }))).toEqual([{ role: "news", site: "x", stop: later }]);
     expect(orders(update(spec({ media: "videos" }), { ...known, plan: plan("all") }))).toEqual([{ role: "news", site: "x", stop: later }]);
     // Photos alone until now: every older video is still to come.
-    expect(orders(update(spec(), { ...known, plan: plan("images") }))).toEqual([{ role: "news", site: "x" }]);
+    expect(orders(update(spec(), { ...known, plan: plan("images") }))).toEqual([{ role: "news", site: "x", had: true }]);
   });
 
   it("asks for all older videos once an account of photos is to have videos as well", () => {
@@ -138,7 +159,7 @@ describe("phoneJob", () => {
 
   it("reads all of an account when it is asked to, whatever is here, and a few days or the newest ten as they are", () => {
     const known = { ...nothing, walks: [walkOf(spec(), [{ top: newest, low: older, ended: true, missed: [] }])] };
-    expect(orders(phoneJob(spec(), dirs, known))).toEqual([{ role: "news", site: "x" }]);
+    expect(orders(phoneJob(spec(), dirs, known))).toEqual([{ role: "news", site: "x", had: true }]);
     expect(orders(phoneJob(spec({}, { abortAfterSkipped: 20 }), dirs, known))).toEqual([{ role: "news", site: "x", stop: newest }]);
     for (const some of [spec({ dateFrom: "2026-01-01" }), spec({}, { range: 10 }), spec({ postId: "5" })]) {
       expect(orders(phoneJob(some, dirs, known)).every((order) => order === null)).toBe(true);

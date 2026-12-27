@@ -8,6 +8,7 @@ at the end. The app only keeps it. What it means for the next update is worked o
   cursor, seen  a place in the list to go on from, and the last post before it that was dealt with
   missed        posts with a file that couldn't be downloaded
   ended         the list was read to its end, or to the post it was to stop at
+  ends          it seems to end at a post, but that may be the site giving up: {at, hour, looks}, see `doubt`
   gone          the one post asked for isn't there any more, or the site doesn't have its files
   day           when it was asked for, in days since 1970
 """
@@ -21,9 +22,102 @@ MARK = "--grabberx"
 # As many files in a row that fail say something of the connection or the site, and nothing of the posts.
 ALL_FAIL = 20
 MOST_MISSED = 1000
-# The sites whose list gallery-dl can begin in the middle, and what it calls them.
-CONTINUES = {"x": "twitter", "instagram": "instagram"}
+# Seconds before a page that came without posts is asked for once more, and then again.
+ASK_AGAIN = (2, 10)
+# In so many looks, each so many hours after the last, the list has to end at the same post before that is believed. As
+# grabberX's own reader of TikTok's list has it (grabberx_tiktok.py).
+SURE_AFTER = 3
+HOURS_APART = 20
+# What that reader says when it came to the post to stop at, or to an end it believes. Else the list isn't finished.
+FINISHED = ("[grabberX][info] The list reached its stop", "[grabberX][info] Every post was looked at")
+# The sites whose list can begin in the middle, and what gallery-dl calls those where it can do so by itself.
+CONTINUES = ("x", "instagram", "bluesky", "reddit", "fapello")
+CURSORS = {"x": "twitter", "instagram": "instagram"}
 CATEGORY = {"x": "twitter"}
+# TikTok's word for a post that was removed. Others are for posts behind a sign-in, a country or a check.
+NOT_THERE = 10204
+
+
+# What a site answered in place of a page of its list, for `Walk.ask`: how many posts are on it, or True when it says that
+# more follow or isn't a page at all. 0 is the end of the list, if it is to be believed, and None says nothing of the list.
+
+def _x_items(instructions):
+    """What an answer of X lists, as (post's number, what it says of the post)."""
+    for instruction in instructions:
+        for entry in instruction.get("entries") or instruction.get("moduleItems") or ():
+            if entry["entryId"].startswith("cursor-"):
+                continue
+            for item in _inside(entry.get("content"), "items") or (entry,):
+                content = _inside(item.get("content") or item.get("item"), "itemContent")
+                if isinstance(content, dict) and "tweet_results" in content and "promotedMetadata" not in content:
+                    yield (item.get("entryId") or entry["entryId"]).rpartition("-")[2], _inside(content["tweet_results"], "result")
+
+
+def _x_page(data):
+    """The posts X shows, and the numbers of those it only names."""
+    timeline = data
+    for key in ("data", "user", "result", "timeline", "timeline"):
+        timeline = _inside(timeline, key)
+    instructions = _inside(timeline, "instructions")
+    if instructions is None:
+        return True, []
+    shown, named = 0, []
+    for number, post in _x_items(instructions):
+        if _inside(post, "legacy") or _inside(post, "tweet"):
+            shown += 1
+        else:
+            named.append(number)
+    if shown:
+        # Without an error those are deleted.
+        return shown, [number for number in named if data.get("errors") and number.isdigit()]
+    # Its last page has nothing but places to go on from.
+    return (None if not instructions or named or data.get("errors") else 0), []
+
+
+def _instagram_page(text):
+    try:
+        answer = json.loads(text[max(text.find("{"), 0):])
+    except ValueError:
+        return True
+    if not isinstance(_inside(answer, "data"), dict):
+        return True
+    for value in answer["data"].values():
+        if _inside(value, "user_reposts_timeline") is not None:
+            return True
+        for found in (value, *(value.values() if isinstance(value, dict) else ())):
+            if isinstance(_inside(found, "edges"), list):
+                if found["edges"] or _inside(found.get("page_info"), "has_next_page"):
+                    return len(found["edges"]) or True
+                return None if answer.get("errors") or answer.get("status") == "fail" else 0
+    return None
+
+
+def _bluesky_page(data):
+    if not isinstance(_inside(data, "feed"), list):
+        return None
+    return len(data["feed"]) or (True if data.get("cursor") else None if data.get("error") else 0)
+
+
+def _reddit_page(data):
+    page = _inside(data, "data")
+    if not isinstance(_inside(page, "children"), list):
+        return True
+    return len(page["children"]) or (True if page.get("after") else None if data.get("message") or data.get("reason") else 0)
+
+
+def _tiktok_page(data):
+    if not isinstance(data, dict):
+        return None
+    if data.get("itemList"):
+        return len(data["itemList"])
+    if data.get("statusCode") or data.get("status_code") or not ("itemList" in data or "hasMorePrevious" in data):
+        return None
+    return True if data.get("hasMorePrevious") else 0
+
+
+def _fapello_page(text):
+    # A page is a piece of HTML. A whole document is something else, such as a wall.
+    return None if re.search(r"<html|<!doctype", text, re.I) else text.count('<a href="')
 
 
 class Lost(BaseException):
@@ -86,9 +180,16 @@ class Walk:
         self.url = order.get("url")
         self.at = order.get("at")
         self.over = set(order.get("over", ()))
+        stop = order.get("stop", order.get("to"))
+        # Down to here there has to be something, as an earlier download saw it.
+        self.limit = None if stop is None else max(int(stop) + order.get("slack", 0), int(order.get("floor", 0)))
+        self.ends = order.get("ends")
+        # What the person is told at the end.
+        self.words = None
         self.tell = tell
         self.facts = dict(before or {})
         self.facts.pop("ended", None)
+        self.facts.pop("ends", None)
         self.facts.setdefault("missed", [])
         # A run that goes on knows a later place than the one it was given.
         place = self.facts if self.facts.get("cursor") else order
@@ -97,12 +198,20 @@ class Walk:
         # What an earlier walk said, kept while one from the top knows less than it.
         self.old = None
         self.met = set()
+        # An earlier download saw posts, so a list without any isn't an account without any.
+        self.had = self.role == "rest" or order.get("had", False) or "low" in self.facts
+        if not self.facts.get("cursor"):
+            # It begins at the top again, and between there and where it was nothing is known.
+            self.facts.pop("low", None)
         self.begin()
 
     def begin(self):
         # The cursor of the page that is being read; None for the first.
         self.page = self.cursor
+        self.placed = False
         self.listed = False
+        # Not one post, pinned ones included.
+        self.is_empty = True
         self.on_page = False
         # The oldest post this walk itself has met.
         self.lowest = None
@@ -116,6 +225,12 @@ class Walk:
         self.streak = 0
         self.before_streak = None
         self.frozen = False
+        # The page that is asked for didn't come at first.
+        self.refused = False
+        # The list ended with a page that has no posts, and nothing else says that it was the end.
+        self.unsure = False
+        # Whoever lists the posts says that nothing is left to look at.
+        self.finished = False
         # Whoever lists the posts notes down itself which of them it still has to get.
         self.noted = False
         self.owner = None
@@ -131,16 +246,49 @@ class Walk:
 
     def options(self):
         """What makes gallery-dl begin at the place, in front of its other arguments."""
-        return ["-o", f"extractor.{CONTINUES[self.site]}.cursor={json.dumps(self.cursor)}"] if self.cursor else []
+        return ["-o", f"extractor.{CURSORS[self.site]}.cursor={json.dumps(self.cursor)}"] if self.cursor and self.site in CURSORS else []
+
+    def place(self, params, key):
+        """For the sites where gallery-dl can't: has the first page asked for be that of the place, and notes the others."""
+        if self.cursor and not self.placed:
+            params[key] = self.cursor
+        elif params.get(key):
+            self.turned(params[key])
+        self.placed = True
 
     def _say(self):
         if self.old is not None:
-            if not (self.facts.get("cursor") or self.facts.get("ended")):
+            if not any(self.facts.get(key) for key in ("cursor", "ended", "ends")):
                 return
             met = self.met.union(entry["url"] for entry in self.facts["missed"])
             self.facts["missed"] += [entry for entry in self.old["missed"] if entry["url"] not in met]
             self.old = None
         self.tell(json.loads(json.dumps(self.facts)))
+
+    def ask(self, get, count, refuse, waits=ASK_AGAIN):
+        """
+        A page of the list. gallery-dl takes any without posts for the end, also one a site gives when it has enough of being
+        asked. So such a page is asked for again, and `refuse` ends the run if the site ever gave no page at all.
+        """
+        for wait in (*waits, None):
+            try:
+                answer = get()
+            except Exception:
+                self.refused = True
+                raise
+            found = count(answer)
+            self.unsure = found == 0
+            if found:
+                self.refused = False
+                return answer
+            self.refused = self.refused or found is None
+            # A place the site forgot has nothing after it either.
+            if wait is None or (self.cursor and not self.listed and not self.refused):
+                break
+            time.sleep(wait)
+        if self.refused:
+            refuse("The site gave no posts for a page of its list, so older ones may be missing. The next update tries again.")
+        return answer
 
     # What gallery-dl does, as `watch` below notices it
 
@@ -157,6 +305,8 @@ class Walk:
                 self.trying = address_of(self.site, self.post)
             except (KeyError, TypeError):
                 pass
+        if self.post.get("type") != "avatar":
+            self.is_empty = False
         if is_apart(self.post):
             return
         try:
@@ -175,6 +325,10 @@ class Walk:
             # Going on in the middle, a post newer than the first there was is for the next update.
             self.facts["top"] = str(max(at, int(self.facts.get("top", at))))
         self.facts["low"] = str(min(at, int(self.facts.get("low", at))))
+        if not self.had:
+            # A list that is empty when this goes on later isn't the account's.
+            self.had = True
+            self._say()
 
     def settle(self):
         """The post before is done with. When it was missing something, it has everything now."""
@@ -232,20 +386,54 @@ class Walk:
         other = code & ~(self.excused | 4)
         broken = self.broken or self.frozen or other != 0 or (code & 4 != 0 and self.failures == 0)
         if self.role == "post":
-            gone = self.gone or (not broken and not self.listed) or 0 < self.lost == self.failures
+            # Only what the site says is gone: a post that can't be read now, or that asks for a sign-in, isn't.
+            gone = self.gone or not (broken or self.listed or self.failures or self.refused) or 0 < self.lost == self.failures
             bad = broken or self.failures > 0 or gone
             self.facts = {"missed": [{"at": self.at, "url": self.url}] if bad else [], "ended": True, "day": int(time.time() // 86400)}
             if gone:
                 self.facts["gone"] = True
             self._say()
             return FILES if bad else 0
+        is_short = False
         if not broken:
             self.settle()
-            self.facts["ended"] = True
+            if self.limit is not None:
+                is_short = not self.finished and int(self.facts.get("low", self.limit + 1)) > self.limit
+            else:
+                is_short = not self.finished and self.had and self.is_empty and "low" not in self.facts
+            if self.old is not None and "low" not in self.facts:
+                # Nothing was learned, so what was known goes on being so.
+                self.facts, self.old = self.old, None
+            is_unsure = self.limit is None and not self.finished and (self.unsure or self.noted)
+            is_doubted = (is_short or is_unsure) and self.doubt()
+            if not is_doubted:
+                self.facts["ended"] = True
+            is_short = is_short and is_doubted
         self._say()
         if broken:
-            return code or int(self.ended_early)
+            return code or int(self.ended_early or self.frozen)
+        if is_short:
+            self.words = "[grabberX][error] The site's list ended before the posts that are here already, so some may be missing. The next update looks again."
+            return 1
         return FILES if code else 0
+
+    def doubt(self):
+        """
+        Notes down where the list ended, and says whether that is to be doubted: a site that gives no more for a while looks
+        just like it. Several looks soon after each other can all be in that while.
+        """
+        at, hour = self.facts.get("low", "0"), int(time.time() // 3600)
+        ends = self.ends if self.ends and self.ends["at"] == at else None
+        # A clock that was ahead once must not hold it back.
+        if not ends or not 0 <= hour - ends["hour"] < HOURS_APART:
+            ends = {"at": at, "hour": hour, "looks": (ends["looks"] if ends else 0) + 1}
+        self.facts["ends"] = ends
+        return ends["looks"] < SURE_AFTER
+
+    def hear(self, line):
+        """A line of the run's own output."""
+        if line.startswith(FINISHED):
+            self.finished = True
 
 
 # The exit code for "everything was looked at, but not every file could be downloaded".
@@ -279,7 +467,7 @@ def is_lost(answers):
 def watch(walk):
     """Has gallery-dl's own code tell the walk what it does. For freshly imported modules (grabberx_engine.py)."""
     from gallery_dl import exception, job
-    from gallery_dl.extractor import tiktok, twitter
+    from gallery_dl.extractor import bluesky, fapello, instagram, reddit, tiktok, twitter
 
     ends = (exception.StopExtraction, exception.TerminateExtraction, exception.RestartExtraction)
     # Children of a post, as a picture's page elsewhere that a Reddit post links to.
@@ -308,7 +496,7 @@ def watch(walk):
         extractor = self.extractor
         # grabberX's own reader of TikTok's list (`Missed` in grabberx_tiktok.py).
         walk.noted = walk.noted or hasattr(extractor, "_hand_on")
-        if walk.site in CONTINUES and extractor.category == CONTINUES[walk.site] and hasattr(extractor, "_update_cursor"):
+        if extractor.category == CURSORS.get(walk.site) and hasattr(extractor, "_update_cursor"):
             update = extractor._update_cursor
 
             def noted_cursor(cursor):
@@ -331,7 +519,11 @@ def watch(walk):
             raise
         except Exception as error:
             if not inside[0]:
-                if isinstance(error, exception.NotFoundError) and walk.role == "post":
+                if walk.site == "fapello" and walk.role != "post" and self.extractor.subcategory == "post":
+                    # The page of one post, which ends nothing but the job for it.
+                    walk.excused |= getattr(error, "code", 0)
+                    passed_over(self.extractor.url, isinstance(error, exception.NotFoundError))
+                elif isinstance(error, exception.NotFoundError) and walk.role == "post":
                     walk.gone = True
                 else:
                     walk.broken = True
@@ -396,25 +588,33 @@ def watch(walk):
                 setattr(twitter.TwitterAPI, name, apart(getattr(twitter.TwitterAPI, name)))
 
     # Listed, and its page can't be read: gallery-dl passes a TikTok post over then, and ends as if all was well.
-    def passed_over(url):
+    def passed_over(url, lost=False):
         at = url.rstrip("/").rpartition("/")[2]
         if at.isdigit():
-            walk.failed(url, int(at))
+            walk.failed(url, int(at), lost)
         else:
             walk.broken = True
 
     check = tiktok.TiktokExtractor._check_status_code
+    # The post whose page says why it can't be had, which gallery-dl logs as an error.
+    checked = []
 
     def noted_check(self, detail, url, type_of_url):
-        answer = check(self, detail, url, type_of_url)
-        if not answer and type_of_url == "post":
-            passed_over(url)
+        if type_of_url != "post":
+            return check(self, detail, url, type_of_url)
+        checked.append(url)
+        try:
+            answer = check(self, detail, url, type_of_url)
+        finally:
+            checked.pop()
+        if not answer:
+            passed_over(url, detail.get("statusCode") == NOT_THERE)
         return answer
 
     tiktok.TiktokExtractor._check_status_code = noted_check
 
     def heard(record):
-        if record.levelno < logging.ERROR:
+        if record.levelno < logging.ERROR or checked:
             return
         if record.args and str(record.msg).startswith("%s: Failed to extract post"):
             passed_over(str(record.args[0]))
@@ -423,3 +623,97 @@ def watch(walk):
             walk.broken = walk.ended_early = True
 
     Heard(("tiktok",), heard)
+
+    if walk.role != "post":
+        _watch_pages(walk, bluesky, fapello, instagram, reddit, tiktok, twitter)
+        return
+
+    call = twitter.TwitterAPI._call
+
+    def noted_call(self, *args, **named):
+        data = call(self, *args, **named)
+        # X can answer with an error and no post, which says nothing of whether the post is there.
+        walk.refused = walk.refused or bool(_inside(data, "errors"))
+        return data
+
+    twitter.TwitterAPI._call = noted_call
+
+
+def _watch_pages(walk, bluesky, fapello, instagram, reddit, tiktok, twitter):
+    """Has each page of the list go through `Walk.ask`."""
+
+    def refusal(extractor):
+        def refuse(message):
+            raise extractor.exc.AbortExtraction(message)
+
+        return refuse
+
+    x_call = twitter.TwitterAPI._call
+
+    def x_page(self, *args, **named):
+        answer = walk.ask(lambda: x_call(self, *args, **named), lambda data: _x_page(data)[0], refusal(self.extractor))
+        for number in _x_page(answer)[1]:
+            walk.failed(f"https://x.com/i/status/{number}", number)
+        return answer
+
+    twitter.TwitterAPI._call = x_page
+
+    instagram_request = instagram.InstagramExtractor.request
+
+    def instagram_page(self, url, *args, **named):
+        def get():
+            return instagram_request(self, url, *args, **named)
+
+        # Where only lists are asked for.
+        return walk.ask(get, lambda answer: _instagram_page(answer.text), refusal(self)) if url.endswith("/graphql/query") else get()
+
+    instagram.InstagramExtractor.request = instagram_page
+
+    bluesky_call = bluesky.BlueskyAPI._call
+
+    def bluesky_page(self, endpoint, params, *args, **named):
+        if endpoint != "app.bsky.feed.getAuthorFeed":
+            return bluesky_call(self, endpoint, params, *args, **named)
+        walk.place(params, "cursor")
+        return walk.ask(lambda: bluesky_call(self, endpoint, params, *args, **named), _bluesky_page, refusal(self.extractor))
+
+    bluesky.BlueskyAPI._call = bluesky_page
+
+    reddit_call = reddit.RedditAPI._call
+
+    def reddit_page(self, endpoint, params):
+        if endpoint.startswith("/comments/") or endpoint.endswith(("/about.json", "/morechildren")):
+            return reddit_call(self, endpoint, params)
+        walk.place(params, "after")
+        return walk.ask(lambda: reddit_call(self, endpoint, params), _reddit_page, refusal(self.extractor))
+
+    reddit.RedditAPI._call = reddit_page
+
+    tiktok_request = tiktok.TiktokItemListRequest._request_data
+
+    def tiktok_page(self, extractor, *args, **named):
+        # Its reader asks again itself when it is told of an error, so only an empty list is asked for again here.
+        def get():
+            found = tiktok_request(self, extractor, *args, **named)
+            if _tiktok_page(found[0]) is None:
+                raise extractor.exc.ExtractionError("TikTok gave no list of posts")
+            return found
+
+        return walk.ask(get, lambda found: _tiktok_page(found[0]), refusal(extractor))
+
+    tiktok.TiktokItemListRequest._request_data = tiktok_page
+
+    fapello_request = fapello.FapelloModelExtractor.request
+
+    # Its places are the numbers of the pages, which gallery-dl always counts from 1.
+    ahead = int(walk.cursor or 1) - 1 if walk.site == "fapello" else 0
+
+    def fapello_page(self, url, *args, **named):
+        base, mark, number = url.rstrip("/").rpartition("/page-")
+        if not mark:
+            return fapello_request(self, url, *args, **named)
+        page = str(int(number) + ahead)
+        walk.place({"page": None if number == "1" else page}, "page")
+        return walk.ask(lambda: fapello_request(self, f"{base}{mark}{page}/", *args, **named), lambda answer: _fapello_page(answer.text), refusal(self))
+
+    fapello.FapelloModelExtractor.request = fapello_page

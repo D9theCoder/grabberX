@@ -76,6 +76,8 @@ export interface PhoneRunBefore {
   spec: JobSpec;
   status: string;
   saved: number;
+  /** Files and posts that failed. */
+  failed?: number;
   /** The PC has it, so the PC's own plan counts it already. */
   synced: boolean;
   /** Unix milliseconds; 0 or left out when it never began. */
@@ -126,6 +128,8 @@ function coverOfRuns(spec: JobSpec, { runs, entries }: PhoneKnown): Cover | null
   const site = cutoffSiteOf(spec);
   const last = caughtUp(runs, spec);
   if (!site || !last) return null;
+  // Until 1.2.34 a TikTok post that couldn't be read left a download that ended well. Nobody knows which it was.
+  if (site === "tiktok" && runs.some((run) => run.status === "done" && takesPosts(run.spec) && !run.spec.simulate && (run.failed ?? 0) > 0)) return null;
   const began = last.startedAt ? checkpointFromIso(site, new Date(last.startedAt).toISOString()) : undefined;
   const newest = tipForSpec(spec, archiveTipFromEntries(entries ?? []));
   // Both have to agree: the clock may have been wrong, and the archive can hold files from elsewhere.
@@ -154,7 +158,7 @@ function coverOf(spec: JobSpec, known: PhoneKnown): Cover | null {
   return withPoint(own === undefined && !known.onPc ? coverOfRuns(spec, known) : (own ?? null), point);
 }
 
-const DAY_MS = 24 * 3_600_000;
+const HOUR_MS = 3_600_000;
 
 /** A download as the phone's own code takes it. */
 export interface PhoneJobSteps {
@@ -189,7 +193,7 @@ export function phoneJob(asked: JobSpec, dirs: PhoneDirs, known: PhoneKnown, upd
   if (!canWalk(asked) || isWindow) return plainSteps(spec);
   const own = onPhone(asked);
   const folder = folderNameFor(asked);
-  const { steps, walk } = walkSteps(own, cover, folder, { mediaRoot: dirs.root, cookies: own.advanced.cookies }, Math.floor(now / DAY_MS), !stops);
+  const { steps, walk } = walkSteps(own, cover, folder, { mediaRoot: dirs.root, cookies: own.advanced.cookies }, Math.floor(now / HOUR_MS), !stops, cover !== null || known.onPc || known.runs.some((run) => run.saved > 0));
   const argvs = steps.map(({ step, of, order }) => [...(order ? ["--grabberx", JSON.stringify(order)] : []), ...phoneArgv(step, of, folder, dirs)]);
   return { spec, steps: argvs, walk, walkKey: walkKey(walk) };
 }

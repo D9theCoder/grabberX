@@ -4,7 +4,7 @@
  * real code (`phoneJob`). Who walks down the list is given from outside: the model's own walker, or `grabberx_walk.py`.
  */
 import { FAILED_FILES } from "./phone-walker";
-import type { Listed, Walker } from "./phone-walker";
+import type { Fault, Listed, Walker } from "./phone-walker";
 import { coverAfter } from "../src/lib/phone-walk";
 import type { Cover, Facts, Walk } from "../src/lib/phone-walk";
 import { needsArchive, phoneJob, phoneUpdateSpec } from "../src/lib/phone-downloads";
@@ -12,7 +12,7 @@ import type { PhoneKnown } from "../src/lib/phone-downloads";
 import { DEFAULT_ADVANCED } from "../src/lib/spec";
 import type { JobSpec, Media } from "../src/lib/spec";
 
-export type WorldSite = "x" | "instagram" | "tiktok" | "bluesky" | "reddit";
+export type WorldSite = "x" | "instagram" | "tiktok" | "bluesky" | "reddit" | "fapello";
 export type FileKind = "image" | "video";
 const HOUR = 3_600_000;
 const DIRS = { root: "/m", archives: "/a", parts: "/p" };
@@ -31,6 +31,7 @@ export interface WorldJob {
   status: "queued" | "done" | "failed" | "stopped";
   step: number;
   saved: number;
+  skipped: number;
   files: string[];
   synced: boolean;
   startedAt: number;
@@ -62,6 +63,8 @@ export class PhoneWorld {
   pinned: string | undefined;
   /** X's photos come before its videos, as gallery-dl listed them for three weeks in 2026. */
   photosFirst = false;
+  /** A page of the list that is answered wrongly. */
+  fault: Fault | undefined;
   /** The PC's plan, while it knows the account. */
   plan: JobSpec | null = null;
   pages = 0;
@@ -88,6 +91,7 @@ export class PhoneWorld {
     this.now += hours * HOUR;
     // One post holds photos or a video there.
     if (this.site !== "x" && this.site !== "instagram") kinds = kinds.includes("video") ? ["video"] : kinds;
+    if (this.site === "fapello") kinds = kinds.slice(0, 1);
     const point = this.point(this.now);
     const id = `${this.ids++}`;
     const files = kinds.map((kind, at) => ({ kind, entry: this.entry(point, at, kind) }));
@@ -99,11 +103,22 @@ export class PhoneWorld {
     if (this.site === "x") return `twitter${point}_0_${at + 1}`;
     if (this.site === "instagram") return `instagram${point + BigInt(at)}`;
     if (this.site === "tiktok") return kind === "video" ? `tiktok${point}_0_` : `tiktok${point}_${at + 1}_${point}-${at}`;
+    if (this.site === "fapello") return `fapello${kind === "video" ? "video" : "photo"}_alice_${point}`;
     return `${this.site}${point}-${at}`;
   }
 
   spec(media: Media = "all", advanced: Partial<JobSpec["advanced"]> = {}, more: Partial<JobSpec> = {}): JobSpec {
-    return { site: this.site, account: this.account, media, layout: { kind: "byType" }, simulate: false, advanced: { ...DEFAULT_ADVANCED, cookies: { browser: "none" }, ...advanced }, ...more };
+    const of = this.site === "fapello" ? { site: "url" as const, account: "https://fapello.com/alice/" } : { site: this.site, account: this.account };
+    return { ...of, media, layout: { kind: "byType" }, simulate: false, advanced: { ...DEFAULT_ADVANCED, cookies: { browser: "none" }, ...advanced }, ...more };
+  }
+
+  /** When the site first gave up early. It doesn't do so for good: that would be the end of the list. */
+  private gaveUpAt = 0;
+
+  private faultNow(): Fault | undefined {
+    if (this.fault?.how !== "empty") return this.fault;
+    this.gaveUpAt ||= this.now;
+    return this.now - this.gaveUpAt < 40 * HOUR ? this.fault : undefined;
   }
 
   known(spec: JobSpec): PhoneKnown {
@@ -115,7 +130,7 @@ export class PhoneWorld {
   queue(asked: JobSpec, isUpdate: boolean): WorldJob {
     this.now += HOUR;
     const { spec, steps, walk, walkKey } = JSON.parse(JSON.stringify(phoneJob(asked, DIRS, this.known(asked), isUpdate, this.now))) as ReturnType<typeof phoneJob>;
-    const job: WorldJob = { id: this.ids++, spec, steps, walk, key: walkKey, status: "queued", step: 0, saved: 0, files: [], synced: false, startedAt: 0, endedAt: 0 };
+    const job: WorldJob = { id: this.ids++, spec, steps, walk, key: walkKey, status: "queued", step: 0, saved: 0, skipped: 0, files: [], synced: false, startedAt: 0, endedAt: 0 };
     this.jobs.unshift(job);
     return job;
   }
@@ -139,6 +154,7 @@ export class PhoneWorld {
         posts: this.posts,
         pinned: this.pinned,
         photosFirst: this.photosFirst,
+        fault: this.faultNow(),
         page: PAGE,
         archive: this.archive,
         broken: this.broken,
@@ -152,6 +168,7 @@ export class PhoneWorld {
           job.saved++;
           job.files.push(entry);
         },
+        onSkipped: () => void job.skipped++,
         onFacts: (facts) => this.note(job, index, facts),
       });
       if (code === "stopped") {
@@ -194,6 +211,24 @@ export class PhoneWorld {
     return among.flatMap(({ files }) => files.filter(({ kind, entry }) => (media === "all" || media === `${kind}s`) && !archive.has(entry) && !this.givenUp.has(entry)).map(({ entry }) => entry));
   }
 
+  /** Whether the end of a list is still to be looked at again on another day. */
+  isDoubted = (): boolean => [...this.walks.values()].some(({ walk }) => coverAfter(walk)?.holes.some(({ ends }) => ends));
+
+  /** Files under a list's end that the phone doesn't believe yet. A download can end well with those missing: it is all the site had. */
+  doubted(): Set<string> {
+    // Not one post was listed. The next update begins anew.
+    if ([...this.walks.values()].some(({ walk }) => (coverAfter(walk)?.upTo ?? "0") === "0")) return new Set(this.posts.flatMap(({ files }) => files.map(({ entry }) => entry)));
+    const tails = [...this.walks.values()].flatMap(({ walk }) => coverAfter(walk)?.holes.filter(({ to, ends }) => ends && to === undefined) ?? []);
+    return new Set(this.posts.filter(({ point }) => tails.some(({ seen }) => BigInt(point) < BigInt(seen))).flatMap(({ files }) => files.map(({ entry }) => entry)));
+  }
+
+  /** Files the PC doesn't know of and gets from the phone: with the next sync, or once the phone has them. */
+  onTheWay(): Set<string> {
+    const late = [...this.walks.values()].flatMap(({ walk }) => coverAfter(walk)?.missed.filter((entry) => entry.late) ?? []);
+    const awaited = this.posts.filter((post) => late.some(({ url }) => isOf(url, post))).flatMap(({ files }) => files.map(({ entry }) => entry));
+    return new Set([...this.jobs.filter(({ synced }) => !synced).flatMap(({ files }) => files), ...awaited]);
+  }
+
   /** The posts there were when a download began: one that goes on after the app was closed leaves newer ones to the next. */
   postsOf = (job: WorldJob): Post[] => this.posts.filter(({ point, id }) => id !== this.pinned && BigInt(point) <= this.point(job.startedAt));
 
@@ -209,7 +244,7 @@ export class PhoneWorld {
   }
 }
 
-const isOf = (url: string, { point, id }: Post) => url.endsWith(`/${id}`) || url.endsWith(`/${point}`) || url.endsWith(`/${id}/`);
+const isOf = (url: string, { point, id }: Post) => url.endsWith(`/${id}`) || url.endsWith(`/${point}`) || url.endsWith(`/${id}/`) || url.endsWith(`/${point}/`);
 
 const isCovered = (cover: Cover, post: Post): boolean => {
   const at = BigInt(post.point);

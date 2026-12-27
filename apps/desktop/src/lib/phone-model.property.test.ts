@@ -22,16 +22,17 @@ class Pc {
 
   constructor(readonly world: PhoneWorld) {}
 
-  private note(spec: Run["spec"], status: Run["status"], saved: number, startedAt: number, phoneEndedAt?: number) {
+  private note(spec: Run["spec"], status: Run["status"], saved: number, skipped: number, startedAt: number, phoneEndedAt?: number) {
     const tip = status === "done" ? tipForSpec(spec, archiveTipFromEntries(this.archive)) : undefined;
     const newest = phoneEndedAt ? newestOfPhoneRun(spec, tip, new Date(startedAt).toISOString()) : tip;
-    this.runs.unshift(runOf(`${new Date(startedAt).toISOString().slice(0, 19).replace(/:/g, "-")}_${this.runs.length}`, spec, { status, ...(phoneEndedAt ? { phone: true, endedAt: new Date(phoneEndedAt).toISOString() } : {}), counts: { saved, skipped: 0, failed: 0 }, startedAt: new Date(startedAt).toISOString(), ...(newest ? { newestPostId: newest } : {}) }));
+    this.runs.unshift(runOf(`${new Date(startedAt).toISOString().slice(0, 19).replace(/:/g, "-")}_${this.runs.length}`, spec, { status, ...(phoneEndedAt ? { phone: true, endedAt: new Date(phoneEndedAt).toISOString() } : {}), counts: { saved, skipped, failed: 0 }, startedAt: new Date(startedAt).toISOString(), ...(newest ? { newestPostId: newest } : {}) }));
   }
 
   private plan() {
     const { world } = this;
-    const source = { site: world.site, account: world.account };
-    const built = buildUpdateSpec(world.account, { folder: world.account, layout: "byType" }, this.runs, settingsOf({ defaultMedia: "all" }), { archiveTip: archiveTipFromEntries(this.archive), from: { sites: [world.site], source, guessed: false } });
+    const { site, account } = world.spec();
+    const source = { site, account };
+    const built = buildUpdateSpec(world.account, { folder: world.account, layout: "byType" }, this.runs, settingsOf({ defaultMedia: "all" }), { archiveTip: archiveTipFromEntries(this.archive), from: { sites: [site], source, guessed: false } });
     return built.ok ? built.data.spec : null;
   }
 
@@ -41,7 +42,7 @@ class Pc {
     for (const job of [...world.jobs].reverse()) {
       if (job.synced || job.status === "queued") continue;
       for (const entry of job.files) this.archive.add(entry);
-      this.note(job.spec, job.status, job.saved, job.startedAt, job.endedAt);
+      this.note(job.spec, job.status, job.saved, job.skipped, job.startedAt, job.endedAt);
       job.synced = true;
     }
     if (this.archive.size === 0) return;
@@ -54,16 +55,16 @@ class Pc {
     const spec = this.plan();
     if (!spec) return;
     world.now += 3_600_000;
-    let saved = 0;
+    let [saved, skipped] = [0, 0];
     let status: Run["status"] = "done";
     for (const { argv } of buildCommand(spec, settingsOf())) {
-      const code = await walker({ site: world.site, argv, before: null, posts: world.posts, page: PAGE, archive: this.archive, broken: world.broken, gone: world.gone, now: world.now, places: "good", left: { count: after }, isStop: false, onPage: () => {}, onSaved: () => void saved++, onFacts: () => {} });
+      const code = await walker({ site: world.site, argv, before: null, posts: world.posts, page: PAGE, archive: this.archive, broken: world.broken, gone: world.gone, now: world.now, places: "good", left: { count: after }, isStop: false, onPage: () => {}, onSaved: () => void saved++, onSkipped: () => void skipped++, onFacts: () => {} });
       if (code !== 0) {
         status = "failed";
         break;
       }
     }
-    this.note(spec, status, saved, world.now);
+    this.note(spec, status, saved, skipped, world.now);
     return this.runs[0];
   }
 }
@@ -84,6 +85,7 @@ const act = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant("pin" as const), at: fc.nat(20) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("remove post" as const), at: fc.nat(30) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("places" as const), are: fc.constantFrom("good" as const, "nothing" as const, "top" as const, "below" as const) }) },
+  { weight: 2, arbitrary: fc.record({ do: fc.constant("end early" as const), at: fc.nat(6) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("clear history" as const) }) },
 );
 const pcAct = fc.oneof({ weight: 4, arbitrary: act }, { weight: 2, arbitrary: fc.record({ do: fc.constant("sync" as const) }) }, { weight: 1, arbitrary: fc.record({ do: fc.constant("PC update" as const), after: fc.option(fc.nat(30), { nil: undefined }) }) });
@@ -92,7 +94,7 @@ type Act = typeof pcAct extends fc.Arbitrary<infer T> ? T : never;
 async function play(world: PhoneWorld, acts: readonly Act[], pc?: Pc): Promise<void> {
   const check = (job: WorldJob | null, isWhole = true) => {
     expect(world.lies(), "files the phone takes for downloaded").toEqual([]);
-    if (isWhole && job?.status === "done" && job.spec.advanced.range === undefined) expect(world.missing(job.spec.media, world.archive, world.postsOf(job)), "files missing after an update that ended well").toEqual([]);
+    if (isWhole && job?.status === "done" && job.spec.advanced.range === undefined) expect(world.missing(job.spec.media, world.archive, world.postsOf(job)).filter((file) => !world.doubted().has(file)), "files missing after an update that ended well").toEqual([]);
   };
   const isBusy = () => world.jobs[0]?.status === "queued";
   for (const step of acts) {
@@ -111,8 +113,13 @@ async function play(world: PhoneWorld, acts: readonly Act[], pc?: Pc): Promise<v
     } else if (step.do === "break") for (const at of step.files) for (const file of world.posts[at]?.files.slice(-1) ?? []) world.broken.add(file.entry);
     else if (step.do === "break all") for (const { files } of world.posts) for (const { entry } of files) world.broken.add(entry);
     else if (step.do === "lose") for (const at of step.files) for (const file of world.posts[at]?.files.slice(-1) ?? []) world.gone.add(file.entry);
-    else if (step.do === "mend") world.broken.clear();
-    else if (step.do === "pin") world.pinned = world.site === "instagram" ? world.posts[step.at]?.id : undefined;
+    else if (step.do === "end early") world.fault = { at: step.at, how: "empty" };
+    else if (step.do === "mend") {
+      world.broken.clear();
+      world.fault = undefined;
+    }
+    // Not while a cut-off run waits: such a post can be missed (ADR-52, "Known and accepted").
+    else if (step.do === "pin" && !isBusy()) world.pinned = world.site === "instagram" ? world.posts[step.at]?.id : undefined;
     else if (step.do === "remove post") world.posts.splice(step.at, 1);
     else if (step.do === "places") world.places = step.are;
     else if (step.do === "clear history") world.jobs = world.jobs.filter((job) => job.status === "queued" || (pc && !job.synced));
@@ -121,7 +128,7 @@ async function play(world: PhoneWorld, acts: readonly Act[], pc?: Pc): Promise<v
       check(null);
     } else if (step.do === "PC update" && pc) {
       const run = await pc.update(step.after);
-      if (run?.status === "done") expect(world.missing(run.spec.media, pc.archive), "files missing on the PC after its update ended well").toEqual([]);
+      if (run?.status === "done") expect(world.missing(run.spec.media, pc.archive).filter((file) => !world.doubted().has(file) && !world.onTheWay().has(file)), "files missing on the PC after its update ended well").toEqual([]);
     }
   }
 }
@@ -129,12 +136,13 @@ async function play(world: PhoneWorld, acts: readonly Act[], pc?: Pc): Promise<v
 /** Nothing fails any more: a few updates later everything is here, and the next reads the newest page or two. */
 async function settle(world: PhoneWorld): Promise<void> {
   world.broken.clear();
+  world.fault = undefined;
   world.places = "good";
   // One the closed app left in line goes on first.
   if (world.jobs[0]?.status === "queued") await world.update();
   let job = await world.update();
   if (!job) return;
-  for (let more = 0; more < 30 && job!.status !== "done"; more++) {
+  for (let more = 0; more < 30 && (job!.status !== "done" || world.isDoubted()); more++) {
     // A post that failed a few times is left alone for a while.
     world.now += 8 * DAY;
     job = await world.update();
@@ -176,11 +184,72 @@ describe("updates on the phone", () => {
   }, { runs: 500, timeout: 60_000 });
 });
 
+/** A page of the list comes back empty, as at its end. */
+describe("a site that gives up early", () => {
+  const SITES: WorldSite[] = ["x", "instagram", "tiktok", "bluesky", "reddit"];
+
+  it.each(SITES)("the end of %s's list isn't believed at first, so a first download that lost its end gets it later", async (where) => {
+    const world = new PhoneWorld(where, walker);
+    for (let count = 0; count < 5 * PAGE; count++) world.post(["image"]);
+    world.fault = { at: 2, how: "empty" };
+    await world.run(world.queue(world.spec(), false));
+    expect(world.missing("all")).toHaveLength(3 * PAGE);
+    expect(world.lies()).toEqual([]);
+    world.fault = undefined;
+    world.now += DAY;
+    expect((await world.update())!.status).toBe("done");
+    expect(world.missing("all")).toEqual([]);
+  });
+
+  it.each(SITES)("an update of %s whose list ends above what is here fails, also twice on a day, and the PC keeps its gap", async (where) => {
+    const world = new PhoneWorld(where, walker);
+    const pc = new Pc(world);
+    for (let count = 0; count < 3 * PAGE; count++) world.post(["image"]);
+    await world.run(world.queue(world.spec(), false));
+    pc.sync();
+    for (let count = 0; count < 2 * PAGE + 2; count++) world.post(["image"]);
+    world.fault = { at: 1, how: "empty" };
+    expect((await world.update())!.status).toBe("failed");
+    expect((await world.update())!.status).toBe("failed");
+    expect(world.missing("all")).toHaveLength(PAGE + 2);
+    expect(world.lies()).toEqual([]);
+    pc.sync();
+    expect((await pc.update())!.status).toBe("done");
+    expect(world.missing("all", pc.archive)).toEqual([]);
+    world.fault = undefined;
+    expect((await world.update())!.status).toBe("done");
+    expect(world.missing("all")).toEqual([]);
+  });
+
+  it("an account whose older posts were removed is believed on the third day", async () => {
+    const world = new PhoneWorld("x", walker);
+    for (let count = 0; count < 2 * PAGE; count++) world.post(["image"]);
+    await world.run(world.queue(world.spec(), false));
+    world.posts = [];
+    world.post(["image"]);
+    const ends = [];
+    for (let day = 0; day < 4; day++) {
+      ends.push((await world.update())!.status);
+      world.now += DAY;
+    }
+    expect(ends).toEqual(["failed", "failed", "done", "done"]);
+  });
+});
+
+/** The end of a list is looked at again on later days. */
+async function sure(world: PhoneWorld): Promise<void> {
+  while (world.isDoubted()) {
+    world.now += DAY;
+    await world.update();
+  }
+}
+
 describe("what an update costs", () => {
   const start = async (where: WorldSite, posts = 100) => {
     const world = new PhoneWorld(where, walker);
     for (let count = 0; count < posts; count++) world.post(["image"]);
     await world.run(world.queue(world.spec(), false));
+    await sure(world);
     world.pages = 0;
     return world;
   };

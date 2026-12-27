@@ -37,6 +37,23 @@ class Connection(Exception):
     """The connection is gone, or the site gives nothing any more."""
 
 
+class Refused(Exception):
+    """The site answers, and gives something else than the page of the list it was asked for."""
+
+
+class Answer:
+    """As much of an answer as gallery-dl looks at."""
+
+    status_code, reason, url = 200, "OK", ""
+
+    def __init__(self, data):
+        self.text = data if isinstance(data, str) else json.dumps(data)
+        self.headers, self.cookies, self.history = {}, {}, ()
+
+    def json(self):
+        return json.loads(self.text)
+
+
 class Site:
     """An account as `phone-world.ts` describes it, and what the site lets a download have of it."""
 
@@ -51,8 +68,14 @@ class Site:
         self.places = ask["places"]
         self.left = ask["left"]
         self.is_stop = ask["isStop"]
+        # What grabberX's own reader of TikTok says at the end, "" for nothing; None when gallery-dl reads the list.
+        self.says = ask.get("says")
         self.photos_first = ask.get("photosFirst")
         self.pages = 0
+        # A page of the list that the site answers wrongly: which, and `how` in phone-walker.ts.
+        self.fault = ask.get("fault")
+        self.cursors = []
+        self.asked = 0
         self.entries = {}
         for post in self.posts:
             for number, file in enumerate(post["files"]):
@@ -77,6 +100,18 @@ class Site:
         if not self.spend():
             raise Connection("connection reset")
         self.pages += 1
+        if cursor not in self.cursors:
+            self.cursors.append(cursor)
+        self.partial = False
+        if self.fault and self.cursors.index(cursor) == self.fault["at"]:
+            self.asked += 1
+            how = self.fault["how"]
+            if how == "partial":
+                self.partial = True
+            elif how == "failed first":
+                raise Refused("refused" if self.asked == 1 else "empty")
+            elif how != "empty twice" or self.asked <= 2:
+                raise Refused("empty" if how == "empty twice" else how)
         if kind:
             return [post for post in self.posts if any(file["kind"] == kind for file in post["files"])], None
         first = 0
@@ -132,23 +167,42 @@ def on_x(site):
     def entry(post):
         return {"entryId": f"tweet-{post['point']}", "content": {"itemContent": {"tweet_results": {"result": tweet(post)}}}}
 
-    def call(self, endpoint, params, *_args, **_named):
+    def timeline(instructions):
+        return {"data": {"user": {"result": {"timeline": {"timeline": {"instructions": instructions}}}}}}
+
+    cursors = [{"entryId": "cursor-top-1", "content": {"value": "0"}}, {"entryId": "cursor-bottom-1", "content": {"value": "1"}}]
+    says = {"errors": [{"message": "Dependency: Internal error.", "code": 131}]}
+    refusals = {
+        "refused": {**says, **timeline([])},
+        "errors": says,
+        "bare": timeline([]),
+        "empty": timeline([{"type": "TimelineAddEntries", "entries": cursors}]),
+    }
+
+    def ask(self, url, params=None, **_named):
         variables = json.loads(params["variables"])
-        if endpoint.endswith("/UserByScreenName"):
-            return {"data": {"user": {"result": dict(user)}}}
-        if endpoint.endswith("/TweetDetail"):
+        name = url.rpartition("/")[2]
+        if name == "UserByScreenName":
+            return Answer({"data": {"user": {"result": dict(user)}}})
+        if name == "TweetDetail":
             post = site.post("point", variables["focalTweetId"])
             entries = [entry(post)] if post else []
-            return {"data": {"threaded_conversation_with_injections_v2": {"instructions": [{"type": "TimelineAddEntries", "entries": entries}]}}}
-        name = endpoint.rpartition("/")[2]
-        posts, after = site.page(variables.get("cursor"), {"UserMedia": None, "UserPhotoTimeline": "image", "UserVideoTimeline": "video"}[name])
+            return Answer({"data": {"threaded_conversation_with_injections_v2": {"instructions": [{"type": "TimelineAddEntries", "entries": entries}]}}})
+        try:
+            posts, after = site.page(variables.get("cursor"), {"UserMedia": None, "UserPhotoTimeline": "image", "UserVideoTimeline": "video"}[name])
+        except Refused as refused:
+            return Answer(refusals[str(refused)])
         entries = [entry(post) for post in posts]
-        # X gives a cursor on the last page too, and then an empty one.
-        if posts and name == "UserMedia":
-            entries.append({"entryId": "cursor-bottom-1", "content": {"value": after or "1"}})
-        return {"data": {"user": {"result": {"timeline": {"timeline": {"instructions": [{"type": "TimelineAddEntries", "entries": entries}]}}}}}}
+        if site.partial:
+            for found in entries[1::2]:
+                found["content"]["itemContent"]["tweet_results"] = {}
+        # X gives a cursor on the last page too, and then a page of nothing else.
+        if name == "UserMedia":
+            entries += [cursors[0], {"entryId": "cursor-bottom-1", "content": {"value": after or "1"}}]
+        return Answer({**timeline([{"type": "TimelineAddEntries", "entries": entries}]), **(says if site.partial else {})})
 
-    twitter.TwitterAPI._call = call
+    twitter.TwitterAPI._transaction_id = lambda self, *_: None
+    twitter.TwitterExtractor.request = ask
     if site.photos_first:
         twitter.TwitterAPI.user_media = lambda self, handle: itertools.chain(self.user_media_photos(handle), self.user_media_videos(handle))
 
@@ -169,9 +223,19 @@ def on_instagram(site):
         return {"pk": post["point"], "code": post["id"], "caption": None, "taken_at": 1, "user": user, "carousel_media": items, "timeline_pinned_user_ids": [ALICE] if post["id"] == site.pinned else []}
 
     def ask(self, _url, data=None, **_named):
-        posts, after = site.page(json.loads(data["variables"]).get("after"))
+        field = data["field"]
+        try:
+            posts, after = site.page(json.loads(data["variables"]).get("after"))
+        except Refused as refused:
+            nothing = {"edges": [], "page_info": {"has_next_page": False, "end_cursor": None}}
+            return Answer({
+                "refused": {"data": {field: nothing}, "errors": [{"message": "execution error"}], "status": "ok"},
+                "errors": {"message": "Please wait a few minutes before you try again.", "status": "fail"},
+                "bare": {"data": {field: {}}, "status": "ok"},
+                "empty": {"data": {field: nothing}, "status": "ok"},
+            }[str(refused)])
         found = {"edges": [{"node": node(post)} for post in posts], "page_info": {"has_next_page": bool(after), "end_cursor": after}}
-        return type("Answer", (), {"text": json.dumps({"data": {data["field"]: found}})})
+        return Answer({"data": {field: found}, "status": "ok"})
 
     def call(self, _name, variables, **_named):
         post = site.post("id", variables["shortcode"])
@@ -198,20 +262,29 @@ def on_bluesky(site):
         made = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(int(post["point"])))
         return {"post": {"uri": f"at://did:plc:alice/app.bsky.feed.post/{post['id']}", "author": dict(author), "embed": embed, "record": {"createdAt": made, "text": "", "embed": embed}}}
 
-    def call(self, endpoint, params, _root=None):
+    def ask(self, url, params=None, **_named):
+        endpoint = url.rpartition("/")[2]
         if endpoint.endswith("resolveHandle"):
-            return {"did": author["did"]}
+            return Answer({"did": author["did"]})
         if endpoint.endswith("getProfile"):
-            return dict(author)
+            return Answer(author)
         if endpoint.endswith("getPostThread"):
             post = site.post("id", params["uri"].rpartition("/")[2])
             if not post:
-                raise self.extractor.exc.AbortExtraction("API request failed ('NotFound: Post not found')")
-            return {"thread": thread(post)}
-        posts, after = site.page(params.get("cursor"))
-        return {"feed": [thread(post) for post in posts], **({"cursor": after} if after else {})}
+                missing = Answer({"error": "NotFound", "message": "Post not found"})
+                missing.status_code = 400
+                return missing
+            return Answer({"thread": thread(post)})
+        try:
+            posts, after = site.page(params.get("cursor"))
+        except Refused as refused:
+            says = {"error": "UpstreamFailure", "message": "Upstream Failure"}
+            return Answer({"refused": {**says, "feed": []}, "errors": says, "bare": {}, "empty": {"feed": []}}[str(refused)])
+        # The last page has a cursor too, and what comes after it is empty.
+        return Answer({"feed": [thread(post) for post in posts], **({"cursor": after or "1"} if posts else {})})
 
-    bluesky.BlueskyAPI._call = call
+    bluesky.BlueskyExtractor.request = ask
+    bluesky.BlueskyAPI.authenticate = lambda self: None
     bluesky.BlueskyAPI.service_endpoint = lambda self, did: "https://files.example"
 
 
@@ -227,18 +300,24 @@ def on_reddit(site):
         media = {f"m{number}": {"id": f"m{number}", "status": "valid", "s": {"u": f"https://preview.redd.it/{post['point']}-{number}.jpg?x=1"}} for number in range(len(files))}
         return {**base, "url": f"https://www.reddit.com/gallery/{post['id']}", "gallery_data": {"items": [{"media_id": key} for key in media]}, "media_metadata": media}
 
-    def call(self, endpoint, params):
+    def ask(self, url, params=None, **_named):
+        endpoint = url.partition("reddit.com")[2]
         if endpoint.endswith("/about.json"):
-            return {"data": {"id": str(ALICE), "name": "alice"}}
+            return Answer({"data": {"id": str(ALICE), "name": "alice"}})
         if endpoint.startswith("/comments/"):
             post = site.post("id", endpoint.split("/")[2])
             if not post:
-                raise self.extractor.exc.NotFoundError("submission")
-            return {"data": {"children": [{"kind": "t3", "data": child(post)}]}}, {"data": {"children": []}}
-        posts, after = site.page(params.get("after"))
-        return {"data": {"children": [{"kind": "t3", "data": child(post)} for post in posts], "after": after}}
+                return Answer({"message": "Not Found", "error": 404})
+            return Answer([{"data": {"children": [{"kind": "t3", "data": child(post)}]}}, {"data": {"children": []}}])
+        try:
+            posts, after = site.page(params.get("after"))
+        except Refused as refused:
+            nothing = {"data": {"children": [], "after": None}}
+            return Answer({"refused": {**nothing, "message": "Try again later"}, "errors": {"message": "Too Many Requests", "error": 429}, "bare": {"data": {}}, "empty": nothing}[str(refused)])
+        return Answer({"data": {"children": [{"kind": "t3", "data": child(post)} for post in posts], "after": after}})
 
-    reddit.RedditAPI._call = call
+    reddit.RedditExtractor.request = ask
+    reddit.RedditAPI.authenticate = lambda self: None
 
 
 def on_tiktok(site):
@@ -253,35 +332,69 @@ def on_tiktok(site):
         images = [{"imageURL": {"urlList": [site.url(post, number)]}, "imageWidth": 1, "imageHeight": 1} for number in range(len(post["files"]))]
         return {**found, "imagePost": {"images": images}}
 
-    def answer(text):
-        return type("Answer", (), {"text": text, "history": (), "url": ""})
-
     def page(data):
-        return answer(f'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{json.dumps({"__DEFAULT_SCOPE__": data})}</script>')
+        return Answer(f'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{json.dumps({"__DEFAULT_SCOPE__": data})}</script>')
 
     def ask(self, url, **_named):
         if "/api/creator/item_list/" in url:
+            if site.says:
+                print(site.says, file=sys.stderr, flush=True)
             before = int(re.search(r"cursor=(\d+)", url)[1])
             first = next((post["point"] for post in site.posts if (int(post["point"]) >> 32) * 1000 < before), "0")
-            posts, after = site.page(first)
-            return answer(json.dumps({"itemList": [item(post) for post in posts], "hasMorePrevious": bool(after)}))
+            try:
+                posts, after = site.page(first)
+            except Refused as refused:
+                return Answer({
+                    "refused": {"statusCode": 10101, "statusMsg": "", "itemList": [], "hasMorePrevious": False},
+                    "errors": {"statusCode": 10101, "statusMsg": ""},
+                    "bare": {"statusCode": 0},
+                    "empty": {"statusCode": 0, "itemList": [], "hasMorePrevious": False},
+                }[str(refused)])
+            return Answer({"statusCode": 0, "itemList": [item(post) for post in posts], "hasMorePrevious": bool(after)})
         if "/video/" in url:
             post = site.post("point", url.rpartition("/")[2])
             if not post:
                 return page({"webapp.video-detail": {"statusCode": 10204}})
             # What keeps a video from coming is as often its page as its file.
             if int(post["id"]) % 2 and post["files"][-1]["entry"] in site.broken:
-                return answer("<p>Try again</p>") if int(post["id"]) % 4 == 1 else page({"webapp.video-detail": {"statusCode": 10101}})
+                return Answer("<p>Try again</p>") if int(post["id"]) % 4 == 1 else page({"webapp.video-detail": {"statusCode": 10101}})
             return page({"webapp.video-detail": {"itemInfo": {"itemStruct": item(post)}}})
         return page({"webapp.user-detail": {"userInfo": {"user": author}}, "webapp.app-context": {}})
 
     tiktok.TiktokExtractor.request = ask
+    if site.says is not None:
+        # What the walk knows grabberX's own reader by.
+        tiktok.TiktokExtractor._hand_on = None
+
+
+def on_fapello(site):
+    from gallery_dl.extractor import fapello
+
+    def ask(self, url, **_named):
+        page = re.search(r"/ajax/model/alice/page-(\d+)/", url)
+        if page:
+            first = (int(page[1]) - 1) * site.size
+            try:
+                posts, _after = site.page(site.posts[first]["point"] if 0 < first < len(site.posts) else "0" if first else None)
+            except Refused as refused:
+                return Answer({"refused": "<!DOCTYPE html><html><body>Too many requests</body></html>", "errors": "<html></html>", "bare": "<html></html>", "empty": ""}[str(refused)])
+            return Answer("".join(f'<div><a href="https://fapello.com/alice/{post["point"]}/"><img></a></div>' for post in posts))
+        number = re.search(r"/alice/(\d+)/$", url)
+        if not number:
+            return Answer("<h2>Alice</h2>")
+        post = site.post("point", number[1])
+        if not post:
+            return Answer("<h1>Not found</h1>")
+        kind = 'source type="video/mp4"' if post["files"][0]["kind"] == "video" else "img"
+        return Answer(f'<div class="uk-align-center"><{kind} src="{site.url(post, 0)}"></div>')
+
+    fapello.FapelloExtractor.request = ask
 
 
 def answer_for(site):
     from gallery_dl import job
 
-    {"x": on_x, "instagram": on_instagram, "bluesky": on_bluesky, "reddit": on_reddit, "tiktok": on_tiktok}[site.name](site)
+    {"x": on_x, "instagram": on_instagram, "bluesky": on_bluesky, "reddit": on_reddit, "tiktok": on_tiktok, "fapello": on_fapello}[site.name](site)
 
     def download(self, url):
         said = site.file(url)

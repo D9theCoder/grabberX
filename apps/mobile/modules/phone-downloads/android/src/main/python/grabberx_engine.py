@@ -38,14 +38,17 @@ class _Stream:
     encoding = "utf-8"
     errors = "replace"
 
-    def __init__(self, sink, kind):
+    def __init__(self, sink, kind, hear=None):
         self._sink = sink
         self._kind = kind
+        self._hear = hear
         self._rest = ""
 
     def write(self, text):
         *lines, self._rest = (self._rest + text).split("\n")
         for line in lines:
+            if self._hear:
+                self._hear(line)
             self._sink.onLine(self._kind, line)
         return len(text)
 
@@ -202,21 +205,23 @@ def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir="", befor
     global _run
     with _lock:
         current = _Run(sink)
-        out, err = _Stream(sink, "stdout"), _Stream(sink, "stderr")
+        order, argv = grabberx_walk.take(json.loads(argv_json))
+        walk = order and grabberx_walk.Walk(order, json.loads(before_json or "null"), lambda facts: _tell(sink, t="walk", facts=facts))
+        out, err = _Stream(sink, "stdout"), _Stream(sink, "stderr", walk and walk.hear)
         before = sys.argv, sys.stdout, sys.stderr, time.sleep
         _run = current
         sys.stdout, sys.stderr, time.sleep = out, err, _sleep
         own = [path for path in (site_dir, ytdlp_dir) if path]
         sys.path[:] = [*own, *(path for path in sys.path if path not in own)]
-        order, argv = grabberx_walk.take(json.loads(argv_json))
         cookies = json.loads(cookies_json)
-        walk = order and grabberx_walk.Walk(order, json.loads(before_json or "null"), lambda facts: _tell(sink, t="walk", facts=facts))
         code = 1
         try:
             if walk:
                 code = _walked(current, argv, cookies, cache_file, walk)
                 if not current.stopped.is_set():
                     code = walk.end(code)
+                    if walk.words:
+                        sink.onLine("stderr", walk.words)
             else:
                 code = _main(current, argv, cookies, cache_file, None)
         except KeyboardInterrupt:

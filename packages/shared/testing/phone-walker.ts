@@ -17,6 +17,8 @@ export interface WalkRequest {
   pinned?: string;
   /** Only `grabberx_walk.py` is tried with this. */
   photosFirst?: boolean;
+  /** A page of the list, counted from 0, that is answered wrongly. The model's own walker knows "empty" alone. */
+  fault?: Fault;
   page: number;
   archive: Set<string>;
   broken: ReadonlySet<string>;
@@ -31,7 +33,18 @@ export interface WalkRequest {
   isStop: boolean;
   onPage(): void;
   onSaved(entry: string): void;
+  onSkipped?(): void;
   onFacts(facts: Facts): void;
+}
+
+/**
+ * What comes in place of a page: an error beside an empty list or without one, an answer with no list in it, an error once
+ * and then an empty list each time, an empty list twice and then the page, or an empty list and no word of an error, as at
+ * the end. Or, on X, a page with posts it can't show.
+ */
+export interface Fault {
+  at: number;
+  how: "refused" | "errors" | "bare" | "failed first" | "empty twice" | "empty" | "partial";
 }
 
 /** `Engine.FILES`. */
@@ -39,12 +52,15 @@ export const FAILED_FILES = -4;
 /** gallery-dl's exit code, or that it was stopped. */
 export type Walker = (request: WalkRequest) => Promise<number | "stopped"> | number | "stopped";
 
-const CONTINUES = new Set(["x", "instagram"]);
+const CONTINUES = new Set(["x", "instagram", "bluesky", "reddit"]);
+/** Their last page says that more may follow, and what follows is empty. */
+const ENDS_EMPTY = new Set(["x", "bluesky"]);
+const SURE_AFTER = 3;
 const ALL_FAIL = 20;
 
 /** The address of a post, which only has to end like the site's own. */
 export const addressOf = (site: string, { point, id }: Listed): string =>
-  site === "x" ? `https://x.com/i/status/${point}` : site === "tiktok" ? `https://www.tiktok.com/@alice/video/${point}` : site === "instagram" ? `https://www.instagram.com/p/${id}/` : site === "bluesky" ? `https://bsky.app/profile/did:plc:alice/post/${id}` : `https://www.reddit.com/comments/${id}`;
+  site === "x" ? `https://x.com/i/status/${point}` : site === "tiktok" ? `https://www.tiktok.com/@alice/video/${point}` : site === "instagram" ? `https://www.instagram.com/p/${id}/` : site === "bluesky" ? `https://bsky.app/profile/did:plc:alice/post/${id}` : site === "fapello" ? `https://fapello.com/alice/${point}/` : `https://www.reddit.com/comments/${id}`;
 
 class Cut extends Error {}
 class Lost extends Error {}
@@ -62,12 +78,18 @@ export const walker: Walker = (request) => {
   const range = request.argv.includes("--range") ? Number(request.argv[request.argv.indexOf("--range") + 1]!.split("-")[1]) : Infinity;
   let facts: Facts & { missed: Missed[] } = { ...(request.before ?? {}), missed: [...(request.before?.missed ?? [])] };
   delete facts.ended;
+  delete facts.ends;
   const place = facts.cursor ? facts : order?.role === "rest" ? order : null;
   const over = new Set(order && order.role !== "post" ? order.over : []);
   let failures = 0;
   let lost = 0;
   let isBroken = false;
   let isFrozen = false;
+  let isUnsure = false;
+  let isEmpty = true;
+  let had = order?.role === "rest" || (order?.role === "news" && order.had) || facts.low !== undefined;
+  if (!facts.cursor) delete facts.low;
+  let asked = 0;
   let streak: { count: number; facts: typeof facts } | null = null;
   let old: typeof facts | null = null;
   const met = new Set<string>();
@@ -80,7 +102,7 @@ export const walker: Walker = (request) => {
     trying = null;
   };
   const say = () => {
-    if (old && !facts.cursor && !facts.ended) return;
+    if (old && !facts.cursor && !facts.ended && !facts.ends) return;
     facts.missed = [...facts.missed, ...(old?.missed ?? []).filter((missed) => !met.has(missed.url) && facts.missed.every((entry) => entry.url !== missed.url))];
     old = null;
     if (order) request.onFacts(JSON.parse(JSON.stringify(facts)) as Facts);
@@ -95,6 +117,7 @@ export const walker: Walker = (request) => {
       if (seen++ === range) return false;
       if (archive.has(entry)) {
         streak = null;
+        request.onSkipped?.();
         if (++inRow >= skips) return false;
         continue;
       }
@@ -137,10 +160,17 @@ export const walker: Walker = (request) => {
     for (let at = first; ; at += page) {
       spend();
       request.onPage();
+      if (request.fault?.how === "empty" && asked++ === request.fault.at) {
+        settle();
+        isUnsure = true;
+        if (from && !isListed) throw new Lost();
+        return;
+      }
       for (const post of posts.slice(at, at + page)) {
         if (from && !isListed && BigInt(post.point) < BigInt(from.seen)) throw new Lost();
         settle();
         trying = addressOf(site, post);
+        isEmpty = false;
         if (post.id !== pinned) {
           isListed = true;
           lowest = post.point;
@@ -148,6 +178,10 @@ export const walker: Walker = (request) => {
         if (!isFrozen && post.id !== pinned) {
           if (!from || facts.top === undefined) facts.top = facts.top !== undefined && BigInt(facts.top) > BigInt(post.point) ? facts.top : post.point;
           facts.low = facts.low !== undefined && BigInt(facts.low) < BigInt(post.point) ? facts.low : post.point;
+          if (!had) {
+            had = true;
+            say();
+          }
         }
         if (stop !== undefined && post.id !== pinned && BigInt(post.point) <= BigInt(stop)) {
           trying = null;
@@ -159,6 +193,7 @@ export const walker: Walker = (request) => {
       const next = posts[at + page]?.point;
       if (next === undefined) {
         if (from && !isListed) throw new Lost();
+        isUnsure = ENDS_EMPTY.has(site);
         return;
       }
       if (CONTINUES.has(site) && before && lowest && !isFrozen) {
@@ -187,6 +222,8 @@ export const walker: Walker = (request) => {
         down(place?.cursor !== undefined && CONTINUES.has(site) ? { cursor: place.cursor, seen: place.seen! } : null);
       } catch (error) {
         if (!(error instanceof Lost)) throw error;
+        isUnsure = false;
+        asked = 0;
         if (facts.cursor) [old, facts] = [facts, { missed: [] }];
         down(null);
       }
@@ -203,7 +240,24 @@ export const walker: Walker = (request) => {
   const code = isBroken || failures > 0 ? 4 : 0;
   if (!order) return code;
   if (!isBroken) settle();
-  if (!isBroken && !isFrozen) facts.ended = true;
+  if (!isBroken && !isFrozen) {
+    const stop = order.role === "news" ? order.stop : order.to;
+    const limit = stop && String(BigInt(stop) + BigInt(order.slack ?? 0));
+    const floor = (order.role === "news" && order.floor) || "0";
+    const isShort = limit !== undefined ? [limit, floor].every((point) => facts.low === undefined || BigInt(facts.low) > BigInt(point)) : had && isEmpty && facts.low === undefined;
+    if (old && facts.low === undefined) [facts, old] = [old, null];
+    if (isShort || (isUnsure && limit === undefined)) {
+      const hour = Math.floor(request.now / 3_600_000);
+      const at = facts.low ?? "0";
+      const seen = order.ends?.at === at ? order.ends : null;
+      facts.ends = seen && hour - seen.hour < 20 ? seen : { at, hour, looks: (seen?.looks ?? 0) + 1 };
+      if (facts.ends.looks < SURE_AFTER) {
+        say();
+        return isShort ? 1 : code ? FAILED_FILES : 0;
+      }
+    }
+    facts.ended = true;
+  }
   say();
   return isBroken || isFrozen ? code : code ? FAILED_FILES : 0;
 };

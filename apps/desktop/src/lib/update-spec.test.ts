@@ -31,6 +31,16 @@ describe("a phone's download that went on while the PC did its own", () => {
   });
 });
 
+describe("a phone's download that met no file at all", () => {
+  it("says nothing of the account, and one that met files that were here does", () => {
+    const tip = { tweetId: "1900000000000000000", timelineId: "1900000000000000000" };
+    const cut = run(at("05"), spec(), { status: "failed", counts: saved(3) });
+    const phone = (skipped: number) => run(at("10"), spec(), { phone: true, counts: { ...saved(0), skipped } });
+    expect(plan([phone(0), cut], "username", ENTRY, { archiveTip: tip }).spec.advanced.sincePostId).toBeUndefined();
+    expect(plan([phone(3), cut], "username", ENTRY, { archiveTip: tip }).spec.advanced.sincePostId).toBe(tip.tweetId);
+  });
+});
+
 describe("resolveLayout", () => {
   it("takes the latest real run's layout, by when it started, then the one on disk, then by type", () => {
     {

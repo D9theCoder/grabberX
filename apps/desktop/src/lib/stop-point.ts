@@ -42,6 +42,7 @@ function coverageOf(runs: readonly Run[], target: JobSpec, kept?: HistoryGap, do
     const below = now.since ?? now.given;
     // Over a gap, a run that stops at files it has, or above the gap, ends well and has filled nothing.
     const filled = !now.gap || (run.spec.advanced.abortAfterSkipped === undefined && (cutoff === undefined || (below !== undefined && BigInt(cutoff) <= BigInt(below))));
+    if (metNothing(run)) continue;
     if (filled && run.status === "done" && isWholeAccountRun(run.spec) && asksForAllOf(run.spec, target)) {
       now = { gap: false, since: checkpointOf(run, target), base: run };
     } else if (mayHaveSaved(run)) {
@@ -65,6 +66,9 @@ const runsLike = (target: JobSpec, runs: readonly Run[]) => runs.filter((run) =>
  * posts between those: a phone's app that was closed goes on hours later, for each kind of file by itself.
  */
 const isLater = (run: Run, base: Run) => run.phone === true && run.counts.saved > 0 && !(Date.parse(run.endedAt ?? "") <= Date.parse(base.startedAt ?? ""));
+
+/** A phone's download of the whole account that met no file at all: the site may have said nothing that day. */
+const metNothing = ({ phone, counts, spec }: Run) => phone === true && counts.saved + counts.skipped + counts.failed === 0 && spec.advanced.abortAfterSkipped === undefined && cutoffOf(spec) === undefined;
 
 export interface StopPoint {
   /** Nothing is missing below the newest saved post, so the first files that are here already end the download. */
