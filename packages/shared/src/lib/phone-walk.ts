@@ -88,6 +88,8 @@ export interface Facts extends Partial<Place> {
   ended?: boolean;
   ends?: Ends;
   gone?: boolean;
+  /** Some files failed, and grabberX's reader of TikTok's list noted down itself which (ADR-51). */
+  failed?: boolean;
   /** Days since 1970, for a post that was asked for again. */
   day?: number;
 }
@@ -319,7 +321,9 @@ export function walkSteps(spec: JobSpec, cover: Cover | null, folder: string, se
     const of = stopAt(plain, point);
     return posts(of).map((step) => ({ step, of, order }));
   };
-  const steps = down(stop, news);
+  // grabberX's reader of TikTok's list has its own doubts of the list's end, and knows how far down it needs to look. Without
+  // any point it would take an update for a wish to have the whole account read again.
+  const steps = down(stop ?? (site === "tiktok" && !isWhole ? NOTHING : undefined), news);
   const today = Math.floor(hour / 24);
   // An end that was seen a while ago looks no different now, and a look at it wouldn't count.
   const holes = isWhole ? [] : (cover?.holes ?? []).filter((hole) => !isTail(hole) || Math.abs(hour - hole.ends!.hour) >= HOURS_APART);

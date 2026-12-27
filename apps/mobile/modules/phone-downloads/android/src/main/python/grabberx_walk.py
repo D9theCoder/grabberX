@@ -236,6 +236,7 @@ class Walk:
         self.facts = dict(before or {})
         self.facts.pop("ended", None)
         self.facts.pop("ends", None)
+        self.facts.pop("failed", None)
         self.facts.setdefault("missed", [])
         # A run that goes on knows a later place than the one it was given.
         place = self.facts if self.facts.get("cursor") else order
@@ -279,6 +280,8 @@ class Walk:
         self.finished = False
         # Whoever lists the posts notes down itself which of them it still has to get.
         self.noted = False
+        # The newest post on the first page of its list. It passes over posts it knows to be here without a word.
+        self.newest = None
         self.owner = None
         self.post = None
         # The address of the post that is being dealt with, until one of its files fails.
@@ -451,6 +454,12 @@ class Walk:
             self._say()
             return FILES if bad else 0
         is_short = False
+        if self.noted and self.finished:
+            if code != 0:
+                self.facts["failed"] = True
+            if self.newest is not None:
+                self.facts["top"] = str(max(self.newest, int(self.facts.get("top", 0))))
+                self.facts.setdefault("low", self.facts["top"])
         if not broken:
             self.settle()
             if self.limit is not None:
@@ -757,7 +766,10 @@ def _watch_pages(walk, bluesky, fapello, instagram, reddit, tiktok, twitter):
                 raise extractor.exc.ExtractionError("TikTok gave no list of posts")
             return found
 
-        return walk.ask(get, lambda found: _tiktok_page(found[0]), refusal(extractor))
+        found = walk.ask(get, lambda found: _tiktok_page(found[0]), refusal(extractor))
+        if walk.newest is None:
+            walk.newest = max((int(post["id"]) for post in found[0].get("itemList") or ()), default=None)
+        return found
 
     tiktok.TiktokItemListRequest._request_data = tiktok_page
 

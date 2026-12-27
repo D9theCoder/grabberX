@@ -123,7 +123,7 @@ object Downloads {
       var status = "done"
       // The next update asks for them again, so until then this one isn't done: the PC would take the account for complete.
       fun isMissingFiles() = walk != null && (walk.optBoolean("owes") || walk.optJSONArray("facts").let { all ->
-        (0 until (all?.length() ?: 0)).any { (all?.optJSONObject(it)?.optJSONArray("missed")?.length() ?: 0) > 0 }
+        (0 until (all?.length() ?: 0)).mapNotNull { all?.optJSONObject(it) }.any { (it.optJSONArray("missed")?.length() ?: 0) > 0 || it.optBoolean("failed") }
       })
       var taken = false
       var reason: String? = null

@@ -136,7 +136,8 @@ export class PhoneWorld {
   private gaveUpAt = 0;
 
   private faultNow(): Fault | undefined {
-    if (this.fault?.how !== "empty") return this.fault;
+    // TikTok's list can also end too soon with a page of posts.
+    if (this.fault?.how !== "empty" && !(this.site === "tiktok" && this.fault?.how === "partial")) return this.fault;
     this.gaveUpAt ||= this.now;
     return this.now - this.gaveUpAt < 40 * HOUR ? this.fault : undefined;
   }
@@ -206,7 +207,7 @@ export class PhoneWorld {
         break;
       }
     }
-    if (status === "done" && (job.walk?.owes || job.walk?.facts?.some((facts) => (facts?.missed ?? []).length > 0))) status = "failed";
+    if (status === "done" && (job.walk?.owes || job.walk?.facts?.some((facts) => (facts?.missed ?? []).length > 0 || facts?.failed))) status = "failed";
     job.status = status;
     return job;
   }

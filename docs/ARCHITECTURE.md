@@ -1904,6 +1904,9 @@ which on many made-up inputs, with the bug each one would have caught.
     TikTok's own reader has the same rule for the lists it reads (ADR-51), and says when it is done; a list it doesn't call finished isn't.
   - What such a look finds counts as missing whatever the PC's point says, as the PC may have that point from the very download that was cut short. For the same reason a phone's download
     that met no file at all is no base for the PC's updates (`stop-point.ts`).
+- **On TikTok the phone goes by that reader.** It keeps its doubts of the list's end and the posts that failed in the account's archive, which the PC's archive is added to, so the phone keeps neither
+  a second time: its update is one step, with the newest post of the list's first page as the next point to stop at. Where it has no such point it gives 0, as the PC does. Without any the reader
+  would take the update for a wish to have the whole account read. A download with a file that failed ends as failed, as on the other sites.
 - **A file that fails holds nothing up.** Its post is noted and asked for by its own address: by the next two updates, then after a day, after three, and then once a week, ten posts
   in an update at most. After ten tries, or when the site said on three days that it isn't there, nobody waits for it any more. The same waits as TikTok's reader has (ADR-51).
   Until then the run ends as failed, with words of its own, because the PC would take a run that ended well for a complete account.
