@@ -1,4 +1,4 @@
-import { compareNames, postInfoOf } from "./post-info";
+import { compareNames, postStampOf } from "./post-info";
 import type { MediaKind } from "./media-types";
 import { siteDef } from "./sites";
 import { isStoryPath } from "./stories";
@@ -157,20 +157,21 @@ interface MonthSection {
 }
 
 export function postKeyOf(item: Pick<GalleryItem, "name" | "path">, site?: SiteId): string {
-  return postInfoOf(item.name, site)?.id ?? item.path;
+  return postStampOf(item.name, site)?.id ?? item.path;
 }
 
 /** Groups files into posts, keeping the order each post first appears in. */
 export function toPosts(items: readonly GalleryItem[], site?: SiteId): GalleryPost[] {
   const posts = new Map<string, GalleryPost>();
+  const now = Date.now();
   for (const item of items) {
-    const info = postInfoOf(item.name, site);
+    const info = postStampOf(item.name, site, now);
     const key = info?.id ?? item.path;
-    const postedAt = info?.date?.getTime() ?? item.mtimeMs;
+    const postedAt = info?.postedAt ?? item.mtimeMs;
     const post = posts.get(key);
     if (post) {
       post.items.push(item);
-      post.postedAt = Math.max(post.postedAt, postedAt);
+      if (postedAt > post.postedAt) post.postedAt = postedAt;
     } else {
       posts.set(key, { key, items: [item], postedAt });
     }
@@ -214,14 +215,28 @@ export const itemsInView = (items: readonly GalleryItem[], view: StoryView): rea
 /** `posts` must already be sorted; sections come out in that order. Months are in local time. */
 export function groupByMonth(posts: readonly GalleryPost[]): MonthSection[] {
   const sections: MonthSection[] = [];
+  let monthStart = Number.NaN;
+  let monthEnd = Number.NaN;
+  let current: MonthSection | undefined;
   for (const post of posts) {
-    const date = new Date(post.postedAt);
+    const ts = post.postedAt;
+    if (current !== undefined && ts >= monthStart && ts < monthEnd) {
+      current.posts.push(post);
+      continue;
+    }
+    const date = new Date(ts);
     const year = date.getFullYear();
     const month = date.getMonth() + 1;
-    const key = `${year}-${String(month).padStart(2, "0")}`;
-    const last = sections.at(-1);
-    if (last?.key === key) last.posts.push(post);
-    else sections.push({ key, year, month, posts: [post] });
+    // Cache local month bounds so consecutive posts in the same month skip Date + timezone math.
+    monthStart = new Date(year, month - 1, 1).getTime();
+    monthEnd = new Date(year, month, 1).getTime();
+    const key = `${year}-${month < 10 ? "0" : ""}${month}`;
+    if (current?.key === key) {
+      current.posts.push(post);
+    } else {
+      current = { key, year, month, posts: [post] };
+      sections.push(current);
+    }
   }
   return sections;
 }

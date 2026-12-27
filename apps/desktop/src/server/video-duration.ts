@@ -122,6 +122,80 @@ function parseMehd(buf: Buffer, timescale: number): number | null {
   return null;
 }
 
+function readBoxHeaderFromBuf(buf: Buffer, offset: number, limit: number): BoxHeader | null {
+  if (offset + 8 > limit) return null;
+  const rawSize = buf.readUInt32BE(offset);
+  const type = buf.toString("latin1", offset + 4, offset + 8);
+  let headerSize = 8;
+  let size: number;
+  if (rawSize === 0) {
+    size = limit - offset;
+  } else if (rawSize === 1) {
+    if (offset + 16 > limit) return null;
+    headerSize = 16;
+    const big = readSafeUInt64BE(buf, offset + 8);
+    if (big === null) return null;
+    size = big;
+  } else {
+    size = rawSize;
+  }
+  if (size < headerSize || offset + size > limit) return null;
+  return { type, dataOffset: offset + headerSize, endOffset: offset + size };
+}
+
+/** Parses `moov` children from a single in-memory buffer, avoiding dozens of tiny OS read syscalls per MP4. */
+function parseMoovBuffer(buf: Buffer): number | null {
+  const limit = buf.length;
+  let mvhdTimescale = 0;
+  let maxTrackSeconds: number | null = null;
+  let mvexDuration: number | null = null;
+  let cursor = 0;
+
+  for (let i = 0; i < MAX_CHILD_BOXES && cursor + 8 <= limit; i++) {
+    const child = readBoxHeaderFromBuf(buf, cursor, limit);
+    if (!child) break;
+    if (child.type === "mvhd") {
+      const parsed = parseMvhd(buf.subarray(child.dataOffset, Math.min(child.endOffset, child.dataOffset + 36)));
+      if (parsed?.seconds != null) return parsed.seconds;
+      if (parsed) mvhdTimescale = parsed.timescale;
+    } else if (child.type === "mvex") {
+      let inner = child.dataOffset;
+      for (let j = 0; j < 32 && inner + 8 <= child.endOffset; j++) {
+        const sub = readBoxHeaderFromBuf(buf, inner, child.endOffset);
+        if (!sub) break;
+        if (sub.type === "mehd") {
+          mvexDuration = parseMehd(buf.subarray(sub.dataOffset, Math.min(sub.endOffset, sub.dataOffset + 16)), mvhdTimescale);
+        }
+        inner = sub.endOffset;
+      }
+    } else if (child.type === "trak") {
+      let trakCursor = child.dataOffset;
+      for (let j = 0; j < 32 && trakCursor + 8 <= child.endOffset; j++) {
+        const sub = readBoxHeaderFromBuf(buf, trakCursor, child.endOffset);
+        if (!sub) break;
+        if (sub.type === "mdia") {
+          let mdiaCursor = sub.dataOffset;
+          for (let k = 0; k < 32 && mdiaCursor + 8 <= sub.endOffset; k++) {
+            const leaf = readBoxHeaderFromBuf(buf, mdiaCursor, sub.endOffset);
+            if (!leaf) break;
+            if (leaf.type === "mdhd") {
+              const sec = parseMdhd(buf.subarray(leaf.dataOffset, Math.min(leaf.endOffset, leaf.dataOffset + 36)));
+              if (sec !== null && (maxTrackSeconds === null || sec > maxTrackSeconds)) maxTrackSeconds = sec;
+              break;
+            }
+            mdiaCursor = leaf.endOffset;
+          }
+          break;
+        }
+        trakCursor = sub.endOffset;
+      }
+    }
+    cursor = child.endOffset;
+  }
+
+  return mvexDuration ?? maxTrackSeconds;
+}
+
 async function readMp4Duration(handle: FileHandle, fileSize: number): Promise<number | null> {
   let offset = 0;
   let moov: BoxHeader | null = null;
@@ -135,6 +209,12 @@ async function readMp4Duration(handle: FileHandle, fileSize: number): Promise<nu
     offset = box.endOffset;
   }
   if (!moov) return null;
+
+  const moovSize = moov.endOffset - moov.dataOffset;
+  if (moovSize > 0 && moovSize <= MAX_HEADER_BYTES) {
+    const buf = await readChunk(handle, moov.dataOffset, moovSize);
+    return parseMoovBuffer(buf);
+  }
 
   let mvhdTimescale = 0;
   let maxTrackSeconds: number | null = null;

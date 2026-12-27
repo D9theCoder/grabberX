@@ -1,8 +1,9 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BackHandler } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSimultaneousGestures } from "react-native-gesture-handler";
+import type { GridTile } from "@grabberx/shared/gallery/sections";
 import { tileIds, toggleIds } from "@grabberx/shared/gallery/sections";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { fileOfTile } from "../core/library";
@@ -15,6 +16,58 @@ import type { useGrid } from "./use-grid";
 import { useSelectGesture } from "./use-select-gesture";
 
 const NOTHING: ReadonlySet<string> = new Set();
+
+/**
+ * Per-tile subscription store so holding or drag-selecting a tile only redraws the tiles whose own state changed,
+ * instead of invalidating FlashList's `renderRow` and redrawing every visible row on every pointer move.
+ */
+export interface TileSelectionStore {
+  subscribe: (listener: () => void) => () => void;
+  isSelected: (tile: GridTile) => boolean;
+  isHolding: (index: number) => boolean;
+}
+
+interface MutableSelectionStore extends TileSelectionStore {
+  setSelected: (selecting: boolean, selected: ReadonlySet<string>) => void;
+  setHolding: (index: number | null) => void;
+}
+
+function createTileSelectionStore(): MutableSelectionStore {
+  let active = false;
+  let current = NOTHING;
+  let heldIndex: number | null = null;
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    isSelected(tile) {
+      if (!active || current.size === 0) return false;
+      for (const id of tileIds(tile)) {
+        if (!current.has(id)) return false;
+      }
+      return true;
+    },
+    isHolding(index) {
+      return heldIndex === index;
+    },
+    setSelected(selecting, selected) {
+      if (active === selecting && current === selected) return;
+      active = selecting;
+      current = selected;
+      notify();
+    },
+    setHolding(index) {
+      if (heldIndex === index) return;
+      heldIndex = index;
+      notify();
+    },
+  };
+}
 
 /** Choosing tiles in a grid: what is chosen, the gesture that chooses, and the bar that takes the tab bar's place. */
 export function useTileSelection({
@@ -31,7 +84,7 @@ export function useTileSelection({
 }) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING);
-  const [holding, setHolding] = useState<number | null>(null);
+  const store = useMemo(createTileSelectionStore, []);
   /** The video a longer hold is previewing. */
   const [preview, setPreview] = useState<OfflineIndexFile | null>(null);
   const [barHeight, setBarHeight] = useState(0);
@@ -40,6 +93,10 @@ export function useTileSelection({
   const held = useRef({ selecting: false, selected: NOTHING });
   const swept = useRef(-1);
   const tiles = useMemo(() => view?.sections.flatMap((section) => section.tiles) ?? [], [view]);
+
+  useLayoutEffect(() => {
+    store.setSelected(selecting, selected);
+  }, [store, selecting, selected]);
 
   const stop = useCallback(() => {
     setSelecting(false);
@@ -91,7 +148,7 @@ export function useTileSelection({
       swept.current = index;
       setSelected(sweepTo(tiles, sweep.current, index));
     },
-    onHolding: setHolding,
+    onHolding: store.setHolding,
     onPreview: (index) => {
       const tile = tiles[index];
       const file = view && tile ? fileOfTile(view, tile) : undefined;
@@ -121,7 +178,7 @@ export function useTileSelection({
   return {
     selecting,
     selected,
-    holding,
+    store: store as TileSelectionStore,
     preview,
     tiles,
     gesture,

@@ -115,7 +115,7 @@ export function CollectionScreen({
   const { size, onScroll: gridScrolled } = grid;
   const section = useMonthPill(grid, top, ownTab);
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
-  const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
+  const { selecting, selected, store: selectionStore, tiles, barHeight, stop: stopSelecting } = selection;
   const tools = { filters: KINDS, filter: filter, onFilter: setFilter, sort: sort, onSort: setSort };
   const floatingFilter = useGridFilter<FavoritesFilter>(grid, top, tools, selecting);
   const { follow: followMonth } = section;
@@ -209,15 +209,14 @@ export function CollectionScreen({
               skin={skin}
               favorite={starred?.(tile.account)?.has(tile.post.key) ?? false}
               selecting={selecting}
-              selected={selecting && tileIds(tile).every((id) => selected.has(id))}
-              holding={holding === index}
+              selection={selectionStore}
               onPress={onPressTile}
               onPressIn={selecting ? undefined : prepareTile}
             />
           ))}
         </TileRow>
       ),
-    [view, size, skin, starred, selecting, selected, holding, renderSection, onPressTile, prepareTile],
+    [view, size, skin, starred, selecting, selectionStore, renderSection, onPressTile, prepareTile],
   );
 
   const chosen = selection.chosen();

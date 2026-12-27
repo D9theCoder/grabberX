@@ -59,9 +59,19 @@ const keyed = (path: string, size: ThumbSize, file: FileInfo) =>
  */
 const cachePath = (fullPath: string, size: ThumbSize, file: FileInfo) => keyed(basename(fullPath), size, file);
 
+const MAX_NO_LEGACY = 5_000;
+
 /** Up to 1.1.19 the name came from the whole path. A thumbnail found under that name takes its new one. */
-const adopt = (fullPath: string, cached: string, size: ThumbSize, file: FileInfo) =>
-  rename(keyed(fullPath, size, file), cached).then(() => true, () => false);
+async function adopt(fullPath: string, cached: string, size: ThumbSize, file: FileInfo): Promise<boolean> {
+  const { noLegacy } = thumbState();
+  if (noLegacy.has(cached)) return false;
+  const moved = await rename(keyed(fullPath, size, file), cached).then(() => true, () => false);
+  if (!moved) {
+    if (noLegacy.size >= MAX_NO_LEGACY) noLegacy.clear();
+    noLegacy.add(cached);
+  }
+  return moved;
+}
 
 const limitBytes = async () => (await getSettings()).thumbCacheMB * MB;
 
@@ -103,6 +113,7 @@ export async function clearThumbCache(): Promise<void> {
   await thumbState().pruning;
   await pruneThumbCache(0);
   thumbState().marked.clear();
+  thumbState().noLegacy.clear();
 }
 
 /** Whether the background warmer may add a thumbnail nobody asked for. */
@@ -173,6 +184,8 @@ const thumbState = () =>
     hotBytes: 0,
     /** Cache folders already made, so a write doesn't ask for them again. */
     madeDirs: new Set<string>(),
+    /** Cache paths already checked for a pre-1.1.19 legacy file, so misses skip repeated SHA-1 + rename syscalls. */
+    noLegacy: new Set<string>(),
   }));
 
 function forgetHot(cached: string): void {
@@ -282,7 +295,7 @@ export async function thumbnailsAvailable(): Promise<boolean> {
 }
 
 const toWebp = (image: ReturnType<Sharp>, side: number) =>
-  image.resize({ width: side, height: side, fit: "inside", withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+  image.resize({ width: side, height: side, fit: "inside", withoutEnlargement: true }).webp({ quality: 72, effort: 2 }).toBuffer();
 
 /** Returns WebP bytes, or null when thumbnails are unavailable (sharp missing, or the file can't be decoded). */
 export async function getThumbnail(fullPath: string, size: ThumbSize, file: FileInfo, priority: Priority = "now"): Promise<Buffer | null> {

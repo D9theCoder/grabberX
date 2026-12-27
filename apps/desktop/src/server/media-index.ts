@@ -48,6 +48,7 @@ const CONCURRENCY = 8;
 const indexState = () =>
   globalSingleton("media-index", () => ({
     memory: new Map<string, FolderIndex>(),
+    loading: new Map<string, Promise<FolderIndex>>(),
     pendingSaves: new Map<string, { timer: ReturnType<typeof setTimeout>; folder: string; index: FolderIndex }>(),
     write: serial(),
     /** Increments whenever a dimension or duration is added or updated, so cached snapshots notice new metadata. */
@@ -62,15 +63,22 @@ export function mediaIndexVersion(): number {
 const folderCacheKey = (folder: string) => (process.platform === "win32" ? folder.toLowerCase() : folder);
 const indexFile = (folder: string) => join(gatherHome(), "index", `${createHash("sha1").update(folder.toLowerCase()).digest("hex")}.json`);
 
-async function load(folder: string): Promise<FolderIndex> {
-  const { memory } = indexState();
+function load(folder: string): Promise<FolderIndex> {
+  const { memory, loading } = indexState();
   const key = folderCacheKey(folder);
-  let index = memory.get(key);
-  if (!index) {
+  const hit = memory.get(key);
+  if (hit) return Promise.resolve(remember(memory, key, hit, MEMORY_MAX));
+  const pending = loading.get(key);
+  if (pending) return pending;
+  const job = (async (): Promise<FolderIndex> => {
     const parsed = (await readJson(indexFile(folder))) as FolderIndex | undefined;
-    index = parsed?.v === 1 && parsed.entries && typeof parsed.entries === "object" ? parsed : { v: 1, entries: {} };
-  }
-  return remember(memory, key, index, MEMORY_MAX);
+    const index: FolderIndex = parsed?.v === 1 && parsed.entries && typeof parsed.entries === "object" ? parsed : { v: 1, entries: {} };
+    return remember(memory, key, index, MEMORY_MAX);
+  })().finally(() => {
+    if (loading.get(key) === job) loading.delete(key);
+  });
+  loading.set(key, job);
+  return job;
 }
 
 function persist(folder: string, index: FolderIndex): Promise<void> {
@@ -105,10 +113,11 @@ export async function flushMediaIndex(): Promise<void> {
 
 /** Drops in-memory cache and pending saves for a folder tree (e.g. after moving/renaming an account folder). */
 export function invalidateMediaIndex(dirPrefix: string): void {
-  const { memory, pendingSaves } = indexState();
+  const { memory, loading, pendingSaves } = indexState();
   const prefix = folderCacheKey(dirPrefix).replace(/[\\/]+$/, "");
   const matches = (key: string) => key === prefix || key.startsWith(`${prefix}\\`) || key.startsWith(`${prefix}/`);
   for (const key of [...memory.keys()]) if (matches(key)) memory.delete(key);
+  for (const key of [...loading.keys()]) if (matches(key)) loading.delete(key);
   for (const [key, entry] of [...pendingSaves]) {
     if (!matches(key)) continue;
     clearTimeout(entry.timer);

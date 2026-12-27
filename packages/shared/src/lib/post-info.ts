@@ -1,8 +1,11 @@
 import type { SiteId } from "./spec";
 
+const POST_ID = /^(\d{5,25})_\d+\./;
+const PIXIV_NAME = /^(\d{4,12})(?:_p\d+|_\d+)?\./;
+
 /** Filenames are `{tweet_id}_{n}.{ext}`; the id is everything before the first underscore. */
 export function postIdOf(name: string): string | null {
-  return /^(\d{5,25})_\d+\./.exec(name)?.[1] ?? null;
+  return POST_ID.exec(name)?.[1] ?? null;
 }
 
 // BigInt constants are made once: a big account parses tens of thousands of names per render.
@@ -24,6 +27,12 @@ export interface PostInfo {
   label?: string;
 }
 
+/** Lightweight id + epoch-ms result for tight grouping/cover loops without Date or URL string allocations. */
+export interface PostStamp {
+  id: string;
+  postedAt: number | null;
+}
+
 // gallery-dl names an Instagram file `<media id>.<ext>`, or `<post id>_<media id>.<ext>` inside a carousel.
 const INSTAGRAM_NAME = /^(\d{17,20})(?:_\d{17,20})?\./;
 const INSTAGRAM_CAROUSEL_NAME = /^(\d{17,20})_\d{17,20}\./;
@@ -32,26 +41,53 @@ const TIKTOK_NAME = /^(\d{19})(?:_\d{1,3})? /;
 
 const INSTAGRAM_FIRST_MS = Date.UTC(2010, 0, 1);
 const TIKTOK_FIRST_MS = Date.UTC(2016, 0, 1);
+const X_MIN_MS = Date.UTC(2006, 0, 1);
+const X_MAX_MS = Date.UTC(2101, 0, 1);
 
-/** The date inside an id, unless it is one no real post could have: then the number was not that kind of id. */
-function datedPost(id: string | undefined, msOf: (id: bigint) => bigint, firstMs: number): PostInfo | null {
+/** The timestamp inside an id, unless it is one no real post could have: then the number was not that kind of id. */
+function datedStamp(id: string | undefined, msOf: (id: bigint) => bigint, firstMs: number, maxMs: number): PostStamp | null {
   if (!id) return null;
   const ms = Number(msOf(BigInt(id)));
-  return ms >= firstMs && ms <= Date.now() + DAY_MS ? { id, date: new Date(ms) } : null;
+  return ms >= firstMs && ms <= maxMs ? { id, postedAt: ms } : null;
 }
 
-const instagramPost = (name: string, pattern: RegExp) => {
+const instagramStamp = (name: string, pattern: RegExp, maxMs: number): PostStamp | null => {
   const { epoch, shift } = SNOWFLAKES.instagram;
-  return datedPost(pattern.exec(name)?.[1], (id) => (id >> shift) + epoch, INSTAGRAM_FIRST_MS);
+  return datedStamp(pattern.exec(name)?.[1], (id) => (id >> shift) + epoch, INSTAGRAM_FIRST_MS, maxMs);
 };
 
-const tiktokPost = (name: string) =>
-  datedPost(TIKTOK_NAME.exec(name)?.[1], (id) => (id >> TIKTOK_SHIFT) * MS_PER_SECOND, TIKTOK_FIRST_MS);
+const tiktokStamp = (name: string, maxMs: number): PostStamp | null =>
+  datedStamp(TIKTOK_NAME.exec(name)?.[1], (id) => (id >> TIKTOK_SHIFT) * MS_PER_SECOND, TIKTOK_FIRST_MS, maxMs);
 
-function xDate(id: string): Date | null {
-  const date = new Date(Number((BigInt(id) >> SNOWFLAKES.x.shift) + SNOWFLAKES.x.epoch));
-  const year = date.getFullYear();
-  return Number.isNaN(year) || year < 2006 || year > 2100 ? null : date;
+function xMs(id: string): number | null {
+  const ms = Number((BigInt(id) >> SNOWFLAKES.x.shift) + SNOWFLAKES.x.epoch);
+  return Number.isFinite(ms) && ms >= X_MIN_MS && ms < X_MAX_MS ? ms : null;
+}
+
+/**
+ * Extracts only the post id and epoch-ms timestamp without allocating a `Date` or URL strings.
+ * Pass a hoisted `now` inside large loops to avoid calling `Date.now()` per file.
+ */
+export function postStampOf(name: string, site?: SiteId, now = Date.now()): PostStamp | null {
+  if (site === "pixiv") {
+    const id = PIXIV_NAME.exec(name)?.[1];
+    return id ? { id, postedAt: null } : null;
+  }
+  const maxMs = now + DAY_MS;
+  if (site === "instagram") return instagramStamp(name, INSTAGRAM_NAME, maxMs);
+  if (site === "tiktok" || site === "url") return tiktokStamp(name, maxMs);
+  if (site && site !== "x") return null;
+  if (!site) {
+    const other = instagramStamp(name, INSTAGRAM_CAROUSEL_NAME, maxMs) ?? tiktokStamp(name, maxMs);
+    if (other) return other;
+  }
+  const id = postIdOf(name);
+  // A folder of unknown site (imported) needs a plausible Twitter id (15+ digits) and a date not far in the future,
+  // so short Pixiv or Fapello ids aren't read as 2010 X posts.
+  if (!id || (!site && id.length < 15)) return null;
+  const ms = xMs(id);
+  if (!site && (ms === null || ms > maxMs)) return null;
+  return { id, postedAt: ms };
 }
 
 /**
@@ -59,30 +95,36 @@ function xDate(id: string): Date | null {
  * dates and dead x.com links on Instagram, Pixiv, Reddit, Bluesky, or custom URL downloads.
  */
 export function postInfoOf(name: string, site?: SiteId): PostInfo | null {
+  const now = Date.now();
+  const maxMs = now + DAY_MS;
   if (site === "pixiv") {
-    const id = /^(\d{4,12})(?:_p\d+|_\d+)?\./.exec(name)?.[1];
+    const id = PIXIV_NAME.exec(name)?.[1];
     return id ? { id, date: null, url: `https://www.pixiv.net/artworks/${id}`, label: "Open on Pixiv" } : null;
   }
-  if (site === "instagram") return instagramPost(name, INSTAGRAM_NAME);
+  if (site === "instagram") {
+    const stamp = instagramStamp(name, INSTAGRAM_NAME, maxMs);
+    return stamp && { id: stamp.id, date: stamp.postedAt !== null ? new Date(stamp.postedAt) : null };
+  }
   if (site === "tiktok") {
-    const post = tiktokPost(name);
+    const stamp = tiktokStamp(name, maxMs);
     // TikTok finds a post by its number, whoever's name stands before it.
-    return post && { ...post, url: `https://www.tiktok.com/@/video/${post.id}`, label: "Open on TikTok" };
+    return stamp && { id: stamp.id, date: stamp.postedAt !== null ? new Date(stamp.postedAt) : null, url: `https://www.tiktok.com/@/video/${stamp.id}`, label: "Open on TikTok" };
   }
   // TikTok videos in the folder of a pasted link, and what a PC from before TikTok was a site says of its accounts.
-  if (site === "url") return tiktokPost(name);
+  if (site === "url") {
+    const stamp = tiktokStamp(name, maxMs);
+    return stamp && { id: stamp.id, date: stamp.postedAt !== null ? new Date(stamp.postedAt) : null };
+  }
   if (site && site !== "x") return null;
   if (!site) {
-    const other = instagramPost(name, INSTAGRAM_CAROUSEL_NAME) ?? tiktokPost(name);
-    if (other) return other;
+    const other = instagramStamp(name, INSTAGRAM_CAROUSEL_NAME, maxMs) ?? tiktokStamp(name, maxMs);
+    if (other) return { id: other.id, date: other.postedAt !== null ? new Date(other.postedAt) : null };
   }
   const id = postIdOf(name);
-  // A folder of unknown site (imported) needs a plausible Twitter id (15+ digits) and a date not far in the future,
-  // so short Pixiv or Fapello ids aren't read as 2010 X posts.
   if (!id || (!site && id.length < 15)) return null;
-  const date = xDate(id);
-  if (!site && (!date || date.getTime() > Date.now() + DAY_MS)) return null;
-  return { id, date, url: `https://x.com/i/status/${id}`, label: "Open on X" };
+  const ms = xMs(id);
+  if (!site && (ms === null || ms > maxMs)) return null;
+  return { id, date: ms !== null ? new Date(ms) : null, url: `https://x.com/i/status/${id}`, label: "Open on X" };
 }
 
 export function formatDuration(seconds: number): string {

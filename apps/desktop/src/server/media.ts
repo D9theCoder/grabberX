@@ -71,28 +71,43 @@ function isInsideDir(path: string, dir: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && !rel.startsWith(sep);
 }
 
-const realDirs = () => globalSingleton("media.real-dirs", () => new Map<string, { real: string; mtimeMs: number; ino: number }>());
+const realDirs = () =>
+  globalSingleton("media.real-dirs", () => ({
+    entries: new Map<string, { real: string; mtimeMs: number; ino: number }>(),
+    inFlight: new Map<string, Promise<string | null>>(),
+  }));
 
 /** Forgets where account folders really are, after one was renamed or files were deleted. */
 export function invalidateMediaPathCache(): void {
-  realDirs().clear();
+  const cache = realDirs();
+  cache.entries.clear();
+  cache.inFlight.clear();
 }
 
 /**
  * `realpath` of an account folder, which every file in it is checked against. A stale answer can only refuse a
- * file, never let one through: the file's own `realpath` is always read fresh.
+ * file, never let one through: the file's own `realpath` is always read fresh. Concurrent requests for the same
+ * account share one stat/realpath lookup.
  */
-async function realAccountDir(accountDir: string): Promise<string | null> {
-  const cache = realDirs();
-  const info = await stat(accountDir).catch(() => null);
-  const hit = cache.get(accountDir);
-  if (info && hit && hit.mtimeMs === info.mtimeMs && hit.ino === info.ino) return hit.real;
-  cache.delete(accountDir);
-  if (!info) return null;
-  const readAt = Date.now();
-  const real = await realpath(accountDir).catch(() => null);
-  if (real !== null && isSettled(info.mtimeMs, readAt)) remember(cache, accountDir, { real, mtimeMs: info.mtimeMs, ino: info.ino }, 512);
-  return real;
+function realAccountDir(accountDir: string): Promise<string | null> {
+  const { entries, inFlight } = realDirs();
+  const pending = inFlight.get(accountDir);
+  if (pending) return pending;
+  const job = (async () => {
+    const info = await stat(accountDir).catch(() => null);
+    const hit = entries.get(accountDir);
+    if (info && hit && hit.mtimeMs === info.mtimeMs && hit.ino === info.ino) return hit.real;
+    entries.delete(accountDir);
+    if (!info) return null;
+    const readAt = Date.now();
+    const real = await realpath(accountDir).catch(() => null);
+    if (real !== null && isSettled(info.mtimeMs, readAt)) remember(entries, accountDir, { real, mtimeMs: info.mtimeMs, ino: info.ino }, 512);
+    return real;
+  })().finally(() => {
+    if (inFlight.get(accountDir) === job) inFlight.delete(accountDir);
+  });
+  inFlight.set(accountDir, job);
+  return job;
 }
 
 /**

@@ -328,6 +328,8 @@ function warnAboutSettings(reason: string): void {
 const settingsCache = () =>
   globalSingleton("settings", () => ({
     entry: null as { stamp: string; saved: Partial<Settings> } | null,
+    /** Concurrent thumbnail/media requests share one stat + read instead of racing the disk. */
+    reading: null as Promise<SavedSettings> | null,
     /** A damaged file being moved aside and replaced from the backup, so two readers don't both do it. */
     recovering: null as Promise<void> | null,
   }));
@@ -368,7 +370,7 @@ async function recoverDamagedSettings(): Promise<void> {
 type SavedSettings = { kind: "missing" } | { kind: "busy"; error: unknown } | { kind: "ok"; saved: Partial<Settings> };
 
 /** What the settings file holds. A damaged file is replaced from the backup first. */
-async function readSavedSettings(): Promise<SavedSettings> {
+async function readSavedSettingsNow(): Promise<SavedSettings> {
   const file = settingsFile();
   const info = await statOf(file);
   const stamp = info && fileStamp(file, info);
@@ -393,12 +395,28 @@ async function readSavedSettings(): Promise<SavedSettings> {
   return { kind: "ok", saved };
 }
 
+function readSavedSettings(): Promise<SavedSettings> {
+  const cache = settingsCache();
+  return (cache.reading ??= readSavedSettingsNow().finally(() => {
+    cache.reading = null;
+  }));
+}
+
 const defined = <T extends object>(value: T) => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;
 
 function withDefaults(saved: Partial<Settings> | null): Settings {
   const fallback = defaults();
-  // A copy, so a caller that changes a list or an object cannot change what the next caller gets.
-  return saved ? { ...fallback, ...defined(structuredClone(saved)) } : fallback;
+  if (!saved) return fallback;
+  // Fast shallow-plus-nested copy instead of V8 structuredClone (called on every media/thumbnail request).
+  const next: Settings = { ...fallback, ...defined(saved) };
+  if (saved.cookies) next.cookies = { ...saved.cookies };
+  if (saved.defaultLayout) {
+    next.defaultLayout =
+      saved.defaultLayout.kind === "custom" ? { kind: "custom", template: [...saved.defaultLayout.template] } : { ...saved.defaultLayout };
+  }
+  if (saved.schedule) next.schedule = { ...saved.schedule, frequency: { ...saved.schedule.frequency } };
+  if (saved.pausedAccounts) next.pausedAccounts = [...saved.pausedAccounts];
+  return next;
 }
 
 /** Never throws: settings that can't be read right now show as the defaults, so a page still renders. */
@@ -440,6 +458,7 @@ async function saveSettingsNow(patch: Partial<Settings>): Promise<Settings> {
   // The backup comes second, so it always holds settings that were whole when written.
   await writeJson(settingsBackup(), next, { durable: true }).catch((error: unknown) => console.warn("grabberX: could not keep a copy of the settings.", error));
   settingsCache().entry = null;
+  settingsCache().reading = null;
   notifySyncChange();
   return next;
 }
@@ -540,44 +559,61 @@ function isRunRecord(value: unknown): value is Run {
   );
 }
 
+/**
+ * Parsed run records by file path, shared across Next chunks via globalSingleton. History and Library list every
+ * record often; finished records never change, and the runs directory listing is cached by settled mtime.
+ */
+const runsCache = () =>
+  globalSingleton("store.runs", () => ({
+    byFile: new Map<string, { stamp: string; run: Run }>(),
+    dir: null as { path: string; mtimeMs: number; ids: string[] } | null,
+  }));
+
 export async function saveRun(run: Run): Promise<void> {
   assertRunId(run.id);
   await writeJson(runFile(run.id), run);
+  runsCache().dir = null;
   notifySyncChange();
 }
-
-/**
- * Parsed run records by file path. History re-renders every 2 s during a run and lists every record; a finished
- * record never changes, so a stat replaces reading and parsing it again. A rewrite is a new file (see `writeAtomic`).
- */
-const runCache = new Map<string, { stamp: string; run: Run }>();
 
 export async function getRun(id: string): Promise<Run | undefined> {
   if (!isValidRunId(id)) return undefined;
   const file = runFile(id);
+  const { byFile } = runsCache();
   const info = await statOf(file);
   if (!info) {
-    runCache.delete(file);
+    byFile.delete(file);
     return undefined;
   }
   const stamp = fileStamp(file, info);
-  const cached = runCache.get(file);
+  const cached = byFile.get(file);
   if (cached?.stamp === stamp) return structuredClone(cached.run);
   const parsed = await readJson(file);
   if (!isRunRecord(parsed)) return undefined;
   const run = { ...parsed, spec: modernSpec(parsed.spec) };
-  runCache.set(file, { stamp, run: structuredClone(run) });
+  byFile.set(file, { stamp, run: structuredClone(run) });
   return run;
 }
 
-/** Ids of the stored run records, newest first. Reads the folder listing only, never a record. */
+/** Ids of the stored run records, newest first. Reads the folder listing only when the runs folder mtime changes. */
 async function listRunIds(): Promise<string[]> {
-  const names = await readdir(runsDir()).catch(() => []);
-  return names
+  const dir = runsDir();
+  const cache = runsCache();
+  const info = await statOf(dir);
+  if (!info) {
+    cache.dir = null;
+    return [];
+  }
+  if (cache.dir?.path === dir && cache.dir.mtimeMs === info.mtimeMs) return cache.dir.ids;
+  const readAt = Date.now();
+  const names = await readdir(dir).catch(() => []);
+  const ids = names
     .filter((name) => name.endsWith(".json"))
     .map((name) => name.slice(0, -".json".length))
     .filter(isValidRunId)
     .sort(compareRunIds);
+  cache.dir = isSettled(info.mtimeMs, readAt) ? { path: dir, mtimeMs: info.mtimeMs, ids } : null;
+  return ids;
 }
 
 export async function listRuns(limit = 200): Promise<Run[]> {
@@ -668,7 +704,9 @@ async function removeFile(file: string): Promise<boolean> {
 async function removeRunFiles(id: string): Promise<boolean> {
   const gone = await removeFile(runFile(id));
   if (gone) await removeFile(logFile(id));
-  runCache.delete(runFile(id));
+  const cache = runsCache();
+  cache.byFile.delete(runFile(id));
+  cache.dir = null;
   return gone;
 }
 
@@ -790,7 +828,7 @@ async function retireRuns(runs: readonly Run[], folder: string): Promise<void> {
   const folderRetired = new Date().toISOString();
   for (const run of runs.filter((entry) => !entry.folderRetired && compare(folderNameFor(entry.spec)) === compare(folder))) {
     await saveRun({ ...run, folderRetired });
-    runCache.delete(runFile(run.id));
+    runsCache().byFile.delete(runFile(run.id));
   }
 }
 
@@ -812,7 +850,7 @@ export async function renameFolderInRuns(from: string, to: string): Promise<numb
   const moved = runs.filter((run) => !run.folderRetired && compare(folderNameFor(run.spec)) === compare(from));
   for (const run of moved) {
     await saveRun({ ...run, spec: { ...run.spec, folder: to } });
-    runCache.delete(runFile(run.id));
+    runsCache().byFile.delete(runFile(run.id));
   }
   return moved.length;
 }
@@ -831,7 +869,7 @@ export async function reassignFolderRuns(from: string, assignments: ReadonlyMap<
     const target = assignments.get(run.id);
     if (!target || target === run.spec.folder) continue;
     await saveRun({ ...run, spec: { ...run.spec, folder: target } });
-    runCache.delete(runFile(run.id));
+    runsCache().byFile.delete(runFile(run.id));
     changed += 1;
   }
   return changed;

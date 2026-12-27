@@ -17,6 +17,7 @@ import { Pop, SPRING } from "../ui/motion";
 import { Text } from "../ui/text";
 import { ON_STAGE, useColors, useShape } from "../ui/theme";
 import { Thumb } from "./thumb";
+import type { TileSelectionStore } from "./use-tile-selection";
 
 export { MONTH_HEIGHT } from "../core/grid-geometry";
 
@@ -81,6 +82,7 @@ export const Tile = memo(function Tile({
   selecting = false,
   selected = false,
   holding = false,
+  selection,
   onPress,
   onPressIn,
 }: {
@@ -95,9 +97,12 @@ export const Tile = memo(function Tile({
   selecting?: boolean;
   selected?: boolean;
   holding?: boolean;
+  selection?: TileSelectionStore;
   onPress: (index: number) => void;
   onPressIn?: (index: number) => void;
 }) {
+  const isSelected = useSyncExternalStore(selection?.subscribe ?? NO_SYNC, () => (selection ? selection.isSelected(tile) : selected));
+  const isHolding = useSyncExternalStore(selection?.subscribe ?? NO_SYNC, () => (selection ? selection.isHolding(index) : holding));
   const parts = tile.post.items.length;
   const video = file.kind === "video";
   const away = useAway(file.id);
@@ -111,13 +116,13 @@ export const Tile = memo(function Tile({
   const badgeInline = skin.badgeInlineStyle;
   // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
   // 0.9 inside its frame. Liquid Glass keeps a chosen picture its size and washes it out instead.
-  const sink = useEased(file.id, holding && !skin.still ? HELD : 1, holding ? SINK : RISE);
-  const step = useEased(file.id, selected && !skin.glass ? CHOSEN : 1, STEP_BACK);
+  const sink = useEased(file.id, isHolding && !skin.still ? HELD : 1, isHolding ? SINK : RISE);
+  const step = useEased(file.id, isSelected && !skin.glass ? CHOSEN : 1, STEP_BACK);
 
   return (
     <Pressable
       accessibilityRole={selecting ? "checkbox" : "imagebutton"}
-      accessibilityState={selecting ? { checked: selected } : undefined}
+      accessibilityState={selecting ? { checked: isSelected } : undefined}
       accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${website ? `, from ${website}` : ""}${favorite ? ", favorite" : ""}${smoothed ? ", smoothed" : ""}${onPhone === "kept" ? ", kept on this phone" : onPhone === "cached" ? ", cached on this phone" : ""}`}
       onPress={press}
       onPressIn={pressIn}
@@ -127,7 +132,7 @@ export const Tile = memo(function Tile({
         <Eased.View style={[StyleSheet.absoluteFill, step !== 1 && { transform: [{ scale: step }] }]}>
           <Thumb file={file} />
         </Eased.View>
-        {selecting || holding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={selected} /> : null}
+        {selecting || isHolding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={isSelected} /> : null}
         {onPhoneIcon ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[badge, styles.topLeft]}>
             {onPhoneIcon}

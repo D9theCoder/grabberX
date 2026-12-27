@@ -78,7 +78,7 @@ export default function OfflineAccountScreen() {
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top, true);
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
-  const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
+  const { selecting, store: selectionStore, tiles, barHeight, stop: stopSelecting } = selection;
   const tools = { stories: stories.offered ? { view: stories.view, onView: setStoryView } : undefined, filters: GALLERY_FILTERS, filter: filter, onFilter: setFilter, sort: sort, onSort: setSort };
   const floatingFilter = useGridFilter<GalleryFilter>(grid, top, tools, selecting);
   const { follow: followMonth } = month;
@@ -143,8 +143,7 @@ export default function OfflineAccountScreen() {
                 favorite={favorites.has(tile.post.key)}
                 website={singles?.[offlineRelPath(file.folder, file.filename)]}
                 selecting={selecting}
-                selected={selecting && tileIds(tile).every((id) => selected.has(id))}
-                holding={holding === index}
+                selection={selectionStore}
                 onPress={onPressTile}
                 onPressIn={selecting ? undefined : prepareTile}
               />
@@ -152,7 +151,7 @@ export default function OfflineAccountScreen() {
           })}
         </TileRow>
       ),
-    [view, size, skin, favorites, singles, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
+    [view, size, skin, favorites, singles, selecting, selectionStore, renderMonth, onPressTile, prepareTile],
   );
 
   const chosen = selection.chosen();

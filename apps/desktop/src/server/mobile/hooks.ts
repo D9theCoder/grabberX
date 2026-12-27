@@ -659,6 +659,36 @@ const onDownloadHint = read(async (url) => {
   return ok({ hint });
 });
 
+const GZIP_MIN_BYTES = 2048;
+const INDEX_CACHE_MAX = 4;
+
+interface CachedIndexBody {
+  json: Buffer;
+  gzip?: Promise<Buffer>;
+}
+
+const indexBodyCache = new Map<string, CachedIndexBody>();
+
+function acceptsGzip(req: IncomingMessage): boolean {
+  const header = req.headers["accept-encoding"];
+  if (!header) return false;
+  const value = Array.isArray(header) ? header.join(",") : header;
+  return /\bgzip\b/i.test(value);
+}
+
+function cachedIndexEntry(key: string, build: () => unknown): CachedIndexBody {
+  let entry = indexBodyCache.get(key);
+  if (entry) {
+    indexBodyCache.delete(key);
+    indexBodyCache.set(key, entry);
+    return entry;
+  }
+  entry = { json: Buffer.from(JSON.stringify(build()), "utf8") };
+  indexBodyCache.set(key, entry);
+  if (indexBodyCache.size > INDEX_CACHE_MAX) indexBodyCache.delete(indexBodyCache.keys().next().value!);
+  return entry;
+}
+
 const onOfflineIndex = paired(async (req, res) => {
   const old = older.has(res);
   const held = [ifNoneMatchOf(req)?.replace(/"/g, ""), urlOf(req).searchParams.get("since")].map((version) => (old && version ? plainVersion(version) : version));
@@ -669,7 +699,30 @@ const onOfflineIndex = paired(async (req, res) => {
     res.end();
     return;
   }
-  sendJson(res, 200, old ? { ...result.payload, version: olderVersion(result.version) } : result.payload, { etag, "cache-control": "no-cache" }, isHead(req));
+  const buildBody = () => {
+    const payload = old ? { ...result.payload, version: olderVersion(result.version) } : result.payload;
+    return old ? forOlderPhone(payload) : payload;
+  };
+  const entry: CachedIndexBody = result.payload.incremental
+    ? { json: Buffer.from(JSON.stringify(buildBody()), "utf8") }
+    : cachedIndexEntry(`${result.version}|${old ? "old" : "new"}`, buildBody);
+  const useGzip = acceptsGzip(req) && entry.json.length >= GZIP_MIN_BYTES;
+  const body = useGzip ? await (entry.gzip ??= gzipAsync(entry.json)) : entry.json;
+  const headers: Record<string, string> = {
+    ...securityHeaders(),
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-cache",
+    etag,
+    vary: "accept-encoding",
+    "content-length": String(body.length),
+    ...(useGzip ? { "content-encoding": "gzip" } : {}),
+  };
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  res.writeHead(200, headers);
+  res.end(isHead(req) ? undefined : body);
 });
 
 const NO_COPIES = { planned: 0, ready: 0, pending: 0, failed: 0, readyBytes: 0, pendingBytes: 0 };

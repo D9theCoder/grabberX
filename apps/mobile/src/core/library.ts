@@ -5,7 +5,7 @@ import { coverChoices, storyViewOf } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GalleryItem, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { compareNames, postInfoOf } from "@grabberx/shared/lib/post-info";
+import { compareNames, postStampOf } from "@grabberx/shared/lib/post-info";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { isStoryPath } from "@grabberx/shared/lib/stories";
 import { compareViews, parseViewScore, viewScoreAt } from "@grabberx/shared/lib/view-score";
@@ -127,13 +127,14 @@ function newestOf(files: readonly OfflineIndexFile[], site: SiteId | undefined):
   let cover: OfflineIndexFile | undefined;
   let coverKey = "";
   let coverAt = -Infinity;
+  const now = Date.now();
   for (const file of files) {
-    const info = postInfoOf(file.filename, site);
+    const info = postStampOf(file.filename, site, now);
     const key = info?.id ?? file.id;
-    const postedAt = info?.date?.getTime() ?? file.mtime;
+    const postedAt = info?.postedAt ?? file.mtime;
     if (cover && key === coverKey) {
       if (compareNames(file.filename, cover.filename) < 0) cover = file;
-      coverAt = Math.max(coverAt, postedAt);
+      if (postedAt > coverAt) coverAt = postedAt;
     } else if (postedAt > coverAt) {
       cover = file;
       coverKey = key;

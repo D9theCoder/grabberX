@@ -97,8 +97,6 @@ interface CompactListing {
 }
 
 const defaultVersion = (size: number, mtime: number) => `${size.toString(16)}-${mtime.toString(16)}`;
-const defaultId = (account: string, folder: string, filename: string) =>
-  folder ? `${account}/${folder}/${filename}` : `${account}/${filename}`;
 
 /**
  * Above this many files the whole list is written again. A change is mostly a few files, a video's length or a star, and
@@ -153,6 +151,16 @@ export function withChanges(base: Listing, text: string | null): Listing {
   }
 }
 
+/** True when `id` matches `defaultId(account, folder, filename)` without allocating a concatenated string. */
+function isDefaultId(id: string, account: string, folder: string, filename: string): boolean {
+  const expectedLength = account.length + 1 + (folder.length > 0 ? folder.length + 1 : 0) + filename.length;
+  if (id.length !== expectedLength) return false;
+  if (!id.startsWith(account) || id.charCodeAt(account.length) !== 47 /* '/' */) return false;
+  if (folder.length === 0) return id.endsWith(filename);
+  const folderStart = account.length + 1;
+  return id.startsWith(folder, folderStart) && id.charCodeAt(folderStart + folder.length) === 47 && id.endsWith(filename);
+}
+
 /** The listing as stored on the phone: account and folder names once, and ids and versions only when they aren't derivable. */
 export function serializeListing(listing: Listing): string {
   const accountIndex = new Map<string, number>();
@@ -168,24 +176,32 @@ export function serializeListing(listing: Listing): string {
     }
     return index;
   };
-  const files = listing.files.map((file) => {
-    const tuple: CompactFile = [
-      intern(accountIndex, a, file.account),
-      intern(folderIndex, d, file.folder),
-      file.filename,
-      file.kind === "video" ? 1 : 0,
-      file.size,
-      file.mtime,
-      file.width ?? null,
-      file.height ?? null,
-      file.duration ?? null,
-      file.v !== defaultVersion(file.size, file.mtime) ? file.v : null,
-      file.id !== defaultId(file.account, file.folder, file.filename) ? file.id : null,
-    ];
-    let end = tuple.length;
-    while (end > 6 && tuple[end - 1] == null) end--;
-    return tuple.slice(0, end) as CompactFile;
-  });
+  const source = listing.files;
+  const files = new Array<CompactFile>(source.length);
+  for (let i = 0; i < source.length; i++) {
+    const file = source[i]!;
+    const aIdx = intern(accountIndex, a, file.account);
+    const dIdx = intern(folderIndex, d, file.folder);
+    const kind: 0 | 1 = file.kind === "video" ? 1 : 0;
+    const width = file.width ?? null;
+    const height = file.height ?? null;
+    const duration = file.duration ?? null;
+    const customV = file.v !== defaultVersion(file.size, file.mtime) ? file.v : null;
+    const customId = !isDefaultId(file.id, file.account, file.folder, file.filename) ? file.id : null;
+    if (customId !== null) {
+      files[i] = [aIdx, dIdx, file.filename, kind, file.size, file.mtime, width, height, duration, customV, customId];
+    } else if (customV !== null) {
+      files[i] = [aIdx, dIdx, file.filename, kind, file.size, file.mtime, width, height, duration, customV];
+    } else if (duration !== null) {
+      files[i] = [aIdx, dIdx, file.filename, kind, file.size, file.mtime, width, height, duration];
+    } else if (height !== null) {
+      files[i] = [aIdx, dIdx, file.filename, kind, file.size, file.mtime, width, height];
+    } else if (width !== null) {
+      files[i] = [aIdx, dIdx, file.filename, kind, file.size, file.mtime, width];
+    } else {
+      files[i] = [aIdx, dIdx, file.filename, kind, file.size, file.mtime];
+    }
+  }
   const payload: CompactListing = { f: 2, version: listing.version, fetchedAt: listing.fetchedAt, accounts: listing.accounts, a, d, files };
   return JSON.stringify(payload);
 }
