@@ -21,6 +21,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from email.utils import formatdate
 
 # Each run imports gallery-dl anew, which takes ten times as long from its source.
 sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "phone-walk-pycache")
@@ -45,10 +46,11 @@ class Answer:
     """As much of an answer as gallery-dl looks at."""
 
     status_code, reason, url = 200, "OK", ""
+    now = 0
 
     def __init__(self, data):
         self.text = data if isinstance(data, str) else json.dumps(data)
-        self.headers, self.cookies, self.history = {}, {}, ()
+        self.headers, self.cookies, self.history = {"Date": formatdate(self.now, usegmt=True)}, {}, ()
 
     def json(self):
         return json.loads(self.text)
@@ -102,12 +104,12 @@ class Site:
         self.pages += 1
         if cursor not in self.cursors:
             self.cursors.append(cursor)
-        self.partial = False
+        self.partial = None
         if self.fault and self.cursors.index(cursor) == self.fault["at"]:
             self.asked += 1
             how = self.fault["how"]
-            if how == "partial":
-                self.partial = True
+            if how in ("partial", "gone"):
+                self.partial = how
             elif how == "failed first":
                 raise Refused("refused" if self.asked == 1 else "empty")
             elif how != "empty twice" or self.asked <= 2:
@@ -117,15 +119,15 @@ class Site:
         first = 0
         if cursor:
             # A post that begins a page can be gone by now; the site goes on with the one after it.
-            first = next((at for at, post in enumerate(self.posts) if post["id"] != self.pinned and int(post["point"]) <= int(cursor)), None)
+            first = next((at for at, post in enumerate(self.posts) if post["id"] != self.pinned and int(post.get("place", post["point"])) <= int(cursor)), None)
             # Only a place from an earlier run can be forgotten.
-            is_old = self.pages == 1 and self.name in ("x", "instagram")
+            is_old = self.pages == 1 and self.name != "tiktok"
             if first is None or (is_old and self.places == "nothing"):
                 return [], None
             if is_old:
                 first = 0 if self.places == "top" else first + 2 * self.size if self.places == "below" else first
         after = first + self.size
-        return self.posts[first:after], self.posts[after]["point"] if after < len(self.posts) else None
+        return self.posts[first:after], self.posts[after].get("place", self.posts[after]["point"]) if after < len(self.posts) else None
 
     def post(self, key, value):
         """One post, asked for by itself."""
@@ -151,7 +153,7 @@ class Site:
 # The real gallery-dl's extractors, answered at the place where each asks its site
 
 def on_x(site):
-    from gallery_dl.extractor import twitter
+    from gallery_dl.extractor import common, twitter
 
     user = {"rest_id": str(ALICE), "screen_name": "alice", "name": "Alice", "created_at": "Fri Jan 01 00:00:00 +0000 2010"}
 
@@ -194,21 +196,21 @@ def on_x(site):
             return Answer(refusals[str(refused)])
         entries = [entry(post) for post in posts]
         if site.partial:
-            for found in entries[1::2]:
+            for found in entries[1::2] if site.partial == "partial" else entries:
                 found["content"]["itemContent"]["tweet_results"] = {}
         # X gives a cursor on the last page too, and then a page of nothing else.
         if name == "UserMedia":
             entries += [cursors[0], {"entryId": "cursor-bottom-1", "content": {"value": after or "1"}}]
-        return Answer({**timeline([{"type": "TimelineAddEntries", "entries": entries}]), **(says if site.partial else {})})
+        return Answer({**timeline([{"type": "TimelineAddEntries", "entries": entries}]), **(says if site.partial == "partial" else {})})
 
     twitter.TwitterAPI._transaction_id = lambda self, *_: None
-    twitter.TwitterExtractor.request = ask
+    common.Extractor.request = ask
     if site.photos_first:
         twitter.TwitterAPI.user_media = lambda self, handle: itertools.chain(self.user_media_photos(handle), self.user_media_videos(handle))
 
 
 def on_instagram(site):
-    from gallery_dl.extractor import instagram
+    from gallery_dl.extractor import common, instagram
 
     user = {"id": str(ALICE), "pk": str(ALICE), "username": "alice", "full_name": "Alice"}
 
@@ -245,11 +247,11 @@ def on_instagram(site):
     api.user = lambda self, *_: self.extractor._assign_user(dict(user))
     api._prepare_graphql = lambda self, _name, variables, field=None, path="": ({}, {"doc_id": "1", "field": field, "variables": json.dumps(variables)})
     api._call_graphql = call
-    instagram.InstagramExtractor.request = ask
+    common.Extractor.request = ask
 
 
 def on_bluesky(site):
-    from gallery_dl.extractor import bluesky
+    from gallery_dl.extractor import bluesky, common
 
     author = {"did": "did:plc:alice", "handle": "alice.example"}
 
@@ -283,13 +285,13 @@ def on_bluesky(site):
         # The last page has a cursor too, and what comes after it is empty.
         return Answer({"feed": [thread(post) for post in posts], **({"cursor": after or "1"} if posts else {})})
 
-    bluesky.BlueskyExtractor.request = ask
+    common.Extractor.request = ask
     bluesky.BlueskyAPI.authenticate = lambda self: None
     bluesky.BlueskyAPI.service_endpoint = lambda self, did: "https://files.example"
 
 
 def on_reddit(site):
-    from gallery_dl.extractor import reddit
+    from gallery_dl.extractor import common, reddit
 
     def child(post):
         files = post["files"]
@@ -316,12 +318,12 @@ def on_reddit(site):
             return Answer({"refused": {**nothing, "message": "Try again later"}, "errors": {"message": "Too Many Requests", "error": 429}, "bare": {"data": {}}, "empty": nothing}[str(refused)])
         return Answer({"data": {"children": [{"kind": "t3", "data": child(post)} for post in posts], "after": after}})
 
-    reddit.RedditExtractor.request = ask
+    common.Extractor.request = ask
     reddit.RedditAPI.authenticate = lambda self: None
 
 
 def on_tiktok(site):
-    from gallery_dl.extractor import tiktok
+    from gallery_dl.extractor import common, tiktok
 
     author = {"id": "6800000000000000001", "uniqueId": "alice", "secUid": "MS4wLjABAAAA" + "a" * 40, **{f"avatar{size}": "https://files.example/face.jpg" for size in ("Larger", "Medium", "Thumb")}}
 
@@ -361,14 +363,14 @@ def on_tiktok(site):
             return page({"webapp.video-detail": {"itemInfo": {"itemStruct": item(post)}}})
         return page({"webapp.user-detail": {"userInfo": {"user": author}}, "webapp.app-context": {}})
 
-    tiktok.TiktokExtractor.request = ask
+    common.Extractor.request = ask
     if site.says is not None:
         # What the walk knows grabberX's own reader by.
         tiktok.TiktokExtractor._hand_on = None
 
 
 def on_fapello(site):
-    from gallery_dl.extractor import fapello
+    from gallery_dl.extractor import common, fapello
 
     def ask(self, url, **_named):
         page = re.search(r"/ajax/model/alice/page-(\d+)/", url)
@@ -388,7 +390,7 @@ def on_fapello(site):
         kind = 'source type="video/mp4"' if post["files"][0]["kind"] == "video" else "img"
         return Answer(f'<div class="uk-align-center"><{kind} src="{site.url(post, 0)}"></div>')
 
-    fapello.FapelloExtractor.request = ask
+    common.Extractor.request = ask
 
 
 def answer_for(site):
@@ -424,9 +426,9 @@ def main():
     watch = engine._watch
     site = None
 
-    def watch_too(run):
+    def watch_too(run, walk=None):
         answer_for(site)
-        watch(run)
+        watch(run, walk)
 
     def no_sleep(_seconds):
         if engine._run is not None and engine._run.stopped.is_set():
@@ -464,6 +466,7 @@ def main():
             base.commit()
             base.close()
             time.time = lambda: ask["now"] / 1000
+            Answer.now = ask["siteNow"] / 1000
             code = engine.run(json.dumps(argv), json.dumps(COOKIES.get(ask["site"], {})), folder, os.path.join(home, "cache.sqlite3"), Sink(), "", json.dumps(ask["before"]) if ask["before"] else "")
             base = sqlite3.connect(archive)
             held = [entry for (entry,) in base.execute("SELECT entry FROM archive")]

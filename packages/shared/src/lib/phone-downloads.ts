@@ -123,17 +123,18 @@ export interface PhoneKnown {
   entries?: readonly string[];
 }
 
-/** From before downloads kept how far they got: complete up to the newest file, or to when the last whole download began. */
+/** From before downloads kept how far they got: complete up to the newest file, but no later than the last whole download began. */
 function coverOfRuns(spec: JobSpec, { runs, entries }: PhoneKnown): Cover | null {
   const site = cutoffSiteOf(spec);
   const last = caughtUp(runs, spec);
-  if (!site || !last) return null;
+  // On a site that goes by time only the phone's clock would say how far, and that can be days off.
+  if (!site || !last || isDateCutoff(site)) return null;
   // Until 1.2.34 a TikTok post that couldn't be read left a download that ended well. Nobody knows which it was.
   if (site === "tiktok" && runs.some((run) => run.status === "done" && takesPosts(run.spec) && !run.spec.simulate && (run.failed ?? 0) > 0)) return null;
   const began = last.startedAt ? checkpointFromIso(site, new Date(last.startedAt).toISOString()) : undefined;
   const newest = tipForSpec(spec, archiveTipFromEntries(entries ?? []));
   // Both have to agree: the clock may have been wrong, and the archive can hold files from elsewhere.
-  const upTo = isDateCutoff(site) ? began : newest && (minPostId(newest, began) ?? newest);
+  const upTo = newest && (minPostId(newest, began) ?? newest);
   return upTo === undefined ? null : { upTo, holes: [], missed: [] };
 }
 

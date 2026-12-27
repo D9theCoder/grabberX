@@ -111,6 +111,17 @@ describe("a phone's runs", () => {
     expect(saved?.newestPostId).toBe(checkpointFromIso("x", "2026-11-01T00:00:00.000Z"));
   });
 
+  it("puts a run from a phone whose clock is wrong where it was by the site's clock, and knows it again", async () => {
+    const at = { startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z" };
+    const log = "[bluesky][info] A post\n[grabberX][info] This phone's clock is 432000 seconds ahead\n";
+    const spec = jobSpec({ site: "bluesky", account: "ada.example" }, DEFAULT_ADVANCED);
+    const first = await sync.recordPhoneRun(run("arriving", { id: "ada-1", spec, ...at, log }));
+    const last = await sync.recordPhoneRun(run("done", { id: "ada-1", spec, ...at, log }));
+    expect(last.body).toEqual(first.body);
+    const saved = await store.getRun((last.body as unknown as { runId: string }).runId);
+    expect(saved).toMatchObject({ startedAt: "2026-11-01T00:00:00.000Z", endedAt: "2026-11-01T01:00:00.000Z" });
+  });
+
   it("keeps why a run has no stories, and doesn't take a run of stories alone for one that read the posts", async () => {
     await putArchive(box.media, "ivy", ["instagram100", "instagramstory_200"]);
     const spec = { ...jobSpec({ site: "instagram", account: "ivy", content: ["stories", "posts"] }, DEFAULT_ADVANCED) };

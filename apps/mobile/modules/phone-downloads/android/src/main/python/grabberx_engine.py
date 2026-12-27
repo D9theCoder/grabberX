@@ -88,7 +88,7 @@ def _tell(sink, **event):
     sink.onLine("event", json.dumps(event))
 
 
-def _watch(run):
+def _watch(run, walk=None):
     """Adds what the output doesn't say: which archive entry a file became, and how many requests the site was asked."""
     from gallery_dl import archive, job
     from gallery_dl.extractor import common
@@ -133,6 +133,8 @@ def _watch(run):
         except ValueError:
             limit = {}
         _tell(run.sink, t="request", **limit)
+        if walk is not None and headers.get("Date"):
+            walk.heard_time(headers["Date"])
         return response
 
     common.Extractor.request = counted
@@ -146,7 +148,7 @@ def _main(current, argv, cookies, cache_file, walk):
         import gallery_dl
         from gallery_dl import config
 
-        _watch(current)
+        _watch(current, walk)
         if walk is not None:
             try:
                 grabberx_walk.watch(walk)
@@ -220,8 +222,8 @@ def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir="", befor
                 code = _walked(current, argv, cookies, cache_file, walk)
                 if not current.stopped.is_set():
                     code = walk.end(code)
-                    if walk.words:
-                        sink.onLine("stderr", walk.words)
+                    for line in walk.words:
+                        sink.onLine("stderr", line)
             else:
                 code = _main(current, argv, cookies, cache_file, None)
         except KeyboardInterrupt:

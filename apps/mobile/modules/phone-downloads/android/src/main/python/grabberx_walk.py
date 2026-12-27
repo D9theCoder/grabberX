@@ -17,11 +17,14 @@ import json
 import logging
 import re
 import time
+from email.utils import parsedate_to_datetime
 
 MARK = "--grabberx"
 # As many files in a row that fail say something of the connection or the site, and nothing of the posts.
 ALL_FAIL = 20
 MOST_MISSED = 1000
+# Seconds a phone's clock may be off before anyone is told.
+CLOCK_OFF = 3600
 # Seconds before a page that came without posts is asked for once more, and then again.
 ASK_AGAIN = (2, 10)
 # In so many looks, each so many hours after the last, the list has to end at the same post before that is believed. As
@@ -34,6 +37,8 @@ FINISHED = ("[grabberX][info] The list reached its stop", "[grabberX][info] Ever
 CONTINUES = ("x", "instagram", "bluesky", "reddit", "fapello")
 CURSORS = {"x": "twitter", "instagram": "instagram"}
 CATEGORY = {"x": "twitter"}
+# Their posts go by a time, which on Bluesky the poster's own device says.
+BY_DATE = ("bluesky", "reddit")
 # TikTok's word for a post that was removed. Others are for posts behind a sign-in, a country or a check.
 NOT_THERE = 10204
 
@@ -70,8 +75,8 @@ def _x_page(data):
     if shown:
         # Without an error those are deleted.
         return shown, [number for number in named if data.get("errors") and number.isdigit()]
-    # Its last page has nothing but places to go on from.
-    return (None if not instructions or named or data.get("errors") else 0), []
+    # Its last page has nothing but places to go on from, or posts that are gone. gallery-dl ends the list at either.
+    return (None if not instructions or data.get("errors") else 0), []
 
 
 def _instagram_page(text):
@@ -184,8 +189,10 @@ class Walk:
         # Down to here there has to be something, as an earlier download saw it.
         self.limit = None if stop is None else max(int(stop) + order.get("slack", 0), int(order.get("floor", 0)))
         self.ends = order.get("ends")
-        # What the person is told at the end.
-        self.words = None
+        # Seconds the phone's clock is behind the site's.
+        self.behind = 0
+        # What the log is told at the end.
+        self.words = []
         self.tell = tell
         self.facts = dict(before or {})
         self.facts.pop("ended", None)
@@ -290,6 +297,16 @@ class Walk:
             refuse("The site gave no posts for a page of its list, so older ones may be missing. The next update tries again.")
         return answer
 
+    def heard_time(self, date):
+        """The `Date` of an answer: a phone's own clock can be days off."""
+        try:
+            self.behind = parsedate_to_datetime(date).timestamp() - time.time()
+        except (TypeError, ValueError):
+            pass
+
+    def now(self):
+        return time.time() + self.behind
+
     # What gallery-dl does, as `watch` below notices it
 
     def saw(self, job, post):
@@ -307,7 +324,7 @@ class Walk:
                 pass
         if self.post.get("type") != "avatar":
             self.is_empty = False
-        if is_apart(self.post):
+        if is_apart(self.post) or self.is_ahead():
             return
         try:
             at = point_of(self.site, self.post)
@@ -329,6 +346,10 @@ class Walk:
             # A list that is empty when this goes on later isn't the account's.
             self.had = True
             self._say()
+
+    def is_ahead(self):
+        """Dated later than now, and so not where the list has it. An update that went by it would stop above all until then."""
+        return self.site in BY_DATE and point_of(self.site, self.post) > self.now()
 
     def settle(self):
         """The post before is done with. When it was missing something, it has everything now."""
@@ -362,6 +383,8 @@ class Walk:
                 return
             try:
                 at, address = point_of(self.site, self.post), address_of(self.site, self.post)
+                if self.is_ahead():
+                    at = int(self.now()) if self.lowest is None else self.lowest
             except (KeyError, TypeError, ValueError):
                 address = None
             if address is None:
@@ -382,6 +405,12 @@ class Walk:
         self._say()
 
     def end(self, code):
+        if abs(self.behind) > CLOCK_OFF:
+            # The PC goes by when a phone's download began (`phoneClockIn` in phone-sync.ts).
+            self.words.append("[grabberX][info] This phone's clock is %d seconds ahead" % -self.behind)
+        return self._end(code)
+
+    def _end(self, code):
         """Gives the exit code for the app: FILES when the walk got to its end and only files are missing."""
         other = code & ~(self.excused | 4)
         broken = self.broken or self.frozen or other != 0 or (code & 4 != 0 and self.failures == 0)
@@ -389,7 +418,7 @@ class Walk:
             # Only what the site says is gone: a post that can't be read now, or that asks for a sign-in, isn't.
             gone = self.gone or not (broken or self.listed or self.failures or self.refused) or 0 < self.lost == self.failures
             bad = broken or self.failures > 0 or gone
-            self.facts = {"missed": [{"at": self.at, "url": self.url}] if bad else [], "ended": True, "day": int(time.time() // 86400)}
+            self.facts = {"missed": [{"at": self.at, "url": self.url}] if bad else [], "ended": True, "day": int(self.now() // 86400)}
             if gone:
                 self.facts["gone"] = True
             self._say()
@@ -413,21 +442,23 @@ class Walk:
         if broken:
             return code or int(self.ended_early or self.frozen)
         if is_short:
-            self.words = "[grabberX][error] The site's list ended before the posts that are here already, so some may be missing. The next update looks again."
+            self.words.append("[grabberX][error] The site's list ended before the posts that are here already, so some may be missing. The next update looks again.")
             return 1
         return FILES if code else 0
 
     def doubt(self):
         """
         Notes down where the list ended, and says whether that is to be doubted: a site that gives no more for a while looks
-        just like it. Several looks soon after each other can all be in that while.
+        just like it. Several looks soon after each other can all be in that while. An end that is further up than before counts
+        as the same, as an account may let go of its oldest posts all the time. One further down shows that the last wasn't it.
         """
-        at, hour = self.facts.get("low", "0"), int(time.time() // 3600)
-        ends = self.ends if self.ends and self.ends["at"] == at else None
+        at, hour = self.facts.get("low", "0"), int(self.now() // 3600)
+        # Nothing at all ends above everything.
+        ends = self.ends if self.ends and (at == "0" or int(at) >= int(self.ends["at"]) > 0) else None
         # A clock that was ahead once must not hold it back.
         if not ends or not 0 <= hour - ends["hour"] < HOURS_APART:
-            ends = {"at": at, "hour": hour, "looks": (ends["looks"] if ends else 0) + 1}
-        self.facts["ends"] = ends
+            ends = {"hour": hour, "looks": (ends["looks"] if ends else 0) + 1}
+        ends = self.facts["ends"] = {"at": at, "hour": ends["hour"], "looks": ends["looks"]}
         return ends["looks"] < SURE_AFTER
 
     def hear(self, line):

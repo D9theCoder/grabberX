@@ -34,6 +34,8 @@ export interface WorldJob {
   skipped: number;
   files: string[];
   synced: boolean;
+  /** By the site's clock. */
+  begunAt: number;
   startedAt: number;
   endedAt: number;
 }
@@ -46,6 +48,10 @@ export interface Cut {
 
 export class PhoneWorld {
   now = Date.UTC(2026, 0, 5, 12);
+  /** How far the phone's clock is ahead of the world's. */
+  skew = 0;
+  /** The account lets go of its oldest post before each download. */
+  isTrimmed = false;
   posts: Post[] = [];
   /** What the phone's own archive holds, and what the PC's does. */
   archive = new Set<string>();
@@ -87,15 +93,28 @@ export class PhoneWorld {
   }
 
   /** `apart`: a day or more goes by, so the days of slack a site without ids gets don't hide a fault. */
-  post(kinds: FileKind[], hours = 60): void {
+  post(kinds: FileKind[], hours = 60, daysAhead = 0): void {
     this.now += hours * HOUR;
     // One post holds photos or a video there.
     if (this.site !== "x" && this.site !== "instagram") kinds = kinds.includes("video") ? ["video"] : kinds;
     if (this.site === "fapello") kinds = kinds.slice(0, 1);
-    const point = this.point(this.now);
+    // Only Bluesky takes the poster's word for the time.
+    const isAhead = this.site === "bluesky" && daysAhead > 0;
+    const point = this.point(this.now + (isAhead ? daysAhead * 24 * HOUR + HOUR / 2 : 0));
     const id = `${this.ids++}`;
     const files = kinds.map((kind, at) => ({ kind, entry: this.entry(point, at, kind) }));
-    this.posts.unshift({ point: `${point}`, id, kinds, files });
+    this.posts.unshift({ point: `${point}`, id, kinds, files, ...(isAhead ? { place: `${this.point(this.now)}` } : {}) });
+  }
+
+  /** The account's oldest posts go. */
+  trim(posts: number, always = false): void {
+    this.isTrimmed ||= always;
+    this.posts = this.posts.filter((post, at) => post.id === this.pinned || at < Math.max(1, this.posts.length - posts));
+  }
+
+  /** The phone's clock was wrong from the start. */
+  setClock(days: number): void {
+    if (this.jobs.length === 0) this.skew = days * 24 * HOUR;
   }
 
   /** As gallery-dl writes it into its archive. */
@@ -129,8 +148,8 @@ export class PhoneWorld {
 
   queue(asked: JobSpec, isUpdate: boolean): WorldJob {
     this.now += HOUR;
-    const { spec, steps, walk, walkKey } = JSON.parse(JSON.stringify(phoneJob(asked, DIRS, this.known(asked), isUpdate, this.now))) as ReturnType<typeof phoneJob>;
-    const job: WorldJob = { id: this.ids++, spec, steps, walk, key: walkKey, status: "queued", step: 0, saved: 0, skipped: 0, files: [], synced: false, startedAt: 0, endedAt: 0 };
+    const { spec, steps, walk, walkKey } = JSON.parse(JSON.stringify(phoneJob(asked, DIRS, this.known(asked), isUpdate, this.now + this.skew))) as ReturnType<typeof phoneJob>;
+    const job: WorldJob = { id: this.ids++, spec, steps, walk, key: walkKey, status: "queued", step: 0, saved: 0, skipped: 0, files: [], synced: false, begunAt: 0, startedAt: 0, endedAt: 0 };
     this.jobs.unshift(job);
     return job;
   }
@@ -140,8 +159,10 @@ export class PhoneWorld {
   /** As `Downloads.kt` does it. A job that the closed app left in line goes on when it is called again. */
   async run(job: WorldJob, cut?: Cut): Promise<WorldJob> {
     this.now += HOUR;
-    job.startedAt ||= this.now;
-    job.endedAt = this.now;
+    if (this.isTrimmed) this.trim(1);
+    job.begunAt ||= this.now;
+    job.startedAt ||= this.now + this.skew;
+    job.endedAt = this.now + this.skew;
     const left = { count: cut?.after ?? Infinity };
     let status: WorldJob["status"] = "done";
     const steps = job.saved > 0 ? job.steps.map((argv) => (argv.includes("-T") ? argv.toSpliced(argv.indexOf("-T"), 2) : argv)) : job.steps;
@@ -159,7 +180,8 @@ export class PhoneWorld {
         archive: this.archive,
         broken: this.broken,
         gone: this.gone,
-        now: this.now,
+        now: this.now + this.skew,
+        siteNow: this.now,
         places: this.places,
         left,
         isStop: cut?.how !== "failed",
@@ -219,7 +241,7 @@ export class PhoneWorld {
     // Not one post was listed. The next update begins anew.
     if ([...this.walks.values()].some(({ walk }) => (coverAfter(walk)?.upTo ?? "0") === "0")) return new Set(this.posts.flatMap(({ files }) => files.map(({ entry }) => entry)));
     const tails = [...this.walks.values()].flatMap(({ walk }) => coverAfter(walk)?.holes.filter(({ to, ends }) => ends && to === undefined) ?? []);
-    return new Set(this.posts.filter(({ point }) => tails.some(({ seen }) => BigInt(point) < BigInt(seen))).flatMap(({ files }) => files.map(({ entry }) => entry)));
+    return new Set(this.posts.filter(({ point, place }) => tails.some(({ seen }) => BigInt(place ?? point) < BigInt(seen))).flatMap(({ files }) => files.map(({ entry }) => entry)));
   }
 
   /** Files the PC doesn't know of and gets from the phone: with the next sync, or once the phone has them. */
@@ -230,7 +252,7 @@ export class PhoneWorld {
   }
 
   /** The posts there were when a download began: one that goes on after the app was closed leaves newer ones to the next. */
-  postsOf = (job: WorldJob): Post[] => this.posts.filter(({ point, id }) => id !== this.pinned && BigInt(point) <= this.point(job.startedAt));
+  postsOf = (job: WorldJob): Post[] => this.posts.filter(({ point, place, id }) => id !== this.pinned && BigInt(place ?? point) <= this.point(job.begunAt));
 
   /**
    * What is missing although the phone believes that it is here. It never may be anything, but for a pinned post: that one
@@ -247,7 +269,7 @@ export class PhoneWorld {
 const isOf = (url: string, { point, id }: Post) => url.endsWith(`/${id}`) || url.endsWith(`/${point}`) || url.endsWith(`/${id}/`) || url.endsWith(`/${point}/`);
 
 const isCovered = (cover: Cover, post: Post): boolean => {
-  const at = BigInt(post.point);
+  const at = BigInt(post.place ?? post.point);
   if (at > BigInt(cover.upTo)) return false;
   if (cover.holes.some(({ seen, to }) => at < BigInt(seen) && (to === undefined || at > BigInt(to)))) return false;
   return !cover.missed.some(({ url }) => isOf(url, post));

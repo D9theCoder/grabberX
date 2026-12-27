@@ -42,7 +42,7 @@ class Pc {
     for (const job of [...world.jobs].reverse()) {
       if (job.synced || job.status === "queued") continue;
       for (const entry of job.files) this.archive.add(entry);
-      this.note(job.spec, job.status, job.saved, job.skipped, job.startedAt, job.endedAt);
+      this.note(job.spec, job.status, job.saved, job.skipped, job.startedAt - world.skew, job.endedAt - world.skew);
       job.synced = true;
     }
     if (this.archive.size === 0) return;
@@ -58,7 +58,7 @@ class Pc {
     let [saved, skipped] = [0, 0];
     let status: Run["status"] = "done";
     for (const { argv } of buildCommand(spec, settingsOf())) {
-      const code = await walker({ site: world.site, argv, before: null, posts: world.posts, page: PAGE, archive: this.archive, broken: world.broken, gone: world.gone, now: world.now, places: "good", left: { count: after }, isStop: false, onPage: () => {}, onSaved: () => void saved++, onSkipped: () => void skipped++, onFacts: () => {} });
+      const code = await walker({ site: world.site, argv, before: null, posts: world.posts, page: PAGE, archive: this.archive, broken: world.broken, gone: world.gone, now: world.now, siteNow: world.now, places: "good", left: { count: after }, isStop: false, onPage: () => {}, onSaved: () => void saved++, onSkipped: () => void skipped++, onFacts: () => {} });
       if (code !== 0) {
         status = "failed";
         break;
@@ -85,6 +85,9 @@ const act = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant("pin" as const), at: fc.nat(20) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("remove post" as const), at: fc.nat(30) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("places" as const), are: fc.constantFrom("good" as const, "nothing" as const, "top" as const, "below" as const) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("post ahead" as const), days: fc.integer({ min: 1, max: 400 }) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("trim" as const), posts: fc.integer({ min: 1, max: 12 }), always: fc.boolean() }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("clock" as const), days: fc.constantFrom(-30, 5, 30) }) },
   { weight: 2, arbitrary: fc.record({ do: fc.constant("end early" as const), at: fc.nat(6) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("clear history" as const) }) },
 );
@@ -113,6 +116,9 @@ async function play(world: PhoneWorld, acts: readonly Act[], pc?: Pc): Promise<v
     } else if (step.do === "break") for (const at of step.files) for (const file of world.posts[at]?.files.slice(-1) ?? []) world.broken.add(file.entry);
     else if (step.do === "break all") for (const { files } of world.posts) for (const { entry } of files) world.broken.add(entry);
     else if (step.do === "lose") for (const at of step.files) for (const file of world.posts[at]?.files.slice(-1) ?? []) world.gone.add(file.entry);
+    else if (step.do === "post ahead") world.post(["image"], 60, step.days);
+    else if (step.do === "trim") world.trim(step.posts, step.always);
+    else if (step.do === "clock") world.setClock(step.days);
     else if (step.do === "end early") world.fault = { at: step.at, how: "empty" };
     else if (step.do === "mend") {
       world.broken.clear();

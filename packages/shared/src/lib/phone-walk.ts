@@ -143,10 +143,16 @@ function afterNews(before: Cover | null, order: Extract<Order, { role: "news" }>
   const { stop } = order;
   const ends = facts.ends && !facts.ended ? { ends: facts.ends } : {};
   // Nothing was listed: the account may be empty, or the site said nothing.
-  if (top === undefined || low === undefined) return facts.ends ? { ...(before ?? { upTo: NOTHING, holes: [], missed: [] }), ends: facts.ends } : before;
+  if (top === undefined || low === undefined) {
+    if (!before && !facts.ends && !facts.missed?.length) return null;
+    const { missed, ...known } = before ?? { upTo: NOTHING, holes: [], missed: [] };
+    return { ...known, ...(facts.ends ? { ends: facts.ends } : {}), missed: withMissed(missed, facts.missed ?? []) };
+  }
   const cover = before?.upTo === NOTHING ? null : before;
   const upTo = cover ? max(cover.upTo, settled(order.site, top)) : settled(order.site, top);
-  const missed = markLate(cover, facts.missed ?? []);
+  // Those nobody waits for weren't named again.
+  const given = before?.missed.filter((entry) => entry.over && order.over?.includes(entry.url)) ?? [];
+  const missed = withMissed(given, markLate(cover, facts.missed ?? []));
   if (facts.ended) {
     return stop === undefined ? { upTo, holes: [], missed } : { upTo, holes: above(cover?.holes ?? [], stop), missed: withMissed(cover?.missed ?? [], missed, stop) };
   }

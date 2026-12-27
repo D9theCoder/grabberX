@@ -5,6 +5,8 @@ export interface Listed {
   /** What the site's order goes by, and what the post's address ends with. */
   point: string;
   id: string;
+  /** Where it stands in the list, if its `point` says something else. */
+  place?: string;
   files: { kind: "image" | "video"; entry: string }[];
 }
 
@@ -24,8 +26,9 @@ export interface WalkRequest {
   broken: ReadonlySet<string>;
   /** Files the site says it doesn't have. */
   gone: ReadonlySet<string>;
-  /** Unix milliseconds. */
+  /** Unix milliseconds, by the phone's clock and by the site's. */
   now: number;
+  siteNow: number;
   places: "good" | "nothing" | "top" | "below";
   /** Files and pages it may still ask for. */
   left: { count: number };
@@ -40,11 +43,12 @@ export interface WalkRequest {
 /**
  * What comes in place of a page: an error beside an empty list or without one, an answer with no list in it, an error once
  * and then an empty list each time, an empty list twice and then the page, or an empty list and no word of an error, as at
- * the end. Or, on X, a page with posts it can't show.
+ * the end. Or, on X, a page with posts it can't show,
+ * or with nothing but posts it says are gone.
  */
 export interface Fault {
   at: number;
-  how: "refused" | "errors" | "bare" | "failed first" | "empty twice" | "empty" | "partial";
+  how: "refused" | "errors" | "bare" | "failed first" | "empty twice" | "empty" | "partial" | "gone";
 }
 
 /** `Engine.FILES`. */
@@ -61,6 +65,10 @@ const ALL_FAIL = 20;
 /** The address of a post, which only has to end like the site's own. */
 export const addressOf = (site: string, { point, id }: Listed): string =>
   site === "x" ? `https://x.com/i/status/${point}` : site === "tiktok" ? `https://www.tiktok.com/@alice/video/${point}` : site === "instagram" ? `https://www.instagram.com/p/${id}/` : site === "bluesky" ? `https://bsky.app/profile/did:plc:alice/post/${id}` : site === "fapello" ? `https://fapello.com/alice/${point}/` : `https://www.reddit.com/comments/${id}`;
+
+const placeOf = ({ point, place }: Listed) => place ?? point;
+/** Their posts go by a time, which the poster's own device can say. */
+const BY_DATE = new Set(["bluesky", "reddit"]);
 
 class Cut extends Error {}
 class Lost extends Error {}
@@ -111,6 +119,10 @@ export const walker: Walker = (request) => {
     if (left.count-- <= 0) throw new Cut();
   };
 
+  const isAhead = ({ point }: Listed) => BY_DATE.has(site) && Number(point) * 1000 > request.siteNow;
+  const isApart = (post: Listed) => post.id === pinned || isAhead(post);
+  let lowest: string | null = null;
+
   const take = (post: Listed) => {
     for (const { kind, entry } of post.files) {
       if (!wants(kind)) continue;
@@ -137,7 +149,7 @@ export const walker: Walker = (request) => {
       if (++streak.count > ALL_FAIL) {
         facts = streak.facts;
         isFrozen = true;
-      } else if (!over.has(addressOf(site, post)) && facts.missed.every((missed) => missed.url !== addressOf(site, post))) facts.missed.push({ at: post.point, url: addressOf(site, post) });
+      } else if (!over.has(addressOf(site, post)) && facts.missed.every((missed) => missed.url !== addressOf(site, post))) facts.missed.push({ at: isAhead(post) ? (lowest ?? String(Math.floor(request.siteNow / 1000))) : post.point, url: addressOf(site, post) });
       say();
     }
     return true;
@@ -147,15 +159,15 @@ export const walker: Walker = (request) => {
   const down = (from: { cursor: string; seen: string } | null): void => {
     let first = 0;
     if (from) {
-      first = posts.findIndex(({ point }) => point === from.cursor);
+      first = posts.findIndex((post) => placeOf(post) === from.cursor);
       // A post that begins a page can be gone by now; the site goes on with the one after it.
-      if (first < 0) first = posts.findIndex(({ point }) => BigInt(point) < BigInt(from.cursor));
+      if (first < 0) first = posts.findIndex((post) => BigInt(placeOf(post)) < BigInt(from.cursor));
       if (request.places === "nothing" || first < 0) throw new Lost();
       if (request.places === "top") first = 0;
       if (request.places === "below") first += 2 * page;
     }
     let isListed = false;
-    let lowest: string | null = null;
+    lowest = null;
     let before = from?.cursor ?? null;
     for (let at = first; ; at += page) {
       spend();
@@ -167,15 +179,15 @@ export const walker: Walker = (request) => {
         return;
       }
       for (const post of posts.slice(at, at + page)) {
-        if (from && !isListed && BigInt(post.point) < BigInt(from.seen)) throw new Lost();
+        if (from && !isListed && !isApart(post) && BigInt(post.point) < BigInt(from.seen)) throw new Lost();
         settle();
         trying = addressOf(site, post);
         isEmpty = false;
-        if (post.id !== pinned) {
+        if (!isApart(post)) {
           isListed = true;
-          lowest = post.point;
+          lowest = lowest !== null && BigInt(lowest) < BigInt(post.point) ? lowest : post.point;
         }
-        if (!isFrozen && post.id !== pinned) {
+        if (!isFrozen && !isApart(post)) {
           if (!from || facts.top === undefined) facts.top = facts.top !== undefined && BigInt(facts.top) > BigInt(post.point) ? facts.top : post.point;
           facts.low = facts.low !== undefined && BigInt(facts.low) < BigInt(post.point) ? facts.low : post.point;
           if (!had) {
@@ -190,7 +202,7 @@ export const walker: Walker = (request) => {
         if (!take(post)) return;
       }
       settle();
-      const next = posts[at + page]?.point;
+      const next = posts[at + page] && placeOf(posts[at + page]!);
       if (next === undefined) {
         if (from && !isListed) throw new Lost();
         isUnsure = ENDS_EMPTY.has(site);
@@ -214,7 +226,7 @@ export const walker: Walker = (request) => {
       }
       if (order?.role === "post") {
         const isBad = !post || failures > 0;
-        request.onFacts({ missed: isBad ? [{ at: order.at, url: order.url }] : [], ended: true, day: Math.floor(request.now / 86_400_000), ...(!post || (lost > 0 && lost === failures) ? { gone: true } : {}) });
+        request.onFacts({ missed: isBad ? [{ at: order.at, url: order.url }] : [], ended: true, day: Math.floor(request.siteNow / 86_400_000), ...(!post || (lost > 0 && lost === failures) ? { gone: true } : {}) });
         return isBad ? FAILED_FILES : 0;
       }
     } else {
@@ -234,7 +246,7 @@ export const walker: Walker = (request) => {
     isBroken = true;
   }
   if (order?.role === "post") {
-    request.onFacts({ missed: [{ at: order.at, url: order.url }], ended: true, day: Math.floor(request.now / 86_400_000) });
+    request.onFacts({ missed: [{ at: order.at, url: order.url }], ended: true, day: Math.floor(request.siteNow / 86_400_000) });
     return FAILED_FILES;
   }
   const code = isBroken || failures > 0 ? 4 : 0;
@@ -247,10 +259,11 @@ export const walker: Walker = (request) => {
     const isShort = limit !== undefined ? [limit, floor].every((point) => facts.low === undefined || BigInt(facts.low) > BigInt(point)) : had && isEmpty && facts.low === undefined;
     if (old && facts.low === undefined) [facts, old] = [old, null];
     if (isShort || (isUnsure && limit === undefined)) {
-      const hour = Math.floor(request.now / 3_600_000);
+      const hour = Math.floor(request.siteNow / 3_600_000);
       const at = facts.low ?? "0";
-      const seen = order.ends?.at === at ? order.ends : null;
-      facts.ends = seen && hour - seen.hour < 20 ? seen : { at, hour, looks: (seen?.looks ?? 0) + 1 };
+      // An end further up is no news: an account can let go of its oldest posts all the time.
+      const seen = order.ends && (at === "0" || (order.ends.at !== "0" && BigInt(at) >= BigInt(order.ends.at))) ? order.ends : null;
+      facts.ends = seen && hour - seen.hour < 20 ? { ...seen, at } : { at, hour, looks: (seen?.looks ?? 0) + 1 };
       if (facts.ends.looks < SURE_AFTER) {
         say();
         return isShort ? 1 : code ? FAILED_FILES : 0;

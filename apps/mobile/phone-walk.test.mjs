@@ -16,8 +16,8 @@ let answers;
 let lines = [];
 
 /** The phone's own Python in place of the model's walker (`scripts/proofs/phone-walk.py`). */
-async function walker({ site, argv, before, posts, pinned, photosFirst, fault, page, archive, broken, gone, now, places, left, isStop, says, onPage, onSaved, onFacts }) {
-  const ask = { site, argv, before, posts, pinned, photosFirst, fault, page, archive: [...archive], broken: [...broken], gone: [...gone], now, places, left: Number.isFinite(left.count) ? left.count : null, isStop, says };
+async function walker({ site, argv, before, posts, pinned, photosFirst, fault, page, archive, broken, gone, now, siteNow, places, left, isStop, says, onPage, onSaved, onFacts }) {
+  const ask = { site, argv, before, posts, pinned, photosFirst, fault, page, archive: [...archive], broken: [...broken], gone: [...gone], now, siteNow, places, left: Number.isFinite(left.count) ? left.count : null, isStop, says };
   engine.stdin.write(`${JSON.stringify(ask)}\n`);
   const said = JSON.parse((await answers.next()).value);
   for (const event of said.events) {
@@ -47,6 +47,9 @@ const act = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant("mend") }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("pin"), at: fc.nat(20) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("remove post"), at: fc.nat(20) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("post ahead"), days: fc.integer({ min: 1, max: 400 }) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("trim"), posts: fc.integer({ min: 1, max: 8 }), always: fc.boolean() }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("clock"), days: fc.constantFrom(-30, 5, 30) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("places"), are: fc.constantFrom("good", "nothing", "top", "below") }) },
 );
 
@@ -77,6 +80,9 @@ async function play(world, acts) {
     }
     // Not while a cut-off run waits: such a post can be missed (ADR-52, "Known and accepted").
     else if (step.do === "pin" && world.jobs[0]?.status !== "queued") world.pinned = world.site === "instagram" ? world.posts[step.at]?.id : undefined;
+    else if (step.do === "post ahead") world.post(["image"], 60, step.days);
+    else if (step.do === "trim") world.trim(step.posts, step.always);
+    else if (step.do === "clock") world.setClock(step.days);
     else if (step.do === "remove post") world.posts.splice(step.at, 1);
     else if (step.do === "places") world.places = step.are;
   }
@@ -121,6 +127,53 @@ describe.skipIf(!python)("the phone's own downloader", () => {
     world.photosFirst = false;
     expect((await world.update()).status, lines.join("\n")).toBe("done");
     expect(world.missing("all")).toEqual([]);
+  });
+
+  it.each([0, 30, -30])("isn't stopped by a Bluesky post that is dated ahead, with a phone's clock that is %i days ahead", async (days) => {
+    const world = new PhoneWorld("bluesky", walker);
+    world.setClock(days);
+    for (let count = 0; count < 3; count++) world.post(["image"]);
+    world.post(["image"], 60, 20);
+    expect((await world.run(world.queue(world.spec(), false))).status, lines.join("\n")).toBe("done");
+    expect(lines.some((line) => line === `[grabberX][info] This phone's clock is ${days * 86_400} seconds ahead`)).toBe(days !== 0);
+    for (let update = 0; update < 8; update++) {
+      world.post(["image"]);
+      expect((await world.update()).status, lines.join("\n")).toBe("done");
+      expect(world.missing("all")).toEqual([]);
+      expect(world.lies()).toEqual([]);
+    }
+  });
+
+  it.each(["x", "instagram", "bluesky", "reddit", "fapello"])("settles on %s while the account lets go of its oldest post every day", async (site) => {
+    const world = new PhoneWorld(site, walker);
+    for (let count = 0; count < 6 * PAGE; count++) world.post(["image"]);
+    await world.run(world.queue(world.spec(), false));
+    // All that was here before is gone, so the list ends above it.
+    world.posts = [];
+    for (let count = 0; count < 3 * PAGE; count++) world.post(["image"]);
+    world.trim(1, true);
+    const ends = [];
+    for (let update = 0; update < 5; update++) {
+      world.now += DAY;
+      world.pages = 0;
+      ends.push((await world.update()).status);
+    }
+    expect(ends.slice(2), lines.join("\n")).toEqual(["done", "done", "done"]);
+    expect(world.pages).toBe(1);
+    expect(world.missing("all")).toEqual([]);
+  });
+
+  it("doesn't fail for good when X's last page has only posts that are gone", async () => {
+    const world = new PhoneWorld("x", walker);
+    for (let count = 0; count < PAGE + 1; count++) world.post(["image"]);
+    world.fault = { at: 1, how: "gone" };
+    const ends = [(await world.run(world.queue(world.spec(), false))).status];
+    for (let update = 0; update < 3; update++) {
+      world.now += DAY;
+      ends.push((await world.update()).status);
+    }
+    expect(ends, lines.join("\n")).toEqual(["done", "done", "done", "done"]);
+    expect(world.isDoubted()).toBe(false);
   });
 
   // The site's page for the post can't be read, or says that it isn't for this visitor.

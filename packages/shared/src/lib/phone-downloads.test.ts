@@ -97,6 +97,10 @@ describe("phoneJob", () => {
     expect(orders(update(tiktok, { ...known(2), walks: [walk] }))[0]).toMatchObject({ stop: "7450000000000000001" });
   });
 
+  it("reads an account of a site that goes by time once more, where only the phone's clock says how far it is here", () => {
+    expect(orders(update(spec({ site: "bluesky" }), { runs: [run({ spec: spec({ site: "bluesky" }), startedAt: whole.startedAt })] }))).toEqual([{ role: "news", site: "bluesky", slack: 172_800, had: true }]);
+  });
+
   it("looks at the end of a list again a day later, and beside a PC that took it for the end", () => {
     const now = Date.parse("2026-01-10T12:00:00Z");
     const hour = Math.floor(now / 3_600_000);

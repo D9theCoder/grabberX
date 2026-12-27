@@ -162,17 +162,22 @@ function errorKindOf(log: string): ErrorKind {
   return pickErrorKind(new Set(errors.map(classifyError).filter((kind) => kind !== null)));
 }
 
+/** Milliseconds the phone's clock was ahead during the run, by the site's own (`grabberx_walk.py`). Updates start from when a run began. */
+const phoneClockIn = (log: string): number => Number(/^.*\[grabberX\]\[info\] This phone's clock is (-?\d{1,10}) seconds ahead/m.exec(log)?.[1] ?? 0) * 1000;
+
 /** Puts a phone's run in History, or brings the one that is there up to date. */
 export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
   const parsed = runSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That run wasn't valid.");
-  const { id, status, counts, startedAt, endedAt, diskFull, storyFailed, log } = parsed.data;
+  const { id, status, counts, diskFull, storyFailed, log } = parsed.data;
+  const ahead = phoneClockIn(log ?? "");
+  const [startedAt, endedAt] = [parsed.data.startedAt, parsed.data.endedAt].map((at) => new Date(Date.parse(at) - ahead).toISOString()) as [string, string];
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
   const folder = folderNameFor(prepared.spec);
   const settings = await getSettings();
   const spec = await asOnThisPc(prepared.spec, folder, settings);
-  const runId = runIdFor(id, startedAt, folder);
+  const runId = runIdFor(id, parsed.data.startedAt, folder);
   const before = await getRun(runId);
   // Its file moved on when it arrived the first time; saving the run again would point it at a folder that is gone.
   if (before && isSinglesFolder(folderNameFor(before.spec))) return answer({ runId });
