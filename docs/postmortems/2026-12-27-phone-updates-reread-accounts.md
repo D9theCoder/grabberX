@@ -33,6 +33,9 @@ The review of the fix let one page of the list come back empty. The download too
 answers that name an error. The old rule had hidden this for small accounts, because it read them whole each time. Now a page without posts is asked for again, a list that ends too early fails the
 update, and an end is believed only after it was the same in three looks a day apart. A TikTok post that answered with an error also made every update read the whole list; it is tried like any other now.
 
+A second look found two more. One Bluesky post dated ahead moved the stopping point into the future, and every post after it was missed. And for an account that deletes its oldest posts day by day,
+the end was never the same three times, so its updates failed for good. The times in a list are claims too, and "the same end" has to allow for one that moves up.
+
 ## Prevention
 
 - `phone-model.property` plays an account with its phone and PC through any events, and counts the pages of the last update. `phone-walk.test` does the same with the phone's real Python and gallery-dl.

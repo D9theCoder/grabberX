@@ -1900,14 +1900,18 @@ which on many made-up inputs, with the bug each one would have caught.
   - *A list that ends with an empty page* and nothing against it, which is how X, Bluesky and Fapello always end, lets the run end well, and the end stays a hole. Later updates look at it
     twice more, which costs up to 4 pages each time.
   - Both kinds are believed once the list ended at the same post in three looks, each 20 hours or more after the last (`Walk.doubt`). Several looks in a row can all fall into one bad hour.
+    An end further up than the last counts as the same, because an account may let go of its oldest posts all the time; one further down starts the looks anew.
     TikTok's own reader has the same rule for the lists it reads (ADR-51), and says when it is done; a list it doesn't call finished isn't.
   - What such a look finds counts as missing whatever the PC's point says, as the PC may have that point from the very download that was cut short. For the same reason a phone's download
     that met no file at all is no base for the PC's updates (`stop-point.ts`).
 - **A file that fails holds nothing up.** Its post is noted and asked for by its own address: by the next two updates, then after a day, after three, and then once a week, ten posts
   in an update at most. After ten tries, or when the site said on three days that it isn't there, nobody waits for it any more. The same waits as TikTok's reader has (ADR-51).
   Until then the run ends as failed, with words of its own, because the PC would take a run that ended well for a complete account.
+- **No clock is trusted but the site's.** On Bluesky a post has the time its poster's device says. One dated ahead counts for nothing in how far the phone is, or updates would stop above every
+  post until that day. "Now" is the `Date` of the site's answers. When the phone's clock is an hour or more off, the run's log says so, and the PC corrects when the run began (`phone-sync.ts`).
 - **More than 20 files failing in a row** say something of the connection, and nothing of the posts: the facts go back to what they were before the first of them.
 - **From before this version**, the cover is the newest file in the phone's archive, but no later than the start of the last download that read the whole account. The archive is read for it once.
+  Bluesky's and Reddit's archives say nothing of time, and the phone's clock can be wrong, so there such an account is read whole once.
   A TikTok account with a download that ended well although something failed is read whole once: those versions passed over posts that couldn't be read.
 - **The PC's point** counts too, if its plan takes all that the phone's update does. A plan for photos says nothing of the videos.
 - **Doubt never moves the cover.** It stays where it was when a post has no known place in the list, when gallery-dl can't be watched, when a list ends too early, and when gallery-dl lists X's photos and videos apart, as it did in November 2026. The phone takes the newest gallery-dl by itself, so that can come back.
