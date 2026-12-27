@@ -21,7 +21,7 @@ import sys
 import time
 import zlib
 
-from gallery_dl import util
+from gallery_dl import config, util
 from gallery_dl.extractor import tiktok
 from gallery_dl.extractor.common import Message
 
@@ -193,16 +193,19 @@ class GrabberxPostExtractor(StoryLists, tiktok.TiktokPostExtractor):
 
 # On a post that `Listing` chose, so the download's own filter doesn't end the run at it (postFilterFlagsFor in twitter-id.ts).
 CHOSEN = "gx_chosen"
-# "tiktokmissed_<post>_<tries>_<when>_<signed in>": beside gallery-dl's own entries, so it goes wherever the account's archive
-# goes. `missedPostEntry` in post-info.ts writes the same.
+# "tiktokmissed_<post>_<images or videos>_<tries>_<when>_<signed in>": beside gallery-dl's own entries, so it goes wherever
+# the account's archive goes. `missedPostEntries` in post-info.ts writes the same. The photos and the videos of an account are often two downloads, and
+# one that takes videos only can't say that a post's photos are here.
 MISSED = "tiktokmissed_"
+KINDS = ("images", "videos")
 DAY = 86400
-# How long a post is left alone after so many tries. The last one holds from then on.
-WAITS = (0, 0, DAY, 3 * DAY, 7 * DAY)
-MAX_TRIES = 10
-# A TikTok that gives nothing now shouldn't be asked for every post it ever refused.
+# How long a post is left alone after so many tries. The last one holds from then on, so none is ever given up.
+WAITS = (0, 0, DAY, 3 * DAY, 7 * DAY, 7 * DAY, 7 * DAY, 7 * DAY, 7 * DAY, 30 * DAY)
+# What one download tries again. One that leaves out more than that has to fail, so that the next reads the list again.
 MAX_AGAIN = 10
+# After so many posts in a row without an answer it is TikTok that gives nothing, not the posts.
 MAX_IN_VAIN = 3
+MAX_IN_A_ROW = 5
 # No time in milliseconds is smaller, and no other kind of cursor is that big.
 MILLISECONDS = 1_000_000_000_000
 
@@ -210,46 +213,55 @@ MILLISECONDS = 1_000_000_000_000
 class Missed:
     """The posts of an account that couldn't be read or downloaded, in its archive."""
 
-    def __init__(self, path):
+    def __init__(self, path, takes):
         self.path = path
+        self.kinds = (takes,) if takes in KINDS else KINDS
 
     def _open(self):
         return sqlite3.connect(self.path, timeout=60, isolation_level=None)
 
     def read(self):
-        """Each post with how often it was tried, when last, and whether someone was signed in then."""
-        posts = {}
+        """
+        Each post with how often it was tried, when last, and whether someone was signed in then. And which of them are noted
+        for every kind this download takes: one that only the photos' download noted may have a video nobody looked for.
+        """
+        posts, found = {}, set()
         if not os.path.exists(self.path):
-            return posts
+            return posts, found
         base = self._open()
         try:
             rows = base.execute("SELECT entry FROM archive WHERE entry >= ? AND entry < ?", (MISSED, MISSED[:-1] + "`")).fetchall()
-        except sqlite3.OperationalError:
-            return posts
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return posts, found
         finally:
             base.close()
         for (entry,) in rows:
             parts = entry[len(MISSED):].split("_")
-            if len(parts) != 4 or not all(part.isdigit() for part in parts):
+            kind = parts.pop(1) if len(parts) == 5 else None
+            if kind not in self.kinds or not all(part.isdigit() for part in parts):
                 continue
             post, tries, when, signed = map(int, parts)
             # A phone and a PC can each have a word on one post: the later one.
             if post not in posts or (when, tries) > (posts[post][1], posts[post][0]):
                 posts[post] = (tries, when, signed)
-        return posts
+            found.add((post, kind))
+        return posts, {post for post in posts if all((post, kind) in found for kind in self.kinds)}
 
     def write(self, posts):
         """What is known of these posts now. None: nothing is missing."""
-        if not posts or not os.path.exists(self.path):
+        # Where nothing was ever saved there may be no archive yet.
+        if not posts or (not os.path.exists(self.path) and not any(posts.values())):
             return
         base = self._open()
         try:
             base.execute("CREATE TABLE IF NOT EXISTS archive (entry TEXT PRIMARY KEY) WITHOUT ROWID")
             base.execute("BEGIN IMMEDIATE")
-            for post, state in posts.items():
-                base.execute("DELETE FROM archive WHERE entry >= ? AND entry < ?", (f"{MISSED}{post}_", f"{MISSED}{post}`"))
+            for (post, state), kind in itertools.product(posts.items(), self.kinds):
+                base.execute("DELETE FROM archive WHERE entry >= ? AND entry < ?", (f"{MISSED}{post}_{kind}_", f"{MISSED}{post}_{kind}`"))
                 if state:
-                    base.execute("INSERT OR IGNORE INTO archive (entry) VALUES (?)", (MISSED + "_".join(map(str, (post, *state))),))
+                    base.execute("INSERT OR IGNORE INTO archive (entry) VALUES (?)", (MISSED + "_".join(map(str, (post, kind, *state))),))
             base.execute("COMMIT")
         finally:
             base.close()
@@ -292,13 +304,52 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         share, _, shares = str(self.config("gx-share") or "0/1").partition("/")
         self.share, self.shares = int(share), int(shares)
         self.archive = self.config("archive")
+        self.missed = Missed(self.archive, self.config("gx-takes")) if self.archive and self.config("gx-notes", True) else None
         self.signed = int(any(cookie.name in LOGIN_COOKIES for cookie in self.cookies))
-        self.known = {}
+        self.known, self.wholly = {}, set()
         self.outcome = {}
         self.at = None
         self.failed = False
         self.errors = None
         self.newest = None
+        # TikTok answered that it doesn't give the post, which asking again at once won't change.
+        self.refused = False
+        self.in_a_row = 0
+        self.unanswered = 0
+        self.ended = False
+        self.stopped = False
+
+    def request(self, url, *args, **kwargs):
+        response = super().request(url, *args, **kwargs)
+        if "/item_list" in url:
+            self._check_list(response.text)
+        return response
+
+    def _check_list(self, answer):
+        """gallery-dl takes a list that TikTok refuses in proper words for the end of it."""
+        try:
+            data = util.json_loads(answer)
+        except ValueError:
+            # An empty body, which gallery-dl notices itself.
+            return
+        data = data if isinstance(data, dict) else {}
+        code = data.get("statusCode") or data.get("status_code") or 0
+        if data.get("itemList") or (not code and any(key in data for key in ("itemList", "hasMorePrevious", "hasMore"))):
+            return
+        if self._count() != 0:
+            raise ValueError(f"TikTok refused the list, status {code}")
+
+    def _count(self):
+        """How many posts the profile speaks of, or None."""
+        try:
+            return self._extract_video_count_from_user_detail(self.rehydration_data_cache[f"{self.root}/@{self.groups[0]}"])
+        except Exception:
+            return None
+
+    def _check_status_code(self, detail, url, kind):
+        given = super()._check_status_code(detail, url, kind)
+        self.refused = self.refused or not given
+        return given
 
     def items(self):
         self.errors = Errors(self._note)
@@ -311,11 +362,9 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         self.failed = True
 
     def posts(self):
-        if self.archive and self.config("gx-notes", True):
-            try:
-                self.known = Missed(self.archive).read()
-            except Exception as exc:
-                self.log.warning("Couldn't read which posts are still missing (%s)", exc)
+        if self.missed:
+            # A download that can't see what is missing must not go on as if nothing was.
+            self.known, self.wholly = self.missed.read()
         name = self.groups[0]
         pages = self._pages(name)
         try:
@@ -323,57 +372,109 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         except (AttributeError, TypeError) as exc:
             # A newer gallery-dl may list in another way. Its own is then the one that works.
             self.log.info("Listing the posts as gallery-dl does (%s)", exc)
-            listed = super().posts()
-            first, pages = [(url.rpartition("/")[2], (listed.get(url) if isinstance(listed, dict) else None) or {}, url) for url in listed], ()
+            first, pages = None, self._listed_by_gallery_dl()
         return self._chosen(name, itertools.chain([first] if first else (), pages))
+
+    def _listed_by_gallery_dl(self):
+        """All posts as one page. gallery-dl says when it couldn't read some of the list, and gives what it has."""
+        self.failed = False
+        listed = tiktok.TiktokPostsExtractor.posts(self)
+        listed = listed if isinstance(listed, dict) else dict.fromkeys(listed)
+        broke, self.failed = self.failed, False
+        page = [(url.rpartition("/")[2], item or {}, url) for url, item in listed.items()]
+        self._vouch(key for key, _, _ in page)
+        yield page
+        if broke:
+            raise self.exc.ExtractionError("The list of posts couldn't be read to its end")
+
+    def _vouch(self, found):
+        """How far up a download that ends well can say nothing is missing. An empty list says nothing new."""
+        self.newest = max(map(int, found), default=self.since or 0)
 
     def _chosen(self, name, pages):
         tried = set()
-        in_vain = 0
+        # Where only some of the account is asked for, what is missing elsewhere isn't.
         again = self.config("gx-again", True)
-        for post in self._due() if again else ():
-            if in_vain >= MAX_IN_VAIN:
-                break
+        if again:
+            yield from self._try_again(name, tried)
+        for key, item, url in self._in_order(pages):
+            post = int(key)
+            if post in tried or not self._is_mine(post) or not self._is_new(post, item):
+                continue
+            # What an update left out before has its own turn. A download of everything meets it here.
+            if again and post in self.wholly and (self.since is not None or not self._is_due(post)):
+                continue
+            tried.add(post)
+            yield from self._hand_on(post, url)
+            if self.in_a_row >= MAX_IN_A_ROW:
+                raise self.exc.ExtractionError(f"{self.in_a_row} posts in a row gave no answer. The next download goes on from here")
+        if self.unanswered > MAX_AGAIN:
+            raise self.exc.ExtractionError(f"{self.unanswered} posts gave no answer. The next download looks for them again")
+        self.ended = True
+
+    def _try_again(self, name, tried):
+        due = [post for post in self.known if self._is_mine(post) and self._is_due(post) and post not in tried]
+        for post in sorted(due, key=lambda post: self.known[post][1])[:MAX_AGAIN]:
             tried.add(post)
             retries, self._retries = self._retries, min(self._retries, 1)
             yield from self._hand_on(post, f"{self.root}/@{name}/video/{post}")
             self._retries = retries
-            in_vain = in_vain + 1 if self.outcome.get(post) else 0
+            if self.in_a_row >= MAX_IN_VAIN:
+                break
+        self.in_a_row = 0
+
+    @staticmethod
+    def _in_order(pages):
+        """
+        The posts from the newest to the oldest. One that the user keeps on top comes before newer ones, and "stop when caught
+        up", "the newest 10" and dates all end at the first old one: it waits until its day comes.
+        """
+        def day(entry):
+            return int(entry[1].get("createTime") or 0)
+
+        held = []
         for page in pages:
-            for key, item, url in page:
-                post = int(key)
-                # What an update left out before has its own turn above.
-                waits = self.since is not None and post in self.known and again
-                if post not in tried and not waits and self._is_mine(post) and self._is_new(post, item):
-                    yield from self._hand_on(post, url)
+            newest_after, early = 0, set()
+            for at in range(len(page) - 1, -1, -1):
+                if 0 < day(page[at]) < newest_after:
+                    early.add(at)
+                newest_after = max(newest_after, day(page[at]))
+            held = sorted(held + [page[at] for at in early], key=day, reverse=True)
+            for at, entry in enumerate(page):
+                if at in early:
+                    continue
+                while held and day(held[0]) >= day(entry) > 0:
+                    yield held.pop(0)
+                yield entry
+        yield from held
 
     def _hand_on(self, post, url):
-        self.at, self.failed = post, False
+        self.at, self.failed, self.refused = post, False, False
         if post in self.known:
             # Until it is known to be whole. A download that ends in the middle of it has tried it.
             self.outcome[post] = self._after_a_try(post)
-        yield url
+            # "Stop when caught up" counts files that are here one after another, and a post that is half here has some.
+            with config.apply((((), "skip", True),)):
+                yield url
+        else:
+            yield url
         if self.failed:
             self.outcome[post] = self._after_a_try(post)
         elif post in self.known:
             self.outcome[post] = None
+        unanswered = self.failed and not self.refused
+        self.in_a_row = self.in_a_row + 1 if unanswered else 0
+        self.unanswered += unanswered and post not in self.known
         self.at = None
 
     def _after_a_try(self, post):
-        tries = self.known.get(post, (0,))[0] + 1
-        # Refused for so long, it is gone or was never for this visitor.
-        return (tries, int(time.time()), self.signed) if tries <= MAX_TRIES else None
+        return self.known.get(post, (0,))[0] + 1, int(time.time()), self.signed
 
-    def _due(self):
-        """The posts to try again now, the one tried longest ago first."""
+    def _is_due(self, post):
+        tries, when, signed = self.known[post]
         now = time.time()
-
-        def is_due(tries, when, signed):
-            # A clock that was ahead once must not hold a post back.
-            return when > now or now - when >= WAITS[min(tries, len(WAITS)) - 1] or self.signed > signed
-
-        due = [post for post, state in self.known.items() if self._is_mine(post) and is_due(*state)]
-        return sorted(due, key=lambda post: self.known[post][1])[:MAX_AGAIN]
+        # A clock that was ahead once must not hold a post back.
+        return when > now or now - when >= WAITS[min(tries, len(WAITS)) - 1] or self.signed > signed
 
     def _is_mine(self, post):
         return zlib.crc32(str(post).encode()) % self.shares == self.share
@@ -397,16 +498,17 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             data, final, found = self._page(request, cursor, parameters, profile, page)
             new = [key for key in found if key not in request.items]
             request.items.update(found)
+            if page == 1:
+                self._vouch(found)
             if request.exit_early(self, profile):
                 return
-            if page == 1:
-                self.newest = max(map(int, found), default=None)
             yield [(key, found[key], f"{self.root}/@{(found[key].get('author') or {}).get('uniqueId') or name}/video/{key}") for key in new]
             if cursor.next_page(data, final):
                 return
             # Where the next page begins. What comes after it came out before.
             at = cursor.current_page()
             if self.since is not None and MILLISECONDS < at < (self.since >> 32) * 1000:
+                self.stopped = True
                 return
 
     def _page(self, request, cursor, parameters, profile, page):
@@ -434,12 +536,20 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             print(f"[grabberX][info] The newest post is {self.newest}", file=sys.stderr, flush=True)
         if self.at is not None and self.failed:
             self.outcome[self.at] = self._after_a_try(self.at)
-        if not self.archive or not self.config("gx-notes", True):
-            return
         try:
-            Missed(self.archive).write(self.outcome)
+            if self.missed:
+                self.missed.write(self.outcome)
         except Exception as exc:
-            self.log.error("Couldn't note down which posts are still missing (%s)", exc)
+            # The download has to fail, or the updates after it would stop above those posts.
+            raise self.exc.ExtractionError(f"Couldn't note down which posts are still missing ({exc.__class__.__name__}: {exc})")
+        if self.ended and self.stopped:
+            # The phone tells it by this from a list that ended before it got there (grabberx_walk.py).
+            print("[grabberX][info] The list reached its stop", file=sys.stderr, flush=True)
+        if not self.missed:
+            return
+        if self.ended:
+            # So a download that failed at some files only has seen the whole account all the same (`isListEnd` in post-info.ts).
+            print("[grabberX][info] Every post was looked at", file=sys.stderr, flush=True)
         missing = [str(post) for post, state in self.outcome.items() if state]
         if missing:
             # The PC reads it from what a phone's download said (phone-sync.ts).

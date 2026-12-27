@@ -1886,14 +1886,20 @@ which on many made-up inputs, with the bug each one would have caught.
   updates, on the PC and the phone. It asks with gallery-dl's own request and lets gallery-dl read the posts and files. Only the order is its own: a page, its posts, the next page.
 - **Where it stops:** at `gx-since`, the point `stopPoint` gives. A post is new when its number is above that, or when it came out later (planned ahead). The list goes by the
   day a post came out, and each next page begins below the last post of the one before, so it ends once that is older than the point. Old posts the user keeps on top are passed over.
-  A first download has no such point and reads to the end.
+  A first download has no such point and reads to the end. A post on top of the list is taken when its day comes, or "stop when caught up" and "newest N" would end at it.
+  The reader says `The list reached its stop` when it left the list there, which nothing else can see: it never hands over the post it stops at. The phone goes by it.
 - **How far a download got** is what it says itself: the newest post that was listed (`newestPostId`), of several lists the oldest such. The newest saved post says too
   little where only photos are taken, and too much where several downloads at once each saw a list of their own.
-- **What couldn't be had** is an entry in the account's archive, `tiktokmissed_<post>_<tries>_<when>_<signed in>`. The next two updates try it again, then one after a day, after three, and
-  then once a week, or at once when someone signed in since. After ten tries it is let go of. At most ten are tried in an update, and none after three in a row
-  failed. A download limited to the newest files or to dates tries none. In the archive the note goes wherever the account goes: a rename, a delete and its Undo, the phone.
-  A phone names such posts in its log, and `recordPhoneRun` notes them down on the PC.
-- **A list that breaks off fails the download,** so the next one reads on below what was saved. A file that couldn't be downloaded still fails it too, as on every site.
+- **What couldn't be had** is an entry in the account's archive, `tiktokmissed_<post>_<images or videos>_<tries>_<when>_<signed in>`. The next two updates try it again, then one after a
+  day, after three, then once a week, and from the tenth try once a month, or at once when someone signed in since. At most ten are tried in an update, and none after three
+  in a row gave no answer. A download limited to the newest files or to dates tries none. Photos and videos have a note each, since they can be two downloads and one of them
+  can't speak for the other. In the archive the note goes wherever the account goes: a rename, a delete and its Undo, the phone. A phone names such posts in its log, and
+  `recordPhoneRun` notes them down on the PC, where a count of tries that is there already stays.
+- **What fails a download,** so that the next one reads on below what was saved: a page of the list that is empty, broken or refused in proper words (`statusCode` without posts, which
+  gallery-dl takes for the end), also when gallery-dl lists in its own way; five posts in a row, or more than ten in all, that give no answer; and a note that can't be written.
+  "This post isn't available" is an answer and doesn't count. A post that was noted is passed over until it is due, so posts that never open hold up a few downloads and not all.
+- **A file that couldn't be downloaded** still fails the download, as on every site. When the reader got to the end all the same and noted it down, it says so, and the run keeps
+  `sawAll`: the next update stops where it would after one that is done, and the steps after it, such as stories, are taken.
 - **Several downloads at once** each take the posts whose number falls to them (`gx-share`), so none opens another's posts and none depends on what another saw. "Newest N" counts
   files, so one process does that alone.
 - **Another gallery-dl:** where its insides differ, the reader lets it list as it does and still chooses the posts, notes and shares. Without the reader the plain command works as before.

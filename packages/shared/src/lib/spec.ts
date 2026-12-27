@@ -121,6 +121,8 @@ export interface Run {
    * id in archive.sqlite3 then, or on TikTok the newest one its list had, which may be of a kind the run left out.
    */
   newestPostId?: string;
+  /** The run failed at some posts only, which are noted down to be tried again. It saw all others, as one that is done. */
+  sawAll?: true;
   /**
    * When another account's folder was renamed to this run's folder name, after the folder this run belonged to
    * was deleted. The run stays in History but no longer speaks for the folder: Update must not build the old

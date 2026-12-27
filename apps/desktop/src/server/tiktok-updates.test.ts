@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parseLine } from "@grabberx/shared/lib/parse-line";
 import { phoneSteps } from "@grabberx/shared/lib/phone-downloads";
 import type { JobSpec, LibraryEntry, Run } from "@grabberx/shared/lib/spec";
 import { buildUpdateSpec } from "@/lib/update-spec";
@@ -52,6 +53,13 @@ let box: Sandbox;
 let posts: Post[] = [];
 /** The list gives nothing from this page on. */
 let listEnds = Infinity;
+/** The list says no in proper JSON: from this page on, or to the first who asks for it. Or it tells that one there is nothing. */
+let refused: number | "first" | "empty" | undefined;
+let visitor: string | null = null;
+/** A post that stays on top of the list. */
+let pinned: Post | undefined;
+/** So many tries at pages that don't open, and they do. */
+let healsAfter = Infinity;
 const asked = { lists: 0, posts: [] as string[] };
 const budgets: RequestBudget[] = [];
 
@@ -74,16 +82,22 @@ beforeAll(async () => {
     } else if (url.pathname === "/api/creator/item_list/") {
       asked.lists += 1;
       if (asked.lists >= listEnds) return void response.writeHead(200).end("");
+      const process = url.searchParams.get("process");
+      visitor ??= process;
+      if (refused === "empty" && process === visitor) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 0, hasMorePrevious: false }));
+      if (refused === "first" ? process === visitor : typeof refused === "number" && asked.lists >= refused) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 10201, statusMsg: "" }));
       const before = Number(url.searchParams.get("cursor"));
       const left = posts.filter((post) => post.at * 1000 < before).sort((a, b) => b.at - a.at);
-      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ itemList: left.slice(0, PAGE).map(itemOf), hasMorePrevious: left.length > PAGE }));
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 0, itemList: [...(pinned && asked.lists === 1 ? [pinned] : []), ...left.slice(0, PAGE).filter((post) => post !== pinned)].map(itemOf), hasMorePrevious: left.length > PAGE }));
     } else if (url.pathname.startsWith("/@alice/video/")) {
-      const post = posts.find(({ id }) => id === url.pathname.split("/").at(-1))!;
+      const post = posts.find(({ id }) => id === url.pathname.split("/").at(-1));
+      if (!post) return void response.writeHead(404).end();
       asked.posts.push(post.id);
-      if (post.trouble === "page") response.writeHead(200).end("<p>Try again</p>");
+      if (post.trouble === "page" && healsAfter-- > 0) response.writeHead(200).end("<p>Try again</p>");
       else html({ "webapp.video-detail": typeof post.trouble === "number" ? { statusCode: post.trouble } : { itemInfo: { itemStruct: itemOf(post) } } });
     } else {
-      const trouble = posts.find(({ id }) => url.pathname.includes(id))?.trouble;
+      const post = posts.find(({ id }) => url.pathname.includes(id));
+      const trouble = post?.trouble === "file" && (!post.photos || url.pathname.endsWith(`photo${post.photos - 1}.jpg`));
       const film = url.pathname.endsWith("mp4");
       const file = Buffer.concat([Buffer.from(film ? "0000001866747970" : "ffd8ffe0", "hex"), Buffer.alloc(64, url.pathname)]);
       // Without its size gallery-dl takes a small file for none.
@@ -101,6 +115,9 @@ beforeEach(async () => {
   box = await makeSandbox();
   posts = [];
   listEnds = Infinity;
+  refused = undefined;
+  pinned = undefined;
+  healsAfter = Infinity;
   forget();
   checkStore.state = { status: "idle" };
 });
@@ -112,6 +129,7 @@ afterEach(async () => {
 function forget() {
   asked.lists = 0;
   asked.posts = [];
+  visitor = null;
 }
 
 const start: StartProcess = (options) => startProcess({ ...options, argv: ["-X", fake, ...options.argv] });
@@ -148,12 +166,12 @@ function pcWith({ own = true } = {}) {
 }
 
 /** The phone's own arguments, with its reader named on the command line, where the phone has it built in. */
-async function onPhone(spec: JobSpec): Promise<number | null> {
+async function onPhone(spec: JobSpec, said: string[] = []): Promise<number | null> {
   forget();
   let code: number | null = 0;
   for (const argv of phoneSteps(spec, { root: box.media, archives: join(box.media, "alice"), parts: join(box.media, "parts") })) {
     argv[argv.indexOf("--download-archive") + 1] = archive();
-    code = (await start({ exe: exe!, argv: ["-X", extractors, ...argv], cwd: box.media, onEvent: () => {}, onRaw: () => {} }).done).exitCode || code;
+    code = (await start({ exe: exe!, argv: ["-X", extractors, ...argv], cwd: box.media, onEvent: () => {}, onRaw: (_, line) => said.push(line) }).done).exitCode || code;
   }
   return code;
 }
@@ -253,7 +271,7 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     await pc.update();
     expect(asked.posts).toEqual([]);
     const db = new DatabaseSync(archive());
-    db.exec(`UPDATE archive SET entry = 'tiktokmissed_${gone.id}_3_${NOW - 25 * HOUR}_0' WHERE entry LIKE 'tiktokmissed_%'`);
+    db.exec(`UPDATE archive SET entry = substr(entry, 1, instr(entry, 's_')) || '_3_${NOW - 25 * HOUR}_0' WHERE entry LIKE 'tiktokmissed_%'`);
     db.close();
     delete gone.trouble;
     expect(await pc.update()).toMatchObject({ status: "done", counts: { saved: 1, failed: 0 } });
@@ -295,6 +313,197 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     expect(missing()).toBe(0);
     await pc.update();
     expect(asked.lists).toBe(1);
+  });
+
+  it("fails when a page of the list is refused in proper words, for one of several downloads at once too", async () => {
+    posts = many(60);
+    const pc = pcWith();
+    refused = 3;
+    expect(await pc.download(whole())).toMatchObject({ status: "failed", counts: { saved: 31 } });
+    refused = undefined;
+    expect(await pc.update()).toMatchObject({ status: "done" });
+    expect(missing()).toBe(0);
+
+    posts.push(...Array.from({ length: 40 }, (_, n) => postAt(9 - n / 10)));
+    refused = "first";
+    expect(await pc.update({ parallel: 4, retries: 1 })).toMatchObject({ status: "failed" });
+    expect(missing()).toBeGreaterThan(0);
+    refused = undefined;
+    expect(await pc.update()).toMatchObject({ status: "done" });
+    expect(missing()).toBe(0);
+
+    posts.push(postAt(1), postAt(0.9), postAt(0.8), postAt(0.7), postAt(0.6), postAt(0.5));
+    refused = "empty";
+    expect(await pc.update({ parallel: 2 })).toMatchObject({ status: "done", newestPostId: posts.at(-7)!.id });
+    refused = undefined;
+    await pc.update();
+    expect(missing()).toBe(0);
+
+    posts = [];
+    expect(await pcWith().download(whole())).toMatchObject({ status: "done", counts: { failed: 0 }, newestPostId: "0" });
+  });
+
+  it("isn't ended by a post on top that is here already", async () => {
+    posts = [...many(20), postAt(100, { photos: 30 })];
+    const pc = pcWith();
+    await pc.download(whole());
+    pinned = posts.at(-1);
+    posts.push(postAt(3, { photos: 1 }), postAt(2, { photos: 1 }));
+    expect(await pc.download(whole({ abortAfterSkipped: 20 }))).toMatchObject({ status: "done", counts: { saved: 2 } });
+    expect(missing()).toBe(0);
+    posts.push(postAt(1));
+    await pc.update();
+    expect([asked.lists, asked.posts.length, missing()]).toEqual([1, 1, 0]);
+  });
+
+  it("isn't ended either by a post that is half here and tried again", async () => {
+    posts = [...many(5), postAt(100, { photos: 30, trouble: "file" })];
+    const pc = pcWith();
+    expect(await pc.download(whole())).toMatchObject({ status: "failed", sawAll: true, counts: { saved: 1 + 5 + 29 } });
+    delete posts.at(-1)!.trouble;
+    posts.push(postAt(2));
+    expect(await pc.download(whole({ abortAfterSkipped: 20 }))).toMatchObject({ status: "done", counts: { failed: 0 } });
+    expect([missing(), entries().filter((entry) => entry.startsWith("tiktokmissed"))]).toEqual([0, []]);
+    expect(entries().filter((entry) => entry.startsWith(`tiktok${posts.at(-2)!.id}_`))).toHaveLength(30);
+  });
+
+  it("goes on missing the photos of a post when the videos were looked through without trouble", async () => {
+    const album = postAt(15, { photos: 3, trouble: "page" });
+    posts = [...many(5), album];
+    const pc = pcWith();
+    // The page opens again before the videos' turn.
+    healsAfter = 2;
+    const run = await pc.download(whole({ abortAfterSkipped: 20 }));
+    expect(run.steps.map(({ label }) => label)).toEqual(["images", "videos"]);
+    expect(run).toMatchObject({ status: "done", counts: { failed: 1 } });
+    expect(missing()).toBe(1);
+    posts.push(postAt(2));
+    expect(await pc.update()).toMatchObject({ status: "done", counts: { saved: 4, failed: 0 } });
+    expect([missing(), entries().filter((entry) => entry.startsWith("tiktokmissed"))]).toEqual([0, []]);
+  });
+
+  it("looks for the videos of posts too that only the photos' download has noted down", async () => {
+    posts = many(10);
+    const pc = pcWith();
+    await pc.download(whole());
+    posts.push(...Array.from({ length: 6 }, (_, n) => postAt(6 - n, { trouble: "page" })));
+    // It ends among the photos.
+    expect(await pc.download(whole({ abortAfterSkipped: 20 }))).toMatchObject({ status: "failed" });
+    const noted = (kind: string) => entries().filter((entry) => entry.startsWith("tiktokmissed") && entry.includes(kind)).length;
+    expect([noted("images"), noted("videos")]).toEqual([5, 0]);
+    expect(await pc.update()).toMatchObject({ status: "done" });
+    expect([noted("images"), noted("videos"), missing()]).toEqual([6, 6, 6]);
+  });
+
+  it("fails when TikTok stops giving posts midway, and the next one goes on from there", async () => {
+    posts = many(60);
+    for (const post of posts.slice(20)) post.trouble = "page";
+    const pc = pcWith();
+    expect(await pc.download(whole())).toMatchObject({ status: "failed", counts: { saved: 21 } });
+    expect(asked.posts.filter((id, at) => asked.posts.indexOf(id) === at)).toHaveLength(25);
+    for (const post of posts) delete post.trouble;
+    expect(await pc.update()).toMatchObject({ status: "done", counts: { saved: 40 } });
+    expect(missing()).toBe(0);
+  });
+
+  it("says that the list reached its stop only when it was left there, and the PC makes nothing of it", async () => {
+    const stop = "[grabberX][info] The list reached its stop";
+    const after = async (more: Partial<JobSpec["advanced"]> = {}) => {
+      const said: string[] = [];
+      const code = await onPhone(whole(more), said);
+      return [code, said.join("\n").split(/\r?\n/).filter((line) => line === stop).length];
+    };
+    posts = many(60);
+    const sincePostId = posts[0]!.id;
+    // Read to its end, refused, and broken off, which older versions end with 1.
+    const failed = expect.toSatisfy((code: number) => code > 0);
+    expect(await after()).toEqual([0, 0]);
+    posts.push(...Array.from({ length: 40 }, (_, n) => postAt(9 - n / 10)));
+    refused = 2;
+    expect(await after({ sincePostId })).toEqual([failed, 0]);
+    refused = undefined;
+    listEnds = 3;
+    expect(await after({ sincePostId })).toEqual([failed, 0]);
+    listEnds = Infinity;
+    // Posts stop opening halfway down.
+    posts.push(...Array.from({ length: 6 }, (_, n) => postAt(3 - n / 10, { trouble: "page" })));
+    expect(await after({ sincePostId })).toEqual([failed, 0]);
+    for (const post of posts) delete post.trouble;
+    expect(await after({ sincePostId })).toEqual([0, 1]);
+    expect(missing()).toBe(0);
+    // A list with all the account has on one page isn't left before its end.
+    posts = posts.slice(0, 9);
+    expect(await after({ sincePostId: posts[0]!.id })).toEqual([0, 0]);
+
+    const events = [stop, `[2/4] ${stop}`].map((line) => parseLine("stderr", line));
+    expect(events).toEqual([stop, `[2/4] ${stop}`].map((line) => ({ t: "log", level: "info", line })));
+  });
+
+  it("gets past posts that never open, however many stand together", async () => {
+    posts = many(40);
+    for (const post of posts.slice(10, 22)) post.trouble = "page";
+    const pc = pcWith();
+    const ends: string[] = [];
+    while (ends.at(-1) !== "done" && ends.length < 20) ends.push((await pc.download(whole())).status);
+    expect(ends.at(-1)).toBe("done");
+    expect(missing()).toBe(12);
+    // TikTok says these are gone, which is an answer.
+    for (const post of posts) delete post.trouble;
+    posts.push(...Array.from({ length: 40 }, (_, n) => postAt(n + 10.5, n < 15 ? { trouble: 10204 } : {})));
+    expect(await pc.download(whole())).toMatchObject({ status: "done", counts: { failed: 15 } });
+  });
+
+  it("fails when gallery-dl lists in its own way and the list breaks off", async () => {
+    process.env.GRABBERX_TEST_OTHER_LIST = "1";
+    try {
+      posts = many(60);
+      const pc = pcWith();
+      for (const trouble of ["ends", "says no"]) {
+        listEnds = trouble === "ends" ? 3 : Infinity;
+        refused = trouble === "ends" ? undefined : 3;
+        expect(await pc.download(whole())).toMatchObject({ status: "failed" });
+        expect(missing()).toBe(30);
+      }
+      refused = undefined;
+      expect(await pc.update()).toMatchObject({ status: "done" });
+      expect([asked.lists, missing()]).toEqual([4, 0]);
+    } finally {
+      delete process.env.GRABBERX_TEST_OTHER_LIST;
+    }
+  });
+
+  it("fails when it can't note down what is missing", async () => {
+    posts = many(20);
+    const pc = pcWith();
+    await pc.download(whole());
+    const db = new DatabaseSync(archive());
+    db.exec("CREATE TRIGGER full BEFORE INSERT ON archive WHEN NEW.entry LIKE 'tiktokmissed%' BEGIN SELECT RAISE(ABORT, 'full'); END");
+    const broken = postAt(3, { trouble: "page" });
+    posts.push(broken, postAt(2));
+    expect(await pc.update()).toMatchObject({ status: "failed", counts: { saved: 1 } });
+    db.exec("DROP TRIGGER full");
+    db.close();
+    delete broken.trouble;
+    expect(await pc.update()).toMatchObject({ status: "done" });
+    expect(missing()).toBe(0);
+  });
+
+  it("doesn't read the whole account again for a file that never comes", async () => {
+    posts = many(60);
+    posts[30]!.trouble = "file";
+    const pc = pcWith();
+    expect(await pc.download(whole())).toMatchObject({ status: "failed", sawAll: true, newestPostId: posts[0]!.id });
+    const ends: [string, number, number][] = [];
+    for (let day = 0; day < 4; day += 1) {
+      posts.push(postAt(4 - day));
+      const { status, counts } = await pc.update();
+      ends.push([status, counts.saved, asked.lists]);
+    }
+    expect(ends).toEqual([["failed", 1, 1], ["failed", 1, 1], ["done", 1, 1], ["done", 1, 1]]);
+    expect(missing()).toBe(1);
+    // With two downloads at once both have to have seen their share.
+    posts.push(postAt(0.5));
+    expect(await pcWith().download(whole({ parallel: 2 }))).toMatchObject({ status: "done" });
   });
 
   it("shares the posts out between downloads at once: each is opened by one of them, also when a post can't be read", async () => {

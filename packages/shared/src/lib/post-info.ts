@@ -18,13 +18,25 @@ export const SNOWFLAKES = {
 export const TIKTOK_SHIFT = BigInt(32);
 
 /**
- * What `grabberx_tiktok.py` writes into an account's archive for a post that couldn't be downloaded: it was tried once, at
- * `at` (ms), by someone who wasn't signed in. No newest post is read from it.
+ * What `grabberx_tiktok.py` writes into an account's archive for a post that couldn't be downloaded, for its photos and its
+ * videos: it was tried once, at `at` (ms), by someone who wasn't signed in. No newest post is read from them. One that
+ * `known`, the archive's entries, speak of already keeps its count of tries.
  */
-export const missedPostEntry = (id: string, at: number): string => `tiktokmissed_${id}_1_${Math.floor(at / 1000)}_0`;
+export function missedPostEntries(id: string, at: number, known: readonly string[] = []): string[] {
+  return ["images", "videos"]
+    .map((kind) => `tiktokmissed_${id}_${kind}_`)
+    .filter((start) => !known.some((entry) => entry.startsWith(start)))
+    .map((start) => `${start}1_${Math.floor(at / 1000)}_0`);
+}
 
-/** The newest post that reader found in the list, saved or not. A download that ends well leaves nothing out up to there. */
-export const newestListedIn = (line: string): string | undefined => /^(?:\[\d+\/\d+\] )?\[grabberX\]\[info\] The newest post is ([1-9]\d{17,18})$/.exec(line.trim())?.[1];
+/**
+ * The newest post that reader found in the list, saved or not. A download that ends well leaves nothing out up to there. With an
+ * empty list it is the point the update stopped at, or 0: that download says nothing of the account.
+ */
+export const newestListedIn = (line: string): string | undefined => /^(?:\[\d+\/\d+\] )?\[grabberX\]\[info\] The newest post is (0|[1-9]\d{17,18})$/.exec(line.trim())?.[1];
+
+/** That reader got to the end of what it had to look at, and noted down every post that failed on the way. */
+export const isListEnd = (line: string): boolean => /^(?:\[\d+\/\d+\] )?\[grabberX\]\[info\] Every post was looked at$/.test(line.trim());
 
 /** The posts that reader says it couldn't download, from a run's log. */
 export function missedPostsInLog(log: string): string[] {

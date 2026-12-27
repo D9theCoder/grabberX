@@ -1,7 +1,7 @@
 import { describe } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { profile } from "@grabberx/shared/testing/arbitraries";
-import { missedPostEntry, missedPostsInLog, newestListedIn, postInfoOf } from "./post-info";
+import { missedPostEntries, isListEnd, missedPostsInLog, newestListedIn, postInfoOf } from "./post-info";
 import { archiveEntrySite } from "./site-split";
 import { siteDef } from "./sites";
 import { DEFAULT_ADVANCED } from "./spec";
@@ -72,14 +72,17 @@ describe("a TikTok post that couldn't be had", () => {
   const id = fc.tuple(moment, low).map(([ms, bits]) => ID_OF.tiktok(ms, bits).toString());
 
   holds("is noted down as TikTok's, and is never taken for a post that is here", [id, moment], (post, at) => {
-    const entry = missedPostEntry(post, at);
-    return archiveEntrySite(entry) === "tiktok" && archiveTipFromEntries([entry]) === undefined && postTimesFromEntries([entry]).length === 0 && /^tiktokmissed_\d+_1_\d+_0$/.test(entry);
+    const entries = missedPostEntries(post, at);
+    return entries.every((entry, index) => archiveEntrySite(entry) === "tiktok" && new RegExp(`^tiktokmissed_\\d+_${["images", "videos"][index]}_1_\\d+_0$`).test(entry)) &&
+      archiveTipFromEntries(entries) === undefined && postTimesFromEntries(entries).length === 0 &&
+      missedPostEntries(post, at + 5000, entries.slice(1)).length === 1 && missedPostEntries(post, at + 5000, entries).length === 0;
   });
 
   holds("is read from the log with every other, and nothing else is", [fc.array(id, { minLength: 1, maxLength: 9 }), fc.string({ maxLength: 40 }), id], (posts, other, newest) => {
     const line = `[grabberX][info] The newest post is ${newest}`;
     const log = [`x ${other}`, line, `[grabberX][info] Posts to try again: ${posts.join(" ")}`, `[tiktok][error] Posts to try again: ${newest}`].join("\n");
-    return missedPostsInLog(log).join() === [...new Set(posts)].join() && newestListedIn(line) === newest && newestListedIn(`[2/4] ${line}`) === newest && newestListedIn(`x ${line}`) === undefined;
+    return missedPostsInLog(log).join() === [...new Set(posts)].join() && newestListedIn(line) === newest && newestListedIn(`[2/4] ${line}`) === newest && newestListedIn(`x ${line}`) === undefined &&
+      isListEnd("[3/4] [grabberX][info] Every post was looked at") && ![line, `x ${other} [grabberX][info] Every post was looked at`].some(isListEnd);
   });
 
   holds("one that came out after the stop goes through gallery-dl's own filter too, however early it was uploaded", [id], (since) =>

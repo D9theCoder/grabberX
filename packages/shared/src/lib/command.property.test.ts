@@ -142,6 +142,7 @@ describe("several downloads at once", () => {
           // Nothing ends the list early but the point nothing is missing under, and nothing older is tried where only some is wanted.
           argv.includes("-T") === (sincePostId === undefined && abortAfterSkipped !== undefined) &&
           argv.includes("extractor.tiktok.gx-again=false") === (range !== undefined || Boolean(spec.dateFrom || spec.dateTo) || spec.simulate) &&
+          argv.find((arg) => arg.startsWith("extractor.tiktok.gx-takes="))?.split("=")[1] === (step.label === "all" ? undefined : step.label) &&
           argv.includes("extractor.tiktok.gx-notes=false") === spec.simulate) &&
         read.argv.includes("--range") === (range !== undefined) &&
         shares.join() === (range === undefined ? (step.workers ?? []).map((_, at) => `${at}/${step.workers!.length}`).join() : "") &&

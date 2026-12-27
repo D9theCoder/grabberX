@@ -16,11 +16,11 @@ import { cutoffSiteOf, minPostId, tipForSpec } from "@grabberx/shared/lib/twitte
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { classifyError } from "@grabberx/shared/lib/parse-line";
 import { isHost } from "@grabberx/shared/lib/links";
-import { missedPostEntry, missedPostsInLog, newestListedIn } from "@grabberx/shared/lib/post-info";
+import { isListEnd, missedPostEntries, missedPostsInLog, newestListedIn } from "@grabberx/shared/lib/post-info";
 import { siteKey } from "@grabberx/shared/lib/request-site";
-import { takesPosts } from "@grabberx/shared/lib/stories";
+import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
-import { archiveStamp, readArchiveTip } from "@/server/archive";
+import { archiveStamp, readAllArchiveEntries, readArchiveTip } from "@/server/archive";
 import { settleFolderSources } from "@/server/folder-site";
 import { freeGB } from "@/server/disk-space";
 import { invalidateAccountStats, listAccounts } from "@/server/library";
@@ -192,8 +192,12 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
     ...(errorKind ? { errorKind } : {}),
     ...(storyFailed ? { storyError: before?.storyError ?? errorKindOf(log ?? "") } : {}),
   };
-  if (status === "done" && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
-    const listed = (log ?? "").split("\n").map(newestListedIn).reduce(minPostId, undefined);
+  const lines = (log ?? "").split("\n");
+  // As in the queue: every step of the posts got to its end, and what failed on the way is noted down.
+  const lists = run.steps.filter((step) => !isStory(step.label)).length;
+  if (status === "failed" && !diskFull && !spec.simulate && lists > 0 && lines.filter(isListEnd).length >= lists) run.sawAll = true;
+  if ((status === "done" || run.sawAll) && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
+    const listed = lines.map(newestListedIn).reduce(minPostId, undefined);
     const newest = listed ?? tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
     if (newest) run.newestPostId = newest;
   }
@@ -256,7 +260,8 @@ async function noteMissedPosts(mediaRoot: string, folder: string, ids: readonly 
   const file = join(resolveAccountDir(mediaRoot, folder), "archive.sqlite3");
   // Without an archive nothing is here that an update could stop at.
   if (ids.length === 0 || (await archiveStamp(file)) === null) return;
-  for (const id of ids) addToArchive(file, missedPostEntry(id, at));
+  const known = readAllArchiveEntries(file);
+  for (const entry of ids.flatMap((id) => missedPostEntries(id, at, known))) addToArchive(file, entry);
 }
 
 async function archiveHas(file: string, entry: string): Promise<boolean> {

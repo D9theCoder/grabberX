@@ -1,14 +1,14 @@
 """Looks for a TikTok post that updates leave behind, by playing made-up histories through the real gallery-dl.
 
-    pip install gallery-dl; python scripts/proofs/tiktok.py            # 300 histories, under a minute
+    pip install gallery-dl; python scripts/proofs/tiktok.py            # 150 histories, about a minute
     python scripts/proofs/tiktok.py --runs 5000 --seed 7
 
 A pretend TikTok lists an account's posts by the day they came out, some of them planned ahead, some with a page or a file
-that can't be had for a while. Downloads and updates of it are cut off, broken off by the site or shared out between
-several at once, and days go by. The commands' options are those of `tiktokListing` in packages/shared/src/lib/command.ts,
+that can't be had for a while, one kept on top. Downloads and updates of it are cut off, end at files that are here, are
+refused or blocked by the site midway or shared out between several at once, and days go by. The commands' options are those of `tiktokListing` in packages/shared/src/lib/command.ts,
 and the point an update stops at is chosen as by `stopPoint` in apps/desktop/src/lib/stop-point.ts. Change them together.
 
-What must hold: after a download that ends well, a post that isn't here is noted down as missing; once its trouble is over
+What must hold: after a download that ends well, or that fails and says it looked at every post, a post that isn't here is noted down as missing; once its trouble is over
 the updates get it; and an update reads no more pages of the list than the new posts fill, and one.
 """
 import argparse
@@ -65,6 +65,10 @@ class World:
         self.gap, self.since, self.whole = False, None, False
         self.lists = 0
         self.list_ends = None
+        self.says_no = False
+        self.pinned = None
+        # So many pages of posts are given yet.
+        self.patience = None
         self.budget = None
         self.photos_only = chance.random() < 0.3
         # The newest post when the last download that ended well began.
@@ -76,14 +80,19 @@ class World:
         if "/api/creator/item_list/" in url:
             self.lists += 1
             if self.list_ends is not None and self.lists > self.list_ends:
-                return Answer("")
+                return Answer('{"statusCode":10201,"statusMsg":""}' if self.says_no else "")
             before = int(re.search(r"cursor=(\d+)", url)[1])
             left = sorted((post for post in self.posts.values() if post["at"] * 1000 < before), key=lambda post: -post["at"])
-            return Answer(json.dumps({"itemList": [self.item(post) for post in left[:PAGE]], "hasMorePrevious": len(left) > PAGE}))
+            page = left[:PAGE]
+            if self.pinned:
+                page = [self.posts[self.pinned]] * (before >= self.now * 1000) + [post for post in page if post["id"] != self.pinned]
+            return Answer(json.dumps({"statusCode": 0, "itemList": [self.item(post) for post in page], "hasMorePrevious": len(left) > PAGE}))
         if "/video/" in url:
             post = url.rpartition("/")[2]
             trouble = self.trouble.get(post)
-            if trouble == "page":
+            if self.patience is not None:
+                self.patience -= 1
+            if trouble == "page" or (self.patience is not None and self.patience < 0):
                 return Answer("<p>Try again</p>")
             return self.page({"webapp.video-detail": {"statusCode": 10204} if trouble == "refused" else {"itemInfo": {"itemStruct": self.item(self.posts[post])}}})
         return self.page({"webapp.user-detail": {"userInfo": {"user": AUTHOR}}, "webapp.app-context": {}})
@@ -127,38 +136,51 @@ class World:
         return {post["id"] for post in self.posts.values() if (post["photos"] or not self.photos_only) and held.get(post["id"], 0) < max(1, post["photos"])}
 
     def noted(self):
-        return {entry.split("_")[1] for entry in self.entries() if entry.startswith(grabberx_tiktok.MISSED)}
+        notes = [entry.split("_")[1:3] for entry in self.entries() if entry.startswith(grabberx_tiktok.MISSED)]
+        return {post for post, kind in notes if (kind == "images") == bool(self.posts[post]["photos"])}
 
     def tip(self):
         return max((int(found[1]) for entry in self.entries() if (found := re.match(r"tiktok(\d+)_\d+_", entry))), default=None)
 
     # grabberX
 
-    def run(self, since, *, cut=None, breaks=None, shares=1):
-        """One download of the account. Returns whether it ended well."""
+    def run(self, since, *, cut=None, breaks=None, shares=1, skips=None, patience=None):
+        """One download of the account. Returns whether it ended well, and whether it looked at every post."""
         before = len(self.entries())
-        self.budget, self.list_ends, self.lists = cut, breaks, 0
-        codes, said = [], io.StringIO()
+        self.budget, self.list_ends, self.lists, self.patience = cut, breaks, 0, patience
+        self.says_no = self.chance.random() < 0.5
+        said = io.StringIO()
         began = self.now
-        for share in range(shares):
-            config.clear()
-            sys.argv = ["gallery-dl", "--config-ignore", "-R", "0", "-d", self.folder, "--download-archive", self.archive, "-o", "output.mode=null",
-                        *(["--filter", "extension == 'jpg'"] if self.photos_only else []),
-                        *(["-o", f"extractor.tiktok.gx-since={since}"] if since else []), *(["-o", f"extractor.tiktok.gx-share={share}/{shares}"] if shares > 1 else []),
-                        f"tt:https://www.tiktok.com/@{NAME}"]
-            try:
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
-                    codes.append(gallery_dl.main() or 0)
-            except (KeyboardInterrupt, SystemExit) as end:
-                codes.append(end.code if isinstance(end, SystemExit) and isinstance(end.code, int) else 1)
-        done = not any(codes)
-        if done and (not self.gap or since is None or (self.since is not None and since <= self.since)):
+        # The photos and the videos are two downloads after one another, or one where they share a folder.
+        passes = [("images", "extension == 'jpg'"), ("videos", "extension == 'mp4'")]
+        passes = passes[:1] if self.photos_only else self.chance.choice((passes, [(None, "True")]))
+        done = whole = True
+        for takes, wanted in passes:
+            already = said.getvalue().count("Every post was looked at")
+            codes = [self.start(since, skips, takes, wanted, f"{share}/{shares}", said) for share in range(shares)]
+            done = done and not any(codes)
+            whole = not any(codes) or said.getvalue().count("Every post was looked at") == already + shares
+            if not whole:
+                break
+        if whole and (not self.gap or since is None or (self.since is not None and since <= self.since)):
             listed = [int(post) for post in re.findall(r"The newest post is (\d+)", said.getvalue())]
             self.gap, self.since, self.whole = False, min(listed, default=self.tip()), True
             self.seen = began
         elif len(self.entries()) > before:
             self.gap = True
-        return done
+        return done, whole
+
+    def start(self, since, skips, takes, wanted, share, said):
+        config.clear()
+        sys.argv = ["gallery-dl", "--config-ignore", "-R", "0", "-d", self.folder, "--download-archive", self.archive, "-o", "output.mode=null", "--filter", wanted,
+                    *(["-T", str(skips)] if skips else []), *(["-o", f"extractor.tiktok.gx-since={since}"] if since else []),
+                    *(["-o", f"extractor.tiktok.gx-takes={takes}"] if takes else []), "-o", f"extractor.tiktok.gx-share={share}",
+                    f"tt:https://www.tiktok.com/@{NAME}"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+                return gallery_dl.main() or 0
+        except (KeyboardInterrupt, SystemExit) as end:
+            return end.code if isinstance(end, SystemExit) and isinstance(end.code, int) else 1
 
     def stop(self):
         return self.since if self.gap or (self.whole and self.tip()) else None
@@ -167,16 +189,20 @@ class World:
         self.now += self.chance.choice((60, HOUR, 9 * HOUR))
         planned = self.chance.choice((0, 0, 0, 0, HOUR, 5 * DAY))
         post = str(((self.now - planned) << 32) + self.chance.randrange(1, 1 << 20))
-        self.posts[post] = {"id": post, "at": self.now, "photos": self.chance.choice((0, 0, 0, 3))}
+        self.posts[post] = {"id": post, "at": self.now, "photos": self.chance.choice((0, 0, 3))}
         if self.chance.random() < 0.1:
             self.trouble[post] = self.chance.choice(("page", "refused", "file"))
 
     def play(self, steps):
         for _ in range(steps):
-            act = self.chance.choice(("post", "post", "update", "update", "update", "days", "heal"))
+            act = self.chance.choice(("post", "post", "update", "update", "update", "days", "heal", "crowd"))
             if act == "post":
                 for _ in range(self.chance.choice((1, 3, 20, 40))):
                     self.post()
+                self.pinned = self.chance.choice([None, self.pinned, *list(self.posts)[:20]])
+            elif act == "crowd":
+                first = self.chance.randrange(len(self.posts) + 1)
+                self.trouble.update(dict.fromkeys(list(self.posts)[first:first + self.chance.choice((4, 9, 14))], self.chance.choice(("page", "refused", "file"))))
             elif act == "days":
                 self.now += self.chance.choice((HOUR, DAY, 8 * DAY))
             elif act == "heal":
@@ -187,24 +213,31 @@ class World:
                 cut = self.chance.choice((None, None, None, 0, 1, 7, 25))
                 breaks = self.chance.choice((None, None, None, 0, 1, 2))
                 shares = self.chance.choice((1, 1, 1, 3))
-                done = self.run(since, cut=cut, breaks=breaks, shares=shares)
-                if done:
+                patience = self.chance.choice((None, None, None, 0, 5, 20))
+                # Pressed on the Download page: all of the account, until so many files are here. Over a gap no such download counts.
+                skips = None if self.gap else self.chance.choice((None, None, 2, 3, 20))
+                if skips:
+                    since = None
+                if self.chance.random() < 0.3:
+                    cut = breaks = patience = None
+                _, whole = self.run(since, cut=cut, breaks=breaks, shares=shares, skips=skips, patience=patience)
+                if whole:
                     lost = self.missing() - self.noted()
                     assert not lost, f"left behind without a word: {sorted(lost)}"
                     # Those planned ahead make a few of the saved ones look new.
                     room = ceil((new + sum(int(post["id"]) >> 32 < post["at"] for post in self.posts.values())) / PAGE) + 1
-                    assert since is None or self.gap or self.lists <= room * shares, f"{self.lists} pages for {new} new posts"
+                    assert since is None or self.gap or self.lists <= room * shares * 2, f"{self.lists} pages for {new} new posts"
         self.trouble = {}
         for _ in range(2 + len(self.posts) // grabberx_tiktok.MAX_AGAIN):
-            self.now += 8 * DAY
-            assert self.run(self.stop()), "an update without any trouble failed"
+            self.now += 31 * DAY
+            assert self.run(self.stop())[0], "an update without any trouble failed"
         assert not self.missing(), f"never downloaded: {sorted(self.missing())}"
 
 
 def main():
     global world
     options = argparse.ArgumentParser()
-    options.add_argument("--runs", type=int, default=300)
+    options.add_argument("--runs", type=int, default=150)
     options.add_argument("--seed", type=int, default=1)
     options.add_argument("--steps", type=int, default=9)
     chosen = options.parse_args()

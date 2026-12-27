@@ -61,7 +61,7 @@ function coverageOf(runs: readonly Run[], target: JobSpec, kept?: HistoryGap, do
     const below = now.since ?? now.given;
     // Over a gap, a run that stops at files it has, or above the gap, ends well and has filled nothing.
     const filled = !now.gap || (run.spec.advanced.abortAfterSkipped === undefined && (cutoff === undefined || (below !== undefined && BigInt(cutoff) <= BigInt(below))));
-    if (filled && run.status === "done" && isWholeAccountRun(run.spec) && asksForAllOf(run.spec, target)) {
+    if (filled && (run.status === "done" || run.sawAll) && isWholeAccountRun(run.spec) && asksForAllOf(run.spec, target)) {
       now = { gap: false, since: checkpointOf(run, target), base: run };
     } else if (mayHaveSaved(run)) {
       const given = now.gap || now.base ? now.given : asksForAllOf(run.spec, target) ? cutoff : undefined;

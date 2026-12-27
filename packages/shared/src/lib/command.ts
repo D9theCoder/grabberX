@@ -138,6 +138,7 @@ function tiktokListing(step: Step, spec: JobSpec, reader: string[]): Step {
   const some = range !== undefined || spec.dateFrom !== undefined || spec.dateTo !== undefined;
   const options = [
     ...flag("-o", sincePostId && `extractor.tiktok.gx-since=${sincePostId}`),
+    ...flag("-o", step.label === "all" ? "" : `extractor.tiktok.gx-takes=${step.label}`),
     ...flag("-o", some || spec.simulate ? "extractor.tiktok.gx-again=false" : ""),
     ...flag("-o", spec.simulate ? "extractor.tiktok.gx-notes=false" : ""),
   ];

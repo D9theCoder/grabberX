@@ -123,8 +123,25 @@ describe("a phone's runs", () => {
     expect((await sync.recordPhoneRun({ ...own, id: "job-9", status: "arriving" })).status).toBe(200);
     expect(await archiveLines("tina")).not.toContain("missed");
     expect((await sync.recordPhoneRun({ ...own, id: "job-9" })).status).toBe(200);
-    expect((await archiveLines("tina"))!.split("\n")).toContain(`tiktokmissed_${missed}_1_${Date.parse("2026-01-02T03:10:05.000Z") / 1000}_0`);
+    for (const kind of ["images", "videos"]) expect((await archiveLines("tina"))!.split("\n")).toContain(`tiktokmissed_${missed}_${kind}_1_${Date.parse("2026-01-02T03:10:05.000Z") / 1000}_0`);
     expect((await sync.phoneAccounts()).find((entry) => entry.folder === "tina")?.spec?.advanced.sincePostId).toBe(newest);
+  });
+
+  it("keeps the count of tries of a post the PC knows of, and takes a phone's run that failed at some posts only as one that saw all", async () => {
+    const [missed, other, newest] = ["7690000000000000001", "7695000000000000001", "7710000000000000001"];
+    const said = `[grabberX][info] The newest post is ${newest}\n[grabberX][info] Posts to try again: ${missed} ${other}\n`;
+    const first = `1_${Date.parse("2026-01-02T03:10:05.000Z") / 1000}_0`;
+    const { archiveLines } = sync;
+    const failed = (id: string, log: string) => sync.recordPhoneRun(run("failed", { id, spec: jobSpec({ site: "tiktok", account: "tara" }, DEFAULT_ADVANCED), log }));
+    await putArchive(box.media, "tara", ["tiktok7700000000000000001_0_", `tiktokmissed_${missed}_videos_6_1760000000_1`]);
+    await put(box.media, "tara/Video/one.mp4");
+    const saved = async (answer: Awaited<ReturnType<typeof failed>>) => store.getRun((answer.body as unknown as { runId: string }).runId);
+
+    expect(await saved(await failed("job-10", said))).not.toHaveProperty("sawAll");
+    expect((await archiveLines("tara"))!.split("\n").filter((line) => line.includes("missed"))).toEqual([
+      `tiktokmissed_${missed}_images_${first}`, `tiktokmissed_${missed}_videos_6_1760000000_1`, `tiktokmissed_${other}_images_${first}`, `tiktokmissed_${other}_videos_${first}`,
+    ]);
+    expect(await saved(await failed("job-11", `${said}[grabberX][info] Every post was looked at\n`))).toMatchObject({ status: "failed", sawAll: true, newestPostId: newest });
   });
 
   it("takes a TikTok run from a phone that still knows it as a link, into the same folder", async () => {
