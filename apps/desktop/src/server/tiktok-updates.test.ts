@@ -56,6 +56,10 @@ let listEnds = Infinity;
 /** The list says no in proper JSON: from this page on, or to the first who asks for it. Or it tells that one there is nothing. */
 let refused: number | "first" | "empty" | undefined;
 let visitor: string | null = null;
+/** From this page on TikTok says that there is nothing more, without any error: with these words, or on a page with posts. */
+let noMore: { from: number; words?: object } | undefined;
+/** The number of posts the profile speaks of, where it isn't that of the list. */
+let counted: number | null | undefined;
 /** A post that stays on top of the list. */
 let pinned: Post | undefined;
 /** So many tries at pages that don't open, and they do. */
@@ -78,17 +82,19 @@ beforeAll(async () => {
         : { video: { playAddr: `${origin}/file/${post.id}/clip.mp4`, format: "mp4" } }),
     });
     if (url.pathname === "/@alice") {
-      html({ "webapp.user-detail": { userInfo: { user: { ...author, avatarLarger: `${origin}/file/me/face.jpg` } } }, "webapp.app-context": {} });
+      html({ "webapp.user-detail": { userInfo: { user: { ...author, avatarLarger: `${origin}/file/me/face.jpg` }, ...(counted === null ? {} : { stats: { videoCount: counted ?? posts.length } }) } }, "webapp.app-context": {} });
     } else if (url.pathname === "/api/creator/item_list/") {
       asked.lists += 1;
       if (asked.lists >= listEnds) return void response.writeHead(200).end("");
+      const over = noMore !== undefined && asked.lists >= noMore.from;
+      if (over && noMore!.words) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 0, ...noMore!.words }));
       const process = url.searchParams.get("process");
       visitor ??= process;
       if (refused === "empty" && process === visitor) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 0, hasMorePrevious: false }));
       if (refused === "first" ? process === visitor : typeof refused === "number" && asked.lists >= refused) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 10201, statusMsg: "" }));
       const before = Number(url.searchParams.get("cursor"));
       const left = posts.filter((post) => post.at * 1000 < before).sort((a, b) => b.at - a.at);
-      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 0, itemList: [...(pinned && asked.lists === 1 ? [pinned] : []), ...left.slice(0, PAGE).filter((post) => post !== pinned)].map(itemOf), hasMorePrevious: left.length > PAGE }));
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ statusCode: 0, itemList: [...(pinned && asked.lists === 1 ? [pinned] : []), ...left.slice(0, PAGE).filter((post) => post !== pinned)].map(itemOf), hasMorePrevious: left.length > PAGE && !over }));
     } else if (url.pathname.startsWith("/@alice/video/")) {
       const post = posts.find(({ id }) => id === url.pathname.split("/").at(-1));
       if (!post) return void response.writeHead(404).end();
@@ -116,6 +122,8 @@ beforeEach(async () => {
   posts = [];
   listEnds = Infinity;
   refused = undefined;
+  noMore = undefined;
+  counted = undefined;
   pinned = undefined;
   healsAfter = Infinity;
   forget();
@@ -334,7 +342,7 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
 
     posts.push(postAt(1), postAt(0.9), postAt(0.8), postAt(0.7), postAt(0.6), postAt(0.5));
     refused = "empty";
-    expect(await pc.update({ parallel: 2 })).toMatchObject({ status: "done", newestPostId: posts.at(-7)!.id });
+    expect(await pc.update({ parallel: 2 })).toMatchObject({ status: "failed" });
     refused = undefined;
     await pc.update();
     expect(missing()).toBe(0);
@@ -406,6 +414,102 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     expect(missing()).toBe(0);
   });
 
+  const ends = () => entries().filter((entry) => entry.startsWith("tiktokend_"));
+  /** As if what is noted down had been so many hours earlier. */
+  const hoursPass = (hours: number) => {
+    const db = new DatabaseSync(archive());
+    for (const entry of ends()) {
+      const [, at, looks, when] = entry.split("_");
+      db.prepare("UPDATE archive SET entry = ? WHERE entry = ?").run(`tiktokend_${at}_${looks}_${Number(when) - hours * 3600}`, entry);
+    }
+    db.close();
+  };
+
+  it("doesn't take it for the end when TikTok says too soon that there is nothing more", async () => {
+    for (const words of [{ itemList: [], hasMorePrevious: false }, { hasMore: false }]) {
+      posts = many(60);
+      const pc = pcWith();
+      noMore = { from: 3, words };
+      expect(await pc.download(whole())).toMatchObject({ status: "failed", counts: { saved: 31 } });
+      noMore = undefined;
+      expect(await pc.update()).toMatchObject({ status: "done" });
+      expect(missing()).toBe(0);
+
+      posts.push(...Array.from({ length: 40 }, (_, n) => postAt(9 - n / 10)));
+      noMore = { from: 2, words };
+      expect(await pc.update()).toMatchObject({ status: "failed", counts: { saved: 15 } });
+      noMore = undefined;
+      expect(await pc.update({ parallel: 3 })).toMatchObject({ status: "done" });
+      expect([missing(), ends()]).toEqual([0, []]);
+      await box.remove();
+      box = await makeSandbox();
+    }
+  });
+
+  it("looks again without failing where the last page has posts and the profile speaks of more", async () => {
+    posts = many(40);
+    noMore = { from: 2 };
+    const pc = pcWith();
+    expect(await pc.download(whole())).toMatchObject({ status: "done", newestPostId: "0" });
+    expect(missing()).toBe(10);
+    noMore = undefined;
+    counted = 43;
+    expect(await pc.update()).toMatchObject({ status: "done", newestPostId: "0" });
+    expect(missing()).toBe(0);
+    // Three posts that nobody is shown: believed on the third day, and one page is enough from then on.
+    for (const newest of ["0", posts[0]!.id]) {
+      hoursPass(21);
+      expect(await pc.update()).toMatchObject({ status: "done", newestPostId: newest });
+    }
+    await pc.update();
+    expect([asked.lists, ends()]).toEqual([1, []]);
+  });
+
+  it("believes an end that stays where it is, on different days, when the post to stop at was deleted", async () => {
+    posts = many(20);
+    const pc = pcWith();
+    await pc.download(whole());
+    counted = null;
+    posts = [postAt(3), postAt(2)];
+    const looks: string[] = [];
+    for (const hours of [0, 0, 1, 21, 21]) {
+      hoursPass(hours);
+      looks.push((await pc.update()).status);
+    }
+    expect(looks).toEqual(["failed", "failed", "failed", "failed", "done"]);
+    await pc.update();
+    expect([asked.lists, missing(), ends()]).toEqual([1, 0, []]);
+
+    // An account that took everything down, for as long as it stays so.
+    posts = [];
+    counted = 0;
+    looks.length = 0;
+    for (const hours of [0, 21, 21, 0, 21]) {
+      hoursPass(hours);
+      looks.push((await pc.update()).status);
+    }
+    expect(looks).toEqual(["failed", "failed", "done", "done", "done"]);
+    posts = [postAt(1)];
+    counted = undefined;
+    await pc.update();
+    expect(missing()).toBe(0);
+  });
+
+  it("gets past 30 posts in a row that don't open in six downloads on one day, and gets all of them once they do", async () => {
+    posts = many(45);
+    for (const post of posts.slice(5, 35)) post.trouble = "page";
+    const pc = pcWith();
+    const looks: string[] = [];
+    while (looks.at(-1) !== "done" && looks.length < 20) looks.push((await pc.download(whole())).status);
+    expect([looks.length, missing()]).toEqual([7, 30]);
+    for (const post of posts) delete post.trouble;
+    const db = new DatabaseSync(archive());
+    db.exec(`UPDATE archive SET entry = substr(entry, 1, instr(entry, 's_')) || '_3_${NOW - 25 * HOUR}_0' WHERE entry LIKE 'tiktokmissed_%'`);
+    db.close();
+    expect(await pc.update()).toMatchObject({ status: "done" });
+    expect(missing()).toBe(0);
+  });
+
   it("says that the list reached its stop only when it was left there, and the PC makes nothing of it", async () => {
     const stop = "[grabberX][info] The list reached its stop";
     const after = async (more: Partial<JobSpec["advanced"]> = {}) => {
@@ -431,9 +535,17 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     for (const post of posts) delete post.trouble;
     expect(await after({ sincePostId })).toEqual([0, 1]);
     expect(missing()).toBe(0);
-    // A list with all the account has on one page isn't left before its end.
+    // Also where the list ends on the page with the post it stops at.
     posts = posts.slice(0, 9);
-    expect(await after({ sincePostId: posts[0]!.id })).toEqual([0, 0]);
+    expect(await after({ sincePostId: posts[0]!.id })).toEqual([0, 1]);
+    process.env.GRABBERX_TEST_OTHER_LIST = "1";
+    try {
+      expect(await after({ sincePostId: posts[0]!.id })).toEqual([0, 1]);
+    } finally {
+      delete process.env.GRABBERX_TEST_OTHER_LIST;
+    }
+    // All of it came out since, or so it seems.
+    expect((await after({ sincePostId: postAt(400).id }))[1]).toBe(0);
 
     const events = [stop, `[2/4] ${stop}`].map((line) => parseLine("stderr", line));
     expect(events).toEqual([stop, `[2/4] ${stop}`].map((line) => ({ t: "log", level: "info", line })));

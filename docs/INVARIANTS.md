@@ -51,7 +51,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | After an update that ends well nothing is missing, whatever stopped, failed or was forgotten before it | Every short history (3 events; 5 with `PROVE`); tried on longer ones | `update-model.property` |
 | The same with a gallery-dl that lists an X account's photos before its videos, and what one passed over before grabberX knew comes with the next update | Tried | `update-model.property`, `gallery-dl-version.property` |
 | The PC's gallery-dl never gets older by itself, is at least as new as the app's after an update of grabberX, and one the user updated further stays | Tried | `seed-gallery-dl.property` |
-| A TikTok post that isn't here after a download that ended well is noted down, and the updates get it once it can be had, whatever was cut off, refused, blocked or came out late | Tried on random histories in the real gallery-dl; one example of each case | `tiktok.py`, `tiktok-updates.test` |
+| A TikTok post that isn't here after a download that ended well is noted down, and the updates get it once it can be had, whatever was cut off, refused, blocked, ended too soon or came out late | Tried on random histories in the real gallery-dl; one example of each case | `tiktok.py`, `tiktok-updates.test` |
 | A TikTok update asks for no more pages of the list than the new posts fill, and one | Tried, as above | `tiktok.py`, `tiktok-updates.test` |
 | TikTok downloads at once open each post once, and a post that couldn't be had is never taken for one that is here | Tried | `command.property`, `cutoff.property`, `tiktok-updates.test` |
 | A post made after a run began is newer than the point that run leaves | Proved for the ids of X and Instagram; tried with a slow clock | `arithmetic.py`, `cutoff.property` |
@@ -232,8 +232,8 @@ True today, and accepted:
 - Names that differ only in leading zeros (`a_1`, `a_01`) count as equal when sorted, so their order is the order they came in.
 - Rows are justified for windows of 200 px and more, and shapes from 1:5 to 5:1.
 - A TikTok post that was refused ten times, over about six weeks, is asked for once a month from then on.
-- TikTok saying that an account has no posts, in proper words and without an error, can't be told from an account that has none. Such a download says nothing of the account, so the next
-  update looks as far down as this one had to.
+- Where TikTok ends a list too soon without an error, at the same post on three different days and never further down in between, that end is believed.
+- An account whose post to stop at was deleted, with all older ones, or that took everything down, has updates that fail for two days, until the new end of its list is believed.
 - An account's folder deleted in Explorer and downloaded again halfway counts as whole, and so do two accounts in one folder whose history was cleared.
 - When the history was cleared while Stories in updates was Always, the stories it saved count as the account's own choice.
 - When the history was cleared, an update goes by the default settings from the newest saved post on. What an earlier download left out by choice (a size limit,

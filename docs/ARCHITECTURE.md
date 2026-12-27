@@ -1887,17 +1887,23 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Where it stops:** at `gx-since`, the point `stopPoint` gives. A post is new when its number is above that, or when it came out later (planned ahead). The list goes by the
   day a post came out, and each next page begins below the last post of the one before, so it ends once that is older than the point. Old posts the user keeps on top are passed over.
   A first download has no such point and reads to the end. A post on top of the list is taken when its day comes, or "stop when caught up" and "newest N" would end at it.
-  The reader says `The list reached its stop` when it left the list there, which nothing else can see: it never hands over the post it stops at. The phone goes by it.
+  The reader says `The list reached its stop` when a post at or below that point was listed, other than one on top, which nothing else can see: it never hands that post over.
+  `Every post was looked at` says that the list was seen as far as it had to be, to its stop or to an end the reader believes. The phone goes by them.
+- **An end that comes too soon.** TikTok can say without any error that there is nothing more. So an update has to have reached its stop, and a download without one has to have
+  seen as many posts as the profile counts. Else it fails, or, where the last page had posts and there was no stop to reach, it ends well and says it knows of no newest post, so the
+  next one reads on below. But the post to stop at can be deleted, and a profile counts posts that nobody is shown. So the place where the list ended is noted in the archive,
+  `tiktokend_<when its last post came out>_<looks>_<when>`, and is believed at the third look, each 20 hours or more after the one before, if no list got past it meanwhile.
 - **How far a download got** is what it says itself: the newest post that was listed (`newestPostId`), of several lists the oldest such. The newest saved post says too
   little where only photos are taken, and too much where several downloads at once each saw a list of their own.
 - **What couldn't be had** is an entry in the account's archive, `tiktokmissed_<post>_<images or videos>_<tries>_<when>_<signed in>`. The next two updates try it again, then one after a
-  day, after three, then once a week, and from the tenth try once a month, or at once when someone signed in since. At most ten are tried in an update, and none after three
+  day, after three, then once a week, and from the tenth try once a month, or at once when someone signed in since. An update goes on with them until ten failed, or three
   in a row gave no answer. A download limited to the newest files or to dates tries none. Photos and videos have a note each, since they can be two downloads and one of them
   can't speak for the other. In the archive the note goes wherever the account goes: a rename, a delete and its Undo, the phone. A phone names such posts in its log, and
   `recordPhoneRun` notes them down on the PC, where a count of tries that is there already stays.
 - **What fails a download,** so that the next one reads on below what was saved: a page of the list that is empty, broken or refused in proper words (`statusCode` without posts, which
   gallery-dl takes for the end), also when gallery-dl lists in its own way; five posts in a row, or more than ten in all, that give no answer; and a note that can't be written.
-  "This post isn't available" is an answer and doesn't count. A post that was noted is passed over until it is due, so posts that never open hold up a few downloads and not all.
+  "This post isn't available" is an answer and doesn't count. A post that was noted has its own turn before the list and is passed over in it, so thirty posts in a row that never open
+  hold up six downloads.
 - **A file that couldn't be downloaded** still fails the download, as on every site. When the reader got to the end all the same and noted it down, it says so, and the run keeps
   `sawAll`: the next update stops where it would after one that is done, and the steps after it, such as stories, are taken.
 - **Several downloads at once** each take the posts whose number falls to them (`gx-share`), so none opens another's posts and none depends on what another saw. "Newest N" counts

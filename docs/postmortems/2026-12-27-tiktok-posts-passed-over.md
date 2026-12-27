@@ -23,7 +23,7 @@
 ## Fix (ADR-51)
 
 - grabberX's own reader (`grabberx_tiktok.py`) asks for the next page only when it is needed, and for none below the point an update stops at.
-- A list that breaks off, or that TikTok refuses, fails the download, and so do posts that stop opening midway. A single post that couldn't be had is noted down
+- A list that breaks off, that TikTok refuses, or that ends above the point an update stops at, fails the download, and so do posts that stop opening midway. A single post that couldn't be had is noted down
   in the account's archive and tried again.
 - The stop goes by the day a post came out as well, and several downloads at once share the posts by their numbers.
 - `lookForMissedTikToks` makes the next update of each TikTok account whose history shows a failed post read it whole, once.
@@ -32,5 +32,5 @@
 
 - `tiktok-updates.test` counts the requests of the real gallery-dl against a pretend TikTok. `scripts/proofs/tiktok.py` plays random histories and looks for a post left behind.
 - The first version of the fix still took a refused list page for the end of the list, and let the videos' download clear the note of a missing photo post. The review
-  found the first and breaking the fixes on purpose the second, because the pretend TikTok only ever failed in one way. It now refuses, blocks and pins as well.
+  found the first and breaking the fixes on purpose the second, because the pretend TikTok only ever failed in one way. It now refuses, blocks, pins, deletes and ends too soon as well. The last came from a second look at the fix: a list that ends without an error had been listed as a known limit.
 - An exit code of 0 says that a program ended, not that it did everything. Read what it does when a part fails before an update relies on it.

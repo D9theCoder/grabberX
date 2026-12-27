@@ -5,7 +5,7 @@
 
 A pretend TikTok lists an account's posts by the day they came out, some of them planned ahead, some with a page or a file
 that can't be had for a while, one kept on top. Downloads and updates of it are cut off, end at files that are here, are
-refused or blocked by the site midway or shared out between several at once, and days go by. The commands' options are those of `tiktokListing` in packages/shared/src/lib/command.ts,
+refused, ended too soon or blocked by the site midway or shared out between several at once, and days go by. The commands' options are those of `tiktokListing` in packages/shared/src/lib/command.ts,
 and the point an update stops at is chosen as by `stopPoint` in apps/desktop/src/lib/stop-point.ts. Change them together.
 
 What must hold: after a download that ends well, or that fails and says it looked at every post, a post that isn't here is noted down as missing; once its trouble is over
@@ -65,7 +65,12 @@ class World:
         self.gap, self.since, self.whole = False, None, False
         self.lists = 0
         self.list_ends = None
-        self.says_no = False
+        # What TikTok says there: nothing, no, that this was all, or that on a page with posts.
+        self.says = "nothing"
+        # It says that this was all, though it wasn't, at most twice: the same three times on different days is believed.
+        self.lies = 2
+        # Posts the profile counts and nobody is shown.
+        self.hidden = 0
         self.pinned = None
         # So many pages of posts are given yet.
         self.patience = None
@@ -80,22 +85,23 @@ class World:
         if "/api/creator/item_list/" in url:
             self.lists += 1
             if self.list_ends is not None and self.lists > self.list_ends:
-                return Answer('{"statusCode":10201,"statusMsg":""}' if self.says_no else "")
+                if self.says != "last page":
+                    return Answer({"nothing": "", "no": '{"statusCode":10201,"statusMsg":""}', "all": '{"statusCode":0,"itemList":[],"hasMorePrevious":false}'}[self.says])
             before = int(re.search(r"cursor=(\d+)", url)[1])
             left = sorted((post for post in self.posts.values() if post["at"] * 1000 < before), key=lambda post: -post["at"])
             page = left[:PAGE]
             if self.pinned:
                 page = [self.posts[self.pinned]] * (before >= self.now * 1000) + [post for post in page if post["id"] != self.pinned]
-            return Answer(json.dumps({"statusCode": 0, "itemList": [self.item(post) for post in page], "hasMorePrevious": len(left) > PAGE}))
+            return Answer(json.dumps({"statusCode": 0, "itemList": [self.item(post) for post in page], "hasMorePrevious": len(left) > PAGE and (self.list_ends is None or self.lists <= self.list_ends)}))
         if "/video/" in url:
             post = url.rpartition("/")[2]
-            trouble = self.trouble.get(post)
+            trouble = self.trouble.get(post) if post in self.posts else "refused"
             if self.patience is not None:
                 self.patience -= 1
             if trouble == "page" or (self.patience is not None and self.patience < 0):
                 return Answer("<p>Try again</p>")
             return self.page({"webapp.video-detail": {"statusCode": 10204} if trouble == "refused" else {"itemInfo": {"itemStruct": self.item(self.posts[post])}}})
-        return self.page({"webapp.user-detail": {"userInfo": {"user": AUTHOR}}, "webapp.app-context": {}})
+        return self.page({"webapp.user-detail": {"userInfo": {"user": AUTHOR, "stats": {"videoCount": len(self.posts) + self.hidden}}}, "webapp.app-context": {}})
 
     @staticmethod
     def page(data):
@@ -137,7 +143,7 @@ class World:
 
     def noted(self):
         notes = [entry.split("_")[1:3] for entry in self.entries() if entry.startswith(grabberx_tiktok.MISSED)]
-        return {post for post, kind in notes if (kind == "images") == bool(self.posts[post]["photos"])}
+        return {post for post, kind in notes if post in self.posts and (kind == "images") == bool(self.posts[post]["photos"])}
 
     def tip(self):
         return max((int(found[1]) for entry in self.entries() if (found := re.match(r"tiktok(\d+)_\d+_", entry))), default=None)
@@ -148,7 +154,8 @@ class World:
         """One download of the account. Returns whether it ended well, and whether it looked at every post."""
         before = len(self.entries())
         self.budget, self.list_ends, self.lists, self.patience = cut, breaks, 0, patience
-        self.says_no = self.chance.random() < 0.5
+        self.says = self.chance.choice(("nothing", "no", "all", "last page") if self.lies else ("nothing", "no"))
+        self.lies -= breaks is not None and self.says in ("all", "last page")
         said = io.StringIO()
         began = self.now
         # The photos and the videos are two downloads after one another, or one where they share a folder.
@@ -172,6 +179,7 @@ class World:
 
     def start(self, since, skips, takes, wanted, share, said):
         config.clear()
+        tiktok.TiktokExtractor.rehydration_data_cache.clear()
         sys.argv = ["gallery-dl", "--config-ignore", "-R", "0", "-d", self.folder, "--download-archive", self.archive, "-o", "output.mode=null", "--filter", wanted,
                     *(["-T", str(skips)] if skips else []), *(["-o", f"extractor.tiktok.gx-since={since}"] if since else []),
                     *(["-o", f"extractor.tiktok.gx-takes={takes}"] if takes else []), "-o", f"extractor.tiktok.gx-share={share}",
@@ -183,7 +191,10 @@ class World:
             return end.code if isinstance(end, SystemExit) and isinstance(end.code, int) else 1
 
     def stop(self):
-        return self.since if self.gap or (self.whole and self.tip()) else None
+        return (self.since or None) if self.gap or (self.whole and self.tip()) else None
+
+    def is_above(self, post, stop):
+        return int(post) > stop or self.posts[post]["at"] > stop >> 32
 
     def post(self):
         self.now += self.chance.choice((60, HOUR, 9 * HOUR))
@@ -195,7 +206,7 @@ class World:
 
     def play(self, steps):
         for _ in range(steps):
-            act = self.chance.choice(("post", "post", "update", "update", "update", "days", "heal", "crowd"))
+            act = self.chance.choice(("post", "post", "update", "update", "update", "days", "heal", "crowd", "gone"))
             if act == "post":
                 for _ in range(self.chance.choice((1, 3, 20, 40))):
                     self.post()
@@ -203,6 +214,13 @@ class World:
             elif act == "crowd":
                 first = self.chance.randrange(len(self.posts) + 1)
                 self.trouble.update(dict.fromkeys(list(self.posts)[first:first + self.chance.choice((4, 9, 14))], self.chance.choice(("page", "refused", "file"))))
+            elif act == "gone":
+                # Some are taken down: the oldest, the newest, or all.
+                old, many = sorted(self.posts, key=lambda post: self.posts[post]["at"]), self.chance.choice((1, 5, len(self.posts)))
+                for post in old[:many] if self.chance.random() < 0.5 else old[-many:]:
+                    del self.posts[post]
+                self.pinned = self.pinned if self.pinned in self.posts else None
+                self.hidden = self.chance.choice((0, 0, 2, 30))
             elif act == "days":
                 self.now += self.chance.choice((HOUR, DAY, 8 * DAY))
             elif act == "heal":
@@ -221,16 +239,19 @@ class World:
                 if self.chance.random() < 0.3:
                     cut = breaks = patience = None
                 _, whole = self.run(since, cut=cut, breaks=breaks, shares=shares, skips=skips, patience=patience)
+                # Whatever isn't here and isn't noted down has to be where the next update looks.
+                stop = self.stop()
+                lost = {post for post in self.missing() - self.noted() if stop and not self.is_above(post, stop)}
+                assert not lost, f"left behind without a word: {sorted(lost)}"
                 if whole:
-                    lost = self.missing() - self.noted()
-                    assert not lost, f"left behind without a word: {sorted(lost)}"
                     # Those planned ahead make a few of the saved ones look new.
                     room = ceil((new + sum(int(post["id"]) >> 32 < post["at"] for post in self.posts.values())) / PAGE) + 1
                     assert since is None or self.gap or self.lists <= room * shares * 2, f"{self.lists} pages for {new} new posts"
         self.trouble = {}
-        for _ in range(2 + len(self.posts) // grabberx_tiktok.MAX_AGAIN):
+        for turn in range(5 + len(self.posts) // grabberx_tiktok.MAX_AGAIN):
             self.now += 31 * DAY
-            assert self.run(self.stop())[0], "an update without any trouble failed"
+            # An end that is a true one, though it doesn't look it, is believed on the third day.
+            assert self.run(self.stop())[0] or turn < grabberx_tiktok.LOOKS - 1, "an update without any trouble failed"
         assert not self.missing(), f"never downloaded: {sorted(self.missing())}"
 
 

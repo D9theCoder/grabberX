@@ -206,6 +206,12 @@ MAX_AGAIN = 10
 # After so many posts in a row without an answer it is TikTok that gives nothing, not the posts.
 MAX_IN_VAIN = 3
 MAX_IN_A_ROW = 5
+# "tiktokend_<when its last post came out>_<looks>_<when>", beside those: where a list ended that should have gone on. Some do
+# end there, as the post an update stops at can be deleted and a profile counts posts that nobody is shown, and a download
+# mustn't fail for that forever. So the end is believed after so many looks that far apart, with none that got further.
+END = "tiktokend_"
+LOOKS = 3
+APART = 20 * 3600
 # No time in milliseconds is smaller, and no other kind of cursor is that big.
 MILLISECONDS = 1_000_000_000_000
 
@@ -266,6 +272,37 @@ class Missed:
         finally:
             base.close()
 
+    def believes(self, end):
+        """
+        Notes down that the list ended below the post of this time, or with 0 before any, and tells whether it did so often
+        enough. None: the list was seen as far as it had to be, so whatever was noted of its end doesn't matter any more.
+        """
+        noted = "SELECT entry FROM archive WHERE entry >= ? AND entry < ?", (END, END[:-1] + "`")
+        base = self._open()
+        try:
+            base.execute("CREATE TABLE IF NOT EXISTS archive (entry TEXT PRIMARY KEY) WITHOUT ROWID")
+            if end is None and not base.execute(*noted).fetchone():
+                return True
+            base.execute("BEGIN IMMEDIATE")
+            seen, now = (0, 0), int(time.time())
+            for (entry,) in base.execute(*noted).fetchall():
+                parts = entry[len(END):].split("_")
+                at, looks, when = map(int, parts) if len(parts) == 3 and all(part.isdigit() for part in parts) else (None, 0, 0)
+                if at == end:
+                    seen = max(seen, (looks, when))
+                # The list went on after an end that was noted before, so that wasn't one.
+                if at == end or end is None or at is None or (end and (at == 0 or at > end)):
+                    base.execute("DELETE FROM archive WHERE entry = ?", (entry,))
+            looks, when = seen
+            if end is not None:
+                if not looks or when > now or now - when >= APART:
+                    looks, when = looks + 1, now
+                base.execute("INSERT OR IGNORE INTO archive (entry) VALUES (?)", (f"{END}{end}_{looks}_{when}",))
+            base.execute("COMMIT")
+        finally:
+            base.close()
+        return end is None or looks >= LOOKS
+
 
 class Errors(logging.Filter):
     """Tells the listing that something went wrong with the post that is being downloaded."""
@@ -317,7 +354,13 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         self.in_a_row = 0
         self.unanswered = 0
         self.ended = False
+        # A post at or below the point to stop at was listed.
         self.stopped = False
+        # The list came to its own end, and its last page had no posts.
+        self.at_end = False
+        self.empty = False
+        self.listed = set()
+        self.oldest = 0
 
     def request(self, url, *args, **kwargs):
         response = super().request(url, *args, **kwargs)
@@ -333,6 +376,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             # An empty body, which gallery-dl notices itself.
             return
         data = data if isinstance(data, dict) else {}
+        self.empty = not data.get("itemList")
         code = data.get("statusCode") or data.get("status_code") or 0
         if data.get("itemList") or (not code and any(key in data for key in ("itemList", "hasMorePrevious", "hasMore"))):
             return
@@ -386,6 +430,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         yield page
         if broke:
             raise self.exc.ExtractionError("The list of posts couldn't be read to its end")
+        self.at_end = True
 
     def _vouch(self, found):
         """How far up a download that ends well can say nothing is missing. An empty list says nothing new."""
@@ -401,30 +446,57 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             post = int(key)
             if post in tried or not self._is_mine(post) or not self._is_new(post, item):
                 continue
-            # What an update left out before has its own turn. A download of everything meets it here.
-            if again and post in self.wholly and (self.since is not None or not self._is_due(post)):
+            # What was left out before had its own turn. Here it would keep the posts under it waiting.
+            if again and post in self.wholly:
                 continue
             tried.add(post)
             yield from self._hand_on(post, url)
             if self.in_a_row >= MAX_IN_A_ROW:
                 raise self.exc.ExtractionError(f"{self.in_a_row} posts in a row gave no answer. The next download goes on from here")
         if self.unanswered > MAX_AGAIN:
-            raise self.exc.ExtractionError(f"{self.unanswered} posts gave no answer. The next download looks for them again")
-        self.ended = True
+            raise self.exc.ExtractionError(f"More than {MAX_AGAIN} posts gave no answer. The next download looks for them again")
+        self.ended = self._is_whole()
+
+    def _is_whole(self):
+        """
+        Whether the list was seen as far as it had to be. TikTok can also break it off by saying, without any error, that
+        there is nothing more, and gallery-dl believes that.
+        """
+        count = self._count()
+        # A profile that says it has no posts says nothing where there were some.
+        if self.stopped or not self.at_end or (count is not None and len(self.listed) >= count and (count or self.since is None)):
+            if self.missed:
+                self.missed.believes(None)
+            return True
+        if self.since is None and count is None and not self.empty:
+            return True
+        told = f"The list ended after {len(self.listed)} posts" + (f" of {count}" if count else "")
+        if self.missed and self.missed.believes(self.oldest):
+            self.log.info("%s, as on the days before", told)
+            return True
+        # The next update looks for the rest.
+        self.newest = self.since or 0
+        self.log.info("%s. The next download looks for the rest", told)
+        if self.missed and (self.empty or self.since is not None):
+            # Without the numbers: a 403 or a 429 in an error is read as the site's answer (parse-line.ts).
+            raise self.exc.ExtractionError("The list of posts may have ended too soon. Later downloads look for the rest")
+        # A page with posts that says it is the last one: more likely the profile counts some that nobody is shown.
+        return False
 
     def _try_again(self, name, tried):
         due = [post for post in self.known if self._is_mine(post) and self._is_due(post) and post not in tried]
-        for post in sorted(due, key=lambda post: self.known[post][1])[:MAX_AGAIN]:
+        left = 0
+        for post in sorted(due, key=lambda post: self.known[post][1]):
             tried.add(post)
             retries, self._retries = self._retries, min(self._retries, 1)
             yield from self._hand_on(post, f"{self.root}/@{name}/video/{post}")
             self._retries = retries
-            if self.in_a_row >= MAX_IN_VAIN:
+            left += self.failed
+            if self.in_a_row >= MAX_IN_VAIN or left >= MAX_AGAIN:
                 break
         self.in_a_row = 0
 
-    @staticmethod
-    def _in_order(pages):
+    def _in_order(self, pages):
         """
         The posts from the newest to the oldest. One that the user keeps on top comes before newer ones, and "stop when caught
         up", "the newest 10" and dates all end at the first old one: it waits until its day comes.
@@ -439,6 +511,12 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
                 if 0 < day(page[at]) < newest_after:
                     early.add(at)
                 newest_after = max(newest_after, day(page[at]))
+            for at, (key, item, _) in enumerate(page):
+                self.listed.add(key)
+                if at in early or item.get("isPinnedItem"):
+                    continue
+                self.oldest = min(self.oldest or day(page[at]), day(page[at]))
+                self.stopped = self.stopped or not self._is_new(int(key), item)
             held = sorted(held + [page[at] for at in early], key=day, reverse=True)
             for at, entry in enumerate(page):
                 if at in early:
@@ -501,14 +579,15 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             if page == 1:
                 self._vouch(found)
             if request.exit_early(self, profile):
+                self.at_end = True
                 return
             yield [(key, found[key], f"{self.root}/@{(found[key].get('author') or {}).get('uniqueId') or name}/video/{key}") for key in new]
             if cursor.next_page(data, final):
+                self.at_end = True
                 return
             # Where the next page begins. What comes after it came out before.
             at = cursor.current_page()
-            if self.since is not None and MILLISECONDS < at < (self.since >> 32) * 1000:
-                self.stopped = True
+            if self.stopped and MILLISECONDS < at < (self.since >> 32) * 1000:
                 return
 
     def _page(self, request, cursor, parameters, profile, page):
@@ -524,7 +603,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
                 self.log.traceback(exc)
                 if tries >= self._retries:
                     # The run has to fail: the posts after this one are still missing.
-                    raise self.exc.ExtractionError(f"{profile}: page {page} of the posts couldn't be read ({exc.__class__.__name__}: {exc})")
+                    raise self.exc.ExtractionError(f"{profile}: a page of the posts couldn't be read ({exc.__class__.__name__}: {exc})")
                 self.log.warning("%s: page %d of the posts couldn't be read, trying again", profile, page)
                 self.sleep(self._timeout, "retry")
 
@@ -543,7 +622,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             # The download has to fail, or the updates after it would stop above those posts.
             raise self.exc.ExtractionError(f"Couldn't note down which posts are still missing ({exc.__class__.__name__}: {exc})")
         if self.ended and self.stopped:
-            # The phone tells it by this from a list that ended before it got there (grabberx_walk.py).
+            # Not where an end was believed. The phone reads this (grabberx_walk.py).
             print("[grabberX][info] The list reached its stop", file=sys.stderr, flush=True)
         if not self.missed:
             return
