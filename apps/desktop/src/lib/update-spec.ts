@@ -10,12 +10,13 @@ import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
 import { chosenContent, contentFor, storiesOf, takesPosts, updateContent } from "@grabberx/shared/lib/stories";
 import { mediaChoiceOf, withLimitOf, withTake } from "@grabberx/shared/lib/update-take";
 import type { UpdateTake } from "@grabberx/shared/lib/update-take";
+import { isWholeAccountRun } from "@grabberx/shared/lib/whole-run";
 import { cutoffOf, cutoffSetting, cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER, isMistaken, runsOfSource, siteOfSource } from "@/lib/folder-source";
 import type { FolderSource } from "@/lib/folder-source";
 import { compareRunIds } from "@/lib/run-order";
-import { isWholeAccountRun, stopPoint } from "@/lib/stop-point";
+import { stopPoint } from "@/lib/stop-point";
 import type { StopPoint } from "@/lib/stop-point";
 
 export interface UpdatePlan {

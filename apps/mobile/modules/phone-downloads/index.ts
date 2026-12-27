@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo";
 import type { JobSpec, Step } from "@grabberx/shared/lib/spec";
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+import type { Walk } from "@grabberx/shared/lib/phone-walk";
 
 export type PhoneJobStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped";
 
@@ -79,6 +80,9 @@ export interface NewPhoneJob {
   spec: JobSpec;
   steps: Step["argv"][];
   simulate: boolean;
+  /** What to keep of how far it gets down the account's list, and under what name. */
+  walk?: Walk;
+  walkKey?: string;
 }
 
 type What = "jobs" | "files" | "accounts" | "sync";
@@ -87,6 +91,9 @@ interface Native {
   state(): Promise<string>;
   files(): Promise<string>;
   accounts(): Promise<string>;
+  /** How far the folder's downloads got, newest first; and all its archive holds, one entry a line. */
+  walks(folder: string): Promise<string>;
+  archive(folder: string): Promise<string>;
   log(id: string): Promise<string>;
   enqueue(jobs: string): Promise<boolean>;
   stop(id: string): Promise<void>;
@@ -125,6 +132,8 @@ function need(): Native {
 export const readPhoneState = async () => JSON.parse(await need().state()) as PhoneState;
 export const readPhoneFiles = async () => JSON.parse(await need().files()) as PhoneFile[];
 export const readPhoneAccounts = async () => JSON.parse(await need().accounts()) as PhoneAccount[];
+export const readPhoneWalks = async (folder: string) => JSON.parse(await need().walks(folder)) as Walk[];
+export const readPhoneArchive = async (folder: string) => (await need().archive(folder)).split("\n").filter(Boolean);
 export const readPhoneLog = (id: string) => need().log(id);
 /** False when Android didn't let them start now; they then start the next time the app opens. */
 export const enqueuePhoneJobs = (jobs: NewPhoneJob[]) => need().enqueue(JSON.stringify(jobs));

@@ -35,6 +35,9 @@ data class Job(
   val endedAt: Long,
   val reason: String?,
   val synced: Boolean,
+  /** What it was asked to read of the account's list, and how far it got (`Walk` in phone-walk.ts). Null when it says nothing of that. */
+  val walk: String?,
+  val walkKey: String?,
 )
 
 /** A file the phone downloaded, and what the PC needs to take it over. */
@@ -56,7 +59,7 @@ data class SavedFile(
  * a restored copy on another phone would name files that aren't there.
  */
 class Store private constructor(private val context: Context) :
-  SQLiteOpenHelper(context, File(home(context), "phone.db").path, null, 1) {
+  SQLiteOpenHelper(context, File(home(context), "phone.db").path, null, 2) {
 
   val home: File = home(context)
   val archives = File(home, "archives").apply { mkdirs() }
@@ -98,7 +101,7 @@ class Store private constructor(private val context: Context) :
         steps TEXT NOT NULL, simulate INTEGER NOT NULL, status TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0,
         saved INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
         createdAt INTEGER NOT NULL, startedAt INTEGER NOT NULL DEFAULT 0, endedAt INTEGER NOT NULL DEFAULT 0,
-        reason TEXT, synced INTEGER NOT NULL DEFAULT 0)""",
+        reason TEXT, synced INTEGER NOT NULL DEFAULT 0, walk TEXT, walkKey TEXT)""",
     )
     // sent: 0 not yet, 1 on the PC, 2 the PC can't take it.
     db.execSQL(
@@ -108,9 +111,20 @@ class Store private constructor(private val context: Context) :
     )
     db.execSQL("CREATE INDEX files_unsent ON files (job) WHERE sent = 0")
     db.execSQL("CREATE TABLE accounts (folder TEXT PRIMARY KEY, stamp TEXT NOT NULL, seeded TEXT, paused INTEGER NOT NULL, spec TEXT)")
+    addWalks(db)
   }
 
-  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    if (oldVersion < 2) {
+      db.execSQL("ALTER TABLE jobs ADD COLUMN walk TEXT")
+      db.execSQL("ALTER TABLE jobs ADD COLUMN walkKey TEXT")
+      addWalks(db)
+    }
+  }
+
+  /** How far each folder's downloads got. Apart from the jobs, which leave the history. */
+  private fun addWalks(db: SQLiteDatabase) =
+    db.execSQL("CREATE TABLE walks (folder TEXT NOT NULL, walkKey TEXT NOT NULL, walk TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (folder, walkKey))")
 
   // Jobs
 
@@ -124,6 +138,10 @@ class Store private constructor(private val context: Context) :
       put("simulate", if (job.optBoolean("simulate")) 1 else 0)
       put("status", "queued")
       put("createdAt", System.currentTimeMillis())
+      job.optJSONObject("walk")?.let {
+        put("walk", it.toString())
+        put("walkKey", job.getString("walkKey"))
+      }
     }
     writableDatabase.insertOrThrow("jobs", null, values)
     Changes.tell("jobs")
@@ -148,6 +166,25 @@ class Store private constructor(private val context: Context) :
     writableDatabase.update("jobs", contentOf(values), "id = ?", arrayOf(id))
     Changes.tell("jobs")
   }
+
+  /** How far a download got, for itself when it goes on, and for the next one of its account. */
+  fun setWalk(job: Job, walk: String) {
+    val db = writableDatabase
+    db.beginTransaction()
+    try {
+      db.update("jobs", contentOf(arrayOf("walk" to walk)), "id = ?", arrayOf(job.id))
+      val values = contentOf(arrayOf("folder" to job.folder, "walkKey" to job.walkKey, "walk" to walk, "at" to System.currentTimeMillis()))
+      db.insertWithOnConflict("walks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+      db.setTransactionSuccessful()
+    } finally {
+      db.endTransaction()
+    }
+  }
+
+  /** What the folder's downloads said of how far they got, the latest first. */
+  fun walksJson(folder: String): String =
+    readableDatabase.rawQuery("SELECT walk FROM walks WHERE folder = ? ORDER BY at DESC, rowid DESC", arrayOf(folder))
+      .all { it.getString(0) }.joinToString(",", "[", "]")
 
   /** Only what nobody started on yet, so a stop and a start at once can't both win. */
   fun moveJob(id: String, from: String, vararg values: Pair<String, Any?>): Boolean {
@@ -342,6 +379,16 @@ class Store private constructor(private val context: Context) :
     }
   }
 
+  /** All the phone's archive of a folder holds, one entry a line. */
+  fun archiveLines(folder: String): String {
+    val file = archiveOf(folder)
+    if (!FOLDER_NAME.matches(folder) || !file.exists()) return ""
+    val flags = SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+    return SQLiteDatabase.openDatabase(file.path, null, flags).use { db ->
+      db.rawQuery("SELECT entry FROM archive", null).all { it.getString(0) }.joinToString("\n")
+    }
+  }
+
   private fun jobOf(row: Cursor): Job {
     val steps = JSONArray(row.text("steps"))
     return Job(
@@ -361,6 +408,8 @@ class Store private constructor(private val context: Context) :
       endedAt = row.long("endedAt"),
       reason = row.text("reason"),
       synced = row.number("synced") == 1.0,
+      walk = row.text("walk"),
+      walkKey = row.text("walkKey"),
     )
   }
 

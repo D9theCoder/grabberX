@@ -30,6 +30,8 @@ class GrabberxDownloadsModule : Module() {
     AsyncFunction("state") { state().toString() }
     AsyncFunction("files") { if (Store.hasDatabase(context)) Store.of(context).filesJson() else "[]" }
     AsyncFunction("accounts") { if (Store.hasDatabase(context)) Store.of(context).accountsJson() else "[]" }
+    AsyncFunction("walks") { folder: String -> Store.of(context).walksJson(folder) }
+    AsyncFunction("archive") { folder: String -> Store.of(context).archiveLines(folder) }
     AsyncFunction("log") { id: String -> Sync.tail(Store.of(context).logOf(id)) }
 
     AsyncFunction("enqueue") { jobs: String ->

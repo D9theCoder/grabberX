@@ -30,6 +30,8 @@ object Engine {
   private const val MAX_BYTES = 30L * 1024 * 1024
   private const val CHECK_EVERY_MS = 3 * 24 * 60 * 60 * 1000L
   const val STOPPED = -2
+  /** The whole list was looked at, but not every file could be downloaded (grabberx_walk.py). */
+  const val FILES = -4
   private val installing = Any()
   /** Runs going now, which import gallery-dl's modules from its folder as they need them. Guarded by `installing`. */
   private var running = 0
@@ -197,15 +199,18 @@ object Engine {
   fun browsedStep(argv: List<String>, saved: File): List<String> =
     argv.dropLast(1) + listOf("-o", "extractor.page.saved=${saved.path}", "page:${argv.last()}")
 
-  /** Runs gallery-dl and returns its exit code, or `STOPPED`. Blocks; one run at a time. */
-  fun run(context: Context, argv: List<String>, cookies: JSONObject, sink: LineSink): Int {
+  /**
+   * Runs gallery-dl and returns its exit code, `STOPPED` or `FILES`. Blocks; one run at a time. `before`: how far this very
+   * step got before it was cut off, as its "walk" event said.
+   */
+  fun run(context: Context, argv: List<String>, cookies: JSONObject, before: String = "", sink: LineSink): Int {
     val videos = if (argv.last().startsWith("page:")) ytdlp(context)?.path.orEmpty() else ""
     val site = synchronized(installing) {
       (current(context) ?: throw IOException("gallery-dl isn't installed.")).also { running++ }
     }
     try {
       val cache = File(Store.of(context).home, "cache.sqlite3")
-      return module(context).callAttr("run", org.json.JSONArray(argv).toString(), cookies.toString(), site.path, cache.path, sink, videos).toInt()
+      return module(context).callAttr("run", org.json.JSONArray(argv).toString(), cookies.toString(), site.path, cache.path, sink, videos, before).toInt()
     } finally {
       synchronized(installing) {
         running--

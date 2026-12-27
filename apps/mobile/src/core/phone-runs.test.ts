@@ -65,6 +65,10 @@ describe("what is said", () => {
     expect(failed("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toMatch(/checks for a real person.*Open the site/);
     expect(failed("[page][error] A browser has to start the player of this page first")).toMatch(/video player\. Press Open the site/);
     expect(failed("[grabberX][error] PyPI answered 503.")).toBe("PyPI answered 503.");
+    // As `MISSING_FILES` in Downloads.kt says it, with what gallery-dl said of the files behind it.
+    expect(failed("[grabberX][error] Everything else is here, but some files couldn't be downloaded. Later updates try them again.\n[download][error] Failed to download 1.mp4")).toMatch(
+      /^Everything else is here, but some files couldn't be downloaded\. Later updates try them again\./,
+    );
 
     const state = (sync: Partial<PhoneState["sync"]>) => ({
       files: 3,

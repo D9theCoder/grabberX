@@ -11,6 +11,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Runs the phone's downloads, one at a time, on the thread that calls `run`. */
@@ -25,6 +26,8 @@ object Downloads {
   private val ACCOUNT_LINE = Regex("^\\[grabberX]\\[info] Account (\\S+) is @(\\S+)$")
   private const val TAKEN = "is another account now: this album is of number"
   private val NOT_FOUND = Regex("\\bnot ?found|could not be found|does not exist|no longer exists", RegexOption.IGNORE_CASE)
+  /** `MISSING_FILES` in phone-runs.ts knows it by its words. */
+  const val MISSING_FILES = "[grabberX][error] Everything else is here, but some files couldn't be downloaded. Later updates try them again."
   private const val UNSUPPORTED_LINE = "[gallery-dl][error] Unsupported URL "
 
   /** Why a run ended before gallery-dl did. */
@@ -104,6 +107,9 @@ object Downloads {
     val browsed = store.browsedOf(job.id)
     var countsAt = 0L
     private val spec = JSONObject(job.spec)
+    /** How far each step gets down the account's list. */
+    private val walk = job.walk?.let(::JSONObject)
+    @Volatile private var walking = 0
     /** What the account was called when the download began, which its addresses have. */
     private val username = spec.optString("account")
     var log: BufferedWriter? = null
@@ -115,6 +121,10 @@ object Downloads {
       // everything older still missing, so a run that goes on reads the whole list.
       var steps = if (job.saved > 0) job.steps.map(::withoutCaughtUp) else job.steps
       var status = "done"
+      // The next update asks for them again, so until then this one isn't done: the PC would take the account for complete.
+      fun isMissingFiles() = walk != null && (walk.optBoolean("owes") || walk.optJSONArray("facts").let { all ->
+        (0 until (all?.length() ?: 0)).any { (all?.optJSONObject(it)?.optJSONArray("missed")?.length() ?: 0) > 0 }
+      })
       var taken = false
       var reason: String? = null
       log = store.logOf(job.id).bufferedWriterAppending()
@@ -136,22 +146,24 @@ object Downloads {
           for (index in job.step until steps.size) {
             if (cut != null) break
             if (index > job.step) store.setJob(job.id, "step" to index)
+            walking = index
             storyErrors = if (isStory(steps[index]) && !steps.all(::isStory)) LinkedHashSet() else null
-            var code = Engine.run(context, if (browsed.exists()) Engine.browsedStep(steps[index], browsed) else steps[index], cookies, this)
+            var code = Engine.run(context, if (browsed.exists()) Engine.browsedStep(steps[index], browsed) else steps[index], cookies, walkedSoFar(index), this)
             if (code == Engine.UNSUPPORTED && cut == null) {
               synchronized(this) { log?.write("grabberX: gallery-dl doesn't know this site, so its page is read instead.\n") }
-              code = Engine.run(context, Engine.pageStep(steps[index], job.spec), cookies, this)
+              code = Engine.run(context, Engine.pageStep(steps[index], job.spec), cookies, sink = this)
             }
-            if (code != 0 && code != Engine.STOPPED && cut == null && canAskById()) {
+            if (code != 0 && code != Engine.STOPPED && code != Engine.FILES && cut == null && canAskById()) {
               // The account has a new username: its number still finds it, as on the PC.
               synchronized(this) { log?.write("grabberX: @$username isn't this account's username any more, so it is asked for by its number.\n") }
               errors.clear()
               storyErrors?.clear()
               failed.set(0)
               steps = steps.map(::stepById)
-              code = Engine.run(context, steps[index], cookies, this)
+              code = Engine.run(context, steps[index], cookies, walkedSoFar(index), this)
             }
             if (code == Engine.STOPPED) break
+            if (code == Engine.FILES) continue
             val lost = storyErrors
             // gallery-dl says which of TikTok's stories it couldn't read, and ends as if all was well.
             if (lost != null && cut == null && (code != 0 || lost.isNotEmpty())) {
@@ -188,6 +200,10 @@ object Downloads {
         Cut.DISK -> { status = "failed"; reason = "diskFull" }
         null -> Unit
       }
+      if (status == "done" && isMissingFiles()) {
+        status = "failed"
+        reason = (listOf(MISSING_FILES) + errors).joinToString("\n")
+      }
       if (status == "failed" && reason == null) reason = errors.joinToString("\n").ifEmpty { null }
       if (status == "done" || status == "queued") reason = lostStories.joinToString("\n").ifEmpty { null }
       saveCounts(true)
@@ -198,6 +214,17 @@ object Downloads {
       store.parts.listFiles()?.forEach { it.delete() }
       if (job.simulate) store.setJob(job.id, "synced" to true)
       return true
+    }
+
+    /** What was said of a step before it was cut off, for it to go on from there. */
+    private fun walkedSoFar(index: Int): String = walk?.optJSONArray("facts")?.optJSONObject(index)?.toString().orEmpty()
+
+    private fun noteWalk(facts: JSONObject) {
+      if (walk == null) return
+      val all = walk.optJSONArray("facts") ?: JSONArray().also { walk.put("facts", it) }
+      while (all.length() < walking) all.put(JSONObject.NULL)
+      all.put(walking, facts)
+      store.setWalk(job, walk.toString())
     }
 
     private fun canAskById(): Boolean {
@@ -318,6 +345,7 @@ object Downloads {
           recorder.execute { note(File(path), key, false) }
         }
         "request" -> requests.incrementAndGet()
+        "walk" -> noteWalk(event.getJSONObject("facts"))
         "wait" -> limitedUntil = System.currentTimeMillis() + event.optLong("seconds") * 1000
       }
     }

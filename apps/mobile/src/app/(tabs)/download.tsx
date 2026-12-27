@@ -37,6 +37,7 @@ import {
 import type { HintLine, RunDefaults } from "../../core/download-form";
 import { mergeRuns, phoneRuns } from "../../core/phone-runs";
 import { hasGap, PHONE_SITES } from "@grabberx/shared/lib/phone-downloads";
+import { cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import { phoneDownloadsAvailable } from "../../../modules/phone-downloads";
 import { downloadOnPhone, missingSignIn, usePhone } from "../../state/phone";
 import { fetchDownloads, fetchHint, fetchSettings, startRun } from "../../core/api";
@@ -223,9 +224,10 @@ export default function DownloadScreen() {
 
   async function startHere(simulate: boolean): Promise<boolean> {
     const spec = { ...derived.spec, simulate, advanced: { ...derived.spec.advanced } };
-    // Left to itself, "Stop when caught up" must not stop above a hole an earlier download left.
+    // Left to itself, "Stop when caught up" must not stop above a hole an earlier download left. Where a site lists the
+    // newest posts first, `phoneJob` knows the hole and fills it.
     const runs = (phone.state?.jobs ?? []).filter((job) => job.folder.toLowerCase() === derived.folderName.toLowerCase() && !job.synced);
-    if (form.caughtUpChoice === null && hasGap(runs, spec)) delete spec.advanced.abortAfterSkipped;
+    if (form.caughtUpChoice === null && cutoffSiteOf(spec) === null && hasGap(runs, spec)) delete spec.advanced.abortAfterSkipped;
     return (await downloadOnPhone([spec])) > 0;
   }
 

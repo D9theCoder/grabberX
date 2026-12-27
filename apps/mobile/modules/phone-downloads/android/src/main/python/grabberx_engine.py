@@ -13,6 +13,8 @@ import sys
 import threading
 import time
 
+import grabberx_walk
+
 # Only a site that said "later" makes gallery-dl wait this long.
 LONG_WAIT = 20
 
@@ -133,49 +135,92 @@ def _watch(run):
     common.Extractor.request = counted
 
 
-def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir=""):
+def _main(current, argv, cookies, cache_file, walk):
+    """One start of gallery-dl, from freshly imported modules. Returns its exit code."""
+    _forget()
+    sys.argv = ["gallery-dl", "--config-ignore", "-o", "cache.file=" + json.dumps(cache_file), *argv]
+    try:
+        import gallery_dl
+        from gallery_dl import config
+
+        _watch(current)
+        if walk is not None:
+            try:
+                grabberx_walk.watch(walk)
+            except (AttributeError, ImportError) as exc:
+                # A newer gallery-dl may be built another way. Nothing is told then, so the next update reads further down.
+                current.sink.onLine("stderr", "[grabberX][info] This gallery-dl can't be watched: %s" % exc)
+        if sys.argv[-1].startswith("page:"):
+            import grabberx_page
+            from gallery_dl import extractor
+
+            extractor.add_module(grabberx_page)
+        if sys.argv[-1].startswith("tt:"):
+            import grabberx_tiktok
+            from gallery_dl import extractor
+
+            extractor.add_module(grabberx_tiktok)
+        # Never on the command line or in a file: an option is echoed in logs, and a file would have to be cleaned up.
+        for category, values in cookies.items():
+            config.set(("extractor", category), "cookies", values)
+        return gallery_dl.main() or 0
+    except KeyboardInterrupt:
+        return 1
+    except grabberx_walk.Lost:
+        raise
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    except BaseException as exc:  # The app has to hear of it whatever it is.
+        current.sink.onLine("stderr", "[grabberX][error] %s: %s" % (type(exc).__name__, exc))
+        if walk is not None:
+            walk.broken = True
+        return 1
+
+
+def _walked(current, argv, cookies, cache_file, walk):
+    """A walk down an account's list, from the place it is to go on from, or else from the top."""
+    if walk.cursor:
+        try:
+            code = _main(current, [*walk.options(), *argv], cookies, cache_file, walk)
+        except grabberx_walk.Lost:
+            code = 1
+        if walk.listed or current.stopped.is_set():
+            return code
+        # The site forgets such places, and some answer an old one with nothing: only posts that were seen prove it right.
+        current.sink.onLine("stderr", "[grabberX][info] The place where the last download ended is gone, so the list is read from the top.")
+        walk.from_top()
+    return _main(current, argv, cookies, cache_file, walk)
+
+
+def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir="", before_json=""):
     """Runs gallery-dl with these arguments. Returns its exit code; -2 when it was stopped.
 
     A `page:` address is read by grabberx_page.py, the PC's own page reader, with yt-dlp from `ytdlp_dir` for the videos,
-    and a `tt:` one by grabberx_tiktok.py.
+    and a `tt:` one by grabberx_tiktok.py. Arguments that begin with an order for grabberx_walk.py have how far it gets told;
+    `before_json` is what was told of this very step before it was cut off, and it goes on from there.
     """
     global _run
     with _lock:
         current = _Run(sink)
         out, err = _Stream(sink, "stdout"), _Stream(sink, "stderr")
         before = sys.argv, sys.stdout, sys.stderr, time.sleep
-        _forget()
         _run = current
-        sys.argv = ["gallery-dl", "--config-ignore", "-o", "cache.file=" + json.dumps(cache_file), *json.loads(argv_json)]
         sys.stdout, sys.stderr, time.sleep = out, err, _sleep
         own = [path for path in (site_dir, ytdlp_dir) if path]
         sys.path[:] = [*own, *(path for path in sys.path if path not in own)]
+        order, argv = grabberx_walk.take(json.loads(argv_json))
+        cookies = json.loads(cookies_json)
+        walk = order and grabberx_walk.Walk(order, json.loads(before_json or "null"), lambda facts: _tell(sink, t="walk", facts=facts))
         code = 1
         try:
-            import gallery_dl
-            from gallery_dl import config
-
-            _watch(current)
-            if sys.argv[-1].startswith("page:"):
-                import grabberx_page
-                from gallery_dl import extractor
-
-                extractor.add_module(grabberx_page)
-            if sys.argv[-1].startswith("tt:"):
-                import grabberx_tiktok
-                from gallery_dl import extractor
-
-                extractor.add_module(grabberx_tiktok)
-            # Never on the command line or in a file: an option is echoed in logs, and a file would have to be cleaned up.
-            for category, cookies in json.loads(cookies_json).items():
-                config.set(("extractor", category), "cookies", cookies)
-            code = gallery_dl.main() or 0
+            if walk:
+                code = _walked(current, argv, cookies, cache_file, walk)
+                if not current.stopped.is_set():
+                    code = walk.end(code)
+            else:
+                code = _main(current, argv, cookies, cache_file, None)
         except KeyboardInterrupt:
             pass
-        except SystemExit as exc:
-            code = exc.code if isinstance(exc.code, int) else 1
-        except BaseException as exc:  # The app has to hear of it whatever it is.
-            sink.onLine("stderr", "[grabberX][error] %s: %s" % (type(exc).__name__, exc))
         finally:
             _run = None
             sys.argv, sys.stdout, sys.stderr, time.sleep = before

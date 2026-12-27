@@ -6,7 +6,7 @@ const ZERO = BigInt(0);
 /** Default safety margin when deriving a snowflake floor from a run timestamp (clock skew / pagination). */
 const SNOWFLAKE_BUFFER_MS = 5 * 60_000;
 /** Slack for date cutoffs: posts that show up late, and a PC clock that runs ahead. */
-const DATE_CUTOFF_BUFFER_MS = 2 * 24 * 60 * 60_000;
+export const DATE_CUTOFF_BUFFER_MS = 2 * 24 * 60 * 60_000;
 const DIGITS = /^\d+$/;
 
 /**
