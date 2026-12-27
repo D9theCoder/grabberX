@@ -1890,24 +1890,35 @@ which on many made-up inputs, with the bug each one would have caught.
   - `phone-walk.ts` says what they mean, a **cover**: everything is here up to one post, but for **holes** (what a cut-off run never came to) and **missed** posts.
   - `PhoneWorld` (`packages/shared/testing`) plays both sides against made-up accounts.
 - **An update's steps** are: what is newer than the cover, each hole, posts whose files are missing, and the stories.
-- **A hole is read from the place where the run ended**, on X and Instagram, the only sites whose list gallery-dl can begin in the middle. Such a place is only
-  believed when the first post it gives was seen by the run before: sites forget them, and answer with nothing, with the top or with something further down. Then, and on every
-  other site, the list is read from the top to the last complete post.
+- **A hole is read from the place where the run ended.** gallery-dl can begin X's and Instagram's lists in the middle; on Bluesky, Reddit and Fapello `Walk.place` puts the place into
+  the first request. Such a place is only believed when the first post it gives was seen by the run before: sites forget them, and answer with nothing, with the top or with something
+  further down. Then, and on TikTok, the list is read from the top to the last complete post.
+- **The end of a list is doubted.** gallery-dl takes any page without posts for the end, also one a site gives when it has had enough of being asked. Three guards:
+  - *Each page* goes through `Walk.ask`. One without posts is asked for twice more, after 2 and 10 seconds. If the site named an error, or gave no list at all, even once in between, the run fails.
+  - *A list that ends above a post that was there before* (`stop`, or the end of a hole) fails the run, so the PC keeps its gap and the next update looks again. The same goes for a list without
+    any post where the phone has files of the account.
+  - *A list that ends with an empty page* and nothing against it, which is how X, Bluesky and Fapello always end, lets the run end well, and the end stays a hole. Later updates look at it
+    twice more, which costs up to 4 pages each time.
+  - Both kinds are believed once the list ended at the same post in three looks, each 20 hours or more after the last (`Walk.doubt`). Several looks in a row can all fall into one bad hour.
+    TikTok's own reader has the same rule for the lists it reads (ADR-51), and says when it is done; a list it doesn't call finished isn't.
+  - What such a look finds counts as missing whatever the PC's point says, as the PC may have that point from the very download that was cut short. For the same reason a phone's download
+    that met no file at all is no base for the PC's updates (`stop-point.ts`).
 - **A file that fails holds nothing up.** Its post is noted and asked for by its own address: by the next two updates, then after a day, after three, and then once a week, ten posts
   in an update at most. After ten tries, or when the site said on three days that it isn't there, nobody waits for it any more. The same waits as TikTok's reader has (ADR-51).
   Until then the run ends as failed, with words of its own, because the PC would take a run that ended well for a complete account.
 - **More than 20 files failing in a row** say something of the connection, and nothing of the posts: the facts go back to what they were before the first of them.
 - **From before this version**, the cover is the newest file in the phone's archive, but no later than the start of the last download that read the whole account. The archive is read for it once.
+  A TikTok account with a download that ended well although something failed is read whole once: those versions passed over posts that couldn't be read.
 - **The PC's point** counts too, if its plan takes all that the phone's update does. A plan for photos says nothing of the videos.
-- **Doubt never moves the cover.** It stays where it was when a post has no known place in the list, when gallery-dl can't be watched, when a list ends above the point it was to stop at (believed
-  once a second look ends at the same post), and when gallery-dl lists X's photos and videos apart, as it did in November 2026. The phone takes the newest gallery-dl by itself, so that can come back.
+- **Doubt never moves the cover.** It stays where it was when a post has no known place in the list, when gallery-dl can't be watched, when a list ends too early, and when gallery-dl lists X's photos and videos apart, as it did in November 2026. The phone takes the newest gallery-dl by itself, so that can come back.
 - **On the PC,** a phone's download that went on after one of the PC's own began can have left files above posts nobody has. `stopPoint` then goes by where the PC's own ended, and
   `recordPhoneRun` never takes a file for the newest one that is newer than the start of the phone's download.
 - **Sites in no known order** (a pasted link) keep the old rule, 20 files in a row for photos and for videos.
 - **Measured** with gallery-dl 1.32.23 against a pretend X account of 100 pages, pages asked for before and now: one new photo 107 and 1; after an update of 20 pages that was cut off
-  halfway 121 and 13; the update after one with a dead file 102 and 1; going on with a first download cut off at page 60: 101 and 43. On Bluesky and Reddit the last is 100 both times.
+  halfway 121 and 13; the update after one with a dead file 102 and 1; going on with a first download cut off at page 60: 101 and 45, on Instagram and Reddit 42. A first download asks for 3 pages more than the account has on the sites that end with an empty page.
 - **Known and accepted:** an Instagram post that is pinned while a cut-off run waits, and let go again before the next update, can be missed: it was at the top while the rest was read.
 - **Rejected:** a stop at the archive's newest file alone, which is what skipped posts for good before (`postmortems/2026-12-23-updates-skipped-posts.md`); and reading on past the first known
   post for a while, which costs pages in every update and proves nothing.
 - **Not tried** on a real phone or against the real sites.
-- **Revisit if:** gallery-dl can begin the other sites' lists in the middle, or the PC is to go on in the middle too.
+- **Known and accepted:** a site that gives posts, says that these were the last, and is wrong, is believed. So is one that ends an account at the same post in three such looks.
+- **Revisit if:** gallery-dl can begin TikTok's list in the middle, or the PC is to go on in the middle too.

@@ -27,7 +27,14 @@ Looking for what else could go wrong, two faults turned up that lost files witho
 - A file that failed is asked for again by its post's own address, whatever was saved since.
 - The PC's stopping point counts on the phone only for what the PC takes too, and a late download of a phone moves nothing on the PC.
 
+## Found before the release
+
+The review of the fix let one page of the list come back empty. The download took it for the end, said that all was well, and nothing looked below it again. gallery-dl does the same with some
+answers that name an error. The old rule had hidden this for small accounts, because it read them whole each time. Now a page without posts is asked for again, a list that ends too early fails the
+update, and an end is believed only after it was the same in three looks a day apart. A TikTok post that answered with an error also made every update read the whole list; it is tried like any other now.
+
 ## Prevention
 
 - `phone-model.property` plays an account with its phone and PC through any events, and counts the pages of the last update. `phone-walk.test` does the same with the phone's real Python and gallery-dl.
+- The pretend sites refuse and end early too, in every way gallery-dl was found to pass over. "The list is over" is a claim of the site like any other.
 - A stop may only stand where nothing is missing below it. What isn't known must be read again, or written down while it happens.
