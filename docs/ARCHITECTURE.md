@@ -1908,7 +1908,9 @@ which on many made-up inputs, with the bug each one would have caught.
   in an update at most. After ten tries, or when the site said on three days that it isn't there, nobody waits for it any more. The same waits as TikTok's reader has (ADR-51).
   Until then the run ends as failed, with words of its own, because the PC would take a run that ended well for a complete account.
 - **No clock is trusted but the site's.** On Bluesky a post has the time its poster's device says. One dated ahead counts for nothing in how far the phone is, or updates would stop above every
-  post until that day. "Now" is the `Date` of the site's answers. When the phone's clock is an hour or more off, the run's log says so, and the PC corrects when the run began (`phone-sync.ts`).
+  post until that day. "Now" is the `Date` of the site's answers. TikTok's list begins at it too: gallery-dl asks for what is older than
+  the phone's own time, so with a clock that is behind, the newest posts were never listed. The log of a run says how far the phone's clock is off, at the site's first answer, whenever it
+  moves, and at the end, also of a run that is stopped. The PC goes by the first such line for when the run began and by the last for when it ended (`phone-sync.ts`).
 - **More than 20 files failing in a row** say something of the connection, and nothing of the posts: the facts go back to what they were before the first of them.
 - **From before this version**, the cover is the newest file in the phone's archive, but no later than the start of the last download that read the whole account. The archive is read for it once.
   Bluesky's and Reddit's archives say nothing of time, and the phone's clock can be wrong, so there such an account is read whole once.
@@ -1920,6 +1922,7 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Sites in no known order** (a pasted link) keep the old rule, 20 files in a row for photos and for videos.
 - **Measured** with gallery-dl 1.32.23 against a pretend X account of 100 pages, pages asked for before and now: one new photo 107 and 1; after an update of 20 pages that was cut off
   halfway 121 and 13; the update after one with a dead file 102 and 1; going on with a first download cut off at page 60: 101 and 45, on Instagram and Reddit 42. A first download asks for 3 pages more than the account has on the sites that end with an empty page.
+- **Known and accepted:** the PC is sent the last 200 KB of a log. Where the clock was set right during a run with a longer one, the first line may be gone, and the start is then corrected by a later one.
 - **Known and accepted:** an Instagram post that is pinned while a cut-off run waits, and let go again before the next update, can be missed: it was at the top while the rest was read.
 - **Rejected:** a stop at the archive's newest file alone, which is what skipped posts for good before (`postmortems/2026-12-23-updates-skipped-posts.md`); and reading on past the first known
   post for a while, which costs pages in every update and proves nothing.
