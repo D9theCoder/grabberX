@@ -113,18 +113,55 @@ export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media" | "a
 
 const TIKTOK_POST = /^https:\/\/www\.tiktok\.com\/@[^/]*\/(?:video|photo)\/\d+/;
 const TIKTOK_STORIES = /^https:\/\/www\.tiktok\.com\/@[^/]+\/stories$/;
-
-/** Whether grabberX's own reader does a step better than gallery-dl: TikTok's stories, and one TikTok post, which can be a story. */
-export const isTikTokStep = ({ argv, workers }: Step): boolean =>
-  !workers && (TIKTOK_STORIES.test(argv.at(-1)!) || TIKTOK_POST.test(argv.at(-1)!));
+const TIKTOK_PROFILE = /^https:\/\/www\.tiktok\.com\/@[^/?#]+$/;
 
 /**
- * A step `isTikTokStep` knows, for `grabberx_tiktok.py` (ADR-47). Only the site can say whether one link is a story, so
- * that reader marks it, and the folder and the archive go by the mark. `extractors` is left out on the phone, which has
+ * Whether grabberX's own reader does a step better than gallery-dl: an account's posts, which gallery-dl lists to the end
+ * before it takes the first, TikTok's stories, and one TikTok post, which can be a story.
+ */
+export const isTikTokStep = ({ argv, workers }: Step): boolean =>
+  TIKTOK_PROFILE.test(argv.at(-1)!) || (!workers && (TIKTOK_STORIES.test(argv.at(-1)!) || TIKTOK_POST.test(argv.at(-1)!)));
+
+/** The arguments without a flag and its value. */
+function without(argv: string[], flag: string): string[] {
+  const at = argv.indexOf(flag);
+  return at < 0 ? argv : [...argv.slice(0, at), ...argv.slice(at + 2)];
+}
+
+/**
+ * The step for an account's posts (ADR-51). The reader is told where an update may stop, so "-T", which could end it at a
+ * photo post that is half here, has nothing left to do. Posts it couldn't get before are tried again, but not where the
+ * user asked for some of the account only.
+ */
+function tiktokListing(step: Step, spec: JobSpec, reader: string[]): Step {
+  const { range, sincePostId } = spec.advanced;
+  const some = range !== undefined || spec.dateFrom !== undefined || spec.dateTo !== undefined;
+  const options = [
+    ...flag("-o", sincePostId && `extractor.tiktok.gx-since=${sincePostId}`),
+    ...flag("-o", step.label === "all" ? "" : `extractor.tiktok.gx-takes=${step.label}`),
+    ...flag("-o", some || spec.simulate ? "extractor.tiktok.gx-again=false" : ""),
+    ...flag("-o", spec.simulate ? "extractor.tiktok.gx-notes=false" : ""),
+  ];
+  const read = (argv: string[], own: string[] = []) => [
+    ...reader, ...(sincePostId ? without(argv, "-T") : argv).slice(0, -1), ...options, ...own, `tt:${argv.at(-1)}`,
+  ];
+  const { workers, ...one } = step;
+  const alone = { ...one, argv: read(step.argv) };
+  // The newest files are counted, which one process does without listing the rest.
+  if (!workers || range !== undefined) return alone;
+  // Each worker opens its own posts only, and none is left out when their lists differ, as one post by its place would be.
+  return { ...alone, workers: workers.map((argv, index) => read(without(argv, "--range"), ["-o", `extractor.tiktok.gx-share=${index}/${workers.length}`])) };
+}
+
+/**
+ * A step `isTikTokStep` knows, for `grabberx_tiktok.py` (ADR-47, ADR-51). Only the site can say whether one link is a story,
+ * so that reader marks it, and the folder and the archive go by the mark. `extractors` is left out on the phone, which has
  * the reader built in.
  */
-export function tiktokStep(step: Step, folder: string, extractors?: string): Step {
+export function tiktokStep(step: Step, spec: JobSpec, extractors?: string): Step {
   const url = step.argv.at(-1)!;
+  if (TIKTOK_PROFILE.test(url)) return tiktokListing(step, spec, extractors ? ["-X", extractors] : []);
+  const folder = folderNameFor(spec);
   const own = step.argv.slice(0, -1);
   if (TIKTOK_POST.test(url)) {
     const at = own.findIndex((arg) => arg.startsWith("directory="));

@@ -130,6 +130,25 @@ describe("several downloads at once", () => {
     return taken.sort((a, b) => a - b).join() === Array.from({ length: total - from + 1 }, (_, at) => from + at).join();
   });
 
+  holds("TikTok's posts are shared out by grabberX's own reader, one share each, and the newest few are left to one process", [jobSpec.filter(({ site, postId }) => site === "tiktok" && postId === undefined)], (spec) =>
+    buildCommand(spec, SETTINGS).filter(({ label }) => !isStory(label)).every((step) => {
+      const read = tiktokStep(step, spec, "ex");
+      const { range, sincePostId, abortAfterSkipped } = spec.advanced;
+      const all = [read.argv, ...(read.workers ?? [])];
+      const shares = (read.workers ?? []).map((argv) => argv.find((arg) => arg.startsWith("extractor.tiktok.gx-share="))?.split("=")[1]);
+      return isTikTokStep(step) &&
+        all.every((argv) => argv[1] === "ex" && argv.at(-1) === `tt:${step.argv.at(-1)}` && after(argv, "--filter") === after(step.argv, "--filter") &&
+          argv.includes(`extractor.tiktok.gx-since=${sincePostId}`) === (sincePostId !== undefined) &&
+          // Nothing ends the list early but the point nothing is missing under, and nothing older is tried where only some is wanted.
+          argv.includes("-T") === (sincePostId === undefined && abortAfterSkipped !== undefined) &&
+          argv.includes("extractor.tiktok.gx-again=false") === (range !== undefined || Boolean(spec.dateFrom || spec.dateTo) || spec.simulate) &&
+          argv.find((arg) => arg.startsWith("extractor.tiktok.gx-takes="))?.split("=")[1] === (step.label === "all" ? undefined : step.label) &&
+          argv.includes("extractor.tiktok.gx-notes=false") === spec.simulate) &&
+        read.argv.includes("--range") === (range !== undefined) &&
+        shares.join() === (range === undefined ? (step.workers ?? []).map((_, at) => `${at}/${step.workers!.length}`).join() : "") &&
+        (read.workers ?? []).every((argv) => !argv.includes("--range"));
+    }), { runs: 300 });
+
   holds("only where the site and the folders allow it, and never more than were asked for or than there are files", [jobSpec], (spec) => {
     const workers = workerCount(spec);
     const { parallel = 1, range = Infinity } = spec.advanced;
@@ -173,7 +192,7 @@ describe("the other forms of the same command", () => {
   holds("a phone gives files the same names and folders as the PC, but keeps its record in its own storage", [jobSpec], (spec) => {
     const dirs = { root: "/media", archives: "/data/archives", parts: "/data/parts" };
     const own = phoneSteps(spec, dirs);
-    const pc = buildCommand({ ...spec, advanced: { ...spec.advanced, parallel: undefined } }, SETTINGS).map((step) => identityStep(isTikTokStep(step) ? tiktokStep(step, folderNameFor(spec)) : step, spec));
+    const pc = buildCommand({ ...spec, advanced: { ...spec.advanced, parallel: undefined } }, SETTINGS).map((step) => identityStep(isTikTokStep(step) ? tiktokStep(step, spec) : step, spec));
     return own.length === pc.length && own.every((argv, at) =>
       after(argv, "-o") === after(pc[at]!.argv, "-o") && after(argv, "--filter") === after(pc[at]!.argv, "--filter") &&
       after(argv, "--post-filter") === after(pc[at]!.argv, "--post-filter") && argv.at(-1) === pc[at]!.argv.at(-1) &&

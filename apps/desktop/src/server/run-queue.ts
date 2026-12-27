@@ -8,7 +8,8 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { AccountProblem, ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
-import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { isListEnd, newestListedIn } from "@grabberx/shared/lib/post-info";
+import { cutoffSiteOf, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem } from "@/lib/account-gone";
 import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
@@ -165,6 +166,10 @@ interface ActiveRun {
   gone?: boolean;
   /** What a warning or error line said about the account itself. */
   problem?: AccountProblem;
+  /** The newest post TikTok listed. Of several lists the oldest such: a post that came out between two may be in one only. */
+  newestListed?: string;
+  /** How many processes of the current step looked at every post they had to. */
+  listsEnded: number;
   logBuffer: string[];
   logBytes: number;
   logWrite: ReturnType<typeof serial>;
@@ -547,6 +552,7 @@ export class RunQueue {
       logWrite: serial(),
       ticks: 0,
       sincePage: 0,
+      listsEnded: 0,
     };
     // `finished` is a real promise before the first await: a Stop that lands during the status write
     // below must wait for the work, not resolve against a placeholder. The gate holds the run until
@@ -584,6 +590,7 @@ export class RunQueue {
 
   private async execute(active: ActiveRun): Promise<void> {
     const { run, settings } = active;
+    let postsFailed: ErrorKind | undefined;
     for (let index = 0; index < run.steps.length; index += 1) {
       // Checked before the write too: once Stop has set "stopping", writing "running" would undo it.
       if (active.stopRequested) break;
@@ -594,7 +601,9 @@ export class RunQueue {
       const step = run.steps[index]!;
       const failedBefore = run.counts.failed;
       active.storyErrors = isStory(step.label) && takesPosts(run.spec) ? new Set() : undefined;
-      const handle = await this.startStep(active, identityStep(await this.ownReader(step, run.spec), run.spec));
+      const own = identityStep(await this.ownReader(step, run.spec), run.spec);
+      active.listsEnded = 0;
+      const handle = await this.startStep(active, own);
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
       if (active.stopRequested || active.lowSpace) await handle.stop();
@@ -632,19 +641,27 @@ export class RunQueue {
         let errorKind: ErrorKind;
         if (result.spawnError) errorKind = result.spawnError === "ENOENT" ? "binaryMissing" : "unknown";
         else errorKind = (await this.pauseIfGone(active)) ? "notFound" : pickErrorKind(active.errorKinds);
+        // Some posts only: they are noted down, and what comes after them has nothing to do with it.
+        if (!run.spec.simulate && !isStory(step.label) && active.listsEnded >= (own.workers?.length ?? 1)) {
+          postsFailed ??= errorKind;
+          continue;
+        }
         await this.finalize(active, "failed", errorKind);
         return;
       }
     }
     await this.sweep(run, settings);
-    await this.finalize(active, active.stopRequested ? "stopped" : "done");
+    if (postsFailed && !active.stopRequested) {
+      run.sawAll = true;
+      await this.finalize(active, "failed", postsFailed);
+    } else await this.finalize(active, active.stopRequested ? "stopped" : "done");
   }
 
-  /** TikTok's stories and single posts, read by grabberX's own reader where this install has it (ADR-47). */
+  /** TikTok's posts and stories, read by grabberX's own reader where this install has it (ADR-47, ADR-51). */
   private async ownReader(step: Step, spec: JobSpec): Promise<Step> {
     if (!isTikTokStep(step)) return step;
     const reader = await this.deps.pageReader();
-    return reader ? tiktokStep(step, folderNameFor(spec), reader.extractors) : step;
+    return reader ? tiktokStep(step, spec, reader.extractors) : step;
   }
 
   /**
@@ -827,7 +844,11 @@ export class RunQueue {
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
     let counted = false;
-    if (event.t === "log" && event.level === "info") this.noteAccount(active, event.line);
+    if (event.t === "log" && event.level === "info") {
+      this.noteAccount(active, event.line);
+      active.newestListed = minPostId(active.newestListed, newestListedIn(event.line));
+      if (isListEnd(event.line)) active.listsEnded += 1;
+    }
     if (event.t === "wait" && event.reason === "rateLimit") void this.deps.budget.limited(siteKey(run.spec), event.seconds);
     if (event.t === "file" && ++active.sincePage >= POSTS_PER_PAGE) {
       active.sincePage = 0;
@@ -1074,9 +1095,9 @@ export class RunQueue {
     if (active.problem && status !== "stopped" && coversWholeAccount(run.spec) && run.counts.saved === 0 && run.counts.skipped === 0) {
       run.accountProblem = active.problem;
     }
-    if (completed && !run.spec.simulate && !run.spec.postId && takesPosts(run.spec) && cutoffSiteOf(run.spec) !== null) {
+    if ((completed || run.sawAll) && !run.spec.simulate && !run.spec.postId && takesPosts(run.spec) && cutoffSiteOf(run.spec) !== null) {
       const tip = await this.deps.readArchiveTip(settings.mediaRoot, folderNameFor(run.spec)).catch(() => undefined);
-      const newest = tipForSpec(run.spec, tip);
+      const newest = active.newestListed ?? tipForSpec(run.spec, tip);
       if (newest) run.newestPostId = newest;
     }
     await this.flushLog(active);

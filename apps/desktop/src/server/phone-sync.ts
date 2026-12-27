@@ -12,14 +12,15 @@ import { isSinglesFolder, mayBeSingle } from "@grabberx/shared/lib/singles";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { ErrorKind, JobSpec, Run, Settings } from "@grabberx/shared/lib/spec";
 import { buildCommand, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
-import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { cutoffSiteOf, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { classifyError } from "@grabberx/shared/lib/parse-line";
 import { isHost } from "@grabberx/shared/lib/links";
+import { isListEnd, missedPostEntries, missedPostsInLog, newestListedIn } from "@grabberx/shared/lib/post-info";
 import { siteKey } from "@grabberx/shared/lib/request-site";
-import { takesPosts } from "@grabberx/shared/lib/stories";
+import { isStory, takesPosts } from "@grabberx/shared/lib/stories";
 import { buildUpdateSpec, folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
-import { archiveStamp, readArchiveTip } from "@/server/archive";
+import { archiveStamp, readAllArchiveEntries, readArchiveTip } from "@/server/archive";
 import { settleFolderSources } from "@/server/folder-site";
 import { freeGB } from "@/server/disk-space";
 import { invalidateAccountStats, listAccounts } from "@/server/library";
@@ -191,12 +192,19 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
     ...(errorKind ? { errorKind } : {}),
     ...(storyFailed ? { storyError: before?.storyError ?? errorKindOf(log ?? "") } : {}),
   };
-  if (status === "done" && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
-    const newest = tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
+  const lines = (log ?? "").split("\n");
+  // As in the queue: every step of the posts got to its end, and what failed on the way is noted down.
+  const lists = run.steps.filter((step) => !isStory(step.label)).length;
+  if (status === "failed" && !diskFull && !spec.simulate && lists > 0 && lines.filter(isListEnd).length >= lists) run.sawAll = true;
+  if ((status === "done" || run.sawAll) && !spec.simulate && !spec.postId && takesPosts(spec) && cutoffSiteOf(spec) !== null) {
+    const listed = lines.map(newestListedIn).reduce(minPostId, undefined);
+    const newest = listed ?? tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
     if (newest) run.newestPostId = newest;
   }
   await saveRun(run);
   if (status !== "arriving") await arrivedAfterAll(runId);
+  // The posts TikTok didn't give the phone. The run counts as whole here too, so the PC's updates stop above them.
+  if (status !== "arriving" && !spec.simulate && siteKey(spec) === "tiktok") await noteMissedPosts(settings.mediaRoot, folder, missedPostsInLog(log ?? ""), Date.parse(endedAt));
   if (log && !before) await appendLog(runId, log);
   if (status === "done" && mayBeSingle(spec)) {
     const { dropEmptied, settleSingle } = await import("@/server/singles");
@@ -245,6 +253,15 @@ function addToArchive(file: string, entry: string): void {
   } finally {
     db.close();
   }
+}
+
+/** Has the PC's next updates of a TikTok account try these posts again (`grabberx_tiktok.py`, ADR-51). */
+async function noteMissedPosts(mediaRoot: string, folder: string, ids: readonly string[], at: number): Promise<void> {
+  const file = join(resolveAccountDir(mediaRoot, folder), "archive.sqlite3");
+  // Without an archive nothing is here that an update could stop at.
+  if (ids.length === 0 || (await archiveStamp(file)) === null) return;
+  const known = readAllArchiveEntries(file);
+  for (const entry of ids.flatMap((id) => missedPostEntries(id, at, known))) addToArchive(file, entry);
 }
 
 async function archiveHas(file: string, entry: string): Promise<boolean> {

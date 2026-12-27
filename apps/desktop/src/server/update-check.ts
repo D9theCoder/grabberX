@@ -427,7 +427,7 @@ export class UpdateChecker {
       let newFiles = 0;
       const planned = checkSteps(spec, await commandSettings(settings), archiveCopy);
       const own = planned.some(isTikTokStep) ? await this.deps.pageReader() : null;
-      let steps = own ? planned.map((step) => (isTikTokStep(step) ? tiktokStep(step, entry.folder, own.extractors) : step)) : planned;
+      let steps = own ? planned.map((step) => (isTikTokStep(step) ? tiktokStep(step, spec, own.extractors) : step)) : planned;
       let readsPage = false;
       let byId = false;
       for (let index = 0; index < steps.length; index += 1) {

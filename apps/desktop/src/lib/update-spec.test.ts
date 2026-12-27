@@ -261,3 +261,22 @@ describe("stories in updates", () => {
     expect(enrichLibraryEntry(ENTRY, [signIn])).toMatchObject({ lastRunFailed: false, health: "storySignIn" });
   });
 });
+
+describe("a TikTok download that wasn't sure of the list's end", () => {
+  const tiktok = (advanced: Partial<Advanced> = {}) => jobSpec({ site: "tiktok" }, advanced);
+  const newest = "7710000000000000001";
+  const doubtful = (more: Partial<Run> = {}) => run(at("01"), tiktok(), { counts: saved(45), newestPostId: "0", ...more });
+  const cutoff = (runs: Run[]) => plan(runs, "username", undefined, { archiveTip: { tiktokId: newest } }).spec.advanced;
+
+  it("keeps the updates looking below what it saved, whatever Stop when caught up says after it, also from the phone", () => {
+    for (const first of [doubtful(), doubtful({ phone: true })]) {
+      expect(cutoff([first])).toMatchObject({ sincePostId: "0" });
+      expect(cutoff([first])).not.toHaveProperty("abortAfterSkipped");
+      for (const counts of [saved(3), saved(0, { skipped: 20 })]) {
+        expect(cutoff([run(at("02"), tiktok({ abortAfterSkipped: 20 }), { counts, newestPostId: newest }), first])).toMatchObject({ sincePostId: "0" });
+      }
+      // One that looked down to the end settles it.
+      expect(cutoff([run(at("02"), tiktok({ sincePostId: "0" }), { counts: saved(15), newestPostId: newest }), first])).toMatchObject({ sincePostId: newest });
+    }
+  });
+});

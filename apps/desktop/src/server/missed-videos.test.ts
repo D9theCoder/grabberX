@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { settleFolderSources } from "@/server/folder-site";
-import { lookForMissedVideos } from "@/server/missed-videos";
+import { lookForMissedTikToks, lookForMissedVideos } from "@/server/missed-videos";
 import { listRuns, saveRun, saveSettings } from "@/server/store";
 import { fileSandbox, jobSpec, putArchive, runOf, settingsOf } from "@/test/kit";
 
@@ -18,6 +18,23 @@ async function stopOf(account: string) {
   if (!plan.ok) throw new Error(plan.error);
   return plan.data.spec.advanced.sincePostId;
 }
+
+describe("the TikTok posts older versions passed over", () => {
+  it("are looked for once, in the accounts whose history shows any", async () => {
+    const [old, newest] = ["7690000000000000001", "7700000000000000001"];
+    for (const [account, failed] of [["dora", 0], ["erin", 2]] as const) {
+      await putArchive(box.media, account, [`tiktok${old}_0_`, `tiktok${newest}_0_`]);
+      await saveRun(runOf(`2026-12-20T09-00-00_${account}`, jobSpec({ site: "tiktok", account }), { counts: { saved: 2, skipped: 0, failed }, newestPostId: newest }));
+    }
+    await lookForMissedTikToks(new Date("2026-12-28T09:00:00Z"));
+    expect(await stopOf("dora")).toBe(newest);
+    expect(await stopOf("erin")).toBeUndefined();
+    // The new reader notes down what it couldn't get, so a download that failed at a post changes nothing any more.
+    await saveRun(runOf("2026-12-28T10-00-00_erin", jobSpec({ site: "tiktok", account: "erin" }), { counts: { saved: 1, skipped: 2, failed: 1 }, newestPostId: newest }));
+    await lookForMissedTikToks(new Date("2026-12-29T09:00:00Z"));
+    expect(await stopOf("erin")).toBe(newest);
+  });
+});
 
 // That such an update leaves nothing out is a rule of lib/update-model.property.test.ts.
 describe("the videos an older gallery-dl passed over", () => {
