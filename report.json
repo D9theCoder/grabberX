@@ -1,0 +1,108 @@
+{
+  "asked": "test",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 66,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "Online thumbnails are the PC's 480 px ones",
+      "result": "PASS",
+      "seconds": 14,
+      "detail": "32 × /api/media?thumb=480 (all 200), 0 × /m/api/offline/thumb"
+    },
+    {
+      "test": "History, a run and the PC settings load from /m/api",
+      "result": "PASS",
+      "seconds": 44,
+      "detail": "History, one run and the PC settings rendered; 15 /m/api requests, none failed"
+    },
+    {
+      "test": "Download screen is clear and complete (Classic)",
+      "result": "PASS",
+      "seconds": 105,
+      "detail": "classic, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them"
+    },
+    {
+      "test": "No swipe back; Android's Back and the header's button slide back (Classic)",
+      "result": "PASS",
+      "seconds": 207,
+      "detail": "settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"
+    },
+    {
+      "test": "Library list (Classic)",
+      "result": "PASS",
+      "seconds": 41,
+      "detail": "classic: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "Liquid Glass and all of its settings",
+      "result": "FAIL",
+      "seconds": 256,
+      "detail": "Scrolled 14 times without finding Preview."
+    },
+    {
+      "test": "Library list (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 195,
+      "detail": "On another try, after: Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Updates | Settings | Library options | Favorites | Download | History | Search. glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "Download screen is clear and complete (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 309,
+      "detail": "glass, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them, the status bar stays clear when scrolled"
+    },
+    {
+      "test": "Month label and tab bar while scrolling (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 351,
+      "detail": "The tab bar didn't stay small at the bottom: Library,Download"
+    },
+    {
+      "test": "No swipe back; Android's Back and the header's button slide back (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 464,
+      "detail": "On another try, after: settings: the header's Back button left the stack on unknown, not library.. settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"
+    },
+    {
+      "test": "Sideways touches from the left side stay with the screen (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 197,
+      "detail": "Timed out waiting for Close. On screen: aurora | X · 146 files · 30.8 MB | Show | All | Photos | Videos | Favorites | Newest first | November 2026 | 20 files | Photo 2125926793343926272_1.jpg | Photo 2125564153820086272_1.jpg | Photo 2124839126430646272_1.jpg | Photo 2124476486906806272_1.jpg | Photo 2123751459517366272_1.jpg | Photo 2123388819993526272_1.jpg | Photo 2122663792604086272_1.jpg | Photo 2122301153080246272_1.jpg | Photo 2121576125690806272_1.jpg | Photo 2121213486166966272_1.jpg | Video 2120939682001846272_1.mp4 | 0:04 | Photo 2120488458777526272_1.jpg | Photo 2120125819253686272_1.jpg | Photo 2119400791864246272_1.jpg"
+    },
+    {
+      "test": "Rapid open and Back leaves nothing hidden",
+      "result": "SKIP",
+      "seconds": 0,
+      "detail": "Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e"
+    },
+    {
+      "test": "Frame timing of scrolling, opening and gestures",
+      "result": "SKIP",
+      "seconds": 0,
+      "detail": "Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e"
+    },
+    {
+      "test": "Downloads by itself while the PC is away, then syncs",
+      "result": "FAIL",
+      "seconds": 1333,
+      "detail": "\"Page URL\" never held what was typed: it has 27 letters of 32."
+    },
+    {
+      "test": "Library list (Material 3)",
+      "result": "PASS",
+      "seconds": 191,
+      "detail": "On another try, after: Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Detached. The PC isn't answering. Tap to try again. | Detached | Updates | Settings | Library options | Favorites | Download. material: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "PASS",
+      "seconds": 2,
+      "detail": "No crash, ANR or JavaScript error in logcat for the whole run"
+    }
+  ],
+  "frames": []
+}

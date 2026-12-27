@@ -1,0 +1,182 @@
+(node:3566) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-3J7zmI
+  Starting grabberX on 127.0.0.1:38811 with 204 files (a dev server: its first pages take a while)
+(node:3566) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+
+▶ Pairs with the PC
+  screenshot 01-library.png
+  ✓ Paired; 4 accounts with covers
+
+▶ Online thumbnails are the PC's 480 px ones
+  screenshot 02-online-thumbnails.png
+  ✓ 32 × /api/media?thumb=480 (all 200), 0 × /m/api/offline/thumb
+
+▶ History, a run and the PC settings load from /m/api
+  screenshot 03-history.png
+  screenshot 04-run-detail.png
+  screenshot 05-pc-settings.png
+  ✓ History, one run and the PC settings rendered; 15 /m/api requests, none failed
+
+▶ Download screen is clear and complete (Classic)
+  screenshot download-classic-light-off.png
+  screenshot download-classic-dark-off.png
+  screenshot download-classic-light-on.png
+  screenshot download-classic-light-typed.png
+  screenshot download-classic-dark-on.png
+  ✓ classic, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them
+
+▶ No swipe back; Android's Back and the header's button slide back (Classic)
+  screenshot 24-no-swipe-classic-settings.png
+  screenshot 26-settings-leaving-by-back-classic.png
+  screenshot 25-after-back-classic-settings.png
+  screenshot 24-no-swipe-classic-settings.png
+  screenshot 25-after-back-classic-settings.png
+  screenshot 24-no-swipe-classic-run.png
+  screenshot 26-run-leaving-by-back-classic.png
+  screenshot 24-no-swipe-classic-run.png
+  screenshot 28-album-opening-classic.png
+  screenshot 24-no-swipe-classic-album.png
+  screenshot 26-album-leaving-by-back-classic.png
+  screenshot 25-after-back-classic-album.png
+  screenshot 28-album-opening-classic.png
+  screenshot 24-no-swipe-classic-album.png
+  screenshot 25-after-back-classic-album.png
+  ✓ settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them
+
+▶ Library list (Classic)
+  screenshot list-classic.png
+  screenshot list-classic-sort.png
+  screenshot list-classic-selected.png
+  ✓ classic: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it
+
+▶ Liquid Glass and all of its settings
+  ✗ Scrolled 14 times without finding Preview.
+
+▶ Liquid Glass and all of its settings (again)
+  ✗ Scrolled 14 times without finding Preview.
+
+▶ Library list (Liquid Glass)
+  ✗ Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Updates | Settings | Library options | Favorites | Download | History | Search
+
+▶ Library list (Liquid Glass) (again)
+  screenshot list-glass.png
+  screenshot list-glass-sort.png
+  screenshot list-glass-selected.png
+  ✓ On another try, after: Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Updates | Settings | Library options | Favorites | Download | History | Search. glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it
+
+▶ Download screen is clear and complete (Liquid Glass)
+  screenshot download-glass-light-off.png
+  screenshot download-glass-dark-off.png
+  screenshot download-glass-light-on.png
+  screenshot download-glass-light-typed.png
+  screenshot download-glass-light-scrolled.png
+  screenshot download-glass-dark-on.png
+  ✓ glass, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them, the status bar stays clear when scrolled
+
+▶ Month label and tab bar while scrolling (Liquid Glass)
+  screenshot 09-album-top.png
+  screenshot 10-album-scrolled-1.png
+  screenshot 10-album-scrolled-2.png
+  screenshot 10-album-scrolled-3.png
+  screenshot 10-album-scrolled-4.png
+  screenshot 10-album-scrolled-5.png
+  ✗ The tab bar didn't stay small at the bottom: Library,Download
+
+▶ Month label and tab bar while scrolling (Liquid Glass) (again)
+  screenshot 09-album-top.png
+  screenshot 10-album-scrolled-1.png
+  screenshot 10-album-scrolled-2.png
+  screenshot 10-album-scrolled-3.png
+  screenshot 10-album-scrolled-4.png
+  screenshot 10-album-scrolled-5.png
+  ✗ The tab bar didn't stay small at the bottom: Library,Download
+
+▶ No swipe back; Android's Back and the header's button slide back (Liquid Glass)
+  screenshot 24-no-swipe-glass-settings.png
+  screenshot 26-settings-leaving-by-back-glass.png
+  screenshot 25-after-back-glass-settings.png
+  screenshot 24-no-swipe-glass-settings.png
+  ✗ settings: the header's Back button left the stack on unknown, not library.
+
+▶ No swipe back; Android's Back and the header's button slide back (Liquid Glass) (again)
+  screenshot 24-no-swipe-glass-settings.png
+  screenshot 26-settings-leaving-by-back-glass.png
+  screenshot 25-after-back-glass-settings.png
+  screenshot 24-no-swipe-glass-settings.png
+  screenshot 25-after-back-glass-settings.png
+  screenshot 24-no-swipe-glass-run.png
+  screenshot 26-run-leaving-by-back-glass.png
+  screenshot 24-no-swipe-glass-run.png
+  screenshot 28-album-opening-glass.png
+  screenshot 24-no-swipe-glass-album.png
+  screenshot 26-album-leaving-by-back-glass.png
+  screenshot 25-after-back-glass-album.png
+  screenshot 28-album-opening-glass.png
+  screenshot 24-no-swipe-glass-album.png
+  screenshot 25-after-back-glass-album.png
+  ✓ On another try, after: settings: the header's Back button left the stack on unknown, not library.. settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them
+
+▶ Sideways touches from the left side stay with the screen (Liquid Glass)
+  ✗ Timed out waiting for Close. On screen: aurora | X · 146 files · 30.8 MB | Show | All | Photos | Videos | Favorites | Newest first | November 2026 | 20 files | Photo 2125926793343926272_1.jpg | Photo 2125564153820086272_1.jpg | Photo 2124839126430646272_1.jpg | Photo 2124476486906806272_1.jpg | Photo 2123751459517366272_1.jpg | Photo 2123388819993526272_1.jpg | Photo 2122663792604086272_1.jpg | Photo 2122301153080246272_1.jpg | Photo 2121576125690806272_1.jpg | Photo 2121213486166966272_1.jpg | Video 2120939682001846272_1.mp4 | 0:04 | Photo 2120488458777526272_1.jpg | Photo 2120125819253686272_1.jpg | Photo 2119400791864246272_1.jpg
+
+▶ Sideways touches from the left side stay with the screen (Liquid Glass) (again)
+  ✗ Timed out waiting for Close. On screen: aurora | X · 146 files · 30.8 MB | Show | All | Photos | Videos | Favorites | Newest first | November 2026 | 20 files | Photo 2125926793343926272_1.jpg | Photo 2125564153820086272_1.jpg | Photo 2124839126430646272_1.jpg | Photo 2124476486906806272_1.jpg | Photo 2123751459517366272_1.jpg | Photo 2123388819993526272_1.jpg | Photo 2122663792604086272_1.jpg | Photo 2122301153080246272_1.jpg | Photo 2121576125690806272_1.jpg | Photo 2121213486166966272_1.jpg | Video 2120939682001846272_1.mp4 | 0:04 | Photo 2120488458777526272_1.jpg | Photo 2120125819253686272_1.jpg | Photo 2119400791864246272_1.jpg
+
+▶ Downloads by itself while the PC is away, then syncs
+  screenshot own-01-run-on-phone.png
+  "Page URL" holds 11 letters where 32 were typed, wrong from the 6th; typing it again, slower
+  "Page URL" holds 19 letters where 32 were typed, wrong from the 6th; typing it again, slower
+  "Page URL" holds 31 letters where 32 were typed, wrong from the 30th; typing it again, slower
+  ✗ "Page URL" never held what was typed: it has 31 letters of 32.
+
+▶ Downloads by itself while the PC is away, then syncs (again)
+  screenshot own-01-run-on-phone.png
+  "Page URL" holds 12 letters where 32 were typed, wrong from the 7th; typing it again, slower
+  "Page URL" holds 15 letters where 32 were typed, wrong from the 8th; typing it again, slower
+  "Page URL" holds 27 letters where 32 were typed, wrong from the 12th; typing it again, slower
+  ✗ "Page URL" never held what was typed: it has 27 letters of 32.
+
+▶ Library list (Material 3)
+  ✗ Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Detached. The PC isn't answering. Tap to try again. | Detached | Updates | Settings | Library options | Favorites | Download
+
+▶ Library list (Material 3) (again)
+  screenshot list-material.png
+  screenshot list-material-sort.png
+  screenshot list-material-selected.png
+  ✓ On another try, after: Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Detached. The PC isn't answering. Tap to try again. | Detached | Updates | Settings | Library options | Favorites | Download. material: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it
+
+▶ No crashes or ANRs
+  ✓ No crash, ANR or JavaScript error in logcat for the whole run
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+End to end
+┌─────────┬───────────────────────────────────────────────────────────────────────────────────┬────────┬─────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ (index) │ test                                                                              │ result │ seconds │ detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             │
+├─────────┼───────────────────────────────────────────────────────────────────────────────────┼────────┼─────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 0       │ 'Pairs with the PC'                                                               │ 'PASS' │ 66      │ 'Paired; 4 accounts with covers'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   │
+│ 1       │ "Online thumbnails are the PC's 480 px ones"                                      │ 'PASS' │ 14      │ '32 × /api/media?thumb=480 (all 200), 0 × /m/api/offline/thumb'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    │
+│ 2       │ 'History, a run and the PC settings load from /m/api'                             │ 'PASS' │ 44      │ 'History, one run and the PC settings rendered; 15 /m/api requests, none failed'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   │
+│ 3       │ 'Download screen is clear and complete (Classic)'                                 │ 'PASS' │ 105     │ 'classic, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 4       │ "No swipe back; Android's Back and the header's button slide back (Classic)"      │ 'PASS' │ 207     │ "settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 │
+│ 5       │ 'Library list (Classic)'                                                          │ 'PASS' │ 41      │ 'classic: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                │
+│ 6       │ 'Liquid Glass and all of its settings'                                            │ 'FAIL' │ 256     │ 'Scrolled 14 times without finding Preview.'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       │
+│ 7       │ 'Library list (Liquid Glass)'                                                     │ 'PASS' │ 195     │ 'On another try, after: Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Updates | Settings | Library options | Favorites | Download | History | Search. glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it'                                                                                                                                                                          │
+│ 8       │ 'Download screen is clear and complete (Liquid Glass)'                            │ 'PASS' │ 309     │ 'glass, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them, the status bar stays clear when scrolled'                                                                                                                                                                                                                                                                                                                                                                                                                                                 │
+│ 9       │ 'Month label and tab bar while scrolling (Liquid Glass)'                          │ 'FAIL' │ 351     │ "The tab bar didn't stay small at the bottom: Library,Download"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    │
+│ 10      │ "No swipe back; Android's Back and the header's button slide back (Liquid Glass)" │ 'PASS' │ 464     │ "On another try, after: settings: the header's Back button left the stack on unknown, not library.. settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"                                                                                                                                                                                                                                                                                                                                                                                                                                              │
+│ 11      │ 'Sideways touches from the left side stay with the screen (Liquid Glass)'         │ 'FAIL' │ 197     │ 'Timed out waiting for Close. On screen: aurora | X · 146 files · 30.8 MB | Show | All | Photos | Videos | Favorites | Newest first | November 2026 | 20 files | Photo 2125926793343926272_1.jpg | Photo 2125564153820086272_1.jpg | Photo 2124839126430646272_1.jpg | Photo 2124476486906806272_1.jpg | Photo 2123751459517366272_1.jpg | Photo 2123388819993526272_1.jpg | Photo 2122663792604086272_1.jpg | Photo 2122301153080246272_1.jpg | Photo 2121576125690806272_1.jpg | Photo 2121213486166966272_1.jpg | Video 2120939682001846272_1.mp4 | 0:04 | Photo 2120488458777526272_1.jpg | Photo 2120125819253686272_1.jpg | Photo 2119400791864246272_1.jpg' │
+│ 12      │ 'Rapid open and Back leaves nothing hidden'                                       │ 'SKIP' │ 0       │ 'Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 13      │ 'Frame timing of scrolling, opening and gestures'                                 │ 'SKIP' │ 0       │ 'Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 14      │ 'Downloads by itself while the PC is away, then syncs'                            │ 'FAIL' │ 1333    │ '"Page URL" never held what was typed: it has 27 letters of 32.'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   │
+│ 15      │ 'Library list (Material 3)'                                                       │ 'PASS' │ 191     │ "On another try, after: Timed out waiting for /^Status/. On screen: Library | 4 accounts, 204 files | aurora, X, 146 files | aurora | X | 146 files | harbor, X, 36 files | harbor | 36 files | lumen, TikTok, 13 files | lumen | TikTok | 13 files | meadow, 9 files | meadow | 9 files | Grid | List | Detached. The PC isn't answering. Tap to try again. | Detached | Updates | Settings | Library options | Favorites | Download. material: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"                                                                                                                         │
+│ 16      │ 'No crashes or ANRs'                                                              │ 'PASS' │ 2       │ 'No crash, ANR or JavaScript error in logcat for the whole run'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    │
+└─────────┴───────────────────────────────────────────────────────────────────────────────────┴────────┴─────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+4 of 17 tests failed.
+Screenshots and logs: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/
