@@ -27,8 +27,6 @@ const CACHE_MAX = 512;
  */
 const ACTIVE_RECOUNT_MAX_MS = 15_000;
 const ACTIVE_RECOUNT_MIN_MS = 3_000;
-/** Idle sync polls reuse the cached walk briefly so large libraries don't stat every subfolder every tick. */
-const IDLE_RECOUNT_MS = 2_000;
 const COVERS = 3;
 
 interface Walk {
@@ -137,11 +135,8 @@ async function walkOf(account: string, allowStale = false): Promise<Walk> {
   const key = folderKey(dir);
   const { cache } = walkState();
   const memory = cache.get(key);
-  if (memory && allowStale) {
-    const active = runQueue.findActive(account);
-    const recountAfter = active ? Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + memory.items.length) : IDLE_RECOUNT_MS;
-    if (Date.now() - memory.at < recountAfter) return memory;
-  }
+  const recountAfter = Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + (memory?.items.length ?? 0));
+  if (memory && allowStale && Date.now() - memory.at < recountAfter && runQueue.findActive(account)) return memory;
   const at = Date.now();
   const tree = await readTree(dir);
   // Another call may have made the walk of this tree while this one waited.
