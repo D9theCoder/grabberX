@@ -13,6 +13,7 @@ post that couldn't be read is noted down in the account's archive and tried agai
 The files themselves come from gallery-dl's own reader. The phone runs this file too.
 """
 
+import contextlib
 import itertools
 import logging
 import os
@@ -206,12 +207,15 @@ MAX_AGAIN = 10
 # After so many posts in a row without an answer it is TikTok that gives nothing, not the posts.
 MAX_IN_VAIN = 3
 MAX_IN_A_ROW = 5
-# "tiktokend_<when its last post came out>_<looks>_<when>", beside those: where a list ended that should have gone on. Some do
-# end there, as the post an update stops at can be deleted and a profile counts posts that nobody is shown, and a download
-# mustn't fail for that forever. So the end is believed after so many looks that far apart, with none that got further.
+# Where a list ended that should have gone on (`Ends`). Some do end there, as the post an update stops at can be deleted and a
+# profile counts posts that nobody is shown, and a download mustn't fail for that forever. So the end is believed after so
+# many looks that far apart, with none that got further.
 END = "tiktokend_"
 LOOKS = 3
 APART = 20 * 3600
+# What a download asks for (`Ends`): everything, in one process. And how one of the newest few or of some dates ends.
+ALL = "all.0.1"
+SOME = ".some"
 # No time in milliseconds is smaller, and no other kind of cursor is that big.
 MILLISECONDS = 1_000_000_000_000
 
@@ -272,36 +276,107 @@ class Missed:
         finally:
             base.close()
 
-    def believes(self, end):
+
+class Ends:
+    """
+    Which ends of an account's list aren't believed yet, in its archive, for each kind of download by itself: one that takes
+    photos only knows nothing of the videos further down. `asks` is what this one takes.
+
+      tiktokend_<asks>_<end>_<looks>_<when>   the list ended below a post of that time, or with 0 before any
+      tiktokend_<asks>_seen_<low>_<newest>    every post from that time up to that post was seen to
+      tiktokend_<asks>_moves_0_<when>         an end was believed before, and the list has another one now
+      tiktokend_<asks>_sure_0_<when>          this kind has no doubts, where others have
+    """
+
+    def __init__(self, path, asks):
+        self.path = path
+        self.asks = asks
+        # The one end that is looked at, as (its time, looks, when).
+        self.own = None
+        self.seen = None
+        self.moves = self.sure = False
+        # Of other kinds of download: the ends they don't believe, and those they do.
+        self.others, self.settled = set(), set()
+        self.found = False
+
+    def read(self):
+        if not os.path.exists(self.path):
+            return
+        base = sqlite3.connect(self.path, timeout=60, isolation_level=None)
+        try:
+            rows = base.execute("SELECT entry FROM archive WHERE entry >= ? AND entry < ?", (END, END[:-1] + "`")).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return
+        finally:
+            base.close()
+        for (entry,) in rows:
+            asks, end, *numbers = entry[len(END):].split("_") + [""]
+            if len(numbers) != 3 or not all(part.isdigit() for part in numbers[:2]) or not (end in ("seen", "moves", "sure") or end.isdigit()):
+                continue
+            first, second = map(int, numbers[:2])
+            self.found = True
+            if not end.isdigit():
+                if asks == self.asks:
+                    setattr(self, end, (first, second) if end == "seen" else True)
+            elif asks == self.asks:
+                self.own = max(self.own or (0, 0, 0), (int(end), first, second), key=lambda own: own[2])
+            elif first >= LOOKS:
+                self.settled.add(int(end))
+            elif not asks.endswith(SOME):
+                self.others.add(int(end))
+
+    def open(self):
+        """The ends that aren't believed. Where this kind of download has no word on any, those of the others."""
+        if self.own:
+            return {self.own[0]} if self.own[1] < LOOKS else set()
+        return set() if self.sure else self.others
+
+    def is_time(self):
+        """Whether the last look is long enough ago."""
+        return not self.own or not 0 <= time.time() - self.own[2] < APART
+
+    def settle(self):
+        """No doubt is left."""
+        self.own, self.moves, self.sure = None, False, bool(self.others) and self.asks != ALL
+
+    def look(self, end):
         """
-        Notes down that the list ended below the post of this time, or with 0 before any, and tells whether it did so often
-        enough. None: the list was seen as far as it had to be, so whatever was noted of its end doesn't matter any more.
+        The list ended there. Tells whether that is believed: when it never got further down in so many looks. The end can
+        move up meanwhile, in an account that deletes its oldest posts.
         """
-        noted = "SELECT entry FROM archive WHERE entry >= ? AND entry < ?", (END, END[:-1] + "`")
-        base = self._open()
+        now = int(time.time())
+        at, looks, when = self.own or (None, 0, 0)
+        if end in self.settled or (looks >= LOOKS and end == at):
+            self.own = end, LOOKS, now
+        elif looks >= LOOKS:
+            # Another end than the one that was believed is a new doubt. But such an account does that, so it is no failure.
+            self.own, self.moves = (end, 1, now), True
+        elif not looks or (end and (not at or end < at)):
+            self.own = end, 1, now
+        elif self.is_time():
+            self.own = (at, looks + 1, now) if looks + 1 < LOOKS else (end, LOOKS, now)
+        return self.own[1] >= LOOKS
+
+    def write(self):
+        rows = ["_".join(map(str, self.own))] if self.own else []
+        rows += [f"seen_{self.seen[0]}_{self.seen[1]}"] if self.own and self.seen and self.seen[0] else []
+        rows += [f"{mark}_0_{int(time.time())}" for mark in ("moves", "sure") if getattr(self, mark)]
+        rows = [f"{END}{self.asks}_{row}" for row in rows]
+        if not rows and not self.found:
+            return
+        base = sqlite3.connect(self.path, timeout=60, isolation_level=None)
         try:
             base.execute("CREATE TABLE IF NOT EXISTS archive (entry TEXT PRIMARY KEY) WITHOUT ROWID")
-            if end is None and not base.execute(*noted).fetchone():
-                return True
             base.execute("BEGIN IMMEDIATE")
-            seen, now = (0, 0), int(time.time())
-            for (entry,) in base.execute(*noted).fetchall():
-                parts = entry[len(END):].split("_")
-                at, looks, when = map(int, parts) if len(parts) == 3 and all(part.isdigit() for part in parts) else (None, 0, 0)
-                if at == end:
-                    seen = max(seen, (looks, when))
-                # The list went on after an end that was noted before, so that wasn't one.
-                if at == end or end is None or at is None or (end and (at == 0 or at > end)):
-                    base.execute("DELETE FROM archive WHERE entry = ?", (entry,))
-            looks, when = seen
-            if end is not None:
-                if not looks or when > now or now - when >= APART:
-                    looks, when = looks + 1, now
-                base.execute("INSERT OR IGNORE INTO archive (entry) VALUES (?)", (f"{END}{end}_{looks}_{when}",))
+            # When all there is was seen to its end, the others' doubts are settled too.
+            whose = "" if self.asks == ALL and not self.own else f"{self.asks}_"
+            base.execute("DELETE FROM archive WHERE entry >= ? AND entry < ?", (END + whose, (END + whose)[:-1] + "`"))
+            base.executemany("INSERT OR IGNORE INTO archive (entry) VALUES (?)", [(row,) for row in rows])
             base.execute("COMMIT")
         finally:
             base.close()
-        return end is None or looks >= LOOKS
 
 
 class Errors(logging.Filter):
@@ -335,13 +410,20 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
     def _init(self):
         super()._init()
         since = self.config("gx-since")
-        self.since = int(since) if since else None
+        # 0 comes from a download that wasn't sure of the list's end.
+        self.given = self.since = int(since) if since and int(since) else None
         # Several processes at once take a share of the posts each, by the post's number, so what one of them sees of the
         # list changes nothing for the others.
         share, _, shares = str(self.config("gx-share") or "0/1").partition("/")
         self.share, self.shares = int(share), int(shares)
         self.archive = self.config("archive")
         self.missed = Missed(self.archive, self.config("gx-takes")) if self.archive and self.config("gx-notes", True) else None
+        sizes = [str(config.interpolate(("downloader",), f"filesize-{side}") or "") for side in ("min", "max")]
+        asks = "-".join([self.config("gx-takes") or "all", *(sizes if any(sizes) else [])]).replace("_", "")
+        self.ends = Ends(self.archive, f"{asks}.{self.share}.{self.shares}" + ("" if self.config("gx-again", True) else SOME)) if self.archive else None
+        # The ends that an earlier download wasn't sure of. This one goes down to them, through posts that are here.
+        self.unsure = set()
+        self.looks = self.through = False
         self.signed = int(any(cookie.name in LOGIN_COOKIES for cookie in self.cookies))
         self.known, self.wholly = {}, set()
         self.outcome = {}
@@ -409,6 +491,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         if self.missed:
             # A download that can't see what is missing must not go on as if nothing was.
             self.known, self.wholly = self.missed.read()
+        self._plan()
         name = self.groups[0]
         pages = self._pages(name)
         try:
@@ -434,7 +517,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
 
     def _vouch(self, found):
         """How far up a download that ends well can say nothing is missing. An empty list says nothing new."""
-        self.newest = max(map(int, found), default=self.since or 0)
+        self.newest = max(map(int, found), default=self.given or 0)
 
     def _chosen(self, name, pages):
         tried = set()
@@ -444,7 +527,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             yield from self._try_again(name, tried)
         for key, item, url in self._in_order(pages):
             post = int(key)
-            if post in tried or not self._is_mine(post) or not self._is_new(post, item):
+            if post in tried or not self._is_mine(post) or not self._is_wanted(post, item):
                 continue
             # What was left out before had its own turn. Here it would keep the posts under it waiting.
             if again and post in self.wholly:
@@ -457,31 +540,87 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
             raise self.exc.ExtractionError(f"More than {MAX_AGAIN} posts gave no answer. The next download looks for them again")
         self.ended = self._is_whole()
 
+    def _plan(self):
+        """
+        How far down an update looks where an earlier download wasn't sure that the list ended there. Such a look costs the
+        whole list, so there is one a day. In between the update stops where nothing is missing above that end.
+        """
+        ends = self.ends
+        if ends is None:
+            return
+        ends.read()
+        ends_early = str(self.config("skip")).partition(":")[0] in ("abort", "terminate")
+        # "Download" without either is a wish for all there is.
+        if not self.config("gx-again", True) or (self.config("gx-since") is None and not ends_early):
+            return
+        self.unsure = {end for end in ends.open() if self.since is None or 0 < end < self.since >> 32}
+        if not self.unsure:
+            return
+        # "Stop when caught up" would never get to that end.
+        self.through = self.since is None
+        if self.missed and ends.is_time():
+            self.looks = True
+        elif self.since is None and ends.seen:
+            self.since = ends.seen[1]
+
+    def _is_wanted(self, post, item):
+        if not self.looks:
+            return self._is_new(post, item)
+        at = int(item.get("createTime") or 0)
+        if self.ends.seen and at > self.ends.seen[0] and not self._is_new(post, item, self.ends.seen[1]):
+            return False
+        return self.since is None or at <= max(self.unsure) or self._is_new(post, item)
+
     def _is_whole(self):
         """
         Whether the list was seen as far as it had to be. TikTok can also break it off by saying, without any error, that
         there is nothing more, and gallery-dl believes that.
         """
+        ends = self.ends
+        if ends is None:
+            return True
+        newest = self.newest or 0
+        # What was seen to before and now, if there is nothing between the two.
+        joins = ends.seen and self.oldest and self.oldest <= max(ends.seen[1] >> 32, ends.seen[0])
+        low = min(self.oldest, ends.seen[0]) if joins else self.oldest
+        if self.stopped or not self.at_end:
+            if joins:
+                # Its last page can go further down than it looked.
+                ends.seen = ends.seen[0], max(newest, ends.seen[1])
+            if ends.own and ends.own[1] < LOOKS and self.since is not None and 0 < ends.own[0] <= self.since >> 32:
+                # That end is further down than this one looked.
+                self.newest = 0
+            else:
+                ends.settle()
+            self._remember()
+            return True
         count = self._count()
         # A profile that says it has no posts says nothing where there were some.
-        if self.stopped or not self.at_end or (count is not None and len(self.listed) >= count and (count or self.since is None)):
-            if self.missed:
-                self.missed.believes(None)
-            return True
-        if self.since is None and count is None and not self.empty:
+        enough = count is not None and len(self.listed) >= count and (count or self.given is None)
+        if enough or (count is None and not self.empty and self.given is None):
+            ends.settle()
+            self._remember()
             return True
         told = f"The list ended after {len(self.listed)} posts" + (f" of {count}" if count else "")
-        if self.missed and self.missed.believes(self.oldest):
+        if ends.look(self.oldest):
             self.log.info("%s, as on the days before", told)
+            self._remember()
             return True
-        # The next update looks for the rest.
-        self.newest = self.since or 0
-        self.log.info("%s. The next download looks for the rest", told)
-        if self.missed and (self.empty or self.since is not None):
+        # Nobody may take it from here that nothing is missing.
+        self.newest = 0 if self.looks or self.given is None else self.given
+        fails = not ends.moves and (self.empty or (self.given and not self.looks))
+        ends.seen = (low, max(newest, ends.seen[1] if joins else 0)) if self.looks or not fails else None
+        self._remember()
+        self.log.info("%s. Later downloads look for the rest", told)
+        if fails and self.missed:
             # Without the numbers: a 403 or a 429 in an error is read as the site's answer (parse-line.ts).
             raise self.exc.ExtractionError("The list of posts may have ended too soon. Later downloads look for the rest")
         # A page with posts that says it is the last one: more likely the profile counts some that nobody is shown.
-        return False
+        return True
+
+    def _remember(self):
+        if self.missed:
+            self.ends.write()
 
     def _try_again(self, name, tried):
         due = [post for post in self.known if self._is_mine(post) and self._is_due(post) and post not in tried]
@@ -516,7 +655,7 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
                 if at in early or item.get("isPinnedItem"):
                     continue
                 self.oldest = min(self.oldest or day(page[at]), day(page[at]))
-                self.stopped = self.stopped or not self._is_new(int(key), item)
+                self.stopped = self.stopped or not (self.looks or self._is_new(int(key), item))
             held = sorted(held + [page[at] for at in early], key=day, reverse=True)
             for at, entry in enumerate(page):
                 if at in early:
@@ -531,10 +670,8 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
         if post in self.known:
             # Until it is known to be whole. A download that ends in the middle of it has tried it.
             self.outcome[post] = self._after_a_try(post)
-            # "Stop when caught up" counts files that are here one after another, and a post that is half here has some.
-            with config.apply((((), "skip", True),)):
-                yield url
-        else:
+        # "Stop when caught up" counts files that are here one after another, and a post that is half here has some.
+        with config.apply((((), "skip", True),)) if self.through or post in self.known else contextlib.nullcontext():
             yield url
         if self.failed:
             self.outcome[post] = self._after_a_try(post)
@@ -557,12 +694,13 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
     def _is_mine(self, post):
         return zlib.crc32(str(post).encode()) % self.shares == self.share
 
-    def _is_new(self, post, item):
+    def _is_new(self, post, item, since=None):
         """
         Whether a post is newer than the point below which nothing is missing. A post that was planned ahead has the number
         of the day it was uploaded and is listed by the day it came out.
         """
-        return self.since is None or post > self.since or int(item.get("createTime") or 0) > self.since >> 32
+        since = since or self.since
+        return since is None or post > since or int(item.get("createTime") or 0) > since >> 32
 
     def _pages(self, name):
         """The posts of each page as (number, what the list says of it, address), until the rest is too old to matter."""

@@ -1890,9 +1890,14 @@ which on many made-up inputs, with the bug each one would have caught.
   The reader says `The list reached its stop` when a post at or below that point was listed, other than one on top, which nothing else can see: it never hands that post over.
   `Every post was looked at` says that the list was seen as far as it had to be, to its stop or to an end the reader believes. The phone goes by them.
 - **An end that comes too soon.** TikTok can say without any error that there is nothing more. So an update has to have reached its stop, and a download without one has to have
-  seen as many posts as the profile counts. Else it fails, or, where the last page had posts and there was no stop to reach, it ends well and says it knows of no newest post, so the
-  next one reads on below. But the post to stop at can be deleted, and a profile counts posts that nobody is shown. So the place where the list ended is noted in the archive,
-  `tiktokend_<when its last post came out>_<looks>_<when>`, and is believed at the third look, each 20 hours or more after the one before, if no list got past it meanwhile.
+  seen as many posts as the profile counts. Else it fails, or, where the last page had posts and there was no stop to reach, it ends well with a newest post of `0`:
+  nothing is certain below what it saved. `stopPoint` lets no "stop when caught up" run take the place of such a one.
+  But the post to stop at can be deleted, and a profile counts posts that nobody is shown. So the place where the list ended is noted in the archive (`Ends`), for each kind of
+  download by itself, and is believed at the third look, each 20 hours or more after the one before, if no list got further down meanwhile. It may move up: some accounts delete
+  their oldest posts as they go. After that a new end there is a doubt again, and no failure.
+- **Looks are cheap.** Only a download that had seen to all posts above the doubtful end notes down which those are. Until the next look is due an update stops at them, which is
+  one page. A look reads the list to its end, and opens only posts that are new or at that end and below it. The reader sees to this itself, whatever point it is given to stop at,
+  and leaves out "stop when caught up" for it, so it holds for the phone too.
 - **How far a download got** is what it says itself: the newest post that was listed (`newestPostId`), of several lists the oldest such. The newest saved post says too
   little where only photos are taken, and too much where several downloads at once each saw a list of their own.
 - **What couldn't be had** is an entry in the account's archive, `tiktokmissed_<post>_<images or videos>_<tries>_<when>_<signed in>`. The next two updates try it again, then one after a

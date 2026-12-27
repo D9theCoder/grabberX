@@ -232,7 +232,8 @@ True today, and accepted:
 - Names that differ only in leading zeros (`a_1`, `a_01`) count as equal when sorted, so their order is the order they came in.
 - Rows are justified for windows of 200 px and more, and shapes from 1:5 to 5:1.
 - A TikTok post that was refused ten times, over about six weeks, is asked for once a month from then on.
-- Where TikTok ends a list too soon without an error, at the same post on three different days and never further down in between, that end is believed.
+- Where TikTok ends a list too soon without an error on three different days, and never lets it get further down in between, that end is believed.
+- Posts below an end that isn't believed yet come with the next look at it, up to 20 hours later, or at once with a new download without "stop when caught up".
 - An account whose post to stop at was deleted, with all older ones, or that took everything down, has updates that fail for two days, until the new end of its list is believed.
 - An account's folder deleted in Explorer and downloaded again halfway counts as whole, and so do two accounts in one folder whose history was cleared.
 - When the history was cleared while Stories in updates was Always, the stories it saved count as the account's own choice.

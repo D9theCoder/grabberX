@@ -33,4 +33,5 @@
 - `tiktok-updates.test` counts the requests of the real gallery-dl against a pretend TikTok. `scripts/proofs/tiktok.py` plays random histories and looks for a post left behind.
 - The first version of the fix still took a refused list page for the end of the list, and let the videos' download clear the note of a missing photo post. The review
   found the first and breaking the fixes on purpose the second, because the pretend TikTok only ever failed in one way. It now refuses, blocks, pins, deletes and ends too soon as well. The last came from a second look at the fix: a list that ends without an error had been listed as a known limit.
+  A third look found that "stop when caught up" then moved the stop above what was missing. The histories now begin with such a list often, and accounts in them delete old posts.
 - An exit code of 0 says that a program ended, not that it did everything. Read what it does when a part fails before an update relies on it.

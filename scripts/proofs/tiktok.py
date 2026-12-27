@@ -76,6 +76,8 @@ class World:
         self.patience = None
         self.budget = None
         self.photos_only = chance.random() < 0.3
+        # An account only the phone has: its updates have no point to stop at, and "stop when caught up" (phoneUpdateSpec).
+        self.phone_only = chance.random() < 0.2
         # The newest post when the last download that ended well began.
         self.seen = 0
 
@@ -150,17 +152,18 @@ class World:
 
     # grabberX
 
-    def run(self, since, *, cut=None, breaks=None, shares=1, skips=None, patience=None):
+    def run(self, since, *, cut=None, breaks=None, shares=1, skips=None, patience=None, says=None):
         """One download of the account. Returns whether it ended well, and whether it looked at every post."""
-        before = len(self.entries())
+        saved = lambda: sum(entry[6:7].isdigit() for entry in self.entries())  # noqa: E731
+        before = saved()
         self.budget, self.list_ends, self.lists, self.patience = cut, breaks, 0, patience
-        self.says = self.chance.choice(("nothing", "no", "all", "last page") if self.lies else ("nothing", "no"))
+        self.says = says or self.chance.choice(("nothing", "no", "all", "last page") if self.lies else ("nothing", "no"))
         self.lies -= breaks is not None and self.says in ("all", "last page")
         said = io.StringIO()
         began = self.now
-        # The photos and the videos are two downloads after one another, or one where they share a folder.
+        # With "stop when caught up" the photos and the videos are two downloads after one another (`inOnePass` in command.ts).
         passes = [("images", "extension == 'jpg'"), ("videos", "extension == 'mp4'")]
-        passes = passes[:1] if self.photos_only else self.chance.choice((passes, [(None, "True")]))
+        passes = passes[:1] if self.photos_only else passes if skips else [(None, "True")]
         done = whole = True
         for takes, wanted in passes:
             already = said.getvalue().count("Every post was looked at")
@@ -169,11 +172,12 @@ class World:
             whole = not any(codes) or said.getvalue().count("Every post was looked at") == already + shares
             if not whole:
                 break
-        if whole and (not self.gap or since is None or (self.since is not None and since <= self.since)):
+        unsure = self.gap or self.since == 0
+        if whole and (not unsure or (skips is None and (since is None or (self.since is not None and since <= self.since)))):
             listed = [int(post) for post in re.findall(r"The newest post is (\d+)", said.getvalue())]
             self.gap, self.since, self.whole = False, min(listed, default=self.tip()), True
             self.seen = began
-        elif len(self.entries()) > before:
+        elif saved() > before:
             self.gap = True
         return done, whole
 
@@ -181,7 +185,7 @@ class World:
         config.clear()
         tiktok.TiktokExtractor.rehydration_data_cache.clear()
         sys.argv = ["gallery-dl", "--config-ignore", "-R", "0", "-d", self.folder, "--download-archive", self.archive, "-o", "output.mode=null", "--filter", wanted,
-                    *(["-T", str(skips)] if skips else []), *(["-o", f"extractor.tiktok.gx-since={since}"] if since else []),
+                    *(["-T", str(skips)] if skips else []), *(["-o", f"extractor.tiktok.gx-since={since}"] if since is not None else []),
                     *(["-o", f"extractor.tiktok.gx-takes={takes}"] if takes else []), "-o", f"extractor.tiktok.gx-share={share}",
                     f"tt:https://www.tiktok.com/@{NAME}"]
         try:
@@ -191,7 +195,7 @@ class World:
             return end.code if isinstance(end, SystemExit) and isinstance(end.code, int) else 1
 
     def stop(self):
-        return (self.since or None) if self.gap or (self.whole and self.tip()) else None
+        return self.since if self.gap or (self.whole and self.tip()) else None
 
     def is_above(self, post, stop):
         return int(post) > stop or self.posts[post]["at"] > stop >> 32
@@ -205,6 +209,12 @@ class World:
             self.trouble[post] = self.chance.choice(("page", "refused", "file"))
 
     def play(self, steps):
+        if self.chance.random() < 0.4:
+            # Begins with a list that said too soon that this was all, in an account whose profile counts more than it shows.
+            for _ in range(self.chance.choice((20, 40, 70))):
+                self.post()
+            self.hidden = self.chance.choice((1, 30))
+            self.run(None, breaks=self.chance.choice((0, 1, 2)), says="last page", shares=self.chance.choice((1, 1, 3)))
         for _ in range(steps):
             act = self.chance.choice(("post", "post", "update", "update", "update", "days", "heal", "crowd", "gone"))
             if act == "post":
@@ -232,26 +242,41 @@ class World:
                 breaks = self.chance.choice((None, None, None, 0, 1, 2))
                 shares = self.chance.choice((1, 1, 1, 3))
                 patience = self.chance.choice((None, None, None, 0, 5, 20))
-                # Pressed on the Download page: all of the account, until so many files are here. Over a gap no such download counts.
-                skips = None if self.gap else self.chance.choice((None, None, 2, 3, 20))
-                if skips:
+                # Pressed on the Download page: all of the account, until so many files are here.
+                skips = self.chance.choice((None, None, 2, 3, 20))
+                if self.phone_only:
+                    since, skips = None, 5 if self.whole and not self.gap else None
+                elif skips:
                     since = None
                 if self.chance.random() < 0.3:
                     cut = breaks = patience = None
                 _, whole = self.run(since, cut=cut, breaks=breaks, shares=shares, skips=skips, patience=patience)
                 # Whatever isn't here and isn't noted down has to be where the next update looks.
                 stop = self.stop()
-                lost = {post for post in self.missing() - self.noted() if stop and not self.is_above(post, stop)}
+                lost = {post for post in self.missing() - self.noted() if stop and not self.phone_only and not self.is_above(post, stop)}
                 assert not lost, f"left behind without a word: {sorted(lost)}"
                 if whole:
                     # Those planned ahead make a few of the saved ones look new.
                     room = ceil((new + sum(int(post["id"]) >> 32 < post["at"] for post in self.posts.values())) / PAGE) + 1
-                    assert since is None or self.gap or self.lists <= room * shares * 2, f"{self.lists} pages for {new} new posts"
+                    assert not since or self.gap or self.lists <= room * shares * 2, f"{self.lists} pages for {new} new posts"
         self.trouble = {}
-        for turn in range(5 + len(self.posts) // grabberx_tiktok.MAX_AGAIN):
+        # In some accounts the end of the list moves: the oldest are taken down all the time, or all but the last.
+        kept = self.chance.choice((None, None, None, 1, 0))
+        failed = 0
+        for _ in range(5 + len(self.posts) // grabberx_tiktok.MAX_AGAIN):
             self.now += 31 * DAY
+            if kept is not None:
+                self.post()
+                self.now += HOUR
+                self.trouble = {}
+                order = sorted(self.posts, key=lambda post: self.posts[post]["at"])
+                for post in order[:kept] if kept else order[:-1]:
+                    del self.posts[post]
+                self.pinned = None
             # An end that is a true one, though it doesn't look it, is believed on the third day.
-            assert self.run(self.stop())[0] or turn < grabberx_tiktok.LOOKS - 1, "an update without any trouble failed"
+            since, skips = (None, 5 if self.whole and not self.gap else None) if self.phone_only else (self.stop(), None)
+            failed = 0 if self.run(since, skips=skips)[0] else failed + 1
+            assert failed < grabberx_tiktok.LOOKS, "an update without any trouble failed"
         assert not self.missing(), f"never downloaded: {sorted(self.missing())}"
 
 

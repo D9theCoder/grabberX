@@ -59,8 +59,9 @@ function coverageOf(runs: readonly Run[], target: JobSpec, kept?: HistoryGap, do
     if (waiting && !(Date.parse(run.startedAt ?? "") <= Date.parse(waiting.at))) reopen();
     const cutoff = cutoffOf(run.spec);
     const below = now.since ?? now.given;
-    // Over a gap, a run that stops at files it has, or above the gap, ends well and has filled nothing.
-    const filled = !now.gap || (run.spec.advanced.abortAfterSkipped === undefined && (cutoff === undefined || (below !== undefined && BigInt(cutoff) <= BigInt(below))));
+    // Over a gap, a run that stops at files it has, or above the gap, ends well and has filled nothing. A TikTok run that wasn't
+    // sure of the list's end leaves one too, below all it saved, and says so with a newest post of 0.
+    const filled = (!now.gap && now.since !== "0") || (run.spec.advanced.abortAfterSkipped === undefined && (cutoff === undefined || (below !== undefined && BigInt(cutoff) <= BigInt(below))));
     if (filled && (run.status === "done" || run.sawAll) && isWholeAccountRun(run.spec) && asksForAllOf(run.spec, target)) {
       now = { gap: false, since: checkpointOf(run, target), base: run };
     } else if (mayHaveSaved(run)) {
@@ -95,7 +96,7 @@ export function stopPoint(target: JobSpec, runs: readonly Run[], { archiveTip, g
   if (gap) return { caughtUp: false, cutoff: site !== null ? since && minPostId(newest, since) : undefined };
   // On TikTok that run says itself how far the list was seen to, which with photos only can be far above the newest saved
   // one, and with several downloads at once below it. Without anything in the archive the folder was emptied.
-  if (base && site === "tiktok" && newest) return { caughtUp: true, cutoff: base.newestPostId ?? newest };
+  if (base && site === "tiktok" && newest) return { caughtUp: base.newestPostId !== "0", cutoff: base.newestPostId ?? newest };
   if (base) return { caughtUp: true, cutoff: newest ?? (site && isDateCutoff(site) ? since : undefined) };
   // No run is on record, or all of them only met files that were here: the archive came from elsewhere and is whole.
   const trusted = own.length === 0 || (newest !== undefined && own.some((run) => run.counts.skipped > 0));

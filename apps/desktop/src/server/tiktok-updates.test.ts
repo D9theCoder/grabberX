@@ -418,9 +418,9 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
   /** As if what is noted down had been so many hours earlier. */
   const hoursPass = (hours: number) => {
     const db = new DatabaseSync(archive());
-    for (const entry of ends()) {
-      const [, at, looks, when] = entry.split("_");
-      db.prepare("UPDATE archive SET entry = ? WHERE entry = ?").run(`tiktokend_${at}_${looks}_${Number(when) - hours * 3600}`, entry);
+    for (const entry of ends().filter((one) => !one.includes("_seen_"))) {
+      const parts = entry.split("_");
+      db.prepare("UPDATE archive SET entry = ? WHERE entry = ?").run([...parts.slice(0, -1), Number(parts.at(-1)) - hours * 3600].join("_"), entry);
     }
     db.close();
   };
@@ -439,30 +439,129 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
       noMore = { from: 2, words };
       expect(await pc.update()).toMatchObject({ status: "failed", counts: { saved: 15 } });
       noMore = undefined;
-      expect(await pc.update({ parallel: 3 })).toMatchObject({ status: "done" });
+      expect(await pc.update()).toMatchObject({ status: "done" });
       expect([missing(), ends()]).toEqual([0, []]);
       await box.remove();
       box = await makeSandbox();
     }
   });
 
-  it("looks again without failing where the last page has posts and the profile speaks of more", async () => {
+  it("looks again once a day where the last page has posts and the profile speaks of more, and stops at what is here in between", async () => {
     posts = many(40);
     noMore = { from: 2 };
     const pc = pcWith();
     expect(await pc.download(whole())).toMatchObject({ status: "done", newestPostId: "0" });
     expect(missing()).toBe(10);
     noMore = undefined;
-    counted = 43;
+    counted = 45;
+    posts.push(postAt(3), postAt(2));
     expect(await pc.update()).toMatchObject({ status: "done", newestPostId: "0" });
-    expect(missing()).toBe(0);
+    expect([asked.lists, asked.posts.length, missing()]).toEqual([1, 2, 10]);
+    hoursPass(21);
+    expect(await pc.update()).toMatchObject({ status: "done", newestPostId: "0" });
+    // The whole list, and only the posts from the doubtful end on.
+    expect([asked.lists, asked.posts.length, missing()]).toEqual([3, 11, 0]);
     // Three posts that nobody is shown: believed on the third day, and one page is enough from then on.
-    for (const newest of ["0", posts[0]!.id]) {
-      hoursPass(21);
+    for (const [hours, lists, newest] of [[1, 1, "0"], [21, 3, "0"], [1, 1, "0"], [21, 3, posts.at(-1)!.id], [1, 1, posts.at(-1)!.id]] as const) {
+      hoursPass(hours);
       expect(await pc.update()).toMatchObject({ status: "done", newestPostId: newest });
+      expect([asked.lists, asked.posts.length]).toEqual([lists, lists === 1 ? 0 : 1]);
     }
+    expect(ends()).toEqual([]);
+  });
+
+  it("believes an end that moves up every day, in an account that deletes its oldest posts", async () => {
+    for (const all of [false, true]) {
+      posts = many(20);
+      const pc = pcWith();
+      await pc.download(whole());
+      const looks: string[] = [];
+      for (let day = 0; day < 7; day += 1) {
+        hoursPass(24);
+        // All but the newest, with what an update stops at among them, or the oldest and that.
+        posts = all ? [postAt(9 - day)] : [...posts.filter((post) => post.at > NOW - 9.9 * HOUR), postAt(9 - day), postAt(8.9 - day)].slice(-6);
+        counted = posts.length + 2;
+        looks.push((await pc.update()).status);
+        expect(missing()).toBe(0);
+      }
+      expect(looks).toEqual(["failed", "failed", ...Array.from({ length: 5 }, () => "done")]);
+      counted = undefined;
+      await box.remove();
+      box = await makeSandbox();
+    }
+  });
+
+  it("knows what lies above a doubtful end and what doesn't, when posts are deleted, or a list ends too soon again", async () => {
+    for (const again of [false, true]) {
+      posts = many(40);
+      noMore = { from: 1 };
+      const pc = pcWith();
+      expect(await pc.download(whole())).toMatchObject({ status: "done", counts: { saved: 16 } });
+      if (again) {
+        // Twenty-five that nobody saw between the two.
+        posts.push(...Array.from({ length: 40 }, (_, n) => postAt(9 - n / 10)));
+      } else {
+        // Now the first page goes further down than what was saved, and the update stops before that.
+        noMore = undefined;
+        posts.splice(3, 5);
+      }
+      expect(await pc.update()).toMatchObject({ status: "done", newestPostId: "0" });
+      expect([asked.lists, missing()]).toEqual([1, again ? 50 : 25]);
+      noMore = undefined;
+      hoursPass(21);
+      expect(await pc.update()).toMatchObject({ status: "done" });
+      expect(missing()).toBe(0);
+      await box.remove();
+      box = await makeSandbox();
+    }
+  });
+
+  it("doesn't believe the next end that comes along because it believed one", async () => {
+    posts = many(20);
+    const pc = pcWith();
+    await pc.download(whole());
+    posts = [postAt(9)];
+    counted = 3;
+    for (const status of ["failed", "failed", "done"]) {
+      hoursPass(21);
+      expect(await pc.update()).toMatchObject({ status });
+    }
+    posts.push(...Array.from({ length: 40 }, (_, n) => postAt(8 - n / 10)));
+    counted = undefined;
+    noMore = { from: 2, words: { hasMore: false } };
+    hoursPass(21);
     await pc.update();
-    expect([asked.lists, ends()]).toEqual([1, []]);
+    expect(missing()).toBe(25);
+    noMore = undefined;
+    expect(await pc.update()).toMatchObject({ status: "done" });
+    expect(missing()).toBe(0);
+  });
+
+  it("isn't kept from what is under a doubtful end by Stop when caught up, on the PC and the phone", async () => {
+    for (const media of ["all", "images", "videos"] as const) {
+      for (const phone of [false, true]) {
+        posts = Array.from({ length: 60 }, (_, n) => postAt(n + 10, { photos: n % 2 ? 2 : 0 }));
+        counted = 65;
+        noMore = { from: 3 };
+        const pc = pcWith();
+        const take = (more: Partial<JobSpec["advanced"]> = {}) => ({ ...whole(more), media });
+        const wanted = () => posts.filter((post) => !has(post) && (media === "all" || Boolean(post.photos) === (media === "images"))).length;
+        if (phone) expect(await onPhone(take())).toBe(0);
+        else expect(await pc.download(take())).toMatchObject({ status: "done", newestPostId: "0" });
+        expect(wanted()).toBe(media === "all" ? 15 : media === "images" ? 8 : 7);
+        noMore = undefined;
+        posts.push(postAt(3, { photos: 1 }), postAt(2));
+        const caughtUp = take({ abortAfterSkipped: 20 });
+        if (phone) expect(await onPhone(caughtUp)).toBe(0);
+        else expect(await pc.download(caughtUp)).toMatchObject({ status: "done", newestPostId: "0" });
+        hoursPass(21);
+        if (phone) expect(await onPhone(caughtUp)).toBe(0);
+        else expect(await pc.update()).toMatchObject({ status: "done" });
+        expect(wanted()).toBe(0);
+        await box.remove();
+        box = await makeSandbox();
+      }
+    }
   });
 
   it("believes an end that stays where it is, on different days, when the post to stop at was deleted", async () => {
