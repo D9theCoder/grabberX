@@ -43,6 +43,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - After an `await`, read again what was decided before it. A saved time later than it could be says that the clock was wrong.
 - An update relies on the order of the list gallery-dl reads, and gallery-dl can change it (`listsPhotosFirst` in
   `packages/shared/src/lib/gallery-dl-version.ts`). Before pinning another build in `scripts/fetch-gallery-dl.mjs`, see `docs/PACKAGING.md` §5.
+- gallery-dl ends with 0 although a post or a page of a list couldn't be read. TikTok's lists go through `scripts/extractors/grabberx_tiktok.py`, which
+  fails or notes the post down in the archive (ADR-51). After a change there run `npm test -- tiktok-updates` with a gallery-dl and `scripts/proofs/tiktok.py`.
 - Giving up a request doesn't close its connection. Everything on the phone that talks to the PC uses `PcConnections.kt`, or it stays detached
   after the PC slept.
 - Whether an update runs on the phone is asked of `useUpdatesHere` (`apps/mobile/src/state/use-updates-here.ts`), never of whether the PC is away.
@@ -109,7 +111,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   ever fixed). Write a fix's test as `holds(...)` from `@grabberx/shared/testing/property`, for every input, and add its line to the ledger
   there. Add an example only for what a rule can't say: a real file or line of another program, exact words, a clock change. Before adding
   a test, look for one that would fail already. `PROPERTY_RUNS=100 npm test -- <file>` searches deeper with new inputs, `PROVE=5` tries every
-  short history of updates, and `scripts/proofs/*.py` prove the queue and the arithmetic. No test may need the internet.
+  short history of updates, and `scripts/proofs/*.py` prove the queue and the arithmetic and try the TikTok reader. No test may need the internet.
 - `-w <folder>` (`npm run apk -w apps/mobile`, `npm ci -w apps/mobile`) works only from the repo root. Run from
   inside `apps/mobile` it fails with `npm error No workspaces found: --workspace=apps/mobile`. A shell often starts in
   `apps/mobile` (or stays there after a `cd`), so move to the repo root first (`Set-Location` to the folder with the

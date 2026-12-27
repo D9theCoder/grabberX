@@ -1877,3 +1877,27 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Consequences:** the same limits as ADR-25. One texture bound to two outputs of a pass makes Direct3D drop them all, so outputs nobody reads get a texture each; a test
   of the plan guards this. Not measured on a phone yet: the tiers and the phone's default are set from the PC's numbers.
 - **Revisit if:** a phone shows that half the picture is too much or too little, or a Lossless Scaling update changes the shaders.
+
+### ADR-51: grabberX lists TikTok's posts itself
+
+- **Context:** gallery-dl reads a TikTok account's whole list before its first post, whatever would stop the download, and ends with 0 when a page of the list or a
+  post couldn't be read (`postmortems/2026-12-27-tiktok-posts-passed-over.md`). Its own limit, `tiktok-range`, needs to know beforehand how many posts are new.
+- **Decision:** the steps for an account's posts go through `scripts/extractors/grabberx_tiktok.py` (`tiktokListing` in `command.ts`), in downloads, checks and scheduled
+  updates, on the PC and the phone. It asks with gallery-dl's own request and lets gallery-dl read the posts and files. Only the order is its own: a page, its posts, the next page.
+- **Where it stops:** at `gx-since`, the point `stopPoint` gives. A post is new when its number is above that, or when it came out later (planned ahead). The list goes by the
+  day a post came out, and each next page begins below the last post of the one before, so it ends once that is older than the point. Old posts the user keeps on top are passed over.
+  A first download has no such point and reads to the end.
+- **How far a download got** is what it says itself: the newest post that was listed (`newestPostId`), of several lists the oldest such. The newest saved post says too
+  little where only photos are taken, and too much where several downloads at once each saw a list of their own.
+- **What couldn't be had** is an entry in the account's archive, `tiktokmissed_<post>_<tries>_<when>_<signed in>`. The next two updates try it again, then one after a day, after three, and
+  then once a week, or at once when someone signed in since. After ten tries it is let go of. At most ten are tried in an update, and none after three in a row
+  failed. A download limited to the newest files or to dates tries none. In the archive the note goes wherever the account goes: a rename, a delete and its Undo, the phone.
+  A phone names such posts in its log, and `recordPhoneRun` notes them down on the PC.
+- **A list that breaks off fails the download,** so the next one reads on below what was saved. A file that couldn't be downloaded still fails it too, as on every site.
+- **Several downloads at once** each take the posts whose number falls to them (`gx-share`), so none opens another's posts and none depends on what another saw. "Newest N" counts
+  files, so one process does that alone.
+- **Another gallery-dl:** where its insides differ, the reader lets it list as it does and still chooses the posts, notes and shares. Without the reader the plain command works as before.
+- **Rejected:** `tiktok-range` in growing steps, which asks for the first pages again each time. Failing a download for every post that can't be read: one that is only for
+  adults, or was taken down, would have every later update read the account down to it.
+- **Not tried** against the real TikTok. The order of its list, by the day a post came out, is gallery-dl's own assumption: its cursor goes by it.
+- **Revisit if:** gallery-dl hands posts on page by page, or TikTok's list gets another order.
