@@ -24,7 +24,7 @@ export async function register(): Promise<void> {
   }, MOBILE_DELAY_MS).unref();
   setTimeout(() => {
     // Once: X accounts whose videos an old gallery-dl passed over are read whole by their next update.
-    void import("@/server/missed-videos").then(({ lookForMissedVideos }) => lookForMissedVideos()).catch((error: unknown) => console.error("grabberX: could not look for missed videos.", error));
+    void import("@/server/missed-videos").then(({ lookForMissedTikToks, lookForMissedVideos }) => lookForMissedVideos().then(() => lookForMissedTikToks())).catch((error: unknown) => console.error("grabberX: could not look for missed videos.", error));
   }, MOBILE_DELAY_MS).unref();
   setTimeout(() => {
     // Shows what the last check for updates found, and goes on with one that closing the app cut off.
