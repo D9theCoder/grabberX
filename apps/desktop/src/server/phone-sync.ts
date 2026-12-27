@@ -162,16 +162,23 @@ function errorKindOf(log: string): ErrorKind {
   return pickErrorKind(new Set(errors.map(classifyError).filter((kind) => kind !== null)));
 }
 
-/** Milliseconds the phone's clock was ahead during the run, by the site's own (`grabberx_walk.py`). Updates start from when a run began. */
-const phoneClockIn = (log: string): number => Number(/^.*\[grabberX\]\[info\] This phone's clock is (-?\d{1,10}) seconds ahead/m.exec(log)?.[1] ?? 0) * 1000;
+/**
+ * Milliseconds the phone's clock was ahead when the run began and when it ended, by the site's own (`grabberx_walk.py`):
+ * updates start from when a run began. Only a line of its own counts, as a post's title can hold any words.
+ */
+function phoneClocksIn(log: string): [number, number] {
+  const said = [...log.matchAll(/^\[grabberX\]\[info\] This phone's clock is (-?\d{1,10}) seconds ahead\r?$/gm)].map(([, seconds]) => Number(seconds) * 1000);
+  return [said[0] ?? 0, said.at(-1) ?? 0];
+}
 
 /** Puts a phone's run in History, or brings the one that is there up to date. */
 export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
   const parsed = runSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That run wasn't valid.");
   const { id, status, counts, diskFull, storyFailed, log } = parsed.data;
-  const ahead = phoneClockIn(log ?? "");
-  const [startedAt, endedAt] = [parsed.data.startedAt, parsed.data.endedAt].map((at) => new Date(Date.parse(at) - ahead).toISOString()) as [string, string];
+  const [aheadAtStart, aheadAtEnd] = phoneClocksIn(log ?? "");
+  const startedAt = new Date(Date.parse(parsed.data.startedAt) - aheadAtStart).toISOString();
+  const endedAt = new Date(Date.parse(parsed.data.endedAt) - aheadAtEnd).toISOString();
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
   const folder = folderNameFor(prepared.spec);

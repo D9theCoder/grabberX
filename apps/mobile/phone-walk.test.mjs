@@ -10,6 +10,7 @@ const from = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const galleryDl = [process.env.GALLERY_DL, from("build/phone-gallery-dl")].find((folder) => folder && existsSync(folder));
 const python = galleryDl && ["python3", "python"].find((name) => spawnSync(name, ["-c", "import sys; sys.exit(sys.version_info < (3, 10))"]).status === 0);
 const DAY = 24 * 3_600_000;
+const clockLine = (days) => `[grabberX][info] This phone's clock is ${days * 86_400} seconds ahead`;
 
 let engine;
 let answers;
@@ -49,7 +50,7 @@ const act = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant("remove post"), at: fc.nat(20) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("post ahead"), days: fc.integer({ min: 1, max: 400 }) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("trim"), posts: fc.integer({ min: 1, max: 8 }), always: fc.boolean() }) },
-  { weight: 1, arbitrary: fc.record({ do: fc.constant("clock"), days: fc.constantFrom(-30, 5, 30) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("clock"), days: fc.constantFrom(-400, -30, 0, 5, 30) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("places"), are: fc.constantFrom("good", "nothing", "top", "below") }) },
 );
 
@@ -135,11 +136,41 @@ describe.skipIf(!python)("the phone's own downloader", () => {
     for (let count = 0; count < 3; count++) world.post(["image"]);
     world.post(["image"], 60, 20);
     expect((await world.run(world.queue(world.spec(), false))).status, lines.join("\n")).toBe("done");
-    expect(lines.some((line) => line === `[grabberX][info] This phone's clock is ${days * 86_400} seconds ahead`)).toBe(days !== 0);
+    expect(lines).toContain(clockLine(days));
     for (let update = 0; update < 8; update++) {
       world.post(["image"]);
       expect((await world.update()).status, lines.join("\n")).toBe("done");
       expect(world.missing("all")).toEqual([]);
+      expect(world.lies()).toEqual([]);
+    }
+  });
+
+  it.each([30, -30, -400])("gets the newest TikTok posts with a phone's clock that is %i days ahead", async (days) => {
+    const world = new PhoneWorld("tiktok", walker);
+    world.setClock(days);
+    for (let count = 0; count < 3; count++) world.post(["image"]);
+    expect((await world.run(world.queue(world.spec(), false))).status, lines.join("\n")).toBe("done");
+    expect(world.missing("all")).toEqual([]);
+    world.post(["video"]);
+    expect((await world.update()).status, lines.join("\n")).toBe("done");
+    expect(world.missing("all")).toEqual([]);
+  });
+
+  it("doesn't lose a failed file of a Bluesky post whose date is later than those of the posts above it", async () => {
+    for (const how of ["broken", "gone"]) {
+      const world = new PhoneWorld("bluesky", walker);
+      // Its day has come by the time of the download.
+      world.post(["image"], 60, 3);
+      const [{ entry }] = world.posts[0].files;
+      for (let count = 0; count < 2; count++) world.post(["image"]);
+      world[how].add(entry);
+      expect((await world.run(world.queue(world.spec(), false))).status, lines.join("\n")).toBe("failed");
+      const noted = [...world.walks.values()].flatMap(({ walk }) => walk.facts.flatMap((facts) => facts?.missed ?? []));
+      expect(noted.map(({ at }) => at), lines.join("\n")).toEqual([world.posts[1].point]);
+      world[how].clear();
+      world.now += 2 * DAY;
+      await world.update();
+      expect(world.missing("all"), lines.join("\n")).toEqual([]);
       expect(world.lies()).toEqual([]);
     }
   });
@@ -174,6 +205,28 @@ describe.skipIf(!python)("the phone's own downloader", () => {
     }
     expect(ends, lines.join("\n")).toEqual(["done", "done", "done", "done"]);
     expect(world.isDoubted()).toBe(false);
+  });
+
+  it("writes down how far the phone's clock is off when a download is stopped or the app closed, and anew when it goes on", async () => {
+    const world = new PhoneWorld("x", walker);
+    for (let count = 0; count < 2 * PAGE; count++) world.post(["image"]);
+    const clocks = () => lines.filter((line) => line.includes("This phone's clock"));
+    world.setClock(-30);
+    expect((await world.run(world.queue(world.spec(), false), { after: 4, how: "stopped" })).status).toBe("stopped");
+    expect([...new Set(clocks())]).toEqual([clockLine(-30)]);
+    const job = await world.run(world.queue(world.spec(), false), { after: 4, how: "closed" });
+    expect(job.status).toBe("queued");
+    expect(clocks()[0]).toBe(clockLine(-30));
+    world.setClock(0);
+    expect((await world.update()).status).toBe("done");
+    expect(clocks()).toEqual([clockLine(0)]);
+    // The PC is sent only the end of a log, so each part of a download says it again as it ends.
+    world.setClock(-30);
+    world.post(["image"]);
+    expect((await world.update({ after: 0, how: "failed" })).status).toBe("failed");
+    for (let count = 0; count < 2; count++) world.post(["image"]);
+    expect((await world.update()).status).toBe("done");
+    expect(lines.findLast((line) => line.startsWith("[grabberX][info]"))).toBe(clockLine(-30));
   });
 
   // The site's page for the post can't be read, or says that it isn't for this visitor.

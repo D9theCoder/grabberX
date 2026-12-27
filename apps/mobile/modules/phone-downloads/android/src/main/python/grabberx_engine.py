@@ -88,7 +88,7 @@ def _tell(sink, **event):
     sink.onLine("event", json.dumps(event))
 
 
-def _watch(run, walk=None):
+def _watch(run):
     """Adds what the output doesn't say: which archive entry a file became, and how many requests the site was asked."""
     from gallery_dl import archive, job
     from gallery_dl.extractor import common
@@ -133,8 +133,8 @@ def _watch(run, walk=None):
         except ValueError:
             limit = {}
         _tell(run.sink, t="request", **limit)
-        if walk is not None and headers.get("Date"):
-            walk.heard_time(headers["Date"])
+        if headers.get("Date"):
+            run.clock.heard(headers["Date"])
         return response
 
     common.Extractor.request = counted
@@ -148,7 +148,7 @@ def _main(current, argv, cookies, cache_file, walk):
         import gallery_dl
         from gallery_dl import config
 
-        _watch(current, walk)
+        _watch(current)
         if walk is not None:
             try:
                 grabberx_walk.watch(walk)
@@ -208,7 +208,8 @@ def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir="", befor
     with _lock:
         current = _Run(sink)
         order, argv = grabberx_walk.take(json.loads(argv_json))
-        walk = order and grabberx_walk.Walk(order, json.loads(before_json or "null"), lambda facts: _tell(sink, t="walk", facts=facts))
+        current.clock = grabberx_walk.Clock(lambda line: sink.onLine("stderr", line), not order or order["role"] == "news")
+        walk = order and grabberx_walk.Walk(order, json.loads(before_json or "null"), lambda facts: _tell(sink, t="walk", facts=facts), current.clock)
         out, err = _Stream(sink, "stdout"), _Stream(sink, "stderr", walk and walk.hear)
         before = sys.argv, sys.stdout, sys.stderr, time.sleep
         _run = current
@@ -222,14 +223,13 @@ def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir="", befor
                 code = _walked(current, argv, cookies, cache_file, walk)
                 if not current.stopped.is_set():
                     code = walk.end(code)
-                    for line in walk.words:
-                        sink.onLine("stderr", line)
             else:
                 code = _main(current, argv, cookies, cache_file, None)
         except KeyboardInterrupt:
             pass
         finally:
             _run = None
+            current.clock.end()
             sys.argv, sys.stdout, sys.stderr, time.sleep = before
             out.finish()
             err.finish()

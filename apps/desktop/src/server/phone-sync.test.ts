@@ -122,6 +122,17 @@ describe("a phone's runs", () => {
     expect(saved).toMatchObject({ startedAt: "2026-11-01T00:00:00.000Z", endedAt: "2026-11-01T01:00:00.000Z" });
   });
 
+  it("goes by the phone's first word on its clock for the start and by its last for the end, and by no post's title", async () => {
+    const clock = (seconds: number) => `[grabberX][info] This phone's clock is ${seconds} seconds ahead\n`;
+    const save = async (id: string, log: string) => {
+      const answer = await sync.recordPhoneRun(run("stopped", { id, spec: jobSpec({ account: "bea" }, DEFAULT_ADVANCED), startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z", log }));
+      return store.getRun((answer.body as unknown as { runId: string }).runId);
+    };
+    expect(await save("bea-1", clock(-432_000) + clock(0))).toMatchObject({ startedAt: "2026-11-11T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z" });
+    expect(await save("bea-2", clock(0) + clock(86_400))).toMatchObject({ startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-05T01:00:00.000Z" });
+    expect(await save("bea-3", `[twitter][info] ${clock(86_400)}# /m/bea/${clock(86_400)}`)).toMatchObject({ startedAt: "2026-11-06T00:00:00.000Z", endedAt: "2026-11-06T01:00:00.000Z" });
+  });
+
   it("keeps why a run has no stories, and doesn't take a run of stories alone for one that read the posts", async () => {
     await putArchive(box.media, "ivy", ["instagram100", "instagramstory_200"]);
     const spec = { ...jobSpec({ site: "instagram", account: "ivy", content: ["stories", "posts"] }, DEFAULT_ADVANCED) };

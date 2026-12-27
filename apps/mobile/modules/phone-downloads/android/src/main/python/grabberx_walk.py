@@ -23,8 +23,9 @@ MARK = "--grabberx"
 # As many files in a row that fail say something of the connection or the site, and nothing of the posts.
 ALL_FAIL = 20
 MOST_MISSED = 1000
-# Seconds a phone's clock may be off before anyone is told.
+# Seconds a phone's clock may be off before anyone goes by it, and by which it has to move to be told of again.
 CLOCK_OFF = 3600
+CLOCK_MOVED = 60
 # Seconds before a page that came without posts is asked for once more, and then again.
 ASK_AGAIN = (2, 10)
 # In so many looks, each so many hours after the last, the list has to end at the same post before that is believed. As
@@ -178,8 +179,48 @@ def address_of(site, post):
     return None
 
 
+class Clock:
+    """The time by the site's own clock, as the `Date` of its answers has it: a phone's can be days off."""
+
+    # What a log was last told, as long as the app is open.
+    told = None
+
+    def __init__(self, say, begins):
+        # Writes a line into the log.
+        self.say = say
+        # Whether a download begins here. The first line in its log is of when it began and the last of when it ended, however
+        # often it was cut off in between and the clock set right (`phoneClocksIn` in phone-sync.ts).
+        self.begins = begins
+        self.behind = 0
+        self.has_heard = False
+
+    def now(self):
+        return time.time() + self.behind
+
+    def heard(self, date):
+        try:
+            self.behind = parsedate_to_datetime(date).timestamp() - time.time()
+        except (TypeError, ValueError):
+            return
+        ahead = -int(self.behind) if abs(self.behind) > CLOCK_OFF else 0
+        # Said at once, as a download can be stopped.
+        is_first = self.begins and not self.has_heard
+        self.has_heard = True
+        if is_first or Clock.told is None or abs(ahead - Clock.told) > CLOCK_MOVED:
+            Clock.told = ahead
+            self.tell()
+
+    def tell(self):
+        self.say(f"[grabberX][info] This phone's clock is {Clock.told} seconds ahead")
+
+    def end(self):
+        """Once more, also after a stop: the PC is sent only the end of a long log."""
+        if self.has_heard and Clock.told:
+            self.tell()
+
+
 class Walk:
-    def __init__(self, order, before, tell):
+    def __init__(self, order, before, tell, clock):
         self.site = order["site"]
         self.role = order["role"]
         self.url = order.get("url")
@@ -189,10 +230,8 @@ class Walk:
         # Down to here there has to be something, as an earlier download saw it.
         self.limit = None if stop is None else max(int(stop) + order.get("slack", 0), int(order.get("floor", 0)))
         self.ends = order.get("ends")
-        # Seconds the phone's clock is behind the site's.
-        self.behind = 0
-        # What the log is told at the end.
-        self.words = []
+        self.now = clock.now
+        self.say = clock.say
         self.tell = tell
         self.facts = dict(before or {})
         self.facts.pop("ended", None)
@@ -297,16 +336,6 @@ class Walk:
             refuse("The site gave no posts for a page of its list, so older ones may be missing. The next update tries again.")
         return answer
 
-    def heard_time(self, date):
-        """The `Date` of an answer: a phone's own clock can be days off."""
-        try:
-            self.behind = parsedate_to_datetime(date).timestamp() - time.time()
-        except (TypeError, ValueError):
-            pass
-
-    def now(self):
-        return time.time() + self.behind
-
     # What gallery-dl does, as `watch` below notices it
 
     def saw(self, job, post):
@@ -383,8 +412,12 @@ class Walk:
                 return
             try:
                 at, address = point_of(self.site, self.post), address_of(self.site, self.post)
-                if self.is_ahead():
-                    at = int(self.now()) if self.lowest is None else self.lowest
+                # It is told by where it stands, as a date can be later than those of the posts above it. Taken for newer than
+                # it is, the next update would count on meeting it.
+                if self.lowest is not None:
+                    at = min(at, self.lowest)
+                elif self.is_ahead():
+                    at = int(self.now())
             except (KeyError, TypeError, ValueError):
                 address = None
             if address is None:
@@ -405,12 +438,6 @@ class Walk:
         self._say()
 
     def end(self, code):
-        if abs(self.behind) > CLOCK_OFF:
-            # The PC goes by when a phone's download began (`phoneClockIn` in phone-sync.ts).
-            self.words.append("[grabberX][info] This phone's clock is %d seconds ahead" % -self.behind)
-        return self._end(code)
-
-    def _end(self, code):
         """Gives the exit code for the app: FILES when the walk got to its end and only files are missing."""
         other = code & ~(self.excused | 4)
         broken = self.broken or self.frozen or other != 0 or (code & 4 != 0 and self.failures == 0)
@@ -442,7 +469,7 @@ class Walk:
         if broken:
             return code or int(self.ended_early or self.frozen)
         if is_short:
-            self.words.append("[grabberX][error] The site's list ended before the posts that are here already, so some may be missing. The next update looks again.")
+            self.say("[grabberX][error] The site's list ended before the posts that are here already, so some may be missing. The next update looks again.")
             return 1
         return FILES if code else 0
 
@@ -733,6 +760,16 @@ def _watch_pages(walk, bluesky, fapello, instagram, reddit, tiktok, twitter):
         return walk.ask(get, lambda found: _tiktok_page(found[0]), refusal(extractor))
 
     tiktok.TiktokItemListRequest._request_data = tiktok_page
+
+    # TikTok lists what is older than the time it is given, and gallery-dl gives it the phone's: with a clock that is behind,
+    # the newest posts would never be listed. The account's page was read by then, so the site's time is known.
+    begin = tiktok.TiktokLegacyTimeCursor.__init__
+
+    def from_now(self):
+        begin(self)
+        self.cursor = max(self.cursor, int(walk.now()) * 1000)
+
+    tiktok.TiktokLegacyTimeCursor.__init__ = from_now
 
     fapello_request = fapello.FapelloModelExtractor.request
 

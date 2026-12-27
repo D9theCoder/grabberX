@@ -42,7 +42,7 @@ class Pc {
     for (const job of [...world.jobs].reverse()) {
       if (job.synced || job.status === "queued") continue;
       for (const entry of job.files) this.archive.add(entry);
-      this.note(job.spec, job.status, job.saved, job.skipped, job.startedAt - world.skew, job.endedAt - world.skew);
+      this.note(job.spec, job.status, job.saved, job.skipped, job.startedAt - (job.clocks[0] ?? 0), job.endedAt - (job.clocks.at(-1) ?? 0));
       job.synced = true;
     }
     if (this.archive.size === 0) return;
@@ -87,7 +87,7 @@ const act = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant("places" as const), are: fc.constantFrom("good" as const, "nothing" as const, "top" as const, "below" as const) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("post ahead" as const), days: fc.integer({ min: 1, max: 400 }) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("trim" as const), posts: fc.integer({ min: 1, max: 12 }), always: fc.boolean() }) },
-  { weight: 1, arbitrary: fc.record({ do: fc.constant("clock" as const), days: fc.constantFrom(-30, 5, 30) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("clock" as const), days: fc.constantFrom(-400, -30, 0, 5, 30) }) },
   { weight: 2, arbitrary: fc.record({ do: fc.constant("end early" as const), at: fc.nat(6) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("clear history" as const) }) },
 );
@@ -188,6 +188,23 @@ describe("updates on the phone", () => {
     await world.update();
     expect(world.pages).toBeLessThanOrEqual(Math.ceil((news.length + 2) / PAGE) + 1);
   }, { runs: 500, timeout: 60_000 });
+});
+
+it("a phone's download that was stopped leaves its gap on the PC, however wrong the phone's clock is", async () => {
+  for (const days of [-400, 0, 400]) {
+    const world = new PhoneWorld("x", walker);
+    const pc = new Pc(world);
+    for (let count = 0; count < 5; count++) world.post(["image"]);
+    await world.run(world.queue(world.spec(), false));
+    pc.sync();
+    expect((await pc.update())!.status).toBe("done");
+    for (let count = 0; count < 12; count++) world.post(["image"]);
+    world.setClock(days);
+    expect((await world.update({ after: 4, how: "stopped" }))!.status).toBe("stopped");
+    pc.sync();
+    expect((await pc.update())!.status).toBe("done");
+    expect(world.missing("all", pc.archive), `${days} days`).toEqual([]);
+  }
 });
 
 /** A page of the list comes back empty, as at its end. */

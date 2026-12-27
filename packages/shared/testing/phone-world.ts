@@ -34,6 +34,8 @@ export interface WorldJob {
   skipped: number;
   files: string[];
   synced: boolean;
+  /** What its log says of the phone's clock, from the site's first answer on. */
+  clocks: number[];
   /** By the site's clock. */
   begunAt: number;
   startedAt: number;
@@ -112,9 +114,8 @@ export class PhoneWorld {
     this.posts = this.posts.filter((post, at) => post.id === this.pinned || at < Math.max(1, this.posts.length - posts));
   }
 
-  /** The phone's clock was wrong from the start. */
   setClock(days: number): void {
-    if (this.jobs.length === 0) this.skew = days * 24 * HOUR;
+    this.skew = days * 24 * HOUR;
   }
 
   /** As gallery-dl writes it into its archive. */
@@ -149,7 +150,7 @@ export class PhoneWorld {
   queue(asked: JobSpec, isUpdate: boolean): WorldJob {
     this.now += HOUR;
     const { spec, steps, walk, walkKey } = JSON.parse(JSON.stringify(phoneJob(asked, DIRS, this.known(asked), isUpdate, this.now + this.skew))) as ReturnType<typeof phoneJob>;
-    const job: WorldJob = { id: this.ids++, spec, steps, walk, key: walkKey, status: "queued", step: 0, saved: 0, skipped: 0, files: [], synced: false, begunAt: 0, startedAt: 0, endedAt: 0 };
+    const job: WorldJob = { id: this.ids++, spec, steps, walk, key: walkKey, status: "queued", step: 0, saved: 0, skipped: 0, files: [], synced: false, clocks: [], begunAt: 0, startedAt: 0, endedAt: 0 };
     this.jobs.unshift(job);
     return job;
   }
@@ -190,6 +191,7 @@ export class PhoneWorld {
           job.saved++;
           job.files.push(entry);
         },
+        onClock: (ahead) => void job.clocks.push(ahead),
         onSkipped: () => void job.skipped++,
         onFacts: (facts) => this.note(job, index, facts),
       });
@@ -233,8 +235,11 @@ export class PhoneWorld {
     return among.flatMap(({ files }) => files.filter(({ kind, entry }) => (media === "all" || media === `${kind}s`) && !archive.has(entry) && !this.givenUp.has(entry)).map(({ entry }) => entry));
   }
 
-  /** Whether the end of a list is still to be looked at again on another day. */
-  isDoubted = (): boolean => [...this.walks.values()].some(({ walk }) => coverAfter(walk)?.holes.some(({ ends }) => ends));
+  /** Whether the end of a list is still to be looked at again on another day, by updates like the last. */
+  isDoubted(): boolean {
+    const last = [...this.walks.values()].sort((a, b) => b.at - a.at)[0];
+    return Boolean(last && coverAfter(last.walk)?.holes.some(({ ends }) => ends));
+  }
 
   /** Files under a list's end that the phone doesn't believe yet. A download can end well with those missing: it is all the site had. */
   doubted(): Set<string> {

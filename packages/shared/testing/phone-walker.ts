@@ -37,6 +37,8 @@ export interface WalkRequest {
   onPage(): void;
   onSaved(entry: string): void;
   onSkipped?(): void;
+  /** How far the phone's clock is ahead, as the log is told. */
+  onClock?(milliseconds: number): void;
   onFacts(facts: Facts): void;
 }
 
@@ -117,11 +119,17 @@ export const walker: Walker = (request) => {
   };
   const spend = () => {
     if (left.count-- <= 0) throw new Cut();
+    request.onClock?.(request.now - request.siteNow);
   };
 
   const isAhead = ({ point }: Listed) => BY_DATE.has(site) && Number(point) * 1000 > request.siteNow;
   const isApart = (post: Listed) => post.id === pinned || isAhead(post);
   let lowest: string | null = null;
+  /** A date can be later than those of the posts above it. */
+  const whereOf = (post: Listed) => {
+    const above = lowest ?? (isAhead(post) ? String(Math.floor(request.siteNow / 1000)) : post.point);
+    return BigInt(above) < BigInt(post.point) ? above : post.point;
+  };
 
   const take = (post: Listed) => {
     for (const { kind, entry } of post.files) {
@@ -149,7 +157,7 @@ export const walker: Walker = (request) => {
       if (++streak.count > ALL_FAIL) {
         facts = streak.facts;
         isFrozen = true;
-      } else if (!over.has(addressOf(site, post)) && facts.missed.every((missed) => missed.url !== addressOf(site, post))) facts.missed.push({ at: isAhead(post) ? (lowest ?? String(Math.floor(request.siteNow / 1000))) : post.point, url: addressOf(site, post) });
+      } else if (!over.has(addressOf(site, post)) && facts.missed.every((missed) => missed.url !== addressOf(site, post))) facts.missed.push({ at: whereOf(post), url: addressOf(site, post) });
       say();
     }
     return true;

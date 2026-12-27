@@ -426,9 +426,9 @@ def main():
     watch = engine._watch
     site = None
 
-    def watch_too(run, walk=None):
+    def watch_too(run):
         answer_for(site)
-        watch(run, walk)
+        watch(run)
 
     def no_sleep(_seconds):
         if engine._run is not None and engine._run.stopped.is_set():
