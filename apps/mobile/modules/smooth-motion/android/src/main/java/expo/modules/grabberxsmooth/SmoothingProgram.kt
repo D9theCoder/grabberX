@@ -139,7 +139,8 @@ internal class RateMeter(private val known: Rate? = null, private val externalKn
 
   fun rate(): Rate? {
     if (known != null) return known
-    // Fast path: container format already gave a standard frame rate on frame 0.
+    if (gaps.size >= 6) return of(1_000_000.0 / gaps.sorted()[gaps.size / 2])
+    // Fast path: container format already gave a frame rate on frame 0 until enough real frame gaps confirm it.
     externalKnown()?.let { return it }
     // Fast lock-in: if the first 3 gaps agree within 10% and match a standard rate, don't wait for 6 frames.
     if (gaps.size in 3..5) {
@@ -149,8 +150,7 @@ internal class RateMeter(private val known: Rate? = null, private val externalKn
         commonOrNull(1_000_000.0 / median)?.let { return it }
       }
     }
-    if (gaps.size < 6) return null
-    return of(1_000_000.0 / gaps.sorted()[gaps.size / 2])
+    return null
   }
 
   companion object {

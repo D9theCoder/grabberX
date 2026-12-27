@@ -272,6 +272,30 @@ describe("the glass that is drawn without a phone", () => {
     expect(changedSince()).toEqual([]);
   });
 
+  holds(
+    "a floating glass track's selected pill contrasts with both a pure white light page and a pure black dark page, in every glass type",
+    [fc.constantFrom("hybrid", "liquid", "frosted"), fc.boolean()],
+    (surface, dark) => {
+      // Mirrors `usePressedInto()` in src/ui/lens-track.tsx: light uses rgba(0,0,0,0.075); dark Liquid uses
+      // rgba(255,255,255,0.16) so it contrasts with #000000, while dark Hybrid/Frosted use rgba(0,0,0,0.34) over their milky face.
+      const hybrid = surface !== "liquid";
+      const pageLuminance = dark ? (hybrid ? 0.14 : 0) : 1;
+      const [pillRgb, pillAlpha] = !dark ? [0, 0.075] : hybrid ? [0, 0.34] : [1, 0.16];
+      const blended = pageLuminance * (1 - pillAlpha) + pillRgb * pillAlpha;
+      expect(Math.abs(blended - pageLuminance)).toBeGreaterThanOrEqual(0.04);
+    },
+  );
+
+  it("floating glass tracks use overGlass in every glass type and LensLayers never chains a pre-blur gamma shader", () => {
+    const lensTrack = readFileSync(new URL("./src/ui/lens-track.tsx", import.meta.url), "utf8");
+    const group = readFileSync(new URL("./src/ui/group.tsx", import.meta.url), "utf8");
+    const lensLayers = readFileSync(new URL("./modules/liquid-glass/android/src/main/java/expo/modules/grabberxglass/LensLayers.kt", import.meta.url), "utf8");
+    expect(lensTrack).toMatch(/overGlass\r?\n/);
+    expect(lensTrack).toContain("rgba(255,255,255,0.16)");
+    expect(group).toContain("overGlass={floating}");
+    expect(lensLayers).not.toContain("HybridGlassShader.gamma");
+  });
+
   it("draws, with a shader Skia understands, the same whichever cores share the work", async () => {
     const { sideBySide, Sheet } = await import("./scripts/glass/paint.mjs");
     const draw = (from, to) => {

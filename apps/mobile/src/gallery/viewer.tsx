@@ -238,7 +238,11 @@ export function Viewer({
         setTouched((count) => count + 1);
         return;
       }
-      setDetails(false);
+      if (details) {
+        setDetails(false);
+        setTouched((count) => count + 1);
+        return;
+      }
       setBars((on) => !on);
       setTouched((count) => count + 1);
     },
@@ -989,6 +993,7 @@ export function Viewer({
           style={[
             styles.header,
             styles.headerOverlay,
+            styles.catchTouch,
             compact && styles.headerCompact,
             { paddingTop: insets.top, paddingLeft: Math.max(4, insets.left), paddingRight: Math.max(4, insets.right) },
             fullOn && styles.gone,
@@ -1037,7 +1042,7 @@ export function Viewer({
           ) : null}
 
           {(videoSource || pc) && !details ? (
-            <View style={[styles.videoControls, fullOn && { paddingBottom: insets.bottom }]} pointerEvents={bars ? "auto" : "none"}>
+            <View style={[styles.videoControls, styles.catchTouch, fullOn && { paddingBottom: insets.bottom }]} pointerEvents={bars ? "auto" : "none"}>
               {player ? (
                 <VideoControls
                   key={data.id}
@@ -1065,14 +1070,14 @@ export function Viewer({
             </View>
           ) : null}
 
-          <View style={[styles.filmstrip, (fullOn || compact) && styles.aside]} pointerEvents={bars && !compact ? "auto" : "none"}>
+          <View style={[styles.filmstrip, styles.catchTouch, (fullOn || compact) && styles.aside]} pointerEvents={bars && !compact && !details ? "auto" : "none"}>
             {stripped && !compact ? (
               <Filmstrip view={view} index={index} onScrub={setScrubbing} onPick={pick} />
             ) : null}
           </View>
           <View
             accessibilityRole="toolbar"
-            style={[styles.toolbar, { paddingBottom: Math.max(compact ? 8 : 16, insets.bottom) }, fullOn && styles.aside]}
+            style={[styles.toolbar, styles.catchTouch, { paddingBottom: Math.max(compact ? 8 : 16, insets.bottom) }, fullOn && styles.aside]}
             pointerEvents={bars ? "auto" : "none"}
             onLayout={(event) => setToolbarHeight(event.nativeEvent.layout.height)}
           >
@@ -1528,6 +1533,8 @@ const styles = StyleSheet.create({
   // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
   videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },
   overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: OVER_VIDEO },
+  // Barely there: RNGH on Android passes touches through handlerless ViewGroups with no background to the stage GestureDetector underneath.
+  catchTouch: { backgroundColor: "rgba(0,0,0,0.004)" },
   // Liquid Glass's capsules each have a ground of their own. A trace of color is left, as a bar with none would let
   // touches between its buttons through to the video's gestures.
   overVideoClear: { backgroundColor: "rgba(0,0,0,0.01)" },

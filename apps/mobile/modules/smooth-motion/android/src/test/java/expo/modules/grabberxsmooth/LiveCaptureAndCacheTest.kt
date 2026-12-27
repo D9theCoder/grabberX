@@ -80,12 +80,15 @@ class LiveCaptureAndCacheTest {
 
   @Test
   fun rateMeterLocksImmediatelyOnExternalRateOrThreeConsistentGaps() {
-    // External container format rate is available on frame 0.
-    var external: Rate? = Rate(30, 1)
+    // External container format rate (including non-standard rates like 29.8 fps) is available on frame 0,
+    // and measured frame gaps take over once 6 real gaps arrive so a lying container header self-corrects.
+    var external: Rate? = RateMeter.of(29.8)
     val withExternal = RateMeter(externalKnown = { external })
-    assertEquals(Rate(30, 1), withExternal.rate())
-    external = null
-    assertNull(withExternal.rate())
+    assertEquals(Rate(29800, 1000), withExternal.rate())
+    for (i in 0..6) withExternal.add(i * 41_667L) // 24 fps real timestamps
+    assertEquals(Rate(24, 1), withExternal.rate())
+    val cleared = RateMeter(externalKnown = { null })
+    assertNull(cleared.rate())
 
     // Consistent 30 fps gaps lock in after 3 gaps (4 frames) instead of 6.
     val fast = RateMeter()

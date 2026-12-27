@@ -157,6 +157,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A connection that died makes no PC look away while it answers, and a PC that is away is asked once | Tried | `reach-pc.property`, `PcConnectionsTest.kt` (Gradle) |
 | Sharing with phones comes up by itself however often its port was taken, and stays off once turned off | Tried | `service.property` |
 | An update started on the phone runs where Settings says, and on Automatic here only while the PC is away | Tried | `update-with.property` |
+| After any sequence of touches, 3-finger screenshot cancels, and late animation frames, the gallery grid always returns visible (`listShown = 1`) | Tried | `viewer-and-gestures` |
+| Portal layers never flatten across sibling portals, viewer overlays never use `zIndex`, and floating chrome over the full-bleed stage catches Android RNGH touches | Code checks | `viewer-and-gestures` |
+| Concurrent settings saves or media cache invalidations never allow an in-flight read to repopulate the cache with stale data | Tried | `cache-invalidation.property` |
 
 ### The screen
 
@@ -171,6 +174,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Every setting of Hybrid glass reaches the phone's too, and those of Liquid alone don't. It is solid at 0 and clear at 100 | Tried | `glass-render` |
 | A menu of Hybrid glass begins as the very glass of its button | Tried | `glass-render` |
 | Light Liquid glass has none of the kit's grey shading at any setting, with the same numbers on both apps. Dark glass, the other types and what lies in a lens keep it | Tried | `look.property`, `glass-render` |
+| A floating glass track's selected pill contrasts with both a pure white light page and a pure black dark page in every glass type, and `LensLayers.kt` never chains a pre-blur gamma shader | Tried | `glass-render` |
 | A phone's menu begins hidden in its control, ends exactly in its place, and closes in the PC's time, slowing down as it comes home | Tried | `menu-motion.property` |
 | While a menu swells, what is blurred behind it isn't painted again | Tried | `glass-render` |
 | A glass button let go rests as under a pointer, swings past its rest and back, and is still before its last frame | Tried | `glass-render` |
@@ -304,6 +308,11 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.26 | The phone lost the PC until grabberX was opened again | Rule: `reach-pc.property`, `service.property`, `PcConnectionsTest.kt` (Gradle); example: `gateway` |
 | after 1.2.25 | A processed video in Settings couldn't be zoomed | None: drawn by the phone. It uses the viewer's own gestures |
 | f3aa77d8, a6885d74, ae7efb36, 597f97f0 | Crashes and starts of smooth motion | None: native code on a phone's graphics card |
+| 13de1cb6, after 1.2.33 | On-phone smooth motion crashes (released `VideoPlayer`, PBO readback, cross-player handles) and 1-second start/loop burst lag | Code checks: `viewer-and-gestures`; Kotlin: `LiveCaptureAndCacheTest.kt` |
+| 13de1cb6, after 1.2.33 | Viewer menus under video controls, filmstrip over Details, and Media Info closing itself ~250 ms after opening | Code checks: `viewer-and-gestures` |
+| 13de1cb6 | 3-finger screenshot blanked the gallery; Android haptic strength levels felt identical | Rule: `viewer-and-gestures` (pinch lifecycle + native haptic check) |
+| 13de1cb6 | Liquid mode selected tab and `[Grid \| List]` pill vanished on white pages; Hybrid Clear menus lost blur | Rule: `glass-render` (floating pill contrast + `overGlass` + no chained gamma shader) |
+| 13de1cb6 | In-flight settings/media reads could re-populate caches after save/invalidation | Rule: `cache-invalidation.property` |
 
 ### The desktop's screens
 

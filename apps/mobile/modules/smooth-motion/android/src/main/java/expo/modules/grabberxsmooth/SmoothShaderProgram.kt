@@ -151,6 +151,8 @@ internal class SmoothShaderProgram(
   override val overflow = 16
 
   private var engine: Engine? = null
+  /** Whether we already gave a warm engine open one brief frame-0 hold for this video size. */
+  private var waitedOpen = false
   private var readBack: ByteBuffer? = null
   private var pack: GlProgram? = null
   /** Where `pack` writes a frame as 4:2:0: a quarter of its width, four bytes a texel, one and a half times its height. */
@@ -203,6 +205,7 @@ internal class SmoothShaderProgram(
   }
 
   override fun resized() {
+    waitedOpen = false
     packed?.release()
     packed = null
     readBack = null
@@ -262,8 +265,21 @@ internal class SmoothShaderProgram(
     }
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
     val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }
-    // Making a file waits for the engine, so no frame goes out unsmoothed.
-    if (!pending.future.isDone && !offline) return null
+    // Once open-svpflow programs are warm, hold frame 0 briefly so startup doesn't leak a burst of unsmoothed frames.
+    if (!pending.future.isDone && !offline) {
+      if (waitedOpen || !warmed) return null
+      waitedOpen = true
+      try {
+        pending.future.get(WARM_OPEN_WAIT_MS, TimeUnit.MILLISECONDS)
+      } catch (_: TimeoutException) {
+        return null
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        return null
+      } catch (_: Exception) {
+        // Handled below so engine failures fall back cleanly to passthrough.
+      }
+    }
     opening = null
     return try {
       pending.future.get().also { opened ->
@@ -530,9 +546,11 @@ internal class SmoothShaderProgram(
     val graceNs = when {
       offline -> OFFLINE_WAIT_NS
       ending -> 0L
-      outstanding >= 3 -> 4_000_000L
-      outstanding >= 1 -> 2_000_000L
-      framesSinceStart <= 12 -> 1_000_000L
+      // Right after start, seek, or loop wrap-around, wait briefly for worker threads so the initial decode burst
+      // fills the output queue with smooth frames instead of abandoning jobs after 1 ms.
+      framesSinceStart <= BURST_FRAMES -> BURST_WAIT_NS
+      outstanding >= 3 -> 8_000_000L
+      outstanding >= 1 -> 4_000_000L
       else -> 0L
     }
     val pixels = job.take(graceNs)
@@ -626,6 +644,9 @@ internal class SmoothShaderProgram(
     const val WARM_NS = 2_000_000_000L
     /** Once the card's programs are built, a new engine needs far less time before it is judged. */
     const val WARMED_NS = 500_000_000L
+    const val WARM_OPEN_WAIT_MS = 220L
+    const val BURST_FRAMES = 8
+    const val BURST_WAIT_NS = 25_000_000L
     @Volatile var warmed = false
     /** Six drew more, but open-svpflow once stalled with that many and twelve frames queued. */
     const val WORKERS = 4

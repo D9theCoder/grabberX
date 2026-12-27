@@ -206,7 +206,7 @@ class GrabberxSmoothModule : Module() {
         val exo = player.player
         fun syncFormatRate() {
           val fps = exo.videoFormat?.frameRate?.toDouble()
-          gate.knownRate = if (fps != null && fps > 1.0 && fps < 1000.0) RateMeter.commonOrNull(fps) else null
+          gate.knownRate = if (fps != null && fps in 10.0..120.0) RateMeter.of(fps) else null
         }
         syncFormatRate()
         exo.addListener(object : Player.Listener {

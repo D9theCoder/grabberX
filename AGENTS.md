@@ -49,6 +49,11 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - Whatever is kept by an account's name goes into "all that is kept of an account follows its folder" (`state.property.test.ts`).
 - When CI fails, first compare the time of each test with the last green run. A glass test must not need WebGL: CI has no graphics card. After changing words on
   the screen, search `apps/desktop/e2e` for the old ones.
+- Never switch EGL surfaces inside Media3's GL thread, park Vulkan/SVPFlow handles across players, or use GLES 3.0 PBO readback on Android. Key `clip` in `apps/mobile/src/gallery/viewer.tsx` by `(id, smoothKey)`, and keep bounded burst waits on start/loop so smooth frames throttle ExoPlayer from frame 1 (`apps/mobile/viewer-and-gestures.test.mjs`).
+- Never set `zIndex` on views inside a mobile `Portal` (keep `collapsable={false}` on `PortalHost` slots), and give every floating chrome bar over a full-bleed `GestureDetector` a faint `backgroundColor` (`catchTouch`) so Android RNGH never leaks taps through to the stage (`apps/mobile/viewer-and-gestures.test.mjs`).
+- Mobile pinch gestures claim strictly `numberOfTouches === 2`, release on `> 2` and `onTouchesCancel`, and guard async `onShown` frame callbacks with `uncovering` so 3-finger screenshots never blank the grid (`apps/mobile/viewer-and-gestures.test.mjs`). Use `GrabberxSystemModule.kt` (`VibrationEffect`) for distinct Android haptic strengths, never `expo-haptics` alone.
+- Floating tracks on `<Glass>` capsules (`lens-track.tsx`, floating `GlassSegmented`) use `overGlass` with a translucent pill that contrasts on both pure `#ffffff` and `#000000` in every glass type, and `LensLayers.kt` never chains a `RuntimeShader` before Gaussian blur (`apps/mobile/glass-render.test.mjs`).
+- In-flight server cache coalescers (`store.ts`, `media.ts`, `media-index.ts`) must check that their job is still current before writing back into the cache after an `await` (`apps/desktop/src/server/cache-invalidation.property.test.ts`).
 
 ## Look at what you changed
 

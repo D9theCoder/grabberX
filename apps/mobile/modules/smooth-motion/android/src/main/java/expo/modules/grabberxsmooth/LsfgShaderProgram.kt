@@ -5,7 +5,11 @@ import androidx.media3.common.C
 import androidx.media3.common.GlTextureInfo
 import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.locks.LockSupport
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -88,6 +92,8 @@ internal class LsfgShaderProgram(
   override val overflow = KEPT
 
   private var engine: Lsfg? = null
+  /** Whether we already gave a warm pipeline-cache open one brief frame-0 hold for this video size. */
+  private var waitedOpen = false
   /** How many source frames one smoothed frame advances. */
   private var step = 1.0
 
@@ -116,6 +122,10 @@ internal class LsfgShaderProgram(
   override fun closeEngine() {
     engine?.let(::retire)
     engine = null
+  }
+
+  override fun resized() {
+    waitedOpen = false
   }
 
   override fun closeOpened(value: Long) = LsfgNative.close(value)
@@ -191,8 +201,21 @@ internal class LsfgShaderProgram(
     }
     // Opening compiles the shaders, which takes seconds the first time, so it happens beside the video.
     val pending = opening ?: startOpening(initialTier(out)).also { opening = it }
-    // Making a file waits for the engine, so no frame goes out unsmoothed.
-    if (!pending.future.isDone && !offline) return null
+    // When the pipeline cache is already warm on disk, hold frame 0 briefly so the first second doesn't play unsmoothed.
+    if (!pending.future.isDone && !offline) {
+      if (waitedOpen || !File(pipelineCache).exists()) return null
+      waitedOpen = true
+      try {
+        pending.future.get(WARM_OPEN_WAIT_MS, TimeUnit.MILLISECONDS)
+      } catch (_: TimeoutException) {
+        return null
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        return null
+      } catch (_: Exception) {
+        // Handled below by `result(pending)` so broken shaders fall back cleanly to passthrough.
+      }
+    }
     opening = null
     val handle = result(pending)
     if (handle == null) {
@@ -293,7 +316,18 @@ internal class LsfgShaderProgram(
       source(tick.source)?.let { emitCopy(it, tick.timeUs) }
       return
     }
-    if (offline) awaitReady(current, tick.slot)
+    val waitNs = when {
+      offline -> OFFLINE_WAIT_NS
+      ending -> 0L
+      // Right after start, seek, or loop wrap-around, ExoPlayer bursts decoded frames in <5 ms while `used` is empty.
+      // Waiting briefly lets Vulkan finish those first frames so smooth outputs fill the queue and throttle the decoder.
+      framesSinceStart <= BURST_FRAMES -> BURST_WAIT_NS
+      outstanding >= 2 -> STEADY_WAIT_NS
+      else -> 0L
+    }
+    if (waitNs > 0L && !LsfgNative.ready(current.handle, tick.slot)) {
+      awaitReady(current, tick.slot, waitNs)
+    }
     if (!LsfgNative.ready(current.handle, tick.slot)) {
       if (offline) {
         LsfgNative.give(current.handle, tick.slot)
@@ -316,10 +350,13 @@ internal class LsfgShaderProgram(
     hit()
   }
 
-  /** Making a file: waits until the card has drawn `slot`, or the longest a frame is waited for. */
-  private fun awaitReady(engine: Lsfg, slot: Int) {
-    val until = System.nanoTime() + OFFLINE_WAIT_NS
-    while (!LsfgNative.ready(engine.handle, slot) && System.nanoTime() < until) Thread.sleep(1)
+  /** Waits up to `maxWaitNs` for Vulkan to finish drawing `slot`, polling at sub-millisecond granularity. */
+  private fun awaitReady(engine: Lsfg, slot: Int, maxWaitNs: Long) {
+    val until = System.nanoTime() + maxWaitNs
+    while (!LsfgNative.ready(engine.handle, slot) && System.nanoTime() < until) {
+      if (Thread.currentThread().isInterrupted) break
+      LockSupport.parkNanos(500_000L)
+    }
   }
 
   private fun retire(old: Lsfg) {
@@ -336,6 +373,13 @@ internal class LsfgShaderProgram(
     const val MAX_PER_SOURCE = 20
     const val SNAP = 1e-3f
     const val WARM_NS = 500_000_000L
+    /** Brief frame-0 wait when the shader pipeline cache is already warm on disk. */
+    const val WARM_OPEN_WAIT_MS = 220L
+    /** Source frames after start/seek/loop given a bounded GPU wait so the decode burst fills outputs with smooth frames. */
+    const val BURST_FRAMES = 8
+    const val BURST_WAIT_NS = 25_000_000L
+    /** Steady-state grace when >=2 smoothed frames are already buffered downstream. */
+    const val STEADY_WAIT_NS = 6_000_000L
 
     /** The tier a size and frame rate was last found to need, and when. */
     val slowTiers = ConcurrentHashMap<String, Pair<Int, Long>>()
