@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
 import { SearchIcon } from "@/components/icons";
 import { CoverPicture } from "@/components/library-cover";
+import { usePane } from "@/components/ui/glass";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
@@ -29,6 +30,7 @@ interface AccountFieldProps {
 
 /** The one large field of the Download page: the account or link, its site, and matches from the library. */
 export function AccountField({ site, value, accounts, hint, error, onSite, onInput, onPick }: AccountFieldProps) {
+  const pane = usePane();
   const definition = siteDef(site);
   const isUrl = site === "url";
   const needle = value.trim().toLowerCase();
@@ -55,7 +57,7 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
         <Autocomplete.InputGroup
           data-search-field
           className={cn(
-            "flex h-13 items-center gap-2.5 rounded-[14px] bg-paper pr-2.5 pl-4 shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_1px_var(--color-line)] transition-shadow duration-140",
+            "flex h-13 items-center gap-2.5 rounded-[14px] bg-surface dark:bg-paper pr-2.5 pl-4 shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_1px_var(--color-line)] transition-shadow duration-140",
             "focus-within:shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_3px_var(--color-focus)]",
             error && "shadow-[0_0_0_2px_var(--color-danger)]",
           )}
@@ -85,8 +87,8 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
           />
         </Autocomplete.InputGroup>
         {matches.length > 0 ? (
-          <Autocomplete.Portal>
-            <Autocomplete.Positioner sideOffset={8} className="z-50 outline-none">
+          <Autocomplete.Portal container={pane}>
+            <Autocomplete.Positioner sideOffset={8} className="z-[60] outline-none">
               <Autocomplete.Popup data-glass="menu" className="w-(--anchor-width) rounded-lg bg-surface p-1.25 text-ink shadow-float outline-none">
                 <Autocomplete.List>
                   {(account: LibraryAccount) => (

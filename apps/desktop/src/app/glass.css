@@ -320,6 +320,11 @@
   }
 }
 
+/* On a dark page the kit's Liquid glass is black. Lower than the viewer's rule, whose glass lies over media. */
+:root[data-look="glass"][data-liquid][data-theme="dark"] {
+  --glass-tint: var(--liquid-dark);
+}
+
 /* Less transparency was asked for (`GlassTuning`). The glass turns nearly solid by itself; this is what stands in for it. */
 :root[data-look="glass"][data-less-transparency] {
   & [data-glass-host][class~="backdrop-blur-md"] {

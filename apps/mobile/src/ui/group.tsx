@@ -11,7 +11,7 @@ import type { Corners } from "../core/expressive";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { InGroup, InToolbar, PILL_HEIGHT, PillBody, useCapsuleFill } from "./controls";
+import { InGroup, InToolbar, PILL_HEIGHT, PillBody, useFieldFill } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useHybrid, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
@@ -742,7 +742,7 @@ export function FieldRow({
   const { glass, material } = useLook();
   const m = useMaterial();
   const [focused, setFocused] = useState(false);
-  const painted = useCapsuleFill();
+  const painted = useFieldFill();
   const width = wide ? styles.wide : styles.narrow;
   const field = (
     <TextInput

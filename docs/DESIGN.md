@@ -36,10 +36,10 @@ Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Componen
 
 | Group | Light | Dark |
 |---|---|---|
-| Grounds | `paper` #FFFFFF · `sunken` and `side` #F5F5F7 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
+| Grounds | `paper` #F7F7F9 (white glass and white fields need a page to stand out from) · `sunken` and `side` #EEEEF2 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
 | Edges | `line` 9% black · `line-strong` 15% black · `control` #8E8E93 | 10% and 18% white · #7C7C80 |
-| Text | `ink` #1D1D1F · `ink-2` #6E6E73 · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
-| Accent | `link` and `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
+| Text | `ink` #1D1D1F · `ink-2` #6A6A6F · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
+| Accent | `link` #006AD4 · `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
 | Meaning | `danger` #D70015 · `warn` #9A5B00 | #FF453A · #FF9F0A |
 | Fills | `fill` and `fill-2`, a grey at 10% and 17%, for quiet buttons, tracks and hover | 24% and 36% |
 
@@ -73,9 +73,14 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
 
 - **Material.** Glass is only for what floats over content (toolbars, tab bars, menus, the selection bar) and for controls over
   photos and video. An account page's Back and actions lie over its cover, so they are glass too. Everything on a flat page or in a dialog is painted, in Hybrid and in Liquid: buttons, links drawn as
-  buttons, pickers (`fill`), and fields (`surface`) are capsules with a hairline edge, and the main button is filled with the accent. Switches,
+  buttons and pickers are grey capsules without an edge (`button`, a step darker than the track of a segmented control), fields are white ones (`surface`) with a hairline edge, and the main button is filled with the accent. With more contrast asked for, buttons get an edge too. Switches,
   sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
   and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
+- **Bars of tabs** (Settings, an album's filters, Grid and List) are glass in every type. The kit's own tabs have a flat track in Liquid, so there
+  `BarGlass` lies under them.
+- **What opens or arrives by itself** (the Updates panel, an ⓘ, Undo, the hint for a dragged link) is a `FloatingPanel`: frosted glass in every type, as it holds
+  words. It follows the Glass settings, Liquid's Blur and tint among them. The right-click menu stays solid: long, and opened over photos, it was hard to read as glass.
+- **Dark Liquid glass** is the grey of the phone (`LIQUID_DARK`), not the kit's black, and so is the list that opens out of a button.
 - **Light Liquid glass** has a thin, faint line for its edge in place of the kit's shading, in both apps: on a white page that shading was a grey ring
   (`LIGHT_SHADE` in `packages/shared/src/lib/glass-settings.ts`). Dark glass, Hybrid, Frosted and the held lenses keep it.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
@@ -1182,10 +1187,10 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
 - **Where glass goes.** Only on what floats (toolbars, the tab bar, menus, the bar for a choice) and on controls over photos and video.
-  What lies on a page and scrolls with it, or is in a sheet or a dialog, is a painted capsule with a hairline edge (`useCapsuleFill`):
-  `soft` in a group, `fill` elsewhere. `glass-place.test.mjs` lists the files that may draw glass.
+  What lies on a page and scrolls with it, or is in a sheet or a dialog, is a painted capsule: a button in `button` without an edge (`useCapsuleFill`; with high contrast text it
+  gets one), a field in `field` with a hairline edge (`useFieldFill`). `glass-place.test.mjs` lists the files that may draw glass.
 - **Buttons** on a page or in a sheet are painted capsules with 15/20 semibold words: the main one and the red one in their
-  color, a quiet one in `fill` with a hairline edge and words in the text color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
+  color, a quiet one in `button` without an edge and words in the text color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
   is always an exact circle.
 - **Values.** A setting's value sits in a 36 dp painted capsule with up and down arrows and grows into its menu of glass, a long text in
   one with a chevron, and a field is a 44 dp painted capsule.

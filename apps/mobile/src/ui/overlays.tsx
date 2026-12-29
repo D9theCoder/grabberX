@@ -15,7 +15,7 @@ import type { MaterialScheme } from "../core/material-color";
 import { closingTime, openingTime, rowIn, rowsOutTime, SWELL_GAP, swellAt, swellOf, swellShape } from "../core/menu-motion";
 import type { Swell } from "../core/menu-motion";
 import { isSameAnchor, lastAnchor } from "./anchor";
-import { PrimaryButton, SecondaryButton, useCapsuleFill } from "./controls";
+import { PrimaryButton, SecondaryButton, useFieldFill } from "./controls";
 import { FaceSheen, Glass, SwellGlass, useHybrid, useRealGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
@@ -493,7 +493,7 @@ function Prompt({
   const shape = useShape();
   const { glass, material } = useLook();
   const m = useMaterial();
-  const painted = useCapsuleFill();
+  const painted = useFieldFill();
   const [focused, setFocused] = useState(false);
   const [value, setValue] = useState(initial);
   const trimmed = value.trim();

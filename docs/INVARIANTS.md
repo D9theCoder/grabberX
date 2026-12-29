@@ -191,6 +191,10 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Material 3 Expressive: no corner is rounder than its control allows, what is chosen in a group has a shape of its own, and no colour's spring passes its end | Tried | `expressive.test` |
 | Its loading shape never leaves its place, is never empty and never jumps to the next shape | Tried for 12 s of it | `ExpressiveShapesTest.kt` (Gradle) |
 | Every screen waits with `Loading` and shows progress with `ProgressRail` | Code checks | `material-expressive` |
+| Bars, and what opens or arrives over the page, are glass in every type | Examples on the real pages | `look.spec` |
+| A list or a tip that opens in a dialog lies over it, in every look | Examples on the real page | `look.spec` |
+| The chosen tab of a glass bar has a solid colour: the kit's moving lens takes it without its alpha | Examples on the real pages | `look.spec` |
+| On a dark page no Liquid button with a list in it is darker than the glass beside it | Tried | `look.property` |
 | Every Glass setting reaches every piece, of Hybrid, Frosted and Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it, but for the shading of light Liquid glass | Tried | `look.property` |
 | `npm run glass` draws the phone's glass with the app's own numbers: every value the shaders take is there and is a number, for any glass and setting | Tried | `glass-render` |
 | Every setting of Hybrid glass reaches the phone's too, and those of Liquid alone don't. It is solid at 0 and clear at 100 | Tried | `glass-render` |

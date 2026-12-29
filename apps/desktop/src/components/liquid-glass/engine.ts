@@ -2562,7 +2562,7 @@ function createEngine(): GlassEngine | null {
   const painted = new Map<GlassView, Painted>()
   // A third, small one for what surrounds a lens (its reflection), and each view's own texture of it:
   // where the picture was taken (the canvas's box then, CSS px) and how far past it it reaches.
-  const around = layer()
+  let around = layer()
   if (!around.ctx) return null
   /**
    * `busy`: a picture is due (or was taken) while something on the page moved or was lit: it is taken once all is still.
@@ -2608,8 +2608,8 @@ function createEngine(): GlassEngine | null {
    */
   const GLANCE = 0.25
   const GLANCE_APART = 2
-  const glance = document.createElement('canvas')
-  const glanceCtx = glance.getContext('2d', { willReadFrequently: true })
+  let glance = document.createElement('canvas')
+  let glanceCtx = glance.getContext('2d', { willReadFrequently: true })
   const glanceOf = (from: HTMLCanvasElement) => {
     if (!glanceCtx) return null
     const w = Math.max(1, Math.round(from.width * GLANCE))
@@ -4603,6 +4603,29 @@ function createEngine(): GlassEngine | null {
     ;(v.canvas as GlassCanvas).settle = copyOut
     v.drawn?.()
   }
+  const broken = new WeakSet<GlassView>()
+  /**
+   * Draws a glass, and lets an error in it stop none of the others: they share one frame. It is
+   * said once a glass, and that glass stays as it was last drawn. The canvases they all paint
+   * through are made anew, as one may hold a picture that no one may read any more (`canRead`).
+   */
+  const drawn = (...of: Parameters<typeof draw>) => {
+    try {
+      draw(...of)
+    } catch (error) {
+      if (!broken.has(of[0])) console.error('[liquid-glass] a glass could not be drawn', error)
+      broken.add(of[0])
+      const gone = [strips.clear.canvas, strips.face.canvas, around.canvas, glance]
+      for (const l of layersOf.values()) for (const o of [l.back, l.front]) if (o) gone.push(o.canvas)
+      for (const it of gone) it.width = it.height = 0
+      strips.clear = layer()
+      strips.face = layer()
+      around = layer()
+      glance = document.createElement('canvas')
+      glanceCtx = glance.getContext('2d', { willReadFrequently: true })
+      layersOf.clear()
+    }
+  }
 
   /** Motion handed over from outside (see `drive` on GlassEngine): stepped first on every frame, until it rests. */
   const drivers = new Set<(dt: number) => boolean>()
@@ -4727,7 +4750,7 @@ function createEngine(): GlassEngine | null {
         // Only the light moved: the layers are as they were, so they are not painted again.
         const lightOnly = !(moving || glowing || refresh || again)
         if (melts) due.push({ v, refresh, repaint: moving || refresh || again, kept, lightOnly })
-        else draw(v, refresh, moving || refresh || again, undefined, kept, lightOnly)
+        else drawn(v, refresh, moving || refresh || again, undefined, kept, lightOnly)
         // (No program could be made: the engine has given up, and every host has its plain look back.)
         if (dead) return
       }
@@ -4738,8 +4761,8 @@ function createEngine(): GlassEngine | null {
       const { changed, regrouped } = cohere(lensOf)
       // A button whose neighbours moved is drawn again too; one that melts into other glass now (or
       // no longer) paints what lies behind it again, leaving that glass out (or taking it back in).
-      for (const d of due) draw(d.v, d.refresh, d.repaint || regrouped.has(d.v), lensOf.get(d.v), d.kept, d.lightOnly && !changed.has(d.v) && !regrouped.has(d.v))
-      for (const v of changed) if (v.visible && !early.has(v) && !due.some((d) => d.v === v)) draw(v, false, regrouped.has(v), lensOf.get(v))
+      for (const d of due) drawn(d.v, d.refresh, d.repaint || regrouped.has(d.v), lensOf.get(d.v), d.kept, d.lightOnly && !changed.has(d.v) && !regrouped.has(d.v))
+      for (const v of changed) if (v.visible && !early.has(v) && !due.some((d) => d.v === v)) drawn(v, false, regrouped.has(v), lensOf.get(v))
     }
     endSheet(running)
     // A view may have woken the engine during this frame (a popup that has just gone back in
@@ -5062,10 +5085,38 @@ function createEngine(): GlassEngine | null {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
   // A radial bend scales with the viewport.
   window.addEventListener('resize', invalidateAll, { passive: true })
+  /** The canvases glass is drawn on: only the engine draws on them, so they can always be read. */
+  const own = new WeakSet<HTMLCanvasElement>()
+  const pixel = () => {
+    const it = layer()
+    it.canvas.width = it.canvas.height = 1
+    return it
+  }
+  let sample = pixel()
+  let sampled: WebGLTexture | null = null
+  canRead = (canvas) => {
+    if (own.has(canvas)) return true
+    // One pixel of it on a canvas of its own, which WebGL is then handed: Safari reads back the whole of a canvas it is asked a part of.
+    // (On a texture unit nothing else uses, and the one in use is put back: this is asked in the middle of a draw.)
+    const unit = gl.getParameter(gl.ACTIVE_TEXTURE) as number
+    gl.activeTexture(gl.TEXTURE7)
+    if (!sampled) gl.bindTexture(gl.TEXTURE_2D, (sampled = gl.createTexture()))
+    try {
+      sample.ctx!.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sample.canvas)
+      return !gl.isContextLost()
+    } catch {
+      sample = pixel()
+      return false
+    } finally {
+      gl.activeTexture(unit)
+    }
+  }
   /** Every glass goes back to its plain CSS look. `after`: what `getGlassEngine` answers from now on (undefined: it makes another). */
   const giveUp = (after: null | undefined) => {
     if (dead) return
     dead = true
+    canRead = null
     for (const { v } of placed) delete (v.canvas as GlassCanvas).settle
     placed.length = 0
     for (const v of views) {
@@ -5093,6 +5144,7 @@ function createEngine(): GlassEngine | null {
     prepare,
     add: (v) => {
       views.add(v)
+      own.add(v.canvas)
       meltsChanged = true
       if (v.parts) {
         prepare(v.parts)
@@ -5159,6 +5211,15 @@ function createEngine(): GlassEngine | null {
 }
 
 let engine: GlassEngine | null | undefined
+
+/**
+ * May this canvas be read? One that an image of another site was drawn into (without CORS) may not,
+ * nor may any canvas it is drawn into in turn, and WebGL takes none of them. A page can draw such an
+ * image at any time, so it is asked for every picture: of WebGL itself, with one pixel that stays on
+ * the GPU. (Reading one back instead costs the whole canvas: 2 to 5 ms for a large one on a fast
+ * computer, where this takes 0.1 in Chrome and under 1 in Safari.) Null while there is no engine.
+ */
+export let canRead: ((canvas: HTMLCanvasElement) => boolean) | null = null
 
 /** Glass that was announced before there was an engine. */
 const announced: (readonly GlassPart[])[] = []

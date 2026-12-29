@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
 import { looksLikePairingLink } from "../core/api";
 import { useLibrary } from "../state/library-context";
-import { InGroup, PrimaryButton, TextButton, useCapsuleFill } from "../ui/controls";
+import { InGroup, PrimaryButton, TextButton, useFieldFill } from "../ui/controls";
 import { useLook } from "../ui/look";
 import { ON_STAGE, STAGE, type, useColors, useShape } from "../ui/theme";
 import { Text, TextInput } from "../ui/text";
@@ -139,7 +139,7 @@ function LinkField(props: ComponentProps<typeof TextInput>) {
   const colors = useColors();
   const shape = useShape();
   const { glass } = useLook();
-  const painted = useCapsuleFill();
+  const painted = useFieldFill();
   return <TextInput {...props} style={[styles.input, { color: colors.ink, backgroundColor: colors.fill, borderRadius: shape.field }, glass && painted]} />;
 }
 

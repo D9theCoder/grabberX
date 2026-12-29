@@ -29,7 +29,7 @@ export const InToolbar = createContext(false);
 /** The PC's toolbar draws a 16 px icon on 40 px of glass. This is that on 44 dp, with a little more for arm's length. */
 const TOOL_ICON = 20;
 
-/** Set inside a group's box: Liquid Glass's buttons there are the PC's white (#48484c in the dark) on the box's grey. */
+/** Set inside a group's box. */
 export const InGroup = createContext(false);
 
 /** The body of a quiet button or of a setting's value in Liquid Glass. */
@@ -39,12 +39,19 @@ export function PillBody({ style, children }: { style?: StyleProp<ViewStyle>; ch
 }
 
 /**
- * The paint of a control on a page or in a sheet in Liquid Glass. It is never glass there: glass is for what floats and
+ * The paint of a button on a page or in a sheet in Liquid Glass. Its fill is its edge: a line comes only with Android's high contrast text. It is never glass there: glass is for what floats and
  * for what lies over photos and video (docs/DESIGN.md §8.2).
  */
 export function useCapsuleFill() {
   const colors = useColors();
-  return { backgroundColor: use(InGroup) ? colors.soft : colors.fill, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth };
+  const { solid } = useLook();
+  return { backgroundColor: colors.button, borderColor: colors.ink2, borderWidth: solid ? 1 : 0 };
+}
+
+/** The same for a field, which has a line round it: white on an almost white page, it would have no edge. */
+export function useFieldFill() {
+  const colors = useColors();
+  return { backgroundColor: colors.field, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth };
 }
 
 /** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
@@ -215,7 +222,7 @@ interface ButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** A button that lies on the page, painted in `fill`; `quiet` is Liquid Glass's capsule with a hairline edge. */
+/** A button that lies on the page, painted in `fill`; `quiet` is Liquid Glass's grey capsule. */
 function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, main, style, fill, ink, quiet }: ButtonProps & { fill: string; ink: string; quiet?: boolean }) {
   const shape = useShape();
   const button = useRef<ViewInstance>(null);

@@ -3,8 +3,9 @@
 import { useLayoutEffect } from "react";
 import { COHESION, getGlassEngine, PULL, setGlassTempo } from "@/components/liquid-glass/engine";
 import type { GlassView } from "@/components/liquid-glass/engine";
+import { PANEL_DARK } from "@/components/liquid-glass/glass-surface";
 import { FRAME_CAP } from "@/lib/frame-cap";
-import { calmGlass, STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
+import { calmGlass, LIQUID_DARK, rgbOf, STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 /*
@@ -18,6 +19,9 @@ import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
  * have a tone of their own instead, and take none: `useClearTint`.)
  */
 export const CLEAR_TINT = 0.6;
+
+// What opens out of a control on a dark page has the control's own colour.
+Object.assign(PANEL_DARK.liquid, { color: LIQUID_DARK, rgb: rgbOf(LIQUID_DARK) });
 
 const views = new Set<GlassView>();
 let current = STANDARD_GLASS;
@@ -53,9 +57,14 @@ function apply(settings: GlassSettings) {
   COHESION.on = settings.merge;
   FRAME_CAP.on = settings.limitFrames;
   setGlassTempo(settings.tempo);
+  const root = document.documentElement;
+  // `glass.css` takes this for the glass of a dark page while no tint is chosen.
+  if (settings.surface === "liquid") root.style.setProperty("--liquid-dark", LIQUID_DARK);
+  else root.style.removeProperty("--liquid-dark");
+  root.toggleAttribute("data-liquid", settings.surface === "liquid");
   // The kit's own way to colour Liquid glass, which goes dark under a dark colour. `tuneGlass` colours the others.
-  if (settings.tint && settings.surface === "liquid") document.documentElement.style.setProperty("--glass-tint", settings.tint);
-  else document.documentElement.style.removeProperty("--glass-tint");
+  if (settings.tint && settings.surface === "liquid") root.style.setProperty("--glass-tint", settings.tint);
+  else root.style.removeProperty("--glass-tint");
   const engine = hookedEngine();
   if (!engine) return;
   views.forEach((view) => (view.dirty = true));
