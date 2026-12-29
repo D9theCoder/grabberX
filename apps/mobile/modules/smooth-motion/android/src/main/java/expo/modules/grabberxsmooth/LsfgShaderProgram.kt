@@ -11,7 +11,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.locks.LockSupport
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -94,8 +93,9 @@ internal class LsfgShaderProgram(
   private var engine: Lsfg? = null
   /** Whether we already gave a warm pipeline-cache open one brief frame-0 hold for this video size. */
   private var waitedOpen = false
-  /** How many source frames one smoothed frame advances. */
+  /** How many source frames one smoothed frame advances, at the rate measured last. */
   private var step = 1.0
+  private val clock = FrameClock()
 
   override fun process(input: GlTextureInfo, timeUs: Long): Boolean {
     val current = readyEngine() ?: return false
@@ -265,13 +265,13 @@ internal class LsfgShaderProgram(
     // The first frame after a start or a seek shows at once; after a change of engine it queues behind the others.
     if (starting || previous == null || previous.index != frame.index - 1) {
       starting = false
-      nextFrame = floor(frame.index / step + 1e-6).toLong() + 1
+      clock.start(frame.index, step)
       if (ticks.isEmpty()) emitCopy(frame.texture, timeUs) else ticks.addLast(LsfgTick(frame.index, timeUs, number = number))
       return
     }
-    while (nextFrame * step <= frame.index + 1e-6) {
-      val position = nextFrame * step
-      if (nextFrame++ % stride != 0L) continue
+    clock.follow(previous.index, step)
+    clock.upTo(frame.index) { frameNumber, position ->
+      if (frameNumber % stride != 0L) return@upTo
       val t = (position - previous.index).toFloat()
       if (t >= 1 - SNAP) {
         ticks.addLast(LsfgTick(frame.index, timeUs, number = number))
@@ -336,6 +336,7 @@ internal class LsfgShaderProgram(
       }
       miss()
       LsfgNative.give(current.handle, tick.slot)
+      standIn(tick.source - 1, tick.timeUs)
       return
     }
     if (tick.timeUs > lastEmittedUs) {
