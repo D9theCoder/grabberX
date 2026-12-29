@@ -147,11 +147,54 @@ test("glass is plain without a graphics card, and every type is drawn with one",
   expect(problems).toEqual([]);
 });
 
-/** What is made of glass although it lies on a page or in a dialog. A switch, a slider and a segmented control's pill are glass only while held. */
+test("a list opens at once while its glass is still being compiled", async ({ page, context, baseURL }) => {
+  // With an empty shader cache that takes Direct3D half a minute, in which the window stood still.
+  test.setTimeout(240_000);
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
+  await claimGraphicsCard(page);
+  await page.addInitScript(() => {
+    const COMPLETION_STATUS = 0x91b1;
+    const gl = WebGL2RenderingContext.prototype;
+    const lists = new WeakSet<object>();
+    const { shaderSource, attachShader, getProgramParameter, getExtension } = gl;
+    // The browser of these tests can't compile beside the page, so it is told that it can.
+    gl.getExtension = function (name: string) {
+      return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: COMPLETION_STATUS } : (getExtension.call(this, name) as unknown);
+    } as typeof getExtension;
+    gl.shaderSource = function (shader, source) {
+      if (source.includes("#define BLOB\n")) lists.add(shader);
+      shaderSource.call(this, shader, source);
+    };
+    gl.attachShader = function (program, shader) {
+      if (lists.has(shader)) lists.add(program);
+      attachShader.call(this, program, shader);
+    };
+    gl.getProgramParameter = function (program: WebGLProgram, name: number) {
+      return name === COMPLETION_STATUS ? !lists.has(program) : (getProgramParameter.call(this, program, name) as unknown);
+    };
+  });
+  await withAccount("e2e_list", { "Image/1800000000000000304_1.png": solidPng() }, async () => {
+    for (const [path, name, choice] of [["/library", "Sort accounts", "Name"], ["/settings", "Cookies from", "Firefox"]] as const) {
+      await page.goto(path);
+      const picker = page.getByRole("combobox", { name });
+      for (const open of [() => picker.click({ timeout: 90_000 }), () => picker.press("ArrowDown")]) {
+        await open();
+        const list = page.locator("[data-picker-list]");
+        await expect(list, path).toBeVisible();
+        await list.getByRole("option", { name: choice, exact: true }).click();
+        await expect(list).toHaveCount(0);
+        await expect(picker).toContainText(choice);
+      }
+    }
+  });
+});
+
+/** What is made of glass although it lies on a page or in a dialog. A painted control (`data-flat`) only moves like it. A switch, a slider and a segmented control's pill are glass only while held. */
 const glassOnThePage = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll("main [data-glass-host], [role=dialog] [data-glass-host], [role=alertdialog] [data-glass-host]")]
-      .filter((host) => !host.closest("[data-toolbar], [data-viewer], [role=tablist]"))
+      .filter((host) => !host.closest("[data-toolbar], [data-viewer], [role=tablist], [data-flat]"))
       // The Glass group's sample, which lies over colour to show what the settings do.
       .filter((host) => !host.matches("[aria-label='Preview buttons']") && host.textContent?.trim() !== "Preview")
       .filter((host) => host.getAttribute("role") !== "radiogroup" || host.querySelectorAll(":scope > canvas").length > 1)
@@ -294,20 +337,20 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await expect(blur).toHaveCount(0);
 });
 
-test("a picker on a page opens a plain list, and what moves ends on whole pixels", async ({ page, context, baseURL }) => {
+test("a picker on a page is painted and opens the kit's list, a dialog ends on whole pixels", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
   await chooseLook(page, "glass");
   // An odd width: centred in it by its margins alone, a dialog lies half a pixel off.
   await page.setViewportSize({ width: 1181, height: 801 });
   await visit(page, "/settings?tab=downloads");
   const picker = page.getByRole("combobox", { name: "Stories in updates" });
+  await expect(page.locator("[data-flat]").filter({ has: picker })).toHaveCount(1);
   await picker.click();
-  const list = page.locator("[data-picker-list]");
-  await expect(list.getByRole("option", { name: "Never" })).toBeVisible();
-  await expect(list.locator("canvas")).toHaveCount(0);
-  await expect(picker.locator("canvas")).toHaveCount(0);
+  const choice = page.getByRole("option", { name: "Never" });
+  await expect(choice).toBeVisible();
+  await expect(page.locator("[data-picker-list]")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(list).toBeHidden();
+  await expect(choice).toBeHidden();
 
   await visit(page, "/settings?tab=storage");
   await page.getByRole("button", { name: /^Limit for thumbnails/i }).click();
@@ -371,10 +414,12 @@ test("on a page a button has no line round it and a field has one, and the light
   const clear = /, 0\)$|\/ 0\)$|transparent/;
   const line = (part: Locator) => part.evaluate((element) => getComputedStyle(element).borderTopColor);
   const picker = page.getByRole("combobox", { name: "Stories in updates" });
+  const edge = (part: Locator) => part.evaluate((element) => getComputedStyle(element).outlineStyle);
   expect(await line(picker)).toMatch(clear);
+  expect(await edge(picker)).toBe("none");
   expect(await line(page.locator("#panel-downloads span:has(> input)").first())).not.toMatch(clear);
   await page.emulateMedia({ colorScheme: "light", contrast: "more" });
-  expect(await line(picker)).not.toMatch(clear);
+  expect(await edge(picker)).toBe("solid");
 });
 
 test("a list and a tip that open in a dialog lie over it, in every look", async ({ page, context, baseURL }) => {

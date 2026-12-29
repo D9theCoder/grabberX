@@ -76,6 +76,9 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
   buttons and pickers are grey capsules without an edge (`button`, a step darker than the track of a segmented control), fields are white ones (`surface`) with a hairline edge, and the main button is filled with the accent. With more contrast asked for, buttons get an edge too. Switches,
   sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
   and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
+- **Painted controls move like glass** (`data-flat`): the kit draws them in their own colour, without an edge, a shine or a shadow, and nothing from the Glass
+  settings. They swell under the pointer and under a press, and a press lights them a little (`FLAT_PRESS`): the kit's full light turned light grey white and hid the
+  words of a dark button. They are not pulled along by a drag and don't melt together.
 - **Bars of tabs** (Settings, an album's filters, Grid and List) are glass in every type. The kit's own tabs have a flat track in Liquid, so there
   `BarGlass` lies under them.
 - **What opens or arrives by itself** (the Updates panel, an ⓘ, Undo, the hint for a dragged link) is a `FloatingPanel`: frosted glass in every type, as it holds
@@ -88,8 +91,9 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
 - **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
   scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Select**, **Update** and the
   other main actions keep their words. Until its glass is drawn, a bar has a frosted ground of its own, so what scrolls under it never shows through its words. Back is a round button.
-- **Menus and questions.** In a bar a picker is the kit's select: its list swells out of the button, holds on by a neck and lets go. On a page or
-  in a dialog the picker is painted, and its list is a plain panel like the right-click menu: it springs out of the button (scale and a few px of travel) while its
+- **Menus and questions.** In a bar a picker is the kit's select: its list swells out of the button, holds on by a neck and lets go. On a page
+  the picker does the same in its own flat grey. In a dialog, and until the glass of the list is compiled (half a minute with an empty shader cache, once per
+  graphics driver), the list is a plain panel like the right-click menu: it springs out of the button (scale and a few px of travel) while its
   choices rise into place one after another. Paint never turns into glass and back: that ended in a jump on the last frame. For the same reason
   what moves with words in it ends on whole pixels of the screen and keeps one layer throughout (`data-whole-pixels`, `motion-menu-in`). A confirmation is the kit's alert, with Cancel first and the answer that removes something in red. Every dialog keeps the kit's shape,
   buttons and motion, on the plain surface of the right-click menu: white, or `surface` in the dark. Nothing of the page shows through it.

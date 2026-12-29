@@ -322,6 +322,11 @@
 }
 
 @media (prefers-contrast: more) {
+  /* A painted control's edge. As an outline: the kit's picture of the control covers its border. */
+  :root[data-look="glass"] :is([data-flat][data-glass-host], [data-flat] [data-glass-host]):not(:focus-visible) {
+    outline: 1px solid var(--color-line);
+    outline-offset: -1px;
+  }
   :root[data-look="glass"] {
     --color-line: var(--color-control);
     --color-ink-2: var(--color-ink);

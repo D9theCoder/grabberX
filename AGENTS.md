@@ -150,10 +150,10 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
   `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.7, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
-  Update it only with the `liquid-glass-update` skill. Six things in those files are ours, and the kit's own install command
+  Update it only with the `liquid-glass-update` skill. Seven things in those files are ours, and the kit's own install command
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, `data-glass-src`, a small picture in place of a big
-  one (`dom-snapshot.ts`, ADR-33), **Magnify** on Hybrid (one line of the shader in `engine.ts`), and no shader program with every part (`LAST` in `engine.ts`:
+  one (`dom-snapshot.ts`, ADR-33), **Magnify** on Hybrid (one line of the shader in `engine.ts`), `compiled` in `engine.ts` (ask it through `isListGlassReady` before a list opens), and no shader program with every part (`LAST` in `engine.ts`:
   Direct3D takes over half a minute to compile it, and the next page waits). Without a graphics card the kit's plain CSS look is used
   (`onGraphicsCard` in `apps/desktop/src/lib/software-gl.ts`): the shader would freeze each page for up to 20 s. CI has none, so there only one test in
   `look.spec` draws real glass. A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
@@ -172,7 +172,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - **Glass is only for what floats** (toolbars, tab bars, menus, selection bars) **and for controls over photos and video**, in both apps, in every type of glass. A control on a
   page or in a dialog or sheet is a painted capsule, a button without an edge and a field with a hairline: `PaintedButton` and `PaintedField` in `components/ui/glass.tsx`, `Select` (the default
   outside `GlassBar`), `useCapsuleFill` and `useFieldFill` on the phone. What opens or arrives over the page by itself is a `FloatingPanel`, and a bar of tabs lies on `BarGlass`. Switches, sliders and segmented controls are glass only while held. `look.spec` and `glass-place.test.mjs` check it.
-  A painted control never opens the kit's popup: the change between paint and glass shows on the last frame. What scales with words in it needs `will-change: transform`
+  A painted control moves with the kit's motion in its own flat colour (`data-flat`, `flatten` in `glass-tuning.tsx`); it never changes between paint and glass, which shows on the last frame. What scales with words in it needs `will-change: transform`
   and an end on whole pixels.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
   shadow…). `GlassTuning` (`apps/desktop/src/components/glass-tuning.tsx`, `tuneGlass` in

@@ -53,7 +53,7 @@ export const usePane = () => useContext(PaneContext) ?? undefined;
 /** The kit's shape and sizes for a button, without its glass. */
 export const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
 export const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
-/** Its fill is its edge. A line comes only where Windows asks for more contrast. */
+/** Its fill is its edge. A line comes only where Windows asks for more contrast (glass.css). */
 export const QUIET = "border-transparent bg-button text-ink contrast-more:border-line";
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
 const REMOVES = "border-transparent bg-danger text-on-primary enabled:hover:brightness-108";
