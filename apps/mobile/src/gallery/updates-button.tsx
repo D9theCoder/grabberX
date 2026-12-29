@@ -19,7 +19,7 @@ function CountedIcon({ color, size = 22, count, of: Icon }: IconProps & { count:
       <Icon color={color} size={size} />
       {count > 0 ? (
         <View style={[styles.badge, countMark(count), { backgroundColor: colors.accent, borderColor: colors.paper }]}>
-          <BadgeWord style={[styles.count, { color: colors.onAccent }]}>{countWord(count)}</BadgeWord>
+          <BadgeWord fixed style={[styles.count, { color: colors.onAccent }]}>{countWord(count)}</BadgeWord>
         </View>
       ) : null}
     </View>
@@ -46,7 +46,7 @@ export function NewButton({ count }: { count: number }) {
 const styles = StyleSheet.create({
   badge: {
     position: "absolute",
-    top: -6,
+    top: -9,
     height: 17,
     borderRadius: 9,
     borderWidth: 1.5,

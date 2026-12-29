@@ -49,11 +49,11 @@ describe("the marks on a picture", () => {
     expect(Math.min(inset, across(inset))).toBeGreaterThanOrEqual(CORNER_GAP - 1e-9);
     if (inset > 6 && inset < corner - badge) expect(across(inset - 1)).toBeLessThan(CORNER_GAP);
   });
-  holds("a count has room for all its words at the largest text size, and stays over its icon", [fc.integer({ min: 1, max: 100_000 })], (count) => {
+  holds("a count has room for all its words, leaves its icon to be seen and stays clear of the next one", [fc.integer({ min: 1, max: 100_000 })], (count) => {
     const { width, right } = countMark(count);
     // Inter's bold digits are 0.65 of the text's size wide, and the badge's edge takes 1.5 on each side.
-    expect(width - 3).toBeGreaterThanOrEqual(countWord(count).length * 10 * 1.15 * 0.65);
-    expect(-right).toBeLessThan(width / 2 + 1);
-    expect(-right).toBeLessThanOrEqual(14);
+    expect(width - 3).toBeGreaterThanOrEqual(countWord(count).length * 10 * 0.65);
+    expect(width + right).toBeLessThanOrEqual(11);
+    expect(-right).toBeLessThan(20);
   });
 });
