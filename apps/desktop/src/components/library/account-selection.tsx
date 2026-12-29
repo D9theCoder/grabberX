@@ -70,6 +70,9 @@ export function AccountSelectionBar({
             <GlassButtonGroupItem aria-label={pause} title={pause} disabled={none || busy} onClick={onPause}>
               {allPaused && !none ? <PlayIcon /> : <PauseIcon />}
             </GlassButtonGroupItem>
+          </GlassButtonGroup>
+          {/* What removes stands apart from what doesn't. */}
+          <GlassButtonGroup material="clear" tint={tint}>
             <GlassButtonGroupItem aria-label="Delete" title="Delete" disabled={!canDelete || busy} onClick={onDelete} className="text-danger">
               <TrashIcon />
             </GlassButtonGroupItem>

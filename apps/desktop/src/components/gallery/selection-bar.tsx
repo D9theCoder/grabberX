@@ -64,6 +64,9 @@ export function SelectionBar(props: SelectionBarProps) {
             <GlassButtonGroupItem aria-label="Download" title={zipProblem ?? "Download"} disabled={none || zipProblem !== null} onClick={onDownload}>
               <DownloadIcon />
             </GlassButtonGroupItem>
+          </GlassButtonGroup>
+          {/* What removes stands apart from what doesn't. */}
+          <GlassButtonGroup material="clear" tint={tint}>
             <GlassButtonGroupItem aria-label="Delete" title="Delete" disabled={none} onClick={onDelete} className="text-danger">
               <TrashIcon />
             </GlassButtonGroupItem>
