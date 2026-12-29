@@ -21,7 +21,7 @@ import { useLook, useMaterialSchemes } from "../ui/look";
 import { Slider } from "../ui/slider";
 import { Text } from "../ui/text";
 import { ON_STAGE, OnStage, space, STAGE, type } from "../ui/theme";
-import { STAGE_TOUCH, StageButton } from "./stage-button";
+import { STAGE_TOUCH, StageButton, StageSign } from "./stage-button";
 import { Loading } from "../ui/loading";
 
 export function VideoSurface({ player }: { player: VideoPlayer }) {
@@ -403,11 +403,13 @@ function Readout({ text, position, span }: { text: string; position: SharedValue
     <Animated.View
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
-      style={[styles.readout, material && { backgroundColor: inverseSurface }, over]}
+      style={[styles.readout, over]}
     >
-      <Text maxFontSizeMultiplier={1.2} style={[styles.readoutText, material && { color: inverseOnSurface }]}>
-        {text}
-      </Text>
+      <StageSign radius={16} ground={material ? inverseSurface : PANEL} style={styles.readoutSign}>
+        <Text maxFontSizeMultiplier={1.2} style={[styles.readoutText, material && { color: inverseOnSurface }]}>
+          {text}
+        </Text>
+      </StageSign>
     </Animated.View>
   );
 }
@@ -653,9 +655,9 @@ export function Buffering({ player, seeking }: { player: VideoPlayer; seeking: b
   if (!shown) return null;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.waiting]}>
-      <View style={styles.spinner}>
+      <StageSign radius={32} ground="rgba(14,14,14,0.5)" style={styles.spinner}>
         <Loading label="Loading" size="large" color={material ? primary : ON_STAGE} />
-      </View>
+      </StageSign>
     </View>
   );
 }
@@ -670,11 +672,13 @@ export function SkipFlash({ flash }: { flash: { id: number; direction: -1 | 1; s
   if (!flash) return null;
   return (
     <View pointerEvents="none" style={[styles.flash, flash.direction < 0 ? styles.flashLeft : styles.flashRight]}>
-      <Animated.View key={flash.id} entering={flashIn} style={styles.flashPill}>
-        <Text style={[type.label, styles.flashText]}>
-          {flash.direction < 0 ? "−" : "+"}
-          {flash.seconds}s
-        </Text>
+      <Animated.View key={flash.id} entering={flashIn}>
+        <StageSign radius={18} ground="rgba(14,14,14,0.7)" style={styles.flashPill}>
+          <Text style={[type.label, styles.flashText]}>
+            {flash.direction < 0 ? "−" : "+"}
+            {flash.seconds}s
+          </Text>
+        </StageSign>
       </Animated.View>
     </View>
   );
@@ -698,11 +702,8 @@ const styles = StyleSheet.create({
     bottom: SEEK_HEIGHT,
     width: READOUT,
     height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: PANEL,
   },
+  readoutSign: { flex: 1, alignItems: "center", justifyContent: "center" },
   readoutText: { color: ON_STAGE, fontSize: 15, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
   buttons: { flexDirection: "row", alignItems: "center" },
   apart: { gap: space.small, marginTop: TIMES_DROP },
@@ -741,10 +742,10 @@ const styles = StyleSheet.create({
   stop: { position: "absolute", right: 6, top: 6, width: 4, height: 4, borderRadius: 2 },
   handle: { position: "absolute", left: 0, width: HANDLE, height: 36, borderRadius: HANDLE / 2 },
   waiting: { alignItems: "center", justifyContent: "center" },
-  spinner: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(14,14,14,0.5)" },
+  spinner: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   flash: { position: "absolute", top: 0, bottom: 0, width: "33%", alignItems: "center", justifyContent: "center" },
   flashLeft: { left: 0 },
   flashRight: { right: 0 },
-  flashPill: { backgroundColor: "rgba(14,14,14,0.7)", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 },
+  flashPill: { height: 36, justifyContent: "center", paddingHorizontal: 16 },
   flashText: { color: ON_STAGE },
 });

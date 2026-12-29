@@ -979,8 +979,6 @@ export function Viewer({
               </View>
             </Animated.View>
           </GestureDetector>
-          {player ? <Buffering key={`${data.id} ${smoothKey}`} player={player} seeking={pc?.timeline?.seeking != null} /> : null}
-          <SkipFlash flash={flash} />
         </Animated.View>
         {detailsUsed.current ? (
           // From the screen's own edge and under the toolbar, so that it leaves the screen as it goes and never lies over the buttons.
@@ -991,6 +989,10 @@ export function Viewer({
           </View>
         ) : null}
       </Backdrop>
+      <Animated.View style={[StyleSheet.absoluteFill, staged]} pointerEvents="none">
+        {player ? <Buffering key={`${data.id} ${smoothKey}`} player={player} seeking={pc?.timeline?.seeking != null} /> : null}
+        <SkipFlash flash={flash} />
+      </Animated.View>
       <View style={styles.fill} pointerEvents="box-none">
         {message ? (
           <StageNote

@@ -203,8 +203,6 @@ export function SmoothedPlayer({
           </Animated.View>
         </View>
       </GestureDetector>
-      <Buffering player={player} seeking={false} />
-      <SkipFlash flash={flash} />
     </View>
   );
 
@@ -245,6 +243,10 @@ export function SmoothedPlayer({
 
           <View style={styles.fill} pointerEvents="box-none">
             {glass ? null : stageView}
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <Buffering player={player} seeking={false} />
+              <SkipFlash flash={flash} />
+            </View>
             {note ? (
               <StageNote touchable={false} style={{ bottom: full ? VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 : 8 }}>
                 <Text accessibilityRole="alert" style={[type.small, styles.messageText]}>

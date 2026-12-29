@@ -61,6 +61,20 @@ export function StageTitle({ children }: { children: ReactNode }) {
   );
 }
 
+/** A small sign over a file, such as the spinner: on glass in Liquid Glass, else on `ground`. Nothing on it can be pressed. */
+export function StageSign({ radius, ground, style, children }: { radius: number; ground: string; style: ViewStyle; children: ReactNode }) {
+  const { glass } = useLook();
+  return glass ? (
+    <Glass clear radius={radius} style={style} pointerEvents="none">
+      {children}
+    </Glass>
+  ) : (
+    <View style={[style, { borderRadius: radius, backgroundColor: ground }]} pointerEvents="none">
+      {children}
+    </View>
+  );
+}
+
 /** What the viewer has to say, over the file: on glass in Liquid Glass. */
 export function StageNote({ style, touchable, children }: { style: ViewStyle; touchable: boolean; children: ReactNode }) {
   const { glass } = useLook();
