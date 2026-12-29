@@ -1,0 +1,30 @@
+{
+  "asked": "test quick changes, cost of a scroll",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 66,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "Quick changes of Grid and List from the start",
+      "result": "FAIL",
+      "seconds": 208,
+      "detail": "Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow"
+    },
+    {
+      "test": "Cost of a scroll through the Library (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 248,
+      "detail": "Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow"
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "FAIL",
+      "seconds": 2,
+      "detail": "4 crashes, ANRs or errors, the first: 12-29 12:05:36.273  4908  4930 E ReactNativeJS: { [Error: Value is a number, expected an Object]"
+    }
+  ],
+  "frames": []
+}

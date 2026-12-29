@@ -1,0 +1,46 @@
+(node:3583) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-fArciP
+  Starting grabberX on 127.0.0.1:33639 with 204 files (a dev server: its first pages take a while)
+(node:3583) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+
+▶ Pairs with the PC
+  screenshot 01-library.png
+  ✓ Paired; 4 accounts with covers
+
+▶ Quick changes of Grid and List from the start
+  ✗ The app crashed or restarted on start 1.
+
+▶ Quick changes of Grid and List from the start (again)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Cost of a scroll through the Library (Liquid Glass)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Cost of a scroll through the Library (Liquid Glass) (again)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ No crashes or ANRs
+  ✗ 4 crashes, ANRs or errors, the first: 12-29 12:05:36.273  4908  4930 E ReactNativeJS: { [Error: Value is a number, expected an Object]
+
+▶ No crashes or ANRs (again)
+  ✗ 4 crashes, ANRs or errors, the first: 12-29 12:05:36.273  4908  4930 E ReactNativeJS: { [Error: Value is a number, expected an Object]
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+End to end
+┌─────────┬───────────────────────────────────────────────────────┬────────┬─────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ (index) │ test                                                  │ result │ seconds │ detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 │
+├─────────┼───────────────────────────────────────────────────────┼────────┼─────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 0       │ 'Pairs with the PC'                                   │ 'PASS' │ 66      │ 'Paired; 4 accounts with covers'                                                                                                                                                                                                                                                                                                                                                                                                                                                                       │
+│ 1       │ 'Quick changes of Grid and List from the start'       │ 'FAIL' │ 208     │ 'Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow' │
+│ 2       │ 'Cost of a scroll through the Library (Liquid Glass)' │ 'FAIL' │ 248     │ 'Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow' │
+│ 3       │ 'No crashes or ANRs'                                  │ 'FAIL' │ 2       │ '4 crashes, ANRs or errors, the first: 12-29 12:05:36.273  4908  4930 E ReactNativeJS: { [Error: Value is a number, expected an Object]'                                                                                                                                                                                                                                                                                                                                                               │
+└─────────┴───────────────────────────────────────────────────────┴────────┴─────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+3 of 4 tests failed.
+Screenshots and logs: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/
