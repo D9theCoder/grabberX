@@ -87,6 +87,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The request budget stays in its bounds, and no site is held for more than a day and a window, whatever the clock does | Proved | `arithmetic.py`, `lib.property` |
 | Every account gets its turn | Tried | `lib.property` |
 | Automatic updates always have a next time, never further off than their interval | Tried | `time.property` |
+| Getting captions asks for every post, however little the last download took, and touches neither the archive nor the media | Tried; one example with the real gallery-dl | `captions.property` |
 
 ### Accounts and files
 
@@ -122,6 +123,12 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A post's files, key and date stay the same however the page is sorted, grouped or filtered | Tried | `grid.property` |
 | Two pictures at most 4 bits apart are always found together | Proved | `arithmetic.py`, `look.property` |
 | An album's cover is never a story while it has a post, on the PC and the phone | Tried | `stories.test`, `library.test` (the phone) |
+| A word finds exactly the posts whose newest known caption has it, wherever it came from and wherever the files went | Tried | `captions.property` |
+| Videos of one group are all as long as each other and look alike; one video in two encodings is found | Tried | `look.property` |
+| Only half-written files of grabberX's own that nothing can still be writing are deleted | Tried | `stale-temps.property` |
+| New shows exactly the posts with a file that came after they were seen, and Undo brings back exactly what was marked | Tried | `new-posts.property` (both), `triage.property` |
+| Quick sort marks a post once all its files are decided, and never one that Undo can still reach | Tried | `triage.property` |
+| The files most alike are the best of all, best first, and none was skipped | Tried | `similar.property` |
 
 ### Smooth motion
 
@@ -135,6 +142,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A Lossless.dll without the version chosen is refused by name; a phone that names no version gets 3.1's shaders | One example of each version, with the real programs | `lsfg.test`, `hooks.smooth.test` |
 | On the phone frames missed right after a seek never make smooth motion lighter or stop it, an engine that stays too slow is still noticed, and smoothing that stopped always tries again | Tried: waits up to 10 s, bursts of 1 to 60 frames | `PacingTest.kt` (Gradle) |
 | No pass of LSFG binds one texture to two outputs or reads what it writes, and every shader is used | Tried on 10 sizes at 5 flow scales | `plan.rs` (`cargo test`) |
+| On the phone smoothed frames keep coming whatever the measured frame rate does, and never go back | Tried | `FrameClockTest.kt` (Gradle) |
 
 ### Google Drive
 
@@ -168,6 +176,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | After any sequence of touches, 3-finger screenshot cancels, and late animation frames, the gallery grid always returns visible (`listShown = 1`) | Tried | `viewer-and-gestures` |
 | Portal layers never flatten across sibling portals, viewer overlays never use `zIndex`, and floating chrome over the full-bleed stage catches Android RNGH touches | Code checks | `viewer-and-gestures` |
 | Concurrent settings saves or media cache invalidations never allow an in-flight read to repopulate the cache with stale data | Tried | `cache-invalidation.property` |
+| Marks on a tile or a cover never touch or leave it, and a favorite always has its star | Tried | `badges.property` |
+| A post seen on the phone or the PC never comes back as new, and one nobody saw is never lost, whatever goes wrong between | Tried | `new-posts.property` (the phone) |
+| A day, month or year finds exactly the posts made in it, without the PC | Tried | `post-search.property` |
 
 ### The screen
 
@@ -292,6 +303,9 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.18 | Clearing History left runs behind: records only the disk called active, busy ones, unreadable ones, and a phone's that kept arriving | Rule: `history.property` |
 | e653c9d5 | Copies made by an older version stayed for good | Example: `offline/settings` |
 | 36d872d3, 9d792968, 053fa544 | Full reviews: library, run and Drive data lost on failures | Rule: `state.property`, `files.property`, `phone.property`; examples beside the code |
+| 20f7279a | Files left half written by an app that was closed stayed for good | Rule: `stale-temps.property` |
+| dbfb6c66 | A caption was noted under a name whose extension gallery-dl then corrected (never released) | Example with the real gallery-dl: `captions.property` |
+| after dbfb6c66 | More like this always said it was still looking (never released) | Example: `similar.test`; browser: `similar.spec` |
 
 ### Google Drive
 
@@ -331,6 +345,8 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 13de1cb6 | 3-finger screenshot blanked the gallery; Android haptic strength levels felt identical | Rule: `viewer-and-gestures` (pinch lifecycle + native haptic check) |
 | 13de1cb6 | Liquid mode selected tab and `[Grid \| List]` pill vanished on white pages; Hybrid Clear menus lost blur | Rule: `glass-render` (floating pill contrast + `overGlass` + no chained gamma shader) |
 | 13de1cb6 | In-flight settings/media reads could re-populate caches after save/invalidation | Rule: `cache-invalidation.property` |
+| 0243e9c3 | Smoothed video stood still while the sound went on, when the video's measured rate changed | Rule: `FrameClockTest.kt` |
+| 1e1e8bd5 | Badges ran into each other, sat off centre and crossed rounded corners | Rule: `badges.property`; their look: none |
 
 ### The desktop's screens
 

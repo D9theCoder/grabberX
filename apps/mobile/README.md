@@ -1,7 +1,7 @@
 # grabberX for Android (React Native)
 
 The phone gallery as a native app, with these tabs: **Library** (browse, view, keep files,
-select, save, share, delete, rename), **Favorites** across accounts, **Download** (the whole form, and run status;
+select, save, share, delete, rename, see what is **New**, and swipe through it with **Quick sort**), **Favorites** across accounts, **Download** (the whole form, and run status;
 without a connection **Offline** takes its place, with what is saved on the phone), **History** (every run, its log and its actions), and the PC's **Settings**. It talks to the gateway in grabberX on the
 PC. Run logs and the PC's settings need a grabberX that has the `/m/api/history` and `/m/api/settings` routes, so
 update the PC together with the app. See ADR-18 in `docs/ARCHITECTURE.md`.
