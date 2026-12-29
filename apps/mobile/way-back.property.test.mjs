@@ -10,7 +10,7 @@ const TABS = ["(library)", "favorites", "download", "offline", "history", "searc
 const album = (path) => ({ pathname: `${path}/account/[name]`, params: { name: "alice" } });
 /** What opens over the first screen of each tab. */
 const DEEPER = {
-  "(library)": [album(""), "/updates", "/duplicates", { pathname: "/update-limits", params: { name: "alice" } }],
+  "(library)": [album(""), "/updates", "/duplicates", "/new", { pathname: "/quick-sort", params: { name: "alice" } }, { pathname: "/update-limits", params: { name: "alice" } }],
   favorites: [album("/favorites")],
   download: [],
   offline: [album("/offline")],

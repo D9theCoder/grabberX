@@ -1,13 +1,13 @@
-/** A grid of posts from any accounts, by account or by month: what Favorites and Offline are. */
+/** A grid of posts from any accounts, by account or by date: what Favorites and New are. */
 import { FlashList } from "@shopify/flash-list";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
-import type { GridTile } from "@grabberx/shared/gallery/sections";
+import type { GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { GALLERY_FILTERS } from "@grabberx/shared/lib/gallery";
 import type { GallerySort } from "@grabberx/shared/lib/gallery";
@@ -16,6 +16,7 @@ import type { Favorites, FavoritesFilter, FavoritesOrder } from "../core/favorit
 import { fileOfTile } from "../core/library";
 import type { GridRow } from "../core/library";
 import { counted } from "../core/look";
+import { rowsAbove } from "../core/selection";
 import { useLibrary } from "../state/library-context";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../ui/bars";
 import { TextButton } from "../ui/controls";
@@ -72,6 +73,9 @@ export function CollectionScreen({
   noteFor,
   action,
   ownTab,
+  back,
+  tools: extra,
+  onSeen,
 }: {
   title: string;
   collection: Favorites | null;
@@ -89,6 +93,12 @@ export function CollectionScreen({
   action?: (chosen: { tiles: GridTile[]; blocked: ReturnType<FileActions["blockedFor"]>; actions: FileActions; done: () => void }) => BarAction;
   /** The title says what the header's connection label would. */
   ownTab?: boolean;
+  /** For one that isn't the first screen of its tab. */
+  back?: { label: string; onPress: () => void };
+  /** Buttons under the title, for what is done with all of it. */
+  tools?: (actions: FileActions) => ReactNode;
+  /** Posts that were scrolled past, came to the end with, or were opened. A post may be told of again. */
+  onSeen?: (tiles: readonly GridTile[]) => void;
 }) {
   const { listing, refresh, refreshing, prefs, setColumns, keptBy, pinFiles } = useLibrary();
   const colors = useColors();
@@ -101,15 +111,16 @@ export function CollectionScreen({
   const actions = useFileActions();
   const [filter, setFilter] = useState<FavoritesFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
-  const [order, setOrder] = useState<FavoritesOrder>("name");
+  const [order, setOrder] = useState<FavoritesOrder>(orders[0]!.value);
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState(false);
   // The viewer keeps the files it opened with, so taking a star away doesn't pull the picture from under it.
   const viewer = useOpenViewer();
   const grouped = prefs.groupPosts;
+  const [now] = useState(Date.now);
   const view = useMemo(
-    () => (collection ? favoritesView(collection, { filter, sort, order, query, grouped }) : null),
-    [collection, filter, sort, order, query, grouped],
+    () => (collection ? favoritesView(collection, { filter, sort, order, query, grouped, now }) : null),
+    [collection, filter, sort, order, query, grouped, now],
   );
   const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
@@ -124,14 +135,41 @@ export function CollectionScreen({
     followMonth();
     followFilter();
   }, [followMonth, followFilter]);
+  const { rows, tops, scroll } = grid;
+  // How many rows from the top were told of. Another order or filter begins anew.
+  const passed = useRef(0);
+  useEffect(() => {
+    passed.current = 0;
+  }, [rows]);
+  const seePassed = useCallback(
+    ({ contentOffset, contentSize, layoutMeasurement }: NativeScrollEvent) => {
+      if (!onSeen || contentOffset.y <= 0) return;
+      // The last screenful never leaves the top of the screen.
+      const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 4;
+      const until = atEnd ? rows.length : rowsAbove(tops, scroll.current.offset + top - scroll.current.header);
+      const seen = rows.slice(passed.current, until).flatMap((row) => (row.type === "tiles" ? row.tiles.map(({ tile }) => tile) : []));
+      passed.current = Math.max(passed.current, until);
+      if (seen.length > 0) onSeen(seen);
+    },
+    [onSeen, rows, tops, scroll, top],
+  );
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       tabScrolled(event, gridScrolled(event));
       follow();
+      seePassed(event.nativeEvent);
     },
-    [gridScrolled, tabScrolled, follow],
+    [gridScrolled, tabScrolled, follow, seePassed],
   );
   const pullToRefresh = usePullRefresh(refresh, !selecting);
+  const looked = viewer.open?.view;
+  const look = useCallback(
+    (file: ViewerFile) => {
+      const tile = looked?.sections.flatMap((part) => part.tiles)[file.tile];
+      if (tile) onSeen?.([tile]);
+    },
+    [looked, onSeen],
+  );
 
   // Tiles are memoized, so what they call must not change from one render to the next.
   const press = useRef<(index: number) => void>(() => {});
@@ -165,7 +203,7 @@ export function CollectionScreen({
       const all = ids?.every((id) => selected.has(id));
       return (
         <SectionBar style={styles.section}>
-          {!opens || order === "month" || selecting ? (
+          {!opens || order === "month" || order === "date" || selecting ? (
             <View style={styles.name}>{name}</View>
           ) : (
             <PressScale accessibilityRole="link" accessibilityLabel={`Open ${row.title}`} to={1} dim={0.5} onPress={() => openAccount.current?.(row.title)} style={styles.name}>
@@ -234,6 +272,7 @@ export function CollectionScreen({
   const header = (
     <View style={{ paddingTop: top }}>
       <LargeTitle title={title} subtitle={shownSubtitle} />
+      {extra ? <View style={styles.tools}>{extra(actions)}</View> : null}
       {collection && total > 0 ? (
         <>
           {collection.accounts.length > 1 ? <FindField label="Find an account" value={query} onChange={setQuery} /> : null}
@@ -265,7 +304,7 @@ export function CollectionScreen({
               onSelectAll={selection.selectAll}
             />
           ) : (
-            <Header middle={section.pill} quiet={ownTab}>
+            <Header back={back} middle={section.pill} quiet={ownTab}>
               <TextButton label="Select" disabled={tiles.length === 0} onPress={selection.start} />
               <TextButton menu accessibilityLabel={`${title} options`} icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
             </Header>
@@ -360,7 +399,7 @@ export function CollectionScreen({
       ) : null}
       {viewer.open ? (
         <Portal>
-          <Viewer key={viewer.open.visit} view={viewer.open.view} startIndex={viewer.open.index} actions={actions} hero={grid.hero} onClose={viewer.close} />
+          <Viewer key={viewer.open.visit} view={viewer.open.view} startIndex={viewer.open.index} actions={actions} hero={grid.hero} onClose={viewer.close} onLook={look} />
         </Portal>
       ) : null}
     </View>
@@ -371,6 +410,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grid: { flex: 1, overflow: "hidden" },
   loading: { alignItems: "center", gap: space.medium, paddingTop: 48 },
+  tools: { flexDirection: "row", flexWrap: "wrap", gap: space.small, paddingHorizontal: space.screen, paddingBottom: space.medium },
   empty: { paddingHorizontal: space.screen, paddingTop: space.small, gap: space.medium },
   section: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: space.screen, height: MONTH_HEIGHT },
   name: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.tight, minHeight: TOUCH },

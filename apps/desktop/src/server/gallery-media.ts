@@ -2,7 +2,7 @@ import "server-only";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
-import { coverChoices, sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
+import { coverChoices, isNewPost, sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
 import type { Album } from "@grabberx/shared/lib/albums";
 import type { AccountCard, AccountMarks, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
@@ -244,10 +244,85 @@ export async function getAccountCard(account: string, site?: SiteId, { readOnly 
     } else {
       card.images += 1;
     }
-    if (item.addedAt > marks.seenAt) card.newCount += 1;
     if (item.addedAt > (card.latestAddedAt ?? 0)) card.latestAddedAt = item.addedAt;
   }
+  if (items.some((item) => item.addedAt > marks.seenAt)) {
+    for (const post of posts) if (isNewPost(post, marks)) card.newCount += post.items.filter((item) => item.addedAt > marks.seenAt).length;
+  }
   return card;
+}
+
+export interface NewPosts {
+  groups: FavoriteGroup[];
+  /** Favorites among them, as account and post key. */
+  favorites: string[];
+  /** Every post nobody has seen yet, on this page and after it. */
+  total: number;
+  accounts: number;
+  /** Where the next page starts; null at the end. */
+  next: string | null;
+}
+
+/** Posts one page of New holds. */
+export const NEW_PAGE = 300;
+
+interface NewRef {
+  at: number;
+  account: string;
+  key: string;
+}
+const newestFirst = (a: NewRef, b: NewRef) => b.at - a.at || (a.account < b.account ? -1 : a.account > b.account ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+function parseCursor(raw: string | undefined): NewRef | null {
+  try {
+    const value: unknown = JSON.parse(raw ?? "null");
+    if (!Array.isArray(value) || !Number.isFinite(value[0]) || typeof value[1] !== "string" || typeof value[2] !== "string") return null;
+    return { at: value[0] as number, account: value[1], key: value[2] };
+  } catch {
+    return null;
+  }
+}
+
+/** The posts that came in since they were last seen, by account: what New shows on both apps. */
+export async function newPostKeys(): Promise<Map<string, { key: string; at: number }[]>> {
+  const found = new Map<string, { key: string; at: number }[]>();
+  await listPostGroups(
+    (posts, marks, folder) => {
+      const fresh = posts.filter((post) => isNewPost(post, marks));
+      if (fresh.length > 0) found.set(folder, fresh.map((post) => ({ key: post.key, at: post.postedAt })));
+      return [];
+    },
+    { readOnly: true },
+  );
+  return found;
+}
+
+/**
+ * One page of them from every account together, the newest first. `after` names the last post of the page before, so posts
+ * seen in the meantime leave no gap.
+ */
+export async function listNewPosts(after?: string): Promise<NewPosts> {
+  const keys = await newPostKeys();
+  const from = parseCursor(after);
+  const all = [...keys].flatMap(([account, posts]) => posts.map(({ key, at }): NewRef => ({ at, account, key }))).sort(newestFirst);
+  const left = from ? all.filter((post) => newestFirst(from, post) < 0) : all;
+  const page = left.slice(0, NEW_PAGE);
+  const wanted = new Map<string, Set<string>>();
+  for (const { account, key } of page) wanted.set(account, (wanted.get(account) ?? new Set()).add(key));
+  const favorites: string[] = [];
+  const groups = await listPostGroups(
+    (posts, marks, folder) => {
+      const own = wanted.get(folder);
+      if (!own) return [];
+      const starred = new Set(marks.favorites);
+      const chosen = posts.filter((post) => own.has(post.key));
+      for (const { key } of chosen) if (starred.has(key)) favorites.push(fileIdOf(folder, key));
+      return chosen;
+    },
+    { skip: (folder) => !wanted.has(folder) },
+  );
+  const last = page.at(-1);
+  return { groups, favorites, total: all.length, accounts: keys.size, next: last && left.length > page.length ? JSON.stringify([last.at, last.account, last.key]) : null };
 }
 
 /** Favorite posts of every account that has any, grouped by account. */
@@ -315,4 +390,19 @@ export async function listPostGroups(
     }),
   );
   return groups.filter((group) => group !== null);
+}
+
+/** Every post of one account in the same form, for sorting through it. */
+export async function listAccountPosts(account: string): Promise<NewPosts> {
+  const favorites: string[] = [];
+  let total = 0;
+  const groups = await listPostGroups(
+    (posts, marks, folder) => {
+      total += posts.length;
+      favorites.push(...marks.favorites.map((key) => fileIdOf(folder, key)));
+      return posts;
+    },
+    { skip: (folder) => folderKey(folder) !== folderKey(account) },
+  );
+  return { groups, favorites, total, accounts: groups.length, next: null };
 }

@@ -34,6 +34,8 @@ import { driveCopyOf } from "./drive-files";
 import type { CopyProbe } from "./keep-engine";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
+import { parseNewAccounts } from "./new-posts";
+import type { NewAccount } from "./new-posts";
 import { phoneCopyOf } from "./phone-files";
 
 /** A PC that is off never refuses the connection, it just never answers. */
@@ -46,7 +48,7 @@ const LONG_TIMEOUT_MS = 60_000;
 /** The PC moves files to the Recycle Bin one by one before it answers. */
 const DELETE_TIMEOUT_MS = 120_000;
 /** The PC refuses a bigger body on `/m/api/act` (16 KB), which long paths reach well before the file limit. */
-const ACT_BODY_BYTES = 15_000;
+export const ACT_BODY_BYTES = 15_000;
 /** A part over a slow line, and the PC putting a big file in its place after the last one. */
 const PART_TIMEOUT_MS = 120_000;
 const COOKIE_NAME = "gather_m";
@@ -715,6 +717,12 @@ const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
 ]);
 
 /** Where the PC's duplicate finder is, and what it found last. Null from a PC too old to show them to a phone. */
+/** The posts nobody has looked at yet, by album. Null from a PC too old to know. */
+export async function fetchNewPosts(session: Session, fetchImpl: Fetch = fetch): Promise<NewAccount[] | null> {
+  const { status, body } = await readRecords(session, "/m/api/new", fetchImpl);
+  return status === 200 ? parseNewAccounts(body?.accounts) : null;
+}
+
 export async function fetchDuplicates(session: Session, fetchImpl: Fetch = fetch): Promise<DuplicateScan | null> {
   const { status, body } = await readRecords(session, "/m/api/duplicates", fetchImpl);
   if (status === 404) return null;

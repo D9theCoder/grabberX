@@ -30,6 +30,8 @@ export interface ThumbnailProps {
   duration?: number;
   /** In Singles: where the file came from, for those who can't see its section's title. */
   website?: string;
+  /** Says whose file it is, where the files of many accounts stand together. */
+  named?: boolean;
   /** How far a partly watched video got, 0 to 1. */
   progress?: number;
   favorite: boolean;
@@ -160,6 +162,7 @@ export const Thumbnail = memo(function Thumbnail({
   count,
   duration,
   website,
+  named = false,
   progress,
   favorite,
   onPress,
@@ -198,7 +201,8 @@ export const Thumbnail = memo(function Thumbnail({
       <button
         type="button"
         data-index={index}
-        aria-label={website ? `${file.name}, from ${website}` : file.name}
+        aria-label={website ? `${file.name}, from ${website}` : named ? `${file.name}, from ${account}` : file.name}
+        title={named ? account : undefined}
         aria-pressed={selecting ? selected : undefined}
         tabIndex={active ? 0 : -1}
         onClick={(event) => onPress(index, event)}

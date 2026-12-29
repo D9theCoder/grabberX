@@ -48,6 +48,7 @@ export const ReloadIcon = createIcon("reload");
 export const FilmIcon = createIcon("film");
 export const PictureIcon = createIcon("picture");
 export const StarIcon = createIcon("star");
+export const SparkleIcon = createIcon("sparkle");
 export const StackIcon = createIcon("stack");
 export const PlusIcon = createIcon("plus");
 export const MinusIcon = createIcon("minus");

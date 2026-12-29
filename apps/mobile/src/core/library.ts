@@ -221,10 +221,11 @@ export function seenAlbums(cards: readonly AlbumCard[]): Record<string, SeenAlbu
  * post never does, as the newest left is older. The same post with a later time (a name with no date goes by the
  * file's time, which a rewrite on the PC moves) is not new. What it misses: older posts filled in where as many or
  * more were deleted. An album never opened since the phone started keeping track is new. Nothing is new before `seen`
- * exists, and an empty album never is.
+ * exists, and an empty album never is. Nor is one whose every post was looked at on the PC, where that is known (`unseen`).
  */
-export function isNewAlbum(card: AlbumCard, seen: Readonly<Record<string, SeenAlbum>> | null): boolean {
+export function isNewAlbum(card: AlbumCard, seen: Readonly<Record<string, SeenAlbum>> | null, unseen: ReadonlyMap<string, unknown> | null = null): boolean {
   if (!seen || card.files === 0) return false;
+  if (unseen && !unseen.has(card.folder)) return false;
   const before = seen[card.folder];
   if (!before) return true;
   const samePost = card.newestKey !== undefined && card.newestKey === before.newestKey;

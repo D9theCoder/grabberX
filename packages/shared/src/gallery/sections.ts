@@ -1,6 +1,6 @@
 import { visibleRows, justify } from "./layout";
 import type { Row } from "./layout";
-import { filterItems, groupByMonth, itemsInView, sortPosts, splitPosts, toPosts } from "../lib/gallery";
+import { filterItems, groupByMonth, isNewPost, itemsInView, sortPosts, splitPosts, toPosts } from "../lib/gallery";
 import type { FavoriteGroup, GalleryFilter, GalleryItem, GalleryPost, GallerySort, ResumePoint, StoryView } from "../lib/gallery";
 import type { SiteId } from "../lib/spec";
 
@@ -53,6 +53,7 @@ export function accountSections({
   sort,
   favorites,
   seenAt,
+  seenPosts,
   grouped = true,
   websites,
 }: {
@@ -66,6 +67,7 @@ export function accountSections({
   /** Post keys. */
   favorites: ReadonlySet<string>;
   seenAt: number;
+  seenPosts?: Readonly<Record<string, number>>;
   /** A post with several files is one tile. */
   grouped?: boolean;
   /** In Singles: the website of each file, by its path. */
@@ -85,7 +87,7 @@ export function accountSections({
   const sections: GridSection[] = [];
 
   if (filter === "all" && sort === "newest") {
-    const isNew = (post: GalleryPost) => post.items.some((item) => item.addedAt > seenAt);
+    const isNew = (post: GalleryPost) => isNewPost(post, { seenAt, seenPosts });
     const fresh = posts.filter(isNew);
     if (fresh.length > 0) {
       sections.push({ id: "new", title: "New since your last visit", isNew: true, tiles: fresh.map(tileOf) });
@@ -114,6 +116,50 @@ function websiteSections(items: readonly GalleryItem[], websites: Readonly<Recor
   const names = [...bySite.keys()].filter(Boolean).sort();
   if (bySite.has("")) names.push("");
   return names.map((name) => ({ id: `site:${name}`, title: name || NO_WEBSITE, tiles: tilesOf(bySite.get(name)!) }));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Posts of any accounts in the order they were made, newest first: today, yesterday and the rest of the last seven days
+ * by themselves, then by month. A date ahead of the clock counts as today.
+ */
+export function timeSections(tiles: readonly GridTile[], now: number, grouped = true): GridSection[] {
+  const day = new Date(now);
+  const today = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  // By the calendar, so a day of 23 or 25 hours moves nothing.
+  const yesterday = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1).getTime();
+  const week = Math.min(yesterday, today - 6 * DAY_MS);
+  const recent = [
+    { id: "today", title: "Today", from: today },
+    { id: "yesterday", title: "Yesterday", from: yesterday },
+    { id: "week", title: "Last 7 days", from: week },
+  ].map((section) => ({ ...section, tiles: [] as GridTile[] }));
+  const older = new Map<GalleryPost, GridTile>();
+  for (const tile of tiles) {
+    const section = recent.find(({ from }) => tile.post.postedAt >= from);
+    if (section) section.tiles.push(tile);
+    else older.set(tile.post, tile);
+  }
+  const newestFirst = (a: GridTile, b: GridTile) => b.post.postedAt - a.post.postedAt || (a.account < b.account ? -1 : a.account > b.account ? 1 : 0) || (a.post.key < b.post.key ? -1 : a.post.key > b.post.key ? 1 : 0);
+  const split = (own: GridTile[]) => {
+    const sorted = [...own].sort(newestFirst);
+    return grouped ? sorted : sorted.flatMap((tile) => splitPosts([tile.post]).map((post) => ({ ...tile, post })));
+  };
+  return [
+    ...recent.filter((section) => section.tiles.length > 0).map(({ id, title, tiles: own }) => ({ id, title, tiles: split(own) })),
+    ...groupByMonth(sortPosts([...older.keys()], "newest")).map(({ key, year, month, posts }) => ({
+      id: key,
+      title: `${MONTH_NAMES[month - 1]} ${year}`,
+      month: { year, month },
+      tiles: split(posts.map((post) => older.get(post)!)),
+    })),
+  ];
+}
+
+/** Every post of these groups as a tile. */
+export function tilesOfGroups(groups: readonly FavoriteGroup[]): GridTile[] {
+  return groups.flatMap(({ account, site, items }) => toPosts(items, site).map((post) => ({ account, ...(site ? { site } : {}), post })));
 }
 
 /** One section per account, holding only the posts still in `favorites` (ids of account and post key). */

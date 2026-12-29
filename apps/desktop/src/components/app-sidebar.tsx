@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, StarIcon, SunIcon } from "@/components/icons";
+import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, SparkleIcon, StarIcon, SunIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { TaskBubble } from "@/components/task-bubble";
 import { UpdatesMenu } from "@/components/updates-menu";
@@ -29,6 +29,7 @@ const RELEASES_URL = "https://github.com/D9theCoder/grabberX/releases/latest";
 const LINKS = [
   { href: "/", label: "Download", Icon: DownloadCircleIcon },
   { href: "/library", label: "Library", Icon: PhotosIcon },
+  { href: "/new", label: "New", Icon: SparkleIcon },
   { href: "/favorites", label: "Favorites", Icon: StarIcon },
   { href: "/history", label: "History", Icon: ClockIcon },
   { href: "/settings", label: "Settings", Icon: SlidersIcon },

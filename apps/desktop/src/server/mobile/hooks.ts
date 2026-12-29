@@ -42,7 +42,8 @@ import { settleFolderSources } from "@/server/folder-site";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
-import { setFavorites } from "@/server/gallery-state";
+import { newPostKeys } from "@/server/gallery-media";
+import { markAllSeen, markPostsSeen, setFavorites, undoAllSeen } from "@/server/gallery-state";
 import { clearHistory, deleteFromHistory, getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint, listAccounts } from "@/server/library";
 import { isDriveEnabled } from "@/server/drive/settings";
@@ -403,6 +404,20 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
     case "duplicates.scan":
       startDuplicateScan();
       return ok();
+    case "posts.seen": {
+      const seen = action.seen.filter(({ account, keys }) => isGalleryAccount(account) && isFavoriteKeys(keys));
+      // A phone's clock that is ahead would hide posts that aren't here yet.
+      const now = Date.now();
+      await markPostsSeen(seen.map(({ account, keys, at }) => ({ account, keys, at: Math.min(at, now) })));
+      return ok();
+    }
+    case "posts.allSeen": {
+      const at = Date.now();
+      await markAllSeen((await listAccounts()).map(({ folder }) => folder), at);
+      return ok({ at });
+    }
+    case "posts.undoAllSeen":
+      return (await undoAllSeen(action.at)) ? ok() : refused(409, "That can't be undone any more.");
   }
 }
 
@@ -891,6 +906,8 @@ async function ownFolderAction(action: Extract<PhoneAction, { action: "own.creat
 const onSmooth = read(async () => ok({ library: await smoothLibrary() }));
 
 /** Where the PC's duplicate finder is, and what it found last. */
+const onNewPosts = read(async () => ok({ accounts: [...(await newPostKeys())].map(([folder, posts]) => ({ folder, keys: posts.map(({ key }) => key) })) }));
+
 const onDuplicates = read(async () => ok({ scan: await currentDuplicates() }));
 
 /** A phone's choices on top of the PC's Motion settings, at no more frames than the phone set for slow motion. */
@@ -1172,6 +1189,7 @@ export function createMobileHooks(): GatewayHooks {
     onOfflineFile: guard("That offline copy couldn't be built.", onOfflineFile),
     onMediaCopy: guard("That copy couldn't be built.", onMediaCopy),
     onSmooth: guard("The processed videos couldn't be read.", onSmooth),
+    onNewPosts: guard("The new posts couldn't be read.", onNewPosts),
     onDuplicates: guard("The duplicates couldn't be read.", onDuplicates),
     onSmoothFile: guard("That video couldn't be read.", onSmoothFile),
     onSmoothInfo: guard("Smooth motion couldn't be checked.", onSmoothInfo),

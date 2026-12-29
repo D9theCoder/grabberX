@@ -4,6 +4,7 @@ import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, removeAlbumPosts, sameAlbumName } from "@grabberx/shared/lib/albums";
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
+import { postKeyOf } from "@grabberx/shared/lib/gallery";
 import type { AccountMarks, AccountSource, HistoryGap, ResumePoint } from "@grabberx/shared/lib/gallery";
 import { CONTENT, SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { SiteId } from "@grabberx/shared/lib/spec";
@@ -31,6 +32,8 @@ const RESUME_END_FRACTION = 0.95;
 
 interface Account {
   seenAt?: number;
+  /** Posts seen one by one, by key, and when. Emptied when the whole account is marked seen. */
+  seenPosts: Map<string, number>;
   openedAt?: number;
   /** How much it is looked at, for "Most viewed". */
   views?: ViewScore;
@@ -69,7 +72,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
-const emptyAccount = (): Account => ({ favorites: new Set(), resume: new Map() });
+const emptyAccount = (): Account => ({ seenPosts: new Map(), favorites: new Set(), resume: new Map() });
 const emptyState = (): State => ({ baseline: Date.now(), accounts: new Map(), albums: [] });
 
 function parseAlbums(value: unknown): Album[] {
@@ -135,6 +138,9 @@ function parseAccount(value: Record<string, unknown>): Account {
   if (Array.isArray(value.favorites)) {
     for (const key of value.favorites) if (typeof key === "string") account.favorites.add(key);
   }
+  if (isRecord(value.seenPosts)) {
+    for (const [key, at] of Object.entries(value.seenPosts)) if (isTime(at) && at > (account.seenAt ?? 0)) account.seenPosts.set(key, at);
+  }
   if (isRecord(value.resume)) {
     for (const [path, point] of Object.entries(value.resume)) {
       if (isRecord(point) && isTime(point.position) && isTime(point.duration)) {
@@ -175,10 +181,10 @@ function parseState(raw: string): State | null {
 
 function plain(state: State) {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, take, gap, own, favorites, resume }]) => [
+    [...state.accounts].map(([key, { seenAt, seenPosts, openedAt, views, site, source, take, gap, own, favorites, resume }]) => [
       key,
       // JSON leaves out what is undefined.
-      { seenAt, openedAt, views, site, source, take, gap, own, favorites: [...favorites], resume: Object.fromEntries(resume) },
+      { seenAt, seenPosts: seenPosts.size > 0 ? Object.fromEntries(seenPosts) : undefined, openedAt, views, site, source, take, gap, own, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   return { baseline: state.baseline, accounts, albums: state.albums };
@@ -260,6 +266,7 @@ function marksOf(state: State, account: string): AccountMarks {
   const entry = state.accounts.get(folderKey(account));
   return {
     seenAt: entry?.seenAt ?? state.baseline,
+    ...(entry?.seenPosts.size ? { seenPosts: Object.fromEntries(entry.seenPosts) } : {}),
     ...(entry?.openedAt === undefined ? {} : { openedAt: entry.openedAt }),
     ...(entry?.views === undefined ? {} : { views: entry.views }),
     ...(entry?.site === undefined ? {} : { site: entry.site }),
@@ -388,9 +395,79 @@ export function setFavorites(account: string, keys: readonly string[], on: boole
 
 export function markSeen(account: string, at: number = Date.now()): Promise<void> {
   return update((state) => {
-    accountOf(state, account).seenAt = at;
+    seeAll(accountOf(state, account), at);
     return true;
   });
+}
+
+function seeAll(entry: Account, at: number): void {
+  entry.seenAt = at;
+  // A post seen while this was on its way was seen later.
+  for (const [key, seen] of entry.seenPosts) if (seen <= at) entry.seenPosts.delete(key);
+}
+
+export interface SeenPosts {
+  account: string;
+  keys: readonly string[];
+  /** When they were seen; a phone away from the PC says it later. */
+  at: number;
+}
+
+/**
+ * Marks single posts as seen. An open page isn't told: it keeps what it shows, and reading everything again for each few
+ * posts scrolled past would never end.
+ */
+export function markPostsSeen(seen: readonly SeenPosts[]): Promise<void> {
+  return update(
+    (state) => {
+      let changed = false;
+      for (const { account, keys, at } of seen) {
+        const entry = accountOf(state, account);
+        for (const key of keys) {
+          if (at <= Math.max(entry.seenAt ?? state.baseline, entry.seenPosts.get(key) ?? 0)) continue;
+          entry.seenPosts.set(key, at);
+          changed = true;
+        }
+      }
+      return changed;
+    },
+    { notify: false },
+  );
+}
+
+/** What every account's seen marks were before the last "Mark all seen" of the whole library, for its Undo. */
+const beforeAllSeen = () => globalSingleton("gallery-state.all-seen", () => ({ marks: null as { at: number; accounts: Map<string, Pick<Account, "seenAt" | "seenPosts">> } | null }));
+
+/** Marks everything in these accounts as seen. `undoAllSeen` takes it back, given the same `at`. */
+export function markAllSeen(accounts: readonly string[], at: number = Date.now()): Promise<void> {
+  return update((state) => {
+    const before = new Map<string, Pick<Account, "seenAt" | "seenPosts">>();
+    for (const account of accounts) {
+      const entry = accountOf(state, account);
+      before.set(folderKey(account), { ...(entry.seenAt === undefined ? {} : { seenAt: entry.seenAt }), seenPosts: new Map(entry.seenPosts) });
+      seeAll(entry, at);
+    }
+    beforeAllSeen().marks = { at, accounts: before };
+    return before.size > 0;
+  });
+}
+
+/** False when there is nothing to take back. What was seen since stays seen. */
+export async function undoAllSeen(at: number): Promise<boolean> {
+  const { marks } = beforeAllSeen();
+  if (marks?.at !== at) return false;
+  beforeAllSeen().marks = null;
+  await update((state) => {
+    for (const [key, before] of marks.accounts) {
+      const entry = state.accounts.get(key);
+      if (!entry || entry.seenAt !== at) continue;
+      if (before.seenAt === undefined) delete entry.seenAt;
+      else entry.seenAt = before.seenAt;
+      entry.seenPosts = new Map([...before.seenPosts, ...entry.seenPosts]);
+    }
+    return true;
+  });
+  return true;
 }
 
 export function recordOpened(account: string, at: number = Date.now()): Promise<void> {
@@ -577,6 +654,13 @@ export function splitAccountState(
         to.resume.set(path, point);
         from.resume.delete(path);
       }
+      for (const path of split.movedPaths) {
+        const key = postKeyOf({ path, name: path.slice(path.lastIndexOf("/") + 1) }, split.site);
+        // Under the other site's rules the file may have gone by its path.
+        const seen = from.seenPosts.get(key) ?? from.seenPosts.get(path);
+        if (seen === undefined) continue;
+        to.seenPosts.set(key, seen);
+      }
       for (const favKey of split.movedFavoriteKeys) {
         if (!from.favorites.has(favKey)) continue;
         to.favorites.add(favKey);
@@ -606,6 +690,8 @@ export function moveFileMarks(from: string, was: string, to: string, path: strin
     for (const album of state.albums) {
       for (const post of album.posts) if (folderKey(post.account) === folderKey(from)) Object.assign(post, { account: to, key: keyOf(post.key) });
     }
+    for (const [key, at] of source?.seenPosts ?? []) target.seenPosts.set(keyOf(key), at);
+    source?.seenPosts.clear();
     source?.favorites.clear();
     source?.resume.clear();
     return true;

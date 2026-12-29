@@ -1,20 +1,22 @@
-/** The Library's way to its Updates screen, at the top of the screen, with how many accounts wait or are updating. */
+/** The Library's ways to its New and Updates screens, at the top of the screen, with how much is in each. */
+import type { ComponentType } from "react";
 import { StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { counted } from "../core/look";
 import { TextButton } from "../ui/controls";
 import { openScreen } from "../ui/go";
+import { SparkleIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { ReloadIcon } from "../ui/menu-icons";
 import { useColors } from "../ui/theme";
 import { BadgeWord } from "../ui/badge";
 
-/** The update arrows with a count in the corner. A toolbar recolors and resizes it as it does any icon. */
-function UpdatesIcon({ color, size = 22, count }: IconProps & { count: number }) {
+/** An icon with a count in the corner. A toolbar recolors and resizes it as it does any icon. */
+function CountedIcon({ color, size = 22, count, of: Icon }: IconProps & { count: number; of: ComponentType<IconProps> }) {
   const colors = useColors();
   return (
     <View style={{ width: size, height: size }}>
-      <ReloadIcon color={color} size={size} />
+      <Icon color={color} size={size} />
       {count > 0 ? (
         <View style={[styles.badge, { backgroundColor: colors.accent, borderColor: colors.paper }]}>
           <BadgeWord style={[styles.count, { color: colors.onAccent }]}>{count > 99 ? "99+" : formatCount(count)}</BadgeWord>
@@ -27,7 +29,18 @@ function UpdatesIcon({ color, size = 22, count }: IconProps & { count: number })
 export function UpdatesButton({ count, checking }: { count: number; checking: boolean }) {
   const colors = useColors();
   const spoken = checking ? "Updates, checking for new posts" : count > 0 ? `Updates: ${counted(count, "account")}` : "Updates";
-  return <TextButton accessibilityLabel={spoken} icon={<UpdatesIcon color={colors.accent} count={count} />} onPress={() => openScreen("/updates")} />;
+  return <TextButton accessibilityLabel={spoken} icon={<CountedIcon of={ReloadIcon} color={colors.accent} count={count} />} onPress={() => openScreen("/updates")} />;
+}
+
+export function NewButton({ count }: { count: number }) {
+  const colors = useColors();
+  return (
+    <TextButton
+      accessibilityLabel={count > 0 ? `New: ${counted(count, "post")}` : "New posts"}
+      icon={<CountedIcon of={SparkleIcon} color={colors.accent} count={count} />}
+      onPress={() => openScreen("/new")}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

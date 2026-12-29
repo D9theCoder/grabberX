@@ -96,10 +96,11 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
         sort,
         favorites: new Set([...filterFavorites].map((id) => id.slice(account.length + 1))),
         seenAt,
+        seenPosts: marks.seenPosts,
         grouped,
         websites,
       }),
-    [account, site, items, filter, stories.view, sort, filterFavorites, seenAt, grouped, websites],
+    [account, site, items, filter, stories.view, sort, filterFavorites, seenAt, marks.seenPosts, grouped, websites],
   );
   // Its sections are the websites, so what is new has no section of its own there.
   const fresh = useMemo(() => (websites ? items.filter((item) => item.addedAt > seenAt).length : 0), [websites, items, seenAt]);

@@ -58,7 +58,7 @@ function useKept<T>(value: T | null): T | null {
   return kept;
 }
 
-function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: string | null) => void }) {
+function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: string | null, album?: string) => void }) {
   const [albums, setAlbums] = useState<AlbumSummary[] | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +81,7 @@ function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: stri
       const result = await changeAlbumAction(album.id, posts, true).catch(() => null);
       if (!result) return setError("The album couldn't be changed.");
       if (!result.ok) return setError(result.error);
-      onDone(result.data === 0 ? `Already in ${album.name}` : `Added ${result.data === 1 ? "1 post" : `${formatCount(result.data)} posts`} to ${album.name}`);
+      onDone(result.data === 0 ? `Already in ${album.name}` : `Added ${result.data === 1 ? "1 post" : `${formatCount(result.data)} posts`} to ${album.name}`, result.data > 0 ? album.id : undefined);
     });
   }
 
@@ -91,7 +91,7 @@ function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: stri
       const result = await createAlbumAction(name, posts).catch(() => null);
       if (!result) return setError("The album couldn't be made.");
       if (!result.ok) return setError(result.error);
-      onDone(`Added ${what} to ${result.data.name}`);
+      onDone(`Added ${what} to ${result.data.name}`, result.data.id);
     });
   }
 
@@ -149,7 +149,7 @@ function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: stri
 }
 
 /** Puts posts in one of the user's albums, or in a new one. `onDone` gets what to say, or null when cancelled. */
-export function AddToAlbumDialog({ posts, onDone }: { posts: AlbumPost[] | null; onDone: (message: string | null) => void }) {
+export function AddToAlbumDialog({ posts, onDone }: { posts: AlbumPost[] | null; onDone: (message: string | null, album?: string) => void }) {
   const shown = useKept(posts);
   return (
     <DialogShell open={posts !== null} title="Add to album" onClose={() => onDone(null)}>

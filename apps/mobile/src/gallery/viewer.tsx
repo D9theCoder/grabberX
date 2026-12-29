@@ -128,6 +128,7 @@ export function Viewer({
   entrance = true,
   onClose,
   onDeleted,
+  onLook,
 }: {
   view: AccountView;
   startIndex: number;
@@ -138,6 +139,8 @@ export function Viewer({
   onClose: () => void;
   /** Without it the viewer has no Delete, as in Favorites. */
   onDeleted?: (index: number, ids: Set<string>) => void;
+  /** Each file that comes on screen, but not those the filmstrip only passes. */
+  onLook?: (file: ViewerFile) => void;
 }) {
   const { session, problem, offline, connection, thumbs, listing, refresh, prefs, setVideoPrefs, keepOpened, keptBy, pinFiles, noteVideoDuration } = useLibrary();
   // A file that has just been kept whole is shown from this phone from then on.
@@ -539,6 +542,9 @@ export function Viewer({
     setSharp(false);
     setFlash(null);
   }, [index]);
+  useEffect(() => {
+    if (!scrubbing) onLook?.(file);
+  }, [file, scrubbing, onLook]);
 
   // If a video's duration was missing from an older PC or Drive listing, record it as soon as the player or PC stream knows it.
   useEffect(() => {

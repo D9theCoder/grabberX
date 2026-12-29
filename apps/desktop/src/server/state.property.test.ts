@@ -242,7 +242,7 @@ describe("settings", () => {
     expect(await getCacheSettings()).toEqual(smoothCacheSchema.parse(Object.assign({}, before, ...changes)));
   }, { runs: 12 });
 
-  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), own: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
+  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), seen: fc.subarray([...NAMES]), own: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
     await fresh();
     await rm(box.media, { recursive: true, force: true });
     await mkdir(box.media);
@@ -272,6 +272,8 @@ describe("settings", () => {
     });
     for (const account of has.own) await state.startOwnAccount(account, undefined);
     for (const account of has.starred) await state.setFavorites(account, ["111"], true);
+    const later = Date.now() + 1000;
+    await state.markPostsSeen(has.seen.map((account) => ({ account, keys: ["222"], at: later })));
     await moveAccountFolder(from, "dave");
     expect((await readCheckHistory()).last?.results).toEqual(found.filter(({ folder }) => folder !== "dave").map((result) => (result.folder === from ? { ...result, folder: "dave" } : result)));
     const own: string[] = [];
@@ -285,6 +287,9 @@ describe("settings", () => {
     const renamed = (names: readonly string[]) => names.map((each) => (each === from ? "dave" : each)).sort();
     const lists = await settings.getDriveSettings();
     const starred: string[] = [];
+    const seen: string[] = [];
+    for (const account of [...NAMES, "dave"]) if ((await state.getAccountMarks(account)).seenPosts?.["222"] === later) seen.push(account);
+    expect(seen.sort()).toEqual(renamed(has.seen));
     for (const account of [...NAMES, "dave"]) if ((await state.getAccountMarks(account)).favorites.length > 0) starred.push(account);
     expect({
       syncs: [...lists.accounts].sort(),

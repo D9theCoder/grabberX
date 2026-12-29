@@ -1,4 +1,4 @@
-import { MONTH_NAMES, viewerFiles } from "@grabberx/shared/gallery/sections";
+import { MONTH_NAMES, timeSections, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { GridSection, GridTile } from "@grabberx/shared/gallery/sections";
 import { filterItems, groupByMonth, postKeyOf, sortPosts, splitPosts, toPosts } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GalleryItem, GalleryPost, GallerySort } from "@grabberx/shared/lib/gallery";
@@ -11,8 +11,8 @@ import type { Listing } from "./listing";
 
 export type FavoritesFilter = Exclude<GalleryFilter, "favorites">;
 
-/** Sections by account, in either order, or every account's favorites together by month. */
-export type FavoritesOrder = "name" | "count" | "month";
+/** Sections by account, in either order, or every account's posts together: by month, or by day for the last week too. */
+export type FavoritesOrder = "name" | "count" | "month" | "date";
 
 interface FavoriteAccount {
   account: string;
@@ -68,7 +68,8 @@ export function favoritesView(
     order = "name",
     query = "",
     grouped = true,
-  }: { filter?: FavoritesFilter; sort?: GallerySort; order?: FavoritesOrder; query?: string; grouped?: boolean } = {},
+    now = 0,
+  }: { filter?: FavoritesFilter; sort?: GallerySort; order?: FavoritesOrder; query?: string; grouped?: boolean; now?: number } = {},
 ): FavoritesView {
   const wanted = query.trim().toLowerCase();
   const shown = accounts
@@ -80,7 +81,9 @@ export function favoritesView(
   const tilesOf = (account: string, site: SiteId | undefined, posts: readonly GalleryPost[]): GridTile[] =>
     (grouped ? posts : splitPosts(posts)).map((post) => ({ account, site, post }));
   let sections: GridSection[];
-  if (order === "month") {
+  if (order === "date" && sort === "newest") {
+    sections = timeSections(shown.flatMap(({ account, site, posts }) => posts.map((post) => ({ account, site, post }))), now, grouped);
+  } else if (order === "month" || order === "date") {
     const owner = new Map(shown.flatMap(({ account, site, posts }) => posts.map((post) => [post, { account, site }] as const)));
     sections = groupByMonth(sortPosts([...owner.keys()], sort)).map(({ key, year, month, posts }) => ({
       id: key,

@@ -50,6 +50,7 @@ export const DiskIcon = createIcon(ICON_PATHS.disk);
 export const OfflineIcon = createIcon(ICON_PATHS.cloudDown);
 export const CloudIcon = createIcon(ICON_PATHS.cloud);
 export const PhoneIcon = createIcon(ICON_PATHS.phone);
+export const SparkleIcon = createIcon(ICON_PATHS.sparkle);
 export const StarIcon = createIcon(ICON_PATHS.star);
 export const GridIcon = createIcon(ICON_PATHS.grid);
 export const RefreshIcon = createIcon(ICON_PATHS.reload);

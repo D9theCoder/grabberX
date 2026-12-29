@@ -12,12 +12,18 @@ import {
   changeAlbumPosts,
   createAlbum,
   deleteAlbum,
+  markAllSeen,
+  markPostsSeen,
   markSeen,
   recordOpened,
   renameAlbum,
   saveResume,
   setFavorites,
+  undoAllSeen,
 } from "@/server/gallery-state";
+import { listNewPosts } from "@/server/gallery-media";
+import type { NewPosts } from "@/server/gallery-media";
+import { listAccounts } from "@/server/library";
 import { isFavoriteKeys, isGalleryAccount as isAccount, isItemPath } from "@/server/gallery-input";
 import { updateChecker } from "@/server/update-check";
 import { countOpen } from "@/server/update-priority";
@@ -62,6 +68,46 @@ export async function markSeenAction(account: string): Promise<ActionResult<null
   revalidatePath("/library", "layout");
   revalidatePath("/favorites");
   return { ok: true, data: null };
+}
+
+const CURSOR_MAX = 2048;
+
+/** The next page of New. */
+export async function newPostsAction(after: string): Promise<NewPosts | null> {
+  if (typeof after !== "string" || after.length > CURSOR_MAX) return null;
+  return listNewPosts(after).catch((error: unknown) => {
+    console.error("grabberX: could not list the new posts.", error);
+    return null;
+  });
+}
+
+/** Nothing is rendered again for it: the page keeps showing what was just seen. */
+export async function markPostsSeenAction(seen: { account: string; keys: string[] }[]): Promise<boolean> {
+  if (!Array.isArray(seen) || seen.length > 1000 || !seen.every((each) => isAccount(each?.account) && isFavoriteKeys(each.keys))) return false;
+  const at = Date.now();
+  return markPostsSeen(seen.map(({ account, keys }) => ({ account, keys, at }))).then(
+    () => true,
+    (error: unknown) => {
+      console.error("grabberX: could not mark posts as seen.", error);
+      return false;
+    },
+  );
+}
+
+/** Marks every account as seen. Answers with what `undoAllSeenAction` needs, or null when it didn't work. */
+export async function markAllSeenAction(): Promise<number | null> {
+  const at = Date.now();
+  try {
+    await markAllSeen((await listAccounts()).map(({ folder }) => folder), at);
+    return at;
+  } catch (error) {
+    console.error("grabberX: could not mark everything as seen.", error);
+    return null;
+  }
+}
+
+export async function undoAllSeenAction(at: number): Promise<boolean> {
+  return typeof at === "number" && Number.isFinite(at) ? undoAllSeen(at).catch(() => false) : false;
 }
 
 export async function recordOpenedAction(account: string): Promise<void> {
