@@ -36,19 +36,27 @@ const step = fc.oneof(
 
 describe("captions", () => {
   holds("a word finds exactly the posts whose newest known text has it, wherever it came from and wherever the files went", [fc.array(step, { maxLength: 14 })], async (steps) => {
-    await rm(box.media, { recursive: true, force: true });
-    closeCaptions();
-    await rm(join(box.home, "captions.sqlite3"), { force: true });
     const told = new Map<string, string | null>();
     const files = new Set<string>();
     const dirOf = (name: string) => join(box.media, name);
     const media = (name: string, id: number) => `${name}/Image/${keyOf(id)}_1.jpg`;
-    for (const name of NAMES) for (const id of POSTS) await put(box.media, media(name, id));
+    for (const name of NAMES) {
+      for (const id of POSTS) {
+        if (!existsSync(join(box.media, media(name, id)))) await put(box.media, media(name, id));
+        await rm(join(box.media, `${media(name, id)}.json`), { force: true });
+      }
+    }
     const read = () => {
       // Files changed a moment ago, which the listing of a folder may not show yet.
       forgetTrees();
       return refreshCaptions(NAMES.map((folder) => ({ folder, dir: dirOf(folder), site: "x" as const })));
     };
+    // One database for every input. A new one each time kept the disk so busy that the tests beside this one ran out of time.
+    await read();
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(box.home, "captions.sqlite3"));
+    db.exec("BEGIN; DELETE FROM told; DELETE FROM seen; DELETE FROM whole; DELETE FROM captions; COMMIT");
+    db.close();
     const other = (name: string) => (name === "ann" ? "ben" : "ann");
     for (const each of steps) {
       if (each.do === "read") await read();
@@ -81,20 +89,19 @@ describe("captions", () => {
       }
     }
     await read();
-    const { DatabaseSync } = await import("node:sqlite");
     for (const word of ["apple", "berry", "cherry"]) {
       const found = [...(await findCaptions([word]))].flatMap(([name, keys]) => [...keys].map((key) => `${name}/${key}`)).sort();
       const wanted = NAMES.flatMap((name) => POSTS.filter((id) => (told.get(`${name}/${id}`) ?? (files.has(`${name}/${id}`) ? "cherry" : null)) === word).map((id) => `${name}/${keyOf(id)}`)).sort();
       expect(found).toEqual(wanted);
     }
-    const db = new DatabaseSync(join(box.home, "captions.sqlite3"));
+    const after = new DatabaseSync(join(box.home, "captions.sqlite3"));
     try {
-      const twice = db.prepare("SELECT account, post FROM captions GROUP BY account, post HAVING COUNT(*) > 1").all();
+      const twice = after.prepare("SELECT account, post FROM captions GROUP BY account, post HAVING COUNT(*) > 1").all();
       expect(twice).toEqual([]);
     } finally {
-      db.close();
+      after.close();
     }
-  }, { timeout: 60_000 });
+  });
 
   holds("getting captions asks for every post, however little the last download took", [fc.record({ range: fc.integer({ min: 1, max: 9 }), sincePostId: fc.constant("123456789012345678"), abortAfterSkipped: fc.integer({ min: 1, max: 9 }), parallel: fc.integer({ min: 2, max: 8 }) }, { requiredKeys: [] }), fc.boolean()], (advanced, dated) => {
     const all = everyPost(jobSpec({ ...(dated ? { dateFrom: "2025-01-01", dateTo: "2025-02-01" } : {}), content: ["stories", "posts"] }, advanced));
