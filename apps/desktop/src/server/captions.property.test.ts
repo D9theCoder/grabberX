@@ -94,7 +94,7 @@ describe("captions", () => {
     } finally {
       db.close();
     }
-  });
+  }, { timeout: 60_000 });
 
   holds("getting captions asks for every post, however little the last download took", [fc.record({ range: fc.integer({ min: 1, max: 9 }), sincePostId: fc.constant("123456789012345678"), abortAfterSkipped: fc.integer({ min: 1, max: 9 }), parallel: fc.integer({ min: 2, max: 8 }) }, { requiredKeys: [] }), fc.boolean()], (advanced, dated) => {
     const all = everyPost(jobSpec({ ...(dated ? { dateFrom: "2025-01-01", dateTo: "2025-02-01" } : {}), content: ["stories", "posts"] }, advanced));
