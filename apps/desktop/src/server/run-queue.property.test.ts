@@ -41,6 +41,8 @@ let store: typeof import("@/server/store");
 beforeAll(async () => {
   store = await import("@/server/store");
   queues = await import("@/server/run-queue");
+  // The app's own queue ends the downloads it finds left over when it is made. Unfinished, that ended the ones of these rules.
+  await queues.runQueue.whenReady();
 });
 
 const NEXT: Record<RunStatus, RunStatus[]> = {
