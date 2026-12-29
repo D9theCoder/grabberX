@@ -160,6 +160,12 @@ function withFolders(folders: readonly string[]): string {
   return folders.length === 1 ? ` and the empty folder ${folders[0]}` : ` and ${formatCount(folders.length)} empty folders`;
 }
 
+/** How much of the window's top stays covered as the page scrolls: by the grid's own bar, or by the page's, which floats in Liquid Glass. */
+function coveredTop(): number {
+  const bars = document.querySelectorAll<HTMLElement>("[data-toolbar]");
+  return Math.max(0, ...Array.from(bars, (bar) => (getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0)));
+}
+
 export function MediaGrid({
   sections,
   dimensions,
@@ -270,12 +276,12 @@ export function MediaGrid({
     if (!element) return;
     const observer = new ResizeObserver(() => {
       setWidth(element.clientWidth);
-      setToolbarHeight(bar.current?.offsetHeight ?? 0);
+      setToolbarHeight(coveredTop());
     });
     observer.observe(element);
     if (bar.current) observer.observe(bar.current);
     setWidth(element.clientWidth);
-    setToolbarHeight(bar.current?.offsetHeight ?? 0);
+    setToolbarHeight(coveredTop());
     return () => observer.disconnect();
   }, [hasToolbar]);
 
@@ -295,14 +301,14 @@ export function MediaGrid({
       const lastBefore = before[before.length - 1]?.start ?? -1;
       return firstBefore === firstNow && lastBefore === lastNow ? current : { from, to };
     });
-    setCurrentMonth(monthAt(blocks, -top + (bar.current?.offsetHeight ?? 0) + HEADER_HEIGHT));
+    setCurrentMonth(monthAt(blocks, -top + coveredTop() + HEADER_HEIGHT));
   }, [rows, blocks]);
 
   const seen = useRef(new Set<string>());
   const seePassed = useCallback(() => {
     const element = container.current;
     if (!element || !onSeen) return;
-    const top = -element.getBoundingClientRect().top + (bar.current?.offsetHeight ?? 0);
+    const top = -element.getBoundingClientRect().top + coveredTop();
     // The last screenful never leaves the top of the window.
     const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
     const passed: GridTile[] = [];
@@ -352,7 +358,7 @@ export function MediaGrid({
     held.current = next;
     const element = container.current;
     if (!element || !before || before.key !== key || before.rows === rows) return;
-    const viewTop = -element.getBoundingClientRect().top + (bar.current?.offsetHeight ?? 0);
+    const viewTop = -element.getBoundingClientRect().top + coveredTop();
     if (viewTop <= 0) return;
     const shift = heldShift(before, next, viewTop);
     if (!shift) return;
@@ -461,7 +467,7 @@ export function MediaGrid({
   function reveal(index: number, behavior?: ScrollBehavior) {
     const row = rowOfIndex(rows, index);
     if (!row) return;
-    const covered = bar.current?.offsetHeight ?? 0;
+    const covered = coveredTop();
     const top = gridTop() + row.top;
     if (top < window.scrollY + covered + 8 || top + row.height > window.scrollY + window.innerHeight - 8) {
       window.scrollTo({ top: top - Math.max(covered + 8, window.innerHeight / 3), behavior });
@@ -478,7 +484,7 @@ export function MediaGrid({
   function jumpToMonth(id: string) {
     const block = blocks.find((entry) => entry.section.id === id);
     if (!block) return;
-    window.scrollTo({ top: gridTop() + block.top - (bar.current?.offsetHeight ?? 0) - 8 });
+    window.scrollTo({ top: gridTop() + block.top - coveredTop() - 8 });
   }
 
   const startSelecting = useCallback((ids: Iterable<string> = []) => {
@@ -993,7 +999,9 @@ export function MediaGrid({
               const headerNear = block.top + HEADER_HEIGHT >= range.from && block.top <= range.to;
               if (visible.length === 0 && !headerNear) return null;
               return (
-                <section key={block.section.id} aria-label={block.section.title}>
+                // No box of its own: all in it is placed against the grid, so a box would have no height, and the glass
+                // above the grid, which leaves a box that lies outside it out of its picture, would see none of the tiles.
+                <section key={block.section.id} aria-label={block.section.title} className="contents">
                   <div className="absolute inset-x-0 flex h-6 items-center gap-3" style={{ top: block.top }}>
                     <h2 className="m-0 truncate text-title">
                       {sectionTitle ? sectionTitle(block.section) : block.section.title}
