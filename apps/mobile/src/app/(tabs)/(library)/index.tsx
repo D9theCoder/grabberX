@@ -316,7 +316,7 @@ export default function LibraryScreen() {
                   />
                 </CardsMoving>
               </Animated.View>
-              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} /> : null}
+              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} paused={paused} /> : null}
               <CardReflow reflow={flip.reflow} width={layout.cardWidth} onDone={flip.done} renderCard={drawMoving} />
             </View>
           </GestureDetector>

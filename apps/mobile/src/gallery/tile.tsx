@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut, withSpring } from "react-native-reanimated";
 import type { GridTile } from "@grabberx/shared/gallery/sections";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
+import { BADGE, TILE_EDGE, tileMarks } from "../core/badges";
 import { GAP } from "../core/grid-geometry";
 import { onPhoneAs, subscribeKept } from "../state/keep";
 import type { OnPhone } from "../state/keep";
@@ -14,7 +15,7 @@ import { useAway } from "../ui/flight";
 import { CheckIcon, ClockIcon, PhoneIcon, SmoothIcon, StackIcon, StarIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { Pop, SPRING } from "../ui/motion";
-import { Text } from "../ui/text";
+import { BadgeWord } from "../ui/badge";
 import { ON_STAGE, useColors, useShape } from "../ui/theme";
 import { Thumb } from "./thumb";
 import type { TileSelectionStore } from "./use-tile-selection";
@@ -112,6 +113,8 @@ export const Tile = memo(function Tile({
   const smoothed = useSmoothed(file);
   const onPhone = useOnPhone(file, skin.phoneBadge && !selecting);
   const onPhoneIcon = onPhone === "kept" ? <PhoneIcon color={ON_STAGE} size={12} /> : onPhone ? <ClockIcon color={ON_STAGE} size={12} /> : null;
+  const time = video && !selecting ? (file.duration ? formatDuration(file.duration) : "Video") : null;
+  const marks = tileMarks(size, { onPhone: onPhone !== null, parts, star: favorite, smoothed, time });
   const badge = skin.badgeStyle;
   const badgeInline = skin.badgeInlineStyle;
   // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
@@ -133,25 +136,25 @@ export const Tile = memo(function Tile({
           <Thumb file={file} />
         </Eased.View>
         {selecting || isHolding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={isSelected} /> : null}
-        {onPhoneIcon ? (
+        {marks.onPhone ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[badge, styles.topLeft]}>
             {onPhoneIcon}
           </View>
         ) : null}
-        {parts > 1 ? (
+        {marks.stack ? (
           <View style={[badge, styles.topRight]}>
             <StackIcon color={ON_STAGE} size={12} />
-            <Text style={styles.badgeText}>{parts}</Text>
+            <BadgeWord style={styles.badgeText}>{parts}</BadgeWord>
           </View>
         ) : null}
-        {video && !selecting ? (
+        {marks.time && time ? (
           <View style={[badge, styles.bottomRight]}>
-            <Text style={styles.badgeText}>{file.duration ? formatDuration(file.duration) : "Video"}</Text>
+            <BadgeWord style={styles.badgeText}>{time}</BadgeWord>
           </View>
         ) : null}
-        {favorite || smoothed ? (
+        {marks.star || marks.smoothed ? (
           <View style={[styles.bottomLeft, styles.badgeRow]}>
-            {favorite ? (
+            {marks.star ? (
               starred ? (
                 <Animated.View entering={popIn} style={badgeInline}>
                   <StarIcon color={ON_STAGE} size={12} filled />
@@ -162,7 +165,7 @@ export const Tile = memo(function Tile({
                 </View>
               )
             ) : null}
-            {smoothed ? (
+            {marks.smoothed ? (
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={badgeInline}>
                 <SmoothIcon color={ON_STAGE} size={12} />
               </View>
@@ -273,14 +276,14 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: GAP, marginBottom: GAP },
   picture: { ...StyleSheet.absoluteFill, overflow: "hidden" },
   away: { opacity: 0 },
-  badge: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, height: 18, backgroundColor: "rgba(14,14,14,0.75)" },
-  badgeInline: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, height: 18, backgroundColor: "rgba(14,14,14,0.75)" },
+  badge: { position: "absolute", flexDirection: "row", alignItems: "center", gap: BADGE.gap, paddingHorizontal: BADGE.padding, height: BADGE.height, backgroundColor: "rgba(14,14,14,0.75)" },
+  badgeInline: { flexDirection: "row", alignItems: "center", gap: BADGE.gap, paddingHorizontal: BADGE.padding, height: BADGE.height, backgroundColor: "rgba(14,14,14,0.75)" },
   badgeRow: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 4 },
-  badgeText: { color: ON_STAGE, fontSize: 11, fontVariant: ["tabular-nums"] },
-  topRight: { top: 4, right: 4 },
-  topLeft: { top: 4, left: 4 },
-  bottomRight: { bottom: 4, right: 4 },
-  bottomLeft: { bottom: 4, left: 4 },
+  badgeText: { color: ON_STAGE, fontWeight: "500" },
+  topRight: { top: TILE_EDGE, right: TILE_EDGE },
+  topLeft: { top: TILE_EDGE, left: TILE_EDGE },
+  bottomRight: { bottom: TILE_EDGE, right: TILE_EDGE },
+  bottomLeft: { bottom: TILE_EDGE, left: TILE_EDGE },
   washed: { backgroundColor: "rgba(252,252,252,0.25)" },
   ring: { borderWidth: 2 },
   paperLine: { ...StyleSheet.absoluteFill, borderWidth: 2 },

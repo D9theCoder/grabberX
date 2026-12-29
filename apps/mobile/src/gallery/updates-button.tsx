@@ -7,7 +7,7 @@ import { openScreen } from "../ui/go";
 import type { IconProps } from "../ui/icons";
 import { ReloadIcon } from "../ui/menu-icons";
 import { useColors } from "../ui/theme";
-import { Text } from "../ui/text";
+import { BadgeWord } from "../ui/badge";
 
 /** The update arrows with a count in the corner. A toolbar recolors and resizes it as it does any icon. */
 function UpdatesIcon({ color, size = 22, count }: IconProps & { count: number }) {
@@ -17,7 +17,7 @@ function UpdatesIcon({ color, size = 22, count }: IconProps & { count: number })
       <ReloadIcon color={color} size={size} />
       {count > 0 ? (
         <View style={[styles.badge, { backgroundColor: colors.accent, borderColor: colors.paper }]}>
-          <Text style={[styles.count, { color: colors.onAccent }]}>{count > 99 ? "99+" : formatCount(count)}</Text>
+          <BadgeWord style={[styles.count, { color: colors.onAccent }]}>{count > 99 ? "99+" : formatCount(count)}</BadgeWord>
         </View>
       ) : null}
     </View>
@@ -43,5 +43,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  count: { fontSize: 10, lineHeight: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  count: { fontSize: 10, fontWeight: "700" },
 });

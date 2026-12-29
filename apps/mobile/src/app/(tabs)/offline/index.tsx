@@ -292,7 +292,7 @@ export default function OfflineScreen() {
                   ListEmptyComponent={nothing}
                 />
               </Animated.View>
-              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={emptySet} /> : null}
+              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={emptySet} paused={emptySet} /> : null}
             </View>
           </GestureDetector>
         )}

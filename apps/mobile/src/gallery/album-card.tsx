@@ -8,6 +8,7 @@ import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
+import { coverMarks, DOT } from "../core/badges";
 import type { CardLayout } from "../core/card-grid";
 import { counted } from "../core/look";
 import type { AlbumCard } from "../core/library";
@@ -15,6 +16,7 @@ import { SiteTag } from "../ui/site-tag";
 import { useAway } from "../ui/flight";
 import { PressScale } from "../ui/motion";
 import { type, useColors, useShape } from "../ui/theme";
+import { BadgeWord } from "../ui/badge";
 import { Text } from "../ui/text";
 import { PausedBadge } from "./paused-badge";
 import { Thumb } from "./thumb";
@@ -76,7 +78,6 @@ export const AlbumCardView = memo(function AlbumCardView({
   const away = useAway(card.cover?.id ?? "");
   const moving = use(CardsMoving).has(card.folder);
   const pressed = useSharedValue(0);
-  const corner = newCorner(layout, shape);
   const cover = useCallback(
     (view: ViewInstance | null) => {
       if (!view) return;
@@ -104,9 +105,7 @@ export const AlbumCardView = memo(function AlbumCardView({
       >
         <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>
           {card.cover ? <Thumb file={card.cover} /> : null}
-          {fresh ? <NewBadge dot={corner.dot} style={corner.style} /> : null}
-          {/* Opposite "New", in the same inset. */}
-          {paused ? <PausedBadge onCover dot={corner.dot} style={{ position: "absolute", top: corner.style.top, right: corner.style.left }} /> : null}
+          <CoverMarks layout={layout} fresh={fresh} paused={paused} />
         </View>
         <CardLabel card={card} layout={layout} />
       </PressScale>
@@ -119,27 +118,30 @@ export const AlbumCardView = memo(function AlbumCardView({
  * covers too small for the word.
  */
 export function NewBadge({ dot = false, style }: { dot?: boolean; style?: StyleProp<ViewStyle> }) {
-  const { accent, onAccent } = useColors();
+  const { accent, onAccent, paper } = useColors();
   const { badge } = useShape();
-  if (dot) return <View style={[styles.dot, { backgroundColor: accent }, style]} />;
+  if (dot) return <View style={[styles.dot, { backgroundColor: accent, borderColor: paper }, style]} />;
   return (
     <View style={[styles.badge, { backgroundColor: accent, borderRadius: badge }, style]}>
-      <Text style={[styles.badgeText, { color: onAccent }]}>New</Text>
+      <BadgeWord style={{ color: onAccent }}>New</BadgeWord>
     </View>
   );
 }
 
-/** Where "New" sits on a cover: in its corner, concentric with it; on the smallest covers, a dot. */
-export function newCorner(layout: CardLayout, shape: { cover: number; badge: number }): { dot: boolean; style: ViewStyle } {
-  const dot = layout.columns >= 6;
-  const inset = dot ? 6 : Math.max(6, shape.cover - shape.badge);
-  return { dot, style: { position: "absolute", top: inset, left: inset } };
+/** "New" and "Paused" in the top corners of a cover, concentric with them; dots where the words don't fit. */
+export function CoverMarks({ layout, fresh, paused }: { layout: CardLayout; fresh: boolean; paused: boolean }) {
+  const { dot, inset } = coverMarks(layout.cover, useShape(), { fresh, paused });
+  return (
+    <>
+      {fresh ? <NewBadge dot={dot} style={{ position: "absolute", top: inset, left: inset }} /> : null}
+      {paused ? <PausedBadge onCover dot={dot} style={{ position: "absolute", top: inset, right: inset }} /> : null}
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
   badge: { height: 18, paddingHorizontal: 6, justifyContent: "center" },
-  badgeText: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  dot: { width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 1.5 },
   line: { justifyContent: "center", overflow: "hidden" },
   // The tag is in this line and not beside the name, which needs all of the width.
   counts: { flexDirection: "row", alignItems: "center", gap: 5, overflow: "hidden" },
