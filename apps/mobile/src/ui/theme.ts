@@ -7,14 +7,14 @@ import { useLook, useMaterialSchemes } from "./look";
 
 // The PC app's colors (`src/app/globals.css`), light and dark.
 const light = {
-  paper: "#ffffff",
+  paper: "#f7f7f9",
   surface: "#ffffff",
-  sunken: "#f5f5f7",
+  sunken: "#eeeef2",
   line: "rgba(0,0,0,0.09)",
   ink: "#1d1d1f",
-  ink2: "#6e6e73",
+  ink2: "#6a6a6f",
   ink3: "#aeaeb2",
-  accent: "#0071e3",
+  accent: "#006ad4",
   onAccent: "#ffffff",
   danger: "#d70015",
   warn: "#9a5b00",
@@ -23,8 +23,9 @@ const light = {
   fill: "rgba(118,118,128,0.1)",
   /** The track of a switch that is off. */
   switchOff: "rgba(118,118,128,0.24)",
-  /** A quiet button on a page in Liquid Glass (SOFT in the PC's ui/glass.tsx). */
-  soft: "#ffffff",
+  /** A quiet button on a page in Liquid Glass (`button` on the PC), and a field there. */
+  button: "rgba(118,118,128,0.16)",
+  field: "#ffffff",
 };
 
 export type Colors = typeof light;
@@ -44,7 +45,8 @@ const dark: Colors = {
   segment: "#636366",
   fill: "rgba(118,118,128,0.24)",
   switchOff: "rgba(118,118,128,0.36)",
-  soft: "#48484c",
+  button: "rgba(118,118,128,0.32)",
+  field: "rgba(118,118,128,0.24)",
 };
 
 /** Behind the viewer in either theme. */
@@ -72,7 +74,8 @@ function materialColors(scheme: MaterialScheme, darkTheme: boolean): Colors {
     segment: scheme.secondaryContainer,
     fill: scheme.surfaceContainerHighest,
     switchOff: scheme.surfaceContainerHighest,
-    soft: scheme.secondaryContainer,
+    button: scheme.secondaryContainer,
+    field: scheme.surfaceContainerHighest,
   };
 }
 
@@ -115,7 +118,7 @@ export const type = {
  */
 export const materialType = {
   headlineMedium: { fontSize: 28, lineHeight: 36, fontWeight: "400", letterSpacing: 0 },
-  headlineSmall: { fontSize: 24, lineHeight: 32, fontWeight: "400", letterSpacing: 0 },
+  headlineSmall: { fontSize: 24, lineHeight: 32, fontWeight: "500", letterSpacing: 0 },
   titleLarge: { fontSize: 22, lineHeight: 28, fontWeight: "400", letterSpacing: 0 },
   titleMedium: { fontSize: 16, lineHeight: 24, fontWeight: "500", letterSpacing: 0.15 },
   titleSmall: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0.1 },
@@ -123,6 +126,7 @@ export const materialType = {
   bodyMedium: { fontSize: 14, lineHeight: 20, fontWeight: "400", letterSpacing: 0.25 },
   bodySmall: { fontSize: 12, lineHeight: 16, fontWeight: "400", letterSpacing: 0.4 },
   labelLarge: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0.1 },
+  labelMediumEmphasized: { fontSize: 12, lineHeight: 16, fontWeight: "700", letterSpacing: 0.5 },
   labelMedium: { fontSize: 12, lineHeight: 16, fontWeight: "500", letterSpacing: 0.5 },
   labelSmall: { fontSize: 11, lineHeight: 16, fontWeight: "500", letterSpacing: 0.5 },
 } satisfies Record<string, TextStyle>;
@@ -134,13 +138,13 @@ export const radius = { small: 8, medium: 10, large: 14 };
 export const space = { tight: 4, small: 8, medium: 12, screen: 16, section: 20 };
 
 /** Heights of the bars every screen shares, without the phone's own insets. */
-export const bars = { header: 52, tabs: 56, floatingTabs: 62, materialHeader: 64, materialTabs: 80 };
+export const bars = { header: 52, tabs: 56, floatingTabs: 62, materialHeader: 64, materialTabs: 64 };
 
 /**
  * What differs between the looks in size and roundness. In Liquid Glass a control inside a box takes the box's
  * radius less the gap between them, so their corners stay concentric. Material 3 takes its shape scale: rows in a
  * group are 56 dp list items, a group's outer corners are extra large less a step (Android's own settings), buttons
- * and segmented buttons are fully round, text fields extra small, cards and covers medium.
+ * are fully round, text fields extra small, cards and covers large.
  */
 const shapes = {
   classic: {
@@ -173,14 +177,14 @@ const shapes = {
     field: 12,
     segment: 20,
     input: 4,
-    cover: 12,
+    cover: 16,
     badge: 8,
   },
 };
 
-/** The inner corners of the rows of a Material group, which stand apart from each other by a small gap. */
+/** The inner corners of the rows of a Material group, which stand apart from each other by a small gap, and those of a row under the finger. */
 export const MATERIAL_ROW_CORNER = 4;
-export const MATERIAL_ROW_GAP = 2;
+export const MATERIAL_ROW_PRESSED = 16;
 
 export function useShape() {
   return shapes[useLook().look];

@@ -54,9 +54,12 @@ import { openScreen, openSettings } from "../../../../ui/go";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
+import { CalendarIcon, PauseBarsIcon, ReloadIcon, ResumeIcon } from "../../../../ui/menu-icons";
+import { SheetRow } from "../../../../ui/overlays";
 import { Portal } from "../../../../ui/portal";
 import { Screen, usePullRefresh, useTopSpace } from "../../../../ui/screen";
 import { SectionBar } from "../../../../ui/section-bar";
+import { SplitButton } from "../../../../ui/split-button";
 import { useTabScroll, useTabSpace } from "../../../../ui/tab-space";
 import { Text } from "../../../../ui/text";
 import { space, type, useColors } from "../../../../ui/theme";
@@ -87,7 +90,7 @@ export default function AccountScreen() {
   );
   const [renaming, setRenaming] = useState(false);
   const colors = useColors();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const skin = useTileSkin();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
@@ -296,6 +299,29 @@ export default function AccountScreen() {
   const albumHeader = (
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
+      {material && !singles ? (
+        <SplitButton
+          label={updateLabel}
+          icon={(color) => <ReloadIcon color={color} size={20} />}
+          disabled={pc.busy !== null || running !== undefined}
+          onPress={() => void update()}
+          menuDisabled={pc.busy !== null}
+          menuLabel="More ways to update"
+          menu={(choose) => (
+            <>
+              <SheetRow label="Update settings…" icon={CalendarIcon} disabled={running !== undefined || updateBlocked !== null} hint={updateBlocked} onPress={choose(goBack.openLimits)} />
+              <SheetRow
+                label={facts.data?.paused ? "Resume automatic updates" : "Pause automatic updates"}
+                icon={facts.data?.paused ? ResumeIcon : PauseBarsIcon}
+                disabled={pc.away || facts.data?.paused === undefined || !access.canChangeSettings}
+                hint={whyNot(pc.away, access, "canChangeSettings")}
+                onPress={choose(() => void setPaused(!facts.data?.paused))}
+              />
+            </>
+          )}
+          style={styles.update}
+        />
+      ) : null}
       {total.files > 0 ? (
         // Pinching the grid picks how many go across.
         <GridTools<GalleryFilter> {...tools} />
@@ -314,16 +340,17 @@ export default function AccountScreen() {
               onSelectAll={selection.selectAll}
             />
           ) : (
-            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill} settings={!glass}>
-              {/* The glass toolbar has the month in its middle, so Update is an icon there and Settings is in the menu. */}
-              <TextButton
+            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill} settings={!glass && !material}>
+              {/* The glass toolbar has the month in its middle, so Update is an icon there and Settings is in the menu. Material's
+                  bar has the account's name, once the title has scrolled away, and Update is under that title. */}
+              {material ? null : <TextButton
                 label={glass ? undefined : updateLabel}
                 accessibilityLabel={updateLabel}
                 icon={glass ? <RefreshIcon color={colors.accent} /> : undefined}
                 off={updateBlocked !== null}
                 disabled={pc.busy !== null || running !== undefined}
                 onPress={() => void update()}
-              />
+              />}
               <TextButton
                 label="Select"
                 disabled={tiles.length === 0}
@@ -457,7 +484,7 @@ export default function AccountScreen() {
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
-        onSettings={glass ? () => openSettings(navigation, true) : null}
+        onSettings={glass || material ? () => openSettings(navigation, true) : null}
         onAddFiles={() => askAddFiles(name, actions.say)}
         onSetAccount={singles ? null : setAccount}
         onQuickSort={goBack.inLibrary ? () => openScreen({ pathname: "/quick-sort", params: { name } }) : null}
@@ -490,6 +517,7 @@ export default function AccountScreen() {
 }
 
 const styles = StyleSheet.create({
+  update: { paddingHorizontal: space.screen, paddingBottom: space.medium },
   fill: { flex: 1 },
   grid: { flex: 1, overflow: "hidden" },
   empty: { padding: space.screen },

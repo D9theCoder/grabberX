@@ -15,8 +15,8 @@ import { BackupSettings } from "@/components/backup-settings";
 import { SettingsTabContext } from "@/components/settings-tab-link";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
-import { GlassLayer } from "@/components/liquid-glass/glass-layer";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
+import { BAR_GROUND, BarGlass, LIQUID_CHOSEN } from "@/components/ui/glass";
 import { useClearTint, useGlass, useShadcn } from "@/components/look-provider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
@@ -67,9 +67,6 @@ const COOKIE_STATUS = [
   { value: "unreadable", text: "The cookies can't be read.", tone: "text-danger" },
   { value: "unknown", text: "Couldn't tell. Check that you're online and gallery-dl is found, then try again.", tone: "text-warn" },
 ] as const;
-
-/** As in the kit's tabs: the lens takes the light of a press, not the bar under it. */
-const BAR_OPTICS = { pointerLight: false };
 
 const TABS = [
   { id: "general", label: "General", Icon: SlidersIcon },
@@ -285,15 +282,14 @@ export function SettingsForm({
             data-glass-host={glass ? "" : undefined}
             className={cn(
               "flex justify-center",
-              // Faced glass has a ground that is the kit's own for its tabs, and stands in until the glass is drawn: that can take seconds.
-              glass && (faced ? "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70" : "bg-sunken"),
+              glass && BAR_GROUND,
               glass
                 ? "isolate w-fit gap-1 rounded-full p-1"
                 : "sticky top-0 z-10 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
             )}
           >
             {/* The kit's GlassTabs, on the app's own tabs: they stay tabs, with their panels and keys. Its glass has to come first. */}
-            {glass && faced ? <GlassLayer swell={false} optics={BAR_OPTICS} /> : null}
+            {glass ? <BarGlass /> : null}
             {glass ? <GlassLens value={tab} /> : null}
             {TABS.map(({ id, label, Icon }) => (
               <button
@@ -308,12 +304,12 @@ export function SettingsForm({
                 className={cn(
                   "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
                   glass ? "rounded-full" : "rounded-md",
-                  glass && faced ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
+                  glass ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
                   !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
                 )}
               >
                 {glass && tab === id ? (
-                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", faced ? "bg-black/[0.075] dark:bg-black/[0.34]" : "bg-white dark:bg-neutral-700")} />
+                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", faced ? "bg-black/[0.075] dark:bg-black/[0.34]" : LIQUID_CHOSEN)} />
                 ) : null}
                 <span className="relative z-20 flex flex-col items-center gap-1">
                   <Icon className="size-5" />

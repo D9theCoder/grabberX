@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { chooseLook, expect, flipTwice, solidPng, test, visit, withAccount } from "./helpers";
+import { chooseLook, expect, flipTwice, LOOKS, solidPng, test, visit, withAccount } from "./helpers";
 
 const html = (page: Page) => page.locator("html");
 
@@ -182,9 +182,11 @@ test("controls on a page and in a dialog are painted, in every type of glass", a
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
 
-    // What floats is still glass.
-    await visit(page, "/library");
-    await expect(page.locator("[data-toolbar] [data-glass-host]").first()).toBeVisible();
+    // What floats is still glass. An empty library has no toolbar.
+    await withAccount("e2e_painted", { "Image/1800000000000000301_1.png": solidPng() }, async () => {
+      await visit(page, "/library");
+      await expect(page.locator("[data-toolbar] [data-glass-host]").first()).toBeVisible();
+    });
   }
 });
 
@@ -311,4 +313,93 @@ test("a picker on a page opens a plain list, and what moves ends on whole pixels
   await page.getByRole("button", { name: /^Limit for thumbnails/i }).click();
   const box = (await page.getByRole("dialog").boundingBox())!;
   for (const side of [box.x, box.y, box.width, box.height]) expect(side).toBeCloseTo(Math.round(side), 2);
+});
+
+test("bars, and what opens or arrives over the page, are glass in every type", async ({ page, context, baseURL }) => {
+  await chooseLook(page, "glass");
+  for (const surface of ["hybrid", "liquid", "frosted"]) {
+    await context.addCookies([
+      { name: "gather-look", value: "glass", url: baseURL! },
+      { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
+    ]);
+    await visit(page, "/settings");
+    // One canvas is the lens, which every type has. The other is the bar.
+    await expect(page.getByRole("tablist", { name: "Settings" }).locator(":scope > canvas"), surface).toHaveCount(2);
+    await page.getByRole("button", { name: "About Glass type" }).click();
+    await expect(page.locator("[data-info][data-glass-host]"), surface).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Updates/ }).click();
+    await expect(page.locator("[data-glass-host][aria-label=Updates]"), surface).toBeVisible();
+
+    await withAccount("e2e_bars", { "Image/1800000000000000302_1.png": solidPng() }, async () => {
+      await visit(page, "/library");
+      const views = page.locator("[data-toolbar] [role=radiogroup]").first();
+      await expect(views).toBeVisible();
+      expect(await views.evaluate((group) => (group.closest("[data-toolbar] [data-glass-host]:not([role])") ?? group).querySelectorAll("canvas").length), surface).toBeGreaterThan(1);
+    });
+  }
+});
+
+test("the chosen tab of a glass bar has a solid colour, and its label takes its colour at once", async ({ page, context, baseURL }) => {
+  // The kit's lens takes both from the page as it starts to move: without the alpha a see-through black is black.
+  await chooseLook(page, "glass");
+  await context.addCookies([
+    { name: "gather-look", value: "glass", url: baseURL! },
+    { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface: "liquid" })), url: baseURL! },
+  ]);
+  await withAccount("e2e_chosen", { "Image/1800000000000000303_1.png": solidPng() }, async () => {
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const path of ["/library", "/settings"]) {
+        await visit(page, path);
+        const chosen = page.locator("[data-toolbar] [data-glass-highlight]").first();
+        await expect(chosen).toBeAttached();
+        expect(await chosen.evaluate((pill) => getComputedStyle(pill).backgroundColor), `${path}, ${theme}`).not.toMatch(/rgba|\/|transparent/);
+      }
+      const label = page.getByRole("radiogroup", { name: "Style" }).getByRole("radio", { name: "Clear" });
+      expect(await label.evaluate((option) => getComputedStyle(option).transitionProperty), theme).toBe("none");
+    }
+  });
+});
+
+test("on a page a button has no line round it and a field has one, and the light page is not white", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
+  await page.emulateMedia({ colorScheme: "light" });
+  await visit(page, "/settings?tab=downloads");
+  await expect(html(page)).toHaveCSS("background-color", "rgb(247, 247, 249)");
+  const clear = /, 0\)$|\/ 0\)$|transparent/;
+  const line = (part: Locator) => part.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const picker = page.getByRole("combobox", { name: "Stories in updates" });
+  expect(await line(picker)).toMatch(clear);
+  expect(await line(page.locator("#panel-downloads span:has(> input)").first())).not.toMatch(clear);
+  await page.emulateMedia({ colorScheme: "light", contrast: "more" });
+  expect(await line(picker)).not.toMatch(clear);
+});
+
+test("a list and a tip that open in a dialog lie over it, in every look", async ({ page, context, baseURL }) => {
+  const onTop = (part: Locator) =>
+    part.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return [0.1, 0.5, 0.9].every((share) => element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * share)));
+    });
+  await withAccount("e2e_in_dialog", { "Image/holiday.png": solidPng() }, async () => {
+    for (const look of LOOKS) {
+      await context.addCookies([{ name: "gather-look", value: look, url: baseURL! }]);
+      await chooseLook(page, look);
+      await visit(page, "/library/e2e_in_dialog");
+      await page.getByRole("button", { name: /^Set account/ }).first().click();
+      const dialog = page.getByRole("dialog", { name: /^Set account of/ });
+      await dialog.getByRole("button", { name: "About Set account" }).click();
+      await expect.poll(() => onTop(page.locator("[data-info]")), look).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-info]")).toBeHidden();
+
+      await dialog.getByRole("combobox", { name: "Site" }).click();
+      await expect.poll(() => onTop(page.getByRole("listbox")), look).toBe(true);
+      await page.getByRole("option", { name: "Pixiv" }).click();
+      await expect(dialog.getByRole("combobox", { name: "Site" }), look).toContainText("Pixiv");
+      await expect(dialog, look).toBeVisible();
+    }
+  });
 });

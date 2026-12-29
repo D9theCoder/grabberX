@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useIsFocused } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
@@ -41,6 +41,7 @@ import { mayOpen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
+import { useLook } from "../../../ui/look";
 import { GridIcon, ListIcon, MoreIcon } from "../../../ui/icons";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { tick } from "../../../ui/menu-finger";
@@ -48,6 +49,7 @@ import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
+import { Loading } from "../../../ui/loading";
 
 const cardKey = (card: AlbumCard) => card.folder;
 const NONE_MOVING: ReadonlySet<string> = new Set();
@@ -65,6 +67,7 @@ export default function LibraryScreen() {
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
   const shape = useShape();
+  const { material } = useLook();
   const { width } = useWindowDimensions();
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -234,12 +237,15 @@ export default function LibraryScreen() {
     [layout, fresh, paused],
   );
 
+  const views = <Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} dense={material} />;
+  // Material's bar keeps its start for the name, once the title has scrolled away.
+  const aside = material ? views : undefined;
   const titleOf = (measured: boolean) => (
     <View
       style={[styles.titleBlock, { paddingTop: top }]}
       onLayout={measured ? (event) => (geometry.current.header = event.nativeEvent.layout.height) : undefined}
     >
-      <LargeTitle title="Library" subtitle={summary} inset={false} />
+      <LargeTitle title="Library" subtitle={summary} inset={false} aside={aside} />
     </View>
   );
   const title = titleOf(true);
@@ -251,7 +257,7 @@ export default function LibraryScreen() {
       <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>{awayWords}</Text>
     ) : !listing && refreshing ? (
       <View style={styles.empty}>
-        <ActivityIndicator color={colors.accent} />
+        <Loading />
         <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
       </View>
     ) : listing && !problem ? (
@@ -271,7 +277,7 @@ export default function LibraryScreen() {
   return (
     <Screen
       header={
-        <Header start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
+        <Header start={material ? undefined : views}>
           <NewButton count={newCount} />
           <UpdatesButton count={updatesCount} checking={check?.status === "checking"} />
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
@@ -284,6 +290,7 @@ export default function LibraryScreen() {
           <AccountList
             cards={sorted}
             summary={summary}
+            aside={aside}
             top={top}
             empty={nothing}
             pc={pc}

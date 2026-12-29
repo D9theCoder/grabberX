@@ -37,6 +37,16 @@ class GrabberxSystemModule : Module() {
 
     Events("onShare", "onPowerSaving", "onOnline")
 
+    View(LoadingShapeView::class) {
+      Prop("tone") { view: LoadingShapeView, value: Int? -> view.color = value ?: 0 }
+    }
+
+    View(WaveProgressView::class) {
+      Prop("tone") { view: WaveProgressView, value: Int? -> view.color = value ?: 0 }
+      Prop("track") { view: WaveProgressView, value: Int? -> view.track = value ?: 0 }
+      Prop("fraction") { view: WaveProgressView, value: Float? -> view.fraction = value ?: 0f }
+    }
+
     // The names in a folder and nothing else. expo-file-system builds a URI and asks the disk about every entry, which
     // held up each start for a phone with thousands saved.
     Function("fileNames") { uri: String -> File(Uri.parse(uri).path!!).list()?.toList() ?: emptyList<String>() }

@@ -36,10 +36,10 @@ Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Componen
 
 | Group | Light | Dark |
 |---|---|---|
-| Grounds | `paper` #FFFFFF · `sunken` and `side` #F5F5F7 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
+| Grounds | `paper` #F7F7F9 (white glass and white fields need a page to stand out from) · `sunken` and `side` #EEEEF2 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
 | Edges | `line` 9% black · `line-strong` 15% black · `control` #8E8E93 | 10% and 18% white · #7C7C80 |
-| Text | `ink` #1D1D1F · `ink-2` #6E6E73 · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
-| Accent | `link` and `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
+| Text | `ink` #1D1D1F · `ink-2` #6A6A6F · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
+| Accent | `link` #006AD4 · `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
 | Meaning | `danger` #D70015 · `warn` #9A5B00 | #FF453A · #FF9F0A |
 | Fills | `fill` and `fill-2`, a grey at 10% and 17%, for quiet buttons, tracks and hover | 24% and 36% |
 
@@ -73,9 +73,14 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
 
 - **Material.** Glass is only for what floats over content (toolbars, tab bars, menus, the selection bar) and for controls over
   photos and video. An account page's Back and actions lie over its cover, so they are glass too. Everything on a flat page or in a dialog is painted, in Hybrid and in Liquid: buttons, links drawn as
-  buttons, pickers (`fill`), and fields (`surface`) are capsules with a hairline edge, and the main button is filled with the accent. Switches,
+  buttons and pickers are grey capsules without an edge (`button`, a step darker than the track of a segmented control), fields are white ones (`surface`) with a hairline edge, and the main button is filled with the accent. With more contrast asked for, buttons get an edge too. Switches,
   sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
   and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
+- **Bars of tabs** (Settings, an album's filters, Grid and List) are glass in every type. The kit's own tabs have a flat track in Liquid, so there
+  `BarGlass` lies under them.
+- **What opens or arrives by itself** (the Updates panel, an ⓘ, Undo, the hint for a dragged link) is a `FloatingPanel`: frosted glass in every type, as it holds
+  words. It follows the Glass settings, Liquid's Blur and tint among them. The right-click menu stays solid: long, and opened over photos, it was hard to read as glass.
+- **Dark Liquid glass** is the grey of the phone (`LIQUID_DARK`), not the kit's black, and so is the list that opens out of a button.
 - **Light Liquid glass** has a thin, faint line for its edge in place of the kit's shading, in both apps: on a white page that shading was a grey ring
   (`LIGHT_SHADE` in `packages/shared/src/lib/glass-settings.ts`). Dark glass, Hybrid, Frosted and the held lenses keep it.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
@@ -917,7 +922,7 @@ line saying how many of their files are here.
 
 The phone side is the native app in `apps/mobile/` (ADR-18); the PC serves no web pages to phones. It follows the desktop's
 look at touch sizes (§2) with iOS conventions: large titles, accent text buttons, grouped rows, bottom sheets. That is Classic;
-§8.2 and §8.3 say what Liquid Glass and Material 3 do in another way. Apple
+§8.2 and §8.3 say what Liquid Glass and Material 3 Expressive do in another way. Apple
 Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
 - **Pairing.** **Scan QR code**, or paste the link, from grabberX → Settings → Phones → **Pair a phone**.
@@ -1147,7 +1152,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 The native app (`apps/mobile/`) has a **Look** choice under Settings → General: **Classic**, which follows §8.1,
 **Liquid Glass**, which follows Apple's guidance ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)), and
-**Material 3**, Android's own (§8.3). The first two are the phone's version of the desktop choice in §2.1. The choice
+**Material 3 Expressive**, Android's own (§8.3). The first two are the phone's version of the desktop choice in §2.1. The choice
 is three segmented buttons the width of the screen, under the row's name.
 
 In Classic and Liquid Glass the app moves as the desktop does, with the same springs and durations (`packages/shared/src/lib/motion-core.ts`):
@@ -1182,10 +1187,10 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
 - **Where glass goes.** Only on what floats (toolbars, the tab bar, menus, the bar for a choice) and on controls over photos and video.
-  What lies on a page and scrolls with it, or is in a sheet or a dialog, is a painted capsule with a hairline edge (`useCapsuleFill`):
-  `soft` in a group, `fill` elsewhere. `glass-place.test.mjs` lists the files that may draw glass.
+  What lies on a page and scrolls with it, or is in a sheet or a dialog, is a painted capsule: a button in `button` without an edge (`useCapsuleFill`; with high contrast text it
+  gets one), a field in `field` with a hairline edge (`useFieldFill`). `glass-place.test.mjs` lists the files that may draw glass.
 - **Buttons** on a page or in a sheet are painted capsules with 15/20 semibold words: the main one and the red one in their
-  color, a quiet one in `fill` with a hairline edge and words in the text color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
+  color, a quiet one in `button` without an edge and words in the text color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
   is always an exact circle.
 - **Values.** A setting's value sits in a 36 dp painted capsule with up and down arrows and grows into its menu of glass, a long text in
   one with a chevron, and a field is a 44 dp painted capsule.
@@ -1228,11 +1233,13 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   **Shrink the tab bar on scroll**. **Selected tab color** is the phone's own, and **Reset** keeps the type. A change shows at once.
   Glass over photos and video stays dark whatever the tint. Kept on the phone. Settings saved before the type existed become Hybrid in the same style.
 
-### 8.3 Material 3
+### 8.3 Material 3 Expressive
 
-The third look follows Google's Material Design 3 ([m3.material.io](https://m3.material.io)) so the app sits with the
-phone's own apps. It has no settings of its own. Code: `apps/mobile/src/ui/material.tsx` for its controls, `material`
-branches in the shared ones (`useLook().material`), `src/core/material-color.ts` and `src/core/material-type.ts`.
+The third look follows Google's Material 3 Expressive ([m3.material.io](https://m3.material.io)), so the app sits with the
+phone's own apps. It took the place of plain Material 3, and a phone that had that has this now. The look's picker calls it
+**Expressive**. It has no settings of its own. Code: `apps/mobile/src/ui/material.tsx` for its controls, `material`
+branches in the shared ones (`useLook().material`), `src/core/expressive.ts` for its sizes, shapes and springs (from the tokens of
+Compose Material 3), `src/core/material-color.ts` and `src/core/material-type.ts`.
 
 - **Colour.** On Android 12 and later the colours come from the wallpaper (dynamic colour): the system's accent and
   neutral palettes are read from the `system` module and turned into Material's colour roles, with any missing tone
@@ -1242,31 +1249,40 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
   surface, groups and fields the container colours, the accent is primary, lines are outline variant. Light and dark
   follow the phone; over photos and video the dark scheme is used.
 - **Type.** Roboto (the system font), on Material's type scale: each size the app uses maps to a role (headline,
-  title, body, label) with its line height, weight and letter spacing. Text set in a role keeps it: a dialog's title is
-  headline small (24/32), a menu's hint and a field's label body small (12/16).
-- **Shape and state.** Fully round buttons, 24 dp groups whose rows are separate pieces 2 dp apart with 4 dp inner
-  corners (as in Android's Settings), 12 dp fields and covers, 28 dp sheets and dialogs, 16 dp menus. A press shows
-  Android's ripple at 10 % of the content's colour instead of shrinking. A filled button that is off has the text
-  colour at 12 % behind it and at 38 % for its label.
-- **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
-  container colour, whose pill indicator grows out from the middle of the current tab, with **Search** as its last
-  destination. Settings' sections use the
-  same navigation bar. Choosing items puts a bottom app bar in its place.
+  title, body, label) with its line height, weight and letter spacing. Text set in a role keeps it: a menu's hint and a field's label are
+  body small (12/16). Titles take the emphasized roles: a screen's is headline large (32/40) in medium weight, and the current tab's word is bold.
+- **Shape answers.** A control's corners say what happens to it (`Morph` in `material.tsx`). A button is fully round and gets 8 dp corners
+  under the finger (12 dp for the large one). What is chosen has a shape of its own and not only a colour: a chosen piece of a button group and a
+  chosen chip are fully round, a chosen row of a menu, sheet or list has larger corners. Android's ripple (10 % of the content's colour) stays.
+- **Groups.** 24 dp groups whose rows are separate pieces 2 dp apart with 4 dp inner corners (as in Android's Settings), which grow to 16 dp under
+  the finger. History's runs and the Library's list are drawn the same way. 16 dp covers, 28 dp sheets and dialogs.
+- **Bars.** A top app bar (64 dp) with an arrow back and round buttons on discs. A screen's large title is under it, and comes up into the bar once it
+  has scrolled away (`ui/bar-title.tsx`); so the Library's **Grid** and **List** stand beside its title and not in the bar. A navigation bar (64 dp) on the
+  container colour, whose pill indicator springs out from the middle of the current tab, with **Search** as its last destination. Settings' sections use the
+  same navigation bar. Choosing items puts a **floating toolbar** in its place: a round container (64 dp) 16 dp from the edges, with what it has
+  to say on a pill above it. Its actions keep their words, as Keep and Share are not told by an icon alone. The viewer's tools lie on the same toolbar, dark.
+- **Update is a split button** (`ui/split-button.tsx`): the update itself, and an arrow with the other ways. On an account's page it stands under the title, not in the
+  bar, with **Update settings…** and **Pause automatic updates** in its menu. In the list's selection bar the menu holds **Update settings…**, and on Update settings
+  **Update once** and **Save** are in the menu of **Save and update**.
 - **Filters.** Show over a grid is a row of filter chips (the chosen one filled, with a check), which scrolls sideways where
   it doesn't fit, and the sort an icon button at its end.
 - **Pickers.** A setting's value is a tonal button with a menu's arrow.
-- **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
-  with a check), checkbox, filled, tonal and text buttons, and outlined text fields.
-- **Video player.** From the dark scheme: Play is the one filled button (primary), a toggle that is on is tinted primary,
-  and the scrubber is Material's slider, as the size control's is, with a gap either side of an upright handle, what is loaded in the rest of the
+- **Controls.** Material's switch (with a check on the handle when on), connected button groups in place of segmented buttons (the chosen one in primary), checkbox,
+  filled, tonal and text buttons, and outlined text fields. What a screen is for (Download, Scan QR code) is a large button, 56 dp. Search fields are 56 dp and fully round.
+- **Waiting and progress.** Where nobody can say how long, a shape that turns and changes into the next (`Loading`), on a disc where a page waits.
+  Where it is known, a line that is a wave as far as it has come (`ProgressRail`). Both are drawn by Android (`ExpressiveViews.kt`), as the app is busy just then.
+  Pull to refresh keeps Android's own spinner.
+- **Video player.** From the dark scheme: Play is wide and the one filled button (primary), round while the video stands still and squarer while it plays. A toggle
+  that is on lies on the primary container. The scrubber is Material's slider with a 16 dp track (24 dp elsewhere), a gap either side of an upright handle, what is loaded in the rest of the
   track, and a dot at the end. The viewer's header has the arrow back and its title at the start.
-- **Menus** are Material's menu: a plain panel below the control that opened it (above, where only that side has room),
-  growing from the corner by the control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
+- **Menus** lie below the control that opened them (above, where only that side has room) and spring out of the corner by it. Each group is a piece of its own, 2 dp
+  apart, with icons at the start. The chosen row has a check and the tertiary container's colour.
 - **Sheets and questions.** Sheets rise from the bottom edge with a small handle and a 32 % scrim. Questions and
   renames are dialogs in the middle, with text buttons at the end; a step that can't be undone is in the error colour.
   Messages and connection problems are a snackbar.
-- **Motion.** Material's emphasized curves: things arrive over 300 ms and leave over 150 ms; a control's change of
-  state takes 250 ms. Remove animations stops all of it.
+- **Motion.** Springs with Expressive's stiffness and damping. What moves or changes shape goes a little past its end and comes back; colours and opacity never do, nor a
+  sheet, as the page would show under it. What leaves takes 150 ms. Remove animations stops all of it, the loading shape and the wave too.
+- **Left out** on purpose: a floating action button, which would lie on the pictures.
 
 ### 8.4 Storage (both apps)
 

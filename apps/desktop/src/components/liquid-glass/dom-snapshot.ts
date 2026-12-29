@@ -14,6 +14,8 @@
 //
 // COPY THIS FILE VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
+import { canRead } from './engine'
+
 type Box = { x: number; y: number; w: number; h: number }
 type Drawable = HTMLImageElement | HTMLCanvasElement | HTMLVideoElement
 /** A box's corners: one length when the four are alike, else each corner's two radii, clockwise from the top left. */
@@ -90,29 +92,32 @@ function placeOf(position: string, freeX: number, freeY: number): [number, numbe
 // ── Sources: loading, and keeping the canvas readable ────────────────────────
 
 const verdicts = new WeakMap<Drawable, { key: string; ok: boolean }>()
+let tried: CanvasRenderingContext2D | null = null
 
 /**
  * Is this source safe to draw? One image without CORS (or an SVG, in some browsers)
  * taints the whole canvas and WebGL can then no longer read it, so each source is
  * tried once on a 1×1 canvas first. `key` is whatever makes it a different picture.
+ * A canvas is asked about every time: the page may have drawn such an image into it since.
  */
 function isClean(source: Drawable, key = '') {
-  const known = verdicts.get(source)
+  const canvas = source instanceof HTMLCanvasElement
+  if (canvas && canRead) return canRead(source)
+  const known = canvas ? undefined : verdicts.get(source)
   if (known && known.key === key) return known.ok
   let ok = false
   try {
-    const probe = document.createElement('canvas')
-    probe.width = probe.height = 1
-    const ctx = probe.getContext('2d', { willReadFrequently: true })
-    if (ctx) {
-      ctx.drawImage(source, 0, 0, 1, 1)
-      ctx.getImageData(0, 0, 1, 1)
+    tried ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+    if (tried) {
+      tried.drawImage(source, 0, 0, 1, 1)
+      tried.getImageData(0, 0, 1, 1)
       ok = true
     }
   } catch {
-    // SecurityError: another origin without CORS. InvalidStateError: a broken image.
+    // SecurityError: another origin without CORS. InvalidStateError: a broken image. (The canvas it was tried on may be tainted now.)
+    tried = null
   }
-  verdicts.set(source, { key, ok })
+  if (!canvas) verdicts.set(source, { key, ok })
   return ok
 }
 

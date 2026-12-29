@@ -1,6 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { SIMILAR_PROBLEMS, similarText } from "@grabberx/shared/lib/similar";
 import { fetchSimilar, fetchSimilarProgress } from "../core/api";
 import { postKeysByAccount } from "../core/favorites";
@@ -16,6 +15,7 @@ import { ByNameIcon, CalendarIcon, PhotoIcon } from "../ui/menu-icons";
 import { useHideTabs } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { type, useColors } from "../ui/theme";
+import { Loading } from "../ui/loading";
 
 const POLL_MS = 2000;
 const ORDERS: CollectionOrder[] = [
@@ -73,7 +73,7 @@ export default function SimilarScreen() {
       })}
       empty={({ query, total }) => {
         const words = total === 0 ? nothing() : query !== "" ? "No account with these files has that name." : "None of these files is of that kind.";
-        return words ? <Text style={[type.body, { color: colors.ink2 }]}>{words}</Text> : <ActivityIndicator color={colors.accent} />;
+        return words ? <Text style={[type.body, { color: colors.ink2 }]}>{words}</Text> : <Loading />;
       }}
     />
   );

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { TextInputInstance } from "react-native";
-import { useCapsuleFill } from "../ui/controls";
+import { useFieldFill } from "../ui/controls";
 import { CloseIcon, SearchIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { ripple } from "../ui/material";
@@ -9,14 +9,15 @@ import { TextInput } from "../ui/text";
 import { radius, space, type, useColors } from "../ui/theme";
 
 const HEIGHT = 44;
-const MATERIAL_HEIGHT = 48;
+/** Material's search bar. */
+const MATERIAL_HEIGHT = 56;
 
 /** Narrows the list it heads to what is typed: a painted capsule in Liquid Glass, as the PC's is on a page. */
 export function FindField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   const colors = useColors();
   const { glass, material } = useLook();
   const input = useRef<TextInputInstance>(null);
-  const painted = useCapsuleFill();
+  const painted = useFieldFill();
   const height = material ? MATERIAL_HEIGHT : HEIGHT;
   const content = (
     <>
@@ -65,7 +66,7 @@ export function FindField({ label, value, onChange }: { label: string; value: st
 }
 
 const styles = StyleSheet.create({
-  field: { flexDirection: "row", alignItems: "center", gap: space.small, paddingLeft: space.medium, marginHorizontal: space.screen, marginBottom: space.medium },
+  field: { flexDirection: "row", alignItems: "center", gap: space.small, paddingLeft: space.screen, marginHorizontal: space.screen, marginBottom: space.medium },
   input: { flex: 1, height: "100%", padding: 0 },
   clear: { alignItems: "center", justifyContent: "center" },
 });

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
@@ -27,6 +27,7 @@ import { Screen, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
+import { Loading } from "../../../ui/loading";
 
 export default function RunScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -195,7 +196,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
           ) : detail.error ? (
             <Notice text={detail.error} action="Try again" onAction={() => void detail.reload()} />
           ) : (
-            <ActivityIndicator color={colors.accent} />
+            <Loading />
           )}
         </View>
       ) : (

@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { CrossIcon } from "@/components/icons";
-import { useClearTint } from "@/components/look-provider";
+import { useClearTint, useGlass } from "@/components/look-provider";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { Switch as KitSwitch } from "@/components/liquid-glass/controls/Switch";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- `PaneDialog` below is where it is wrapped.
 import { GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { GlassLayer } from "@/components/liquid-glass/glass-layer";
 import { GlassSelect } from "@/components/liquid-glass/glass-select";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import type { AlertProps } from "@/components/ui/alert";
@@ -39,10 +41,19 @@ export function GlassBar({ children }: { children: ReactNode }) {
 
 export const useInBar = () => useContext(PlaceContext) === "bar";
 
+const PaneContext = createContext<HTMLElement | null>(null);
+
+/**
+ * Where a list or a tip has to be put to be seen. The kit shows a dialog in the browser's top layer, above everything else
+ * whatever its z-index, so what opens in one goes inside it. Undefined outside a dialog: the page's body.
+ */
+export const usePane = () => useContext(PaneContext) ?? undefined;
+
 /** The kit's shape and sizes for a button, without its glass. */
 export const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
 export const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
-export const QUIET = "border-line bg-fill text-ink";
+/** Its fill is its edge. A line comes only where Windows asks for more contrast. */
+export const QUIET = "border-transparent bg-button text-ink contrast-more:border-line";
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
 const REMOVES = "border-transparent bg-danger text-on-primary enabled:hover:brightness-108";
 
@@ -69,7 +80,7 @@ function PaintedButton({ variant, size, loading = false, icon, children, classNa
         PRESSES,
         "gap-1.5",
         size === "lg" ? "h-12 px-6 text-[15px]" : alone ? "size-8" : "h-8 px-4",
-        variant === "primary" ? FILLED : variant === "danger" ? REMOVES : cn(QUIET, "enabled:hover:bg-fill-2"),
+        variant === "primary" ? FILLED : variant === "danger" ? REMOVES : cn(QUIET, "enabled:hover:bg-button-2"),
         loading && "relative",
         className,
       )}
@@ -127,7 +138,7 @@ export function GlassKitLink({ href, children }: { href: string; children: strin
   const tint = useClearTint();
   if (!useInBar()) {
     return (
-      <Link href={href} className={cn(CAPSULE, PRESSES, QUIET, "h-8 px-4 hover:bg-fill-2")}>
+      <Link href={href} className={cn(CAPSULE, PRESSES, QUIET, "h-8 px-4 hover:bg-button-2")}>
         {children}
       </Link>
     );
@@ -155,7 +166,7 @@ export function GlassBackLink({ href, label, className, children }: { href: stri
     );
   }
   return (
-    <Link href={href} aria-label={label} title={label} className={cn(CAPSULE, PRESSES, QUIET, "size-10 hover:bg-fill-2 [&_svg]:size-4", className)}>
+    <Link href={href} aria-label={label} title={label} className={cn(CAPSULE, PRESSES, QUIET, "size-10 hover:bg-button-2 [&_svg]:size-4", className)}>
       {children}
     </Link>
   );
@@ -213,17 +224,47 @@ export function PaintedField({ start, clearable = false, clearLabel = "Clear", c
   );
 }
 
+/** What stands in for a bar's glass until it is drawn, which can take seconds: the kit's own ground for its tabs. */
+export const BAR_GROUND = "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70";
+
+/** The chosen tab of such a bar in Liquid. The kit takes the moving lens's colour from it and leaves out its alpha, so it has to be solid. */
+export const LIQUID_CHOSEN = "bg-[#e9e9eb] dark:bg-neutral-600";
+
+/** As in the kit's tabs: the lens takes the light of a press, not the bar under it. */
+const BAR_OPTICS = { pointerLight: false };
+
+/** The glass of a bar of tabs, in every type. It has to be the first child of its `data-glass-host`. */
+export function BarGlass() {
+  const tint = useClearTint();
+  return <GlassLayer swell={false} tint={tint} blur={tint === undefined ? undefined : 0} optics={BAR_OPTICS} />;
+}
+
+/**
+ * What opens or arrives over the page by itself: the Updates panel, a tip, Undo. It holds words, so in every type of glass it is
+ * the milky one. `plain` is its look where there is no glass.
+ */
+export function FloatingPanel({ className, plain, ...rest }: ComponentProps<"div"> & { plain: string }) {
+  if (!useGlass()) return <div {...rest} className={cn(className, plain)} />;
+  // The tint comes from `tuneGlass`: through --glass-tint a dark one would turn the panel dark under dark words.
+  return <GlassCard {...rest} surface="frosted" tintAmount="tinted" className={cn("rounded-[20px] text-ink shadow-float [--glass-tint:initial]", className)} />;
+}
+
 export function GlassSegmented({ label, options, value, onChange, className }: { label: string; options: SegmentedOption[]; value: string; onChange: (value: string) => void; className?: string }) {
   const bar = useInBar();
-  return (
+  // The kit's Liquid tabs have a flat track, which over pictures is neither glass nor a ground. So in a bar they get glass under them.
+  const under = useClearTint() !== undefined && bar;
+  const width = cn("max-w-full flex-none", !className?.includes("w-full") && "w-fit", className);
+  const tabs = (
     <GlassTabs
       aria-label={label}
       value={value}
       onValueChange={onChange}
       size={bar ? "md" : "sm"}
-      // The track of Hybrid and Frosted is glass. Liquid's is a flat fill, and its lens, drawn only while held, is the same one.
+      // The track of Hybrid and Frosted is glass. On a page every type has Liquid's, a flat fill, and its lens, drawn only while held, is the same one.
       surface={bar ? undefined : "liquid"}
-      className={cn("max-w-full flex-none", !className?.includes("w-full") && "w-fit", className)}
+      // The lens keeps the colour a label has the moment it is chosen, so that colour must not fade in.
+      className={cn("[&_[role=radio]]:transition-none", under ? "w-full bg-transparent [&_[role=radio]]:text-ink" : width)}
+      highlightClassName={under ? LIQUID_CHOSEN : undefined}
       options={options.map((option) => ({
         value: option.value,
         icon: option.icon ? <span title={option.label}>{option.icon}</span> : undefined,
@@ -236,6 +277,13 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
         ),
       }))}
     />
+  );
+  if (!under) return tabs;
+  return (
+    <span data-glass-host="" className={cn("inline-flex rounded-full", BAR_GROUND, width)}>
+      <BarGlass />
+      {tabs}
+    </span>
   );
 }
 
@@ -288,6 +336,7 @@ export function GlassSwitch({ label, checked, onChange, disabled }: { label: str
  * or with `listScrolls` only the list in it, which then gives way in a low window.
  */
 export function PaneDialog({ open, onClose, width = "form", listScrolls = false, children }: { open: boolean; onClose: () => void; width?: "alert" | "form" | "wide"; listScrolls?: boolean; children: ReactNode }) {
+  const [pane, setPane] = useState<HTMLElement | null>(null);
   return (
     <GlassDialog
       alert={width === "alert"}
@@ -305,8 +354,12 @@ export function PaneDialog({ open, onClose, width = "form", listScrolls = false,
       >
         <span data-pane-ground aria-hidden className="pointer-events-none absolute inset-px -z-1 rounded-[inherit] bg-surface" />
         <div data-pane-scroll className={cn("relative -mx-[22px] flex min-h-0 flex-col gap-4 px-[22px]", listScrolls ? "-my-1.5 py-1.5" : "-my-3.5", listScrolls ? "" : "overflow-x-hidden overflow-y-auto")}>
-          {listScrolls ? children : <div className="-mx-[22px] flex flex-none flex-col gap-4 overflow-clip px-[22px] py-3.5">{children}</div>}
+          <PaneContext.Provider value={pane}>
+            {listScrolls ? children : <div className="-mx-[22px] flex flex-none flex-col gap-4 overflow-clip px-[22px] py-3.5">{children}</div>}
+          </PaneContext.Provider>
         </div>
+        {/* Outside the part that scrolls, which would cut a list off. */}
+        <div ref={setPane} data-pane-lists className="absolute top-0 left-0" />
       </GlassDialogContent>
     </GlassDialog>
   );

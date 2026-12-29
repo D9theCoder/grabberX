@@ -146,6 +146,7 @@ export default function QuickSortScreen() {
   const off = !file || busy || actions.busy;
   return (
     <Screen
+      still
       header={
         <Header title="Quick sort" back={{ label: name ?? "New", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }}>
           <TextButton label="Undo" disabled={at === 0 || busy} onPress={() => void undo()} />

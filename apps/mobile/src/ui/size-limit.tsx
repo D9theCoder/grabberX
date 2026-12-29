@@ -7,11 +7,11 @@ import { withAlpha } from "../core/material-color";
 import { PrimaryButton, SecondaryButton, useCapsuleFill } from "./controls";
 import { FieldRow, Group } from "./group";
 import { useHeadingCase, useLook } from "./look";
-import { ripple } from "./material";
+import { Chip as MaterialChip } from "./material";
 import { Sheet } from "./overlays";
 import { Slider } from "./slider";
 import { Text } from "./text";
-import { space, type, useColors, useMaterial, useShape } from "./theme";
+import { space, type, useColors, useShape } from "./theme";
 
 export interface SizeLimit {
   /** "Limit for opened files". */
@@ -110,26 +110,23 @@ function SizeForm({ title, value, range, none, usedBytes = null, freeBytes = nul
 /** One of a few sizes: Material's filter chip, a painted capsule in Liquid Glass, and a filled one in Classic. */
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   const colors = useColors();
-  const m = useMaterial();
   const capsule = useCapsuleFill();
   const { glass, material } = useLook();
-  const ink = material ? (on ? m.onSecondaryContainer : m.onSurfaceVariant) : on ? colors.onAccent : colors.ink;
-  const face = material
-    ? { backgroundColor: on ? m.secondaryContainer : "transparent", borderColor: on ? m.secondaryContainer : m.outlineVariant, borderWidth: 1, borderRadius: 8 }
-    : on
-      ? { backgroundColor: colors.accent, borderRadius: 16 }
-      : glass
-        ? [capsule, { borderRadius: 16 }]
-        : { backgroundColor: withAlpha(colors.ink, 0.07), borderRadius: 16 };
+  if (material) return <MaterialChip label={label} on={on} onPress={onPress} />;
+  const ink = on ? colors.onAccent : colors.ink;
+  const face = on
+    ? { backgroundColor: colors.accent, borderRadius: 16 }
+    : glass
+      ? [capsule, { borderRadius: 16 }]
+      : { backgroundColor: withAlpha(colors.ink, 0.07), borderRadius: 16 };
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ checked: on }}
-      android_ripple={material ? ripple(ink) : undefined}
       hitSlop={{ top: 6, bottom: 6 }}
       onPress={onPress}
-      style={({ pressed }) => [styles.chip, face, pressed && !material && styles.pressed]}
+      style={({ pressed }) => [styles.chip, face, pressed && styles.pressed]}
     >
       <Text style={[type.small, styles.numbers, styles.chipText, { color: ink }]}>{label}</Text>
     </Pressable>

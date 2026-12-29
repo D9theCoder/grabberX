@@ -1467,7 +1467,9 @@ export function GlassLayer({
     target.addEventListener('pointercancel', onUp)
     target.addEventListener('pointerenter', onEnter)
     target.addEventListener('pointerleave', onLeave)
-    const io = new IntersectionObserver(([entry]) => {
+    const io = new IntersectionObserver((entries) => {
+      // One call can carry several changes, oldest first: the last one is where the glass is now.
+      const entry = entries[entries.length - 1]
       view.visible = entry.isIntersecting
       // Glass this large has its frost worked out beforehand (FROST_PASS in the engine): it says so before it is first drawn.
       const { width, height } = entry.boundingClientRect

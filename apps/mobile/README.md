@@ -144,8 +144,8 @@ use when, what each can't show, and every word and setting they take.
 ### `npm run test:e2e`
 
 Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and
-drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the Download screen
-in Classic and Liquid Glass and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
+drives it through adb: online thumbnails, History and the PC's settings, the Library list in every look, the Download screen
+in Classic and Liquid Glass and both themes (with "Can start downloads" off and on), ten
 quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and gestures. Screenshots, the
 phone's requests, the log and `report.json` land in `apps/mobile/e2e/.artifacts/`.
 
@@ -169,7 +169,7 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 | `E2E_GPU` | How the emulator draws: `host` (the PC's graphics card) unless set. `lavapipe` needs none, and is slow. |
 | `E2E_SLOW` | `1` leaves out the tests that depend on when a frame comes. Set on GitHub, whose emulators have no graphics card. |
 | `E2E_RETRIES` | How often a failed test is tried again: 0 unless set. The report names what passed only then. |
-| `E2E_ONLY` | Comma-separated pieces of test names (`sideways,glass`): only those tests run, after pairing and before the log check. |
+| `E2E_ONLY` | Comma-separated pieces of test names (`library list,glass`): only those tests run, after pairing and before the log check. |
 
 ## Layout
 
@@ -213,13 +213,13 @@ runs. `metro.config.js` keeps Expo's defaults, which watch this app, that packag
 Settings → **General** → **Group a post's files** (on by default) shows a post's photos and videos as one tile.
 
 Settings → **General** → **Look** switches between **Classic** (the default), **Liquid Glass**, Apple's current
-design language, and **Material 3**, Android's own. It applies at once and is kept on the phone, through unpairing too.
+design language, and **Material 3 Expressive**, Android's own. It applies at once and is kept on the phone, through unpairing too.
 
 Liquid Glass changes more than the material: a floating tab bar with search that shrinks as you scroll down, toolbar
 icons in floating capsules with content scrolling under them, menus and questions that grow out of the button you
 pressed, and floating sheets. See `docs/DESIGN.md` §8.2.
 
-Material 3 follows Google's design: colours from the wallpaper, a top app bar, Material's switches, chips, menus and dialogs. It
+Material 3 Expressive follows Google's design: colours from the wallpaper, controls whose shape answers the finger, button groups, a floating toolbar, wavy progress, menus and dialogs. It
 has no settings of its own. See `docs/DESIGN.md` §8.3; its controls are in `src/ui/material.tsx`.
 
 With Liquid Glass, **Glass** under the choice has the PC's settings (`docs/DESIGN.md` §2.1), among them **Glass type**: Hybrid, the default, or Liquid. The

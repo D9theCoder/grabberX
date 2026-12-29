@@ -35,8 +35,25 @@ export function tileMarks(size: number, wanted: { onPhone: boolean; parts: numbe
   };
 }
 
-/** How far a mark sits from a rounded corner, so that both corners have one centre. */
-export const cornerInset = (corner: number, badge: number) => Math.max(6, corner - badge);
+/** What is left of the picture between a mark and a rounded corner, measured across the corner. */
+export const CORNER_GAP = 5;
+/**
+ * How far a mark sits from the two edges at a rounded corner: as near as that gap lets it. One centre for both corners put it
+ * so far in on a round cover that it seemed to float.
+ */
+export const cornerInset = (corner: number, badge: number) => Math.max(6, Math.ceil(corner - badge - Math.max(0, corner - badge - CORNER_GAP) / Math.SQRT2));
+
+/** A count on an icon of the toolbar. Its words keep their size, as the icon does. The next icon begins 20 from this one. */
+const COUNT = { height: 17, digit: 6.6, side: 3.5, over: 9, most: 16 };
+export const countWord = (count: number) => (count > 99 ? "99+" : String(count));
+/**
+ * How wide it is and how far it stands out over the icon's right edge. Android gives a mark no more than the icon's own width
+ * unless it is told, and "99+" became "…".
+ */
+export function countMark(count: number): { width: number; right: number } {
+  const width = Math.max(COUNT.height, Math.ceil(countWord(count).length * COUNT.digit + 2 * COUNT.side));
+  return { width, right: -Math.min(COUNT.most, COUNT.over + width - COUNT.height) };
+}
 
 const NEW_WIDTH = 38;
 const PAUSED_WIDTH = 68;

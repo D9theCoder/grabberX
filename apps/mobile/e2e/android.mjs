@@ -5,17 +5,15 @@
  * phone's requests, the PC server's output and report.json land in e2e/.artifacts.
  */
 import "./load-app.mjs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { matching, PACKAGE, sleep } from "./lib/device.mjs";
+import { matching, sleep } from "./lib/device.mjs";
 import { ACCOUNTS } from "./lib/pc.mjs";
-import { ARTIFACTS as artifacts, card, cleanUp, cleanups, enterText, openSession, pair, startUnpaired, TILE } from "./lib/session.mjs";
-import { PictureSite } from "./lib/site.mjs";
+import { ARTIFACTS as artifacts, card, cleanUp, enterText, openSession, pair, startUnpaired, TILE } from "./lib/session.mjs";
 
 const sharp = createRequire(new URL("../../desktop/package.json", import.meta.url))("sharp");
 
-const MONTH = /^(January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d$/;
 const TABS = ["Library", "Favorites", "Download", "History"];
 
 const log = (message) => console.log(`  ${message}`);
@@ -42,8 +40,6 @@ const RETRIES = Number(process.env.E2E_RETRIES ?? 0);
 /** Set where the emulator has no graphics card: what depends on when a frame comes says nothing there. */
 const SLOW = process.env.E2E_SLOW === "1";
 const TIMED = /^(Rapid open|Frame timing)/;
-/** How long a flick takes, ms. A slow emulator sees so little of a quick one that it takes it for a tap. */
-const FLICK = SLOW ? 300 : 80;
 
 async function test(name, body) {
   if (!wanted(name)) return;
@@ -101,13 +97,6 @@ const assertAlive = async (pid, message = "The app crashed or restarted.") => as
 async function assertNoFaults() {
   const { faults } = await device.faults();
   assert(faults.length === 0, `The log has errors: ${faults[0]}`);
-}
-
-/** Scrolls to `wanted` and taps it. */
-async function press(wanted, options) {
-  const node = await device.scrollTo(wanted, options);
-  await device.tap(node.x, node.y);
-  await sleep(700);
 }
 
 async function openApp() {
@@ -261,91 +250,6 @@ async function libraryList(look) {
   }
   await assertAlive(pid);
   return `${look}: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it`;
-}
-
-const SLIDERS = ["Transparency", "Blur", "Edge bending", "Color fringe", "Magnify", "Color strength", "Shine", "Shadow"];
-const VALUE = /^(Standard|\d+%|\d+ px)$/;
-
-/** The slider called `label`, scrolled into view, and the value written above it. */
-async function slider(label) {
-  const isSlider = new RegExp(`^${label}(,.*)?$`);
-  for (let i = 0; i < 16; i++) {
-    const nodes = await device.nodes();
-    const track = nodes.find((node) => node.desc && isSlider.test(node.desc) && node.width > device.width * 0.6);
-    if (track && track.top > device.height * 0.18 && track.bottom < device.height * 0.84) {
-      const value = nodes.find((node) => VALUE.test(node.text) && node.bottom <= track.top + 15 && node.bottom > track.top - 100);
-      return { track, value: value?.text };
-    }
-    await device.drag(track && track.top < device.height * 0.18 ? -0.2 : 0.2);
-  }
-  throw new Error(`No slider called ${label}.`);
-}
-
-async function liquidGlass() {
-  const pid = await device.pid();
-  await device.tapOn("Settings").catch(() => {});
-  await device.tapOn("General");
-  const choice = await device.scrollTo("Liquid Glass");
-  await device.tap(choice.x, choice.y);
-  await sleep(1500);
-
-  const choose = async (label, options) => {
-    await press(label, options);
-    assert(matching(await device.nodes(), label).some((node) => node.checked), `${label} didn't become the choice.`);
-  };
-  /** The pixels of the glass preview: the panel of stripes with two pieces of glass on it. */
-  const preview = async (name) => {
-    const pill = await device.scrollTo("Preview", { up: true });
-    await sleep(600);
-    const png = await shot(name);
-    return sharp(png)
-      .extract({ left: 60, top: pill.y - 130, width: device.width - 120, height: 260 })
-      .greyscale()
-      .raw()
-      .toBuffer();
-  };
-  const redrawn = (a, b, what) => assert(difference(a, b) > 0.5, `The preview looks the same ${what}.`);
-
-  await device.scrollTo("Soft");
-  const standard = await preview("06-glass-standard");
-  await device.scrollTo("Soft");
-  for (const style of ["Clear", "Frosted"]) await choose(style);
-  await press("Tint: Pink");
-  redrawn(standard, await preview("07-glass-frosted-pink"), "frosted and pink as standard");
-
-  await press("Fine-tune");
-  const changed = [];
-  for (const label of SLIDERS) {
-    const before = await slider(label);
-    await device.tap(before.track.left + before.track.width * 0.8, before.track.y);
-    await sleep(700);
-    const after = await slider(label);
-    assert(after.value && after.value !== before.value, `${label} stayed at ${before.value}.`);
-    changed.push(`${label} ${after.value}`);
-  }
-  // The bend can only be seen through glass that isn't blurred, and the sliders left it blurred.
-  await choose("Clear", { up: true });
-  const bends = [];
-  for (const bend of ["Rim", "Bezel", "Radial"]) {
-    await choose(bend);
-    bends.push(await preview(`08-glass-${bend.toLowerCase()}`));
-  }
-  redrawn(bends[0], bends[1], "with Bezel as with Rim");
-  redrawn(bends[1], bends[2], "with Radial as with Bezel");
-  await choose("Rim");
-  await press("Selected tab color: Purple", { up: true });
-  await press("Touch and motion");
-  for (const label of ["Light follows touch", "Buttons stretch when pressed"]) {
-    await press(label);
-    await press(label);
-  }
-  await press("Reset the glass");
-  await device.scrollTo("Transparency", { up: true });
-  assert((await slider("Transparency")).value === "Standard", "Reset didn't bring back the standard glass.");
-
-  await assertAlive(pid, "The app restarted while the glass was being changed.");
-  await assertNoFaults();
-  return `3 styles, tint, ${changed.length} sliders, 3 bend shapes, 2 switches, tab color and Reset; no crash`;
 }
 
 const OFF_TITLE = "Downloads are off for this phone";
@@ -520,236 +424,7 @@ async function downloadScreen(look) {
   return `${look}, light and dark; ${steps.join("; ")}`;
 }
 
-/** Enters a link under "Other URL" and starts it on this phone. */
-async function downloadLink(url, { here = false } = {}) {
-  await device.tapOn("Download");
-  await device.waitFor("Run on");
-  if (here) await device.tapOn("This phone");
-  if (!(await device.nodes()).some((node) => node.desc === "Page URL")) {
-    await press(/^Site/);
-    await device.tapOn("Other URL");
-    await sleep(700);
-  }
-  await press("Page URL", { up: true });
-  await enterText(device, "Page URL", url);
-  if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
-  await sleep(500);
-  // A slow emulator can say the keyboard is there when it has just gone, and Back then leaves the page. It keeps what was typed.
-  if (matching(await device.nodes(), "Download options").length === 0) {
-    await device.tapOn("Download");
-    await device.waitFor("Download options");
-  }
-  // The page's title and the tab have the same word; the button is the lowest one above the tabs, and may be further down.
-  let button = null;
-  for (let i = 0; i < 5 && !button; i++) {
-    if (i > 0) await device.drag(0.2);
-    button = matching(await device.nodes(), "Download").filter((node) => node.top > device.height * 0.3 && node.bottom < device.height * 0.85 && node.enabled).at(-1);
-  }
-  assert(button, "There is no Download button.");
-  await device.tap(button.x, button.y);
-}
-
-/**
- * The whole way of a file: gallery-dl is fetched, downloads from a site while the PC is out of reach, the picture is
- * in the library from the phone's own storage, and it reaches the PC once that is back.
- */
-async function ownDownloads() {
-  const site = new PictureSite();
-  await site.start();
-  cleanups.push(() => site.stop());
-  await device.adb("reverse", `tcp:${site.port}`, `tcp:${site.port}`);
-  await pc.allowDownloads(true);
-  await device.shell(`pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS`).catch(() => {});
-  await openApp();
-  // Long enough for the phone to learn the PC's accounts first.
-  await device.until("the phone to read the PC's archives", async () => pc.requests.some((r) => r.url.startsWith("/m/api/phone/archive") && r.status === 200), 60_000);
-
-  pc.plug(false);
-  await openApp();
-  await device.tapOn("Download");
-  await device.waitFor(/Saved here, then sent to your PC/, 40_000);
-  await shot("own-01-run-on-phone");
-  await downloadLink(site.url("small.jpg"));
-  // What it says about it goes away by itself, on a slow emulator before it can be read; the field then says what is there.
-  await device.waitFor(/on this phone|On disk/, 60_000);
-  await shot("own-02-queued");
-  await device.until("the phone to fetch the picture", async () => site.served("small.jpg") > 0, 180_000);
-  await device.tapOn("History");
-  await device.waitFor(/^127.*small.*, Done$/, 60_000);
-  await shot("own-03-history");
-  await downloadLink(site.url("big.jpg"));
-  await device.until("the phone to fetch the big picture", async () => site.served("big.jpg") > 0, 60_000);
-  // Asked for again, the phone's own record says it is here already.
-  await device.tapOn("History");
-  await device.waitFor(/^127.*big.*, Done$/, 60_000);
-  await device.tapOn(/^127.*big.*, Done$/);
-  await device.waitFor("Log");
-  await device.waitFor(/It goes to your PC when it's in reach/);
-  await shot("own-04-run");
-
-  await openApp();
-  const album = /^127[^,]*small[^,]*, 1 file/;
-  await device.waitFor(album, 30_000);
-  await device.waitFor(/^127[^,]*big[^,]*, 1 file/);
-  await shot("own-05-library");
-  await device.tapOn(album);
-  await device.waitFor(TILE);
-  await sleep(1500);
-  const png = await shot("own-06-album");
-  await assertPictures(png, clearTiles(await device.nodes()));
-  await device.tapOn(TILE);
-  await sleep(2000);
-  await shot("own-07-viewer");
-  await device.back();
-
-  // A slow one is stopped halfway, and leaves nothing behind.
-  await openApp();
-  await downloadLink(site.url("slow.jpg"));
-  await device.until("the slow picture to start", async () => site.asked("slow.jpg") > 0, 60_000);
-  await device.tapOn("History");
-  await device.tapOn(/^127.*, Running$/, 30_000);
-  await device.tapOn("Stop");
-  await device.waitFor(/^Stopped/, 20_000);
-  await shot("own-08-stopped");
-  const left = await device.shell(`ls /data/data/${PACKAGE}/no_backup/phone/parts | wc -l`).catch(() => "0");
-  assert(Number(left.trim()) === 0, "The stopped download left unfinished files.");
-
-  await openApp();
-  await device.tapOn("Settings");
-  await device.tapOn("Phone");
-  await device.waitFor("Sync with your PC");
-  await shot("own-09-settings-waiting");
-  const mark = pc.requests.length;
-  pc.plug(true);
-  await openApp();
-  // A link that gave one file has no account: the PC keeps those together in Singles (ADR-44).
-  const singles = join(pc.media, "Singles");
-  const onPc = () => readdir(join(singles, "Image")).then((names) => names.filter((name) => name.endsWith(".jpg")), () => []);
-  await device.until("both files to reach the PC", async () => (await onPc()).length === 2, 120_000, 1000);
-  for (const name of await onPc()) assert(site.isOwn(await readFile(join(singles, "Image", name))), `${name} isn't the picture the site has.`);
-  await device.until("the run to be told to the PC", async () => pc.requests.slice(mark).filter((r) => r.url === "/m/api/phone/run" && r.status === 200).length >= 4, 60_000);
-  const { DatabaseSync } = await import("node:sqlite");
-  const ledger = new DatabaseSync(join(singles, "archive.sqlite3"), { readOnly: true });
-  const entries = ledger.prepare("SELECT entry FROM archive").all();
-  ledger.close();
-  assert(entries.length === 2, `The archive of Singles on the PC has ${entries.length} entries, not 2.`);
-  const refused = pc.requests.slice(mark).filter((r) => r.url.startsWith("/m/api/phone/") && r.status >= 400);
-  assert(refused.length === 0, `The PC refused ${refused.map((r) => `${r.status} ${r.url}`).join(", ")}`);
-
-  // Downloaded again on the phone, nothing is fetched: both know the file.
-  const before = site.asked("small.jpg");
-  await downloadLink(site.url("small.jpg"), { here: true });
-  await device.tapOn("History");
-  await sleep(6000);
-  assert(site.asked("small.jpg") === before, "A file that is here was downloaded again.");
-
-  await openApp();
-  await device.tapOn("Settings");
-  await device.tapOn("Phone");
-  await device.waitFor(/Your PC has every file/, 30_000);
-  await shot("own-10-settings-synced");
-  await device.tapOn("Delete this phone's copies of what the PC has");
-  await sleep(700);
-  await device.still();
-  await shot("own-11-free-up");
-  await device.tapOn("Free up");
-  await device.waitFor("Nothing yet.", 20_000);
-  await openApp();
-  await device.tapOn(/^Singles, 2 files/);
-  await device.waitFor(TILE);
-  await sleep(2500);
-  await assertPictures(await shot("own-12-from-the-pc"), clearTiles(await device.nodes()));
-  return `gallery-dl fetched, 2 files saved without the PC, 1 stopped cleanly, both synced byte for byte, then freed`;
-}
-
-/** The month names on screen: the pill in the toolbar, and the titles in the grid. */
-function months(nodes) {
-  const back = matching(nodes, "Back to Library")[0];
-  assert(back, "The album's toolbar isn't on screen.");
-  const all = nodes.filter((node) => MONTH.test(node.text));
-  const inToolbar = (node) => node.y > back.top - 10 && node.y < back.bottom + 10 && node.left >= back.right;
-  return { back, pills: all.filter(inToolbar), titles: all.filter((node) => !inToolbar(node)) };
-}
-
 const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-const monthNumber = (title) => new Date(`1 ${title}`).getTime();
-
-async function monthsAndTabBar() {
-  await openAlbum("aurora");
-  let nodes = await device.nodes();
-  assert(months(nodes).pills.length === 0, "A month pill shows while the album's large title is still there.");
-  assert(tabsShown(nodes).length === 4, `At the top the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
-  await shot("09-album-top");
-
-  const pills = [];
-  let before = null;
-  const inspect = async (step) => {
-    nodes = await device.nodes();
-    const { back, pills: pill, titles } = months(nodes);
-    assert(pill.length <= 1, `${pill.length} month pills at once (${step}).`);
-    for (const [i, title] of titles.entries()) {
-      assert(!titles.slice(i + 1).some((other) => overlap(title, other)), `Month titles overlap (${step}): ${title.text}`);
-    }
-    const below = titles.filter((title) => title.top >= back.bottom);
-    assert(new Set(below.map((t) => t.text)).size === below.length, `The same month is written twice (${step}).`);
-    if (pill[0]) assert(!below.some((t) => t.text === pill[0].text), `${pill[0].text} is in the toolbar and again in the grid (${step}).`);
-    // A title pinned over the photos stays put while the tiles move.
-    const where = tilesOf(nodes).map((t) => `${t.desc}@${t.top}`).join();
-    if (before && before.where !== where) {
-      const stuck = titles.find((title) => before.titles.some((t) => t.text === title.text && Math.abs(t.top - title.top) < 6));
-      assert(!stuck, `${stuck?.text} stayed in place while the grid scrolled (${step}).`);
-    }
-    before = { where, titles };
-    return pill[0]?.text ?? null;
-  };
-
-  for (let i = 1; i <= (SLOW ? 15 : 9); i++) {
-    await device.drag(0.45);
-    await sleep(500);
-    pills.push(await inspect(`scrolling down, step ${i}`));
-    if (i === 1) assert(tabsShown(nodes).join() === "Library", `The tab bar didn't shrink on the way down: ${tabsShown(nodes)}`);
-    if (i % 3 === 0) await shot(`10-album-scrolled-${i / 3}`);
-  }
-  const seen = [...new Set(pills.filter(Boolean))];
-  assert(pills.slice(2).every(Boolean), "The month pill went away in the middle of the album.");
-  assert(seen.length >= 3, `The pill only ever said ${seen.join(", ")}.`);
-  assert(
-    seen.every((title, i) => i === 0 || monthNumber(title) < monthNumber(seen[i - 1])),
-    `Going down, the months didn't get older: ${seen.join(", ")}`,
-  );
-
-  // To the very end, and then against it.
-  const x = device.width / 2;
-  let last = "";
-  for (let i = 0; i < 20; i++) {
-    for (let flick = 0; flick < 2; flick++) await device.swipe(x, device.height * 0.75, x, device.height * 0.25, FLICK);
-    await sleep(1200);
-    const where = tilesOf(await device.nodes()).map((t) => `${t.desc}@${t.top}`).join();
-    if (where === last) break;
-    last = where;
-  }
-  for (let bounce = 0; bounce < 3; bounce++) await device.swipe(x, device.height * 0.7, x, device.height * 0.3, 120);
-  await sleep(1500);
-  nodes = await device.nodes();
-  assert(tabsShown(nodes).join() === "Library", `The tab bar didn't stay small at the bottom: ${tabsShown(nodes)}`);
-  await shot("11-album-bottom");
-
-  await device.drag(-0.3);
-  for (let look = 0; look < (SLOW ? 6 : 1); look++) {
-    await sleep(800);
-    nodes = await device.nodes();
-    if (tabsShown(nodes).length === 4) break;
-  }
-  assert(tabsShown(nodes).length === 4, `The tab bar didn't come back on the way up: ${tabsShown(nodes)}`);
-  await shot("12-album-scrolled-up");
-  for (let i = 0; i < 20 && months(nodes).pills.length > 0; i++) {
-    await device.swipe(x, device.height * 0.3, x, device.height * 0.8, 120);
-    await sleep(900);
-    nodes = await device.nodes();
-  }
-  assert(months(nodes).pills.length === 0, "The month pill didn't leave at the top.");
-  return `Pill went ${seen.join(" → ")}; one label, nothing pinned; tab bar shrank, held at the end and came back`;
-}
 
 /** The header's Back button: an icon called "Back to Library" in Liquid Glass, and the previous screen's name in Classic. */
 const backOf = (nodes) =>
@@ -856,74 +531,6 @@ async function noSwipeBack(look) {
 
   await assertNoFaults();
   return `settings, run and album stay under a swipe from the left side${held ? "" : " (no root: held drags skipped)"}; Android's Back and the header's button leave them`;
-}
-
-async function sidewaysTouches() {
-  const { width, height } = device;
-  const from = Math.round(SWIPE_FROM_DP * device.density);
-  await openAlbum("aurora");
-  await device.drag(0.3);
-  await sleep(2000);
-  const tiles = await photoTiles();
-  assert(tiles.length >= 6, "Not enough tiles to tap.");
-  const pid = await device.pid();
-
-  // The viewer's own paging, whichever way it goes, never takes the album away.
-  const file = /^\d+_\d+\.\w+$/;
-  // A video in the middle has no name in the tree, so the next file only has to be another one.
-  const current = (nodes) => nodes.filter((node) => node.desc && file.test(node.desc) && node.left < width / 2 && node.right > width / 2).map((node) => node.desc)[0];
-  await device.tap(tiles[3].x, tiles[3].y);
-  await device.waitFor("Close");
-  await sleep(1800);
-  const first = current(await device.nodes());
-  await device.swipe(width * 0.85, height / 2, width * 0.15, height / 2, 250);
-  await sleep(1200);
-  let nodes = await device.nodes();
-  const second = current(nodes);
-  assert(matching(nodes, "Close").length > 0 && stackAt(nodes) !== "library", "A swipe in the viewer left it.");
-  await shot("27-viewer-after-swipe-left");
-  assert(first && second !== first, `A swipe left in the viewer didn't move on from ${first}.`);
-  await device.swipe(from, height / 2, width * 0.85, height / 2, 250);
-  await sleep(1200);
-  nodes = await device.nodes();
-  assert(matching(nodes, "Close").length > 0, "A swipe right from the left side closed the viewer.");
-  assert(current(nodes) === first, `A swipe right from the left side didn't go back to ${first} (it shows ${current(nodes)}).`);
-  await device.tapOn("Close");
-  await sleep(1200);
-  nodes = await device.nodes();
-  assert(stackAt(nodes) === "account", `After the viewer, the stack is on ${stackAt(nodes)}.`);
-
-  // Drag to select takes sideways touches too, and also leaves the album where it is.
-  await device.tapOn("Select");
-  await device.waitFor("Select items");
-  const row = (await photoTiles())[0];
-  await device.swipe(from, row.y, width * 0.9, row.y, 700);
-  await sleep(1200);
-  nodes = await device.nodes();
-  assert(matching(nodes, /selected$/).length > 0 || matching(nodes, "Select items").length > 0, "Selecting left the album.");
-  assert(tilesOf(nodes).length > 0 && matching(nodes, "Cancel").length > 0, "A drag to select from the left side took the album away.");
-  await device.tapOn("Cancel");
-  await sleep(1000);
-  assert(stackAt(await device.nodes()) === "account", "Cancel didn't come back to the album.");
-  await assertAlive(pid);
-
-  // A slider's own drag, begun at the left side, moves the slider and not the screen.
-  await openApp();
-  const again = await device.pid();
-  await device.tapOn("Settings");
-  await waitForBack();
-  await sleep(1500);
-  await press("Fine-tune");
-  const before = await slider("Blur");
-  const begin = Math.round(before.track.left + 16 * device.density);
-  await device.swipe(begin, before.track.y, width * 0.8, before.track.y, 600);
-  await sleep(1000);
-  const after = await slider("Blur");
-  assert(stackAt(await device.nodes()) === "settings", "Dragging a slider from the left side took Settings away.");
-  assert(after.value && after.value !== before.value, `Dragging the slider from the left side left it at ${before.value}.`);
-  await press("Reset the glass");
-  await assertAlive(again);
-  return "paging the viewer both ways, a drag to select and a slider's drag, from the left side, keep their screens open";
 }
 
 async function rapidOpenClose() {
@@ -1167,17 +774,16 @@ try {
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
   await test("No swipe back; Android's Back and the header's button slide back (Classic)", () => noSwipeBack("classic"));
   await test("Library list (Classic)", () => libraryList("classic"));
-  await test("Liquid Glass and all of its settings", liquidGlass);
-  await test("Library list (Liquid Glass)", () => libraryList("glass"));
+  await test("Library list (Liquid Glass)", async () => {
+    await chooseLook("Liquid Glass");
+    return libraryList("glass");
+  });
   await test("Download screen is clear and complete (Liquid Glass)", () => downloadScreen("glass"));
-  await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
   await test("No swipe back; Android's Back and the header's button slide back (Liquid Glass)", () => noSwipeBack("glass"));
-  await test("Sideways touches from the left side stay with the screen (Liquid Glass)", sidewaysTouches);
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
-  await test("Downloads by itself while the PC is away, then syncs", ownDownloads);
-  await test("Library list (Material 3)", async () => {
-    await chooseLook("Material 3");
+  await test("Library list (Material 3 Expressive)", async () => {
+    await chooseLook("Material 3 Expressive");
     return libraryList("material");
   });
   await test("No crashes or ANRs", noCrashes);

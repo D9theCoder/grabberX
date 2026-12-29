@@ -176,7 +176,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | After any sequence of touches, 3-finger screenshot cancels, and late animation frames, the gallery grid always returns visible (`listShown = 1`) | Tried | `viewer-and-gestures` |
 | Portal layers never flatten across sibling portals, viewer overlays never use `zIndex`, and floating chrome over the full-bleed stage catches Android RNGH touches | Code checks | `viewer-and-gestures` |
 | Concurrent settings saves or media cache invalidations never allow an in-flight read to repopulate the cache with stale data | Tried | `cache-invalidation.property` |
-| Marks on a tile or a cover never touch or leave it, and a favorite always has its star | Tried | `badges.property` |
+| Marks on a tile or a cover never touch or leave it, and a favorite always has its star. One in a round corner lies close to it, and a count on an icon is never cut short | Tried | `badges.property` |
 | A post seen on the phone or the PC never comes back as new, and one nobody saw is never lost, whatever goes wrong between | Tried | `new-posts.property` (the phone) |
 | A day, month or year finds exactly the posts made in it, without the PC | Tried | `post-search.property` |
 
@@ -188,6 +188,13 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
 | Glass is nearly solid while Windows' Transparency effects are off, unless told not to follow | Tried, and the real page | `look.property`, `look.spec` |
+| Material 3 Expressive: no corner is rounder than its control allows, what is chosen in a group has a shape of its own, and no colour's spring passes its end | Tried | `expressive.test` |
+| Its loading shape never leaves its place, is never empty and never jumps to the next shape | Tried for 12 s of it | `ExpressiveShapesTest.kt` (Gradle) |
+| Every screen waits with `Loading` and shows progress with `ProgressRail` | Code checks | `material-expressive` |
+| Bars, and what opens or arrives over the page, are glass in every type | Examples on the real pages | `look.spec` |
+| A list or a tip that opens in a dialog lies over it, in every look | Examples on the real page | `look.spec` |
+| The chosen tab of a glass bar has a solid colour: the kit's moving lens takes it without its alpha | Examples on the real pages | `look.spec` |
+| On a dark page no Liquid button with a list in it is darker than the glass beside it | Tried | `look.property` |
 | Every Glass setting reaches every piece, of Hybrid, Frosted and Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it, but for the shading of light Liquid glass | Tried | `look.property` |
 | `npm run glass` draws the phone's glass with the app's own numbers: every value the shaders take is there and is a number, for any glass and setting | Tried | `glass-render` |
 | Every setting of Hybrid glass reaches the phone's too, and those of Liquid alone don't. It is solid at 0 and clear at 100 | Tried | `glass-render` |

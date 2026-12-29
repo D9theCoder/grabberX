@@ -5,6 +5,7 @@ import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from "react-n
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { DURATION, SPRINGS, springPhysics } from "@grabberx/shared/lib/motion-core";
+import { SPRINGS as EXPRESSIVE } from "../core/expressive";
 
 /**
  * A picture on its way between a tile and the viewer. Someone is waiting for it, so it has no bounce and stops once
@@ -51,14 +52,16 @@ export const GLASS_SPRING = {
 
 export const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
-/** Material 3's easing and durations (m3.material.io/styles/motion/easing-and-duration), for the Material look's own parts. */
+/** Material 3 Expressive's springs (core/expressive.ts) for what arrives in the Material look, and how it leaves. */
 export const M3 = {
-  /** Something arriving: a menu, a dialog, a chosen tab's indicator. */
-  enter: { duration: 300, easing: Easing.bezier(0.05, 0.7, 0.1, 1), reduceMotion: ReduceMotion.System },
+  /** A menu or a dialog growing to its size, a little past it and back. */
+  enter: { ...EXPRESSIVE.standard, reduceMotion: ReduceMotion.System },
+  /** A sheet: past its end the page would show under it. */
+  rise: { ...EXPRESSIVE.standard, overshootClamping: true, reduceMotion: ReduceMotion.System },
+  /** Coming into sight, which has no bounce. */
+  appear: { ...EXPRESSIVE.effects, reduceMotion: ReduceMotion.System },
   /** Something leaving, quicker than it came. */
   exit: { duration: 150, easing: Easing.bezier(0.3, 0, 0.8, 0.15), reduceMotion: ReduceMotion.System },
-  /** A control changing state in place, like a switch's handle. */
-  standard: { duration: 250, easing: Easing.bezier(0.2, 0, 0, 1), reduceMotion: ReduceMotion.System },
 };
 
 export const FAST = { duration: DURATION.fast, easing: Easing.linear };

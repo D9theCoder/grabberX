@@ -12,14 +12,14 @@ import { TextButton } from "../ui/controls";
 import { Segmented, SelectPill } from "../ui/group";
 import type { SegmentOption } from "../ui/group";
 import { Capsule } from "../ui/header";
-import { CheckIcon, DropDownIcon, UpDownIcon } from "../ui/icons";
+import { UpDownIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { IconButton, ripple } from "../ui/material";
+import { Chip, FilterChip, IconButton } from "../ui/material";
 import { AllFilesIcon, FavoriteIcon, FilmIcon, FilterIcon, NewestIcon, OldestIcon, PhotoIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { materialType, space, TOUCH, type, useColors, useMaterial } from "../ui/theme";
+import { space, TOUCH, type, useColors, useMaterial } from "../ui/theme";
 import type { useGrid } from "./use-grid";
 
 const ICON = 20;
@@ -63,7 +63,6 @@ function StoryRows({ view, onView, choose = (run) => run }: NonNullable<Props<Ga
 function StoryPicker({ view, onView }: NonNullable<Props<GalleryFilter>["stories"]>) {
   const { glass, material } = useLook();
   const colors = useColors();
-  const m = useMaterial();
   const button = useRef<ViewInstance>(null);
   const [open, setOpen] = useState(false);
   const spoken = `Posts and stories, ${storyName(view)}`;
@@ -71,25 +70,25 @@ function StoryPicker({ view, onView }: NonNullable<Props<GalleryFilter>["stories
     rememberAnchor(button.current);
     setOpen(true);
   };
-  const ink = material ? m.onSurfaceVariant : colors.ink;
   return (
     <>
       {glass ? (
         <SelectPill tall value={storyName(view)} accessibilityLabel={spoken} onPress={() => setOpen(true)} />
+      ) : material ? (
+        <FilterChip label={storyName(view)} accessibilityLabel={spoken} on={view !== "all"} onPress={() => setOpen(true)} />
       ) : (
         <Pressable
           ref={button}
           accessibilityRole="button"
           accessibilityLabel={spoken}
           hitSlop={8}
-          android_ripple={material ? ripple(ink) : undefined}
           onPress={show}
-          style={material ? [styles.chip, styles.menuChip, { borderColor: m.outlineVariant }] : [styles.pill, { backgroundColor: colors.fill }]}
+          style={[styles.pill, { backgroundColor: colors.fill }]}
         >
-          <Text numberOfLines={1} style={[material ? materialType.labelLarge : type.label, { color: ink }]}>
+          <Text numberOfLines={1} style={[type.label, { color: colors.ink }]}>
             {storyName(view)}
           </Text>
-          {material ? <DropDownIcon filled color={ink} size={18} /> : <UpDownIcon color={ink} size={16} />}
+          <UpDownIcon color={colors.ink} size={16} />
         </Pressable>
       )}
       <Menu open={open} onClose={() => setOpen(false)}>
@@ -144,7 +143,7 @@ function FilterButton<T extends GalleryFilter>({ store, stories, filters, filter
   const choose = afterClosing(() => setOpen(false));
   const on = filter !== "all";
   const name = filters.find((option) => option.value === filter)?.label ?? "All";
-  const color = on ? colors.accent : material ? m.onSurfaceVariant : colors.ink;
+  const color = material ? m.onPrimaryContainer : on ? colors.accent : colors.ink;
   const button = (
     <TextButton
       menu
@@ -160,7 +159,7 @@ function FilterButton<T extends GalleryFilter>({ store, stories, filters, filter
         {glass ? (
           <Capsule>{button}</Capsule>
         ) : (
-          <View style={[styles.round, material ? { borderRadius: 12, backgroundColor: m.surfaceContainerHigh } : { backgroundColor: colors.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}>{button}</View>
+          <View style={[styles.round, material ? { borderRadius: 24, backgroundColor: m.primaryContainer } : { backgroundColor: colors.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}>{button}</View>
         )}
       </Animated.View>
       <Menu open={open} onClose={() => setOpen(false)}>
@@ -228,7 +227,6 @@ function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onF
 
 /** Material: filter chips, which scroll sideways where they don't fit, and an icon button for the order. */
 function MaterialTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort }: Props<T>) {
-  const m = useMaterial();
   return (
     <View style={styles.row}>
       <ScrollView
@@ -241,29 +239,11 @@ function MaterialTools<T extends GalleryFilter>({ stories, filters, filter, onFi
         contentContainerStyle={styles.chips}
       >
         {stories ? <StoryPicker {...stories} /> : null}
-        {filters.map(({ value, label }) => {
-          const on = value === filter;
-          const ink = on ? m.onSecondaryContainer : m.onSurfaceVariant;
-          return (
-            <Pressable
-              key={value}
-              accessibilityRole="radio"
-              accessibilityLabel={label}
-              accessibilityState={{ checked: on }}
-              hitSlop={8}
-              android_ripple={ripple(ink)}
-              onPress={() => onFilter(value)}
-              style={[styles.chip, on ? { backgroundColor: m.secondaryContainer, borderColor: m.secondaryContainer, paddingLeft: 8 } : { borderColor: m.outlineVariant }]}
-            >
-              {on ? <CheckIcon color={ink} size={18} /> : null}
-              <Text numberOfLines={1} style={[materialType.labelLarge, { color: ink }]}>
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {filters.map(({ value, label }) => (
+          <Chip key={value} tick label={label} on={value === filter} onPress={() => onFilter(value)} />
+        ))}
       </ScrollView>
-      <IconButton label={`${sortName(sort)} first`} icon={(color) => sortIcon(sort, color)} onPress={() => onSort(other(sort))} />
+      <IconButton tone="tonal" style={styles.sort} label={`${sortName(sort)} first`} icon={(color) => sortIcon(sort, color)} onPress={() => onSort(other(sort))} />
     </View>
   );
 }
@@ -274,10 +254,9 @@ const styles = StyleSheet.create({
   show: { flexDirection: "row", alignItems: "center", flexShrink: 1, gap: space.small },
   shrink: { flexShrink: 1 },
   pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: 20 },
-  menuChip: { paddingRight: 8 },
   floating: { position: "absolute", right: space.screen },
   round: { borderRadius: TOUCH / 2, boxShadow: "0 4px 14px rgba(0,0,0,0.18)" },
   fill: { flex: 1 },
   chips: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },
-  chip: { height: 32, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.screen, borderWidth: 1, borderRadius: 8, overflow: "hidden" },
+  sort: { marginRight: space.small },
 });

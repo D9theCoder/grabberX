@@ -703,8 +703,9 @@ export function GlassLens({ value, orientation, disabled = false, surface: ownSu
       looking = window.setTimeout(look, 120)
     }
     addEventListener('scroll', onScroll, { passive: true, capture: true })
-    const io = new IntersectionObserver(([entry]) => {
-      view.visible = entry.isIntersecting
+    const io = new IntersectionObserver((entries) => {
+      // One call can carry several changes, oldest first: the last one is where the glass is now.
+      view.visible = entries[entries.length - 1].isIntersecting
       look()
     })
     io.observe(root)

@@ -1,6 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo } from "react";
-import { ActivityIndicator } from "react-native";
 import { fetchFoundPosts } from "../../../core/api";
 import { postKeysByAccount } from "../../../core/favorites";
 import { counted } from "../../../core/look";
@@ -15,6 +14,7 @@ import { StarIcon } from "../../../ui/icons";
 import { ByNameIcon, CalendarIcon } from "../../../ui/menu-icons";
 import { Text } from "../../../ui/text";
 import { type, useColors } from "../../../ui/theme";
+import { Loading } from "../../../ui/loading";
 
 /** How soon to look again while the PC reads captions for the first time. */
 const READING_MS = 4000;
@@ -70,7 +70,7 @@ export default function FoundPostsScreen() {
       })}
       empty={({ query, total }) => {
         const text = total > 0 && query !== "" ? "No account with these posts has that name." : total > 0 ? "None of these posts has that kind of file." : nothing();
-        return text ? <Text style={[type.body, { color: colors.ink2 }]}>{text}</Text> : <ActivityIndicator color={colors.accent} />;
+        return text ? <Text style={[type.body, { color: colors.ink2 }]}>{text}</Text> : <Loading />;
       }}
     />
   );
