@@ -48,7 +48,7 @@ import { SelectionBar } from "@/components/gallery/selection-bar";
 import { AddToAlbumDialog } from "@/components/gallery/album-dialogs";
 import type { AlbumPost } from "@grabberx/shared/lib/albums";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
-import { CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
+import { CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PictureIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
@@ -666,6 +666,13 @@ export function MediaGrid({
         },
         { label: "Add to album…", icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
       );
+      if (!item.remote) {
+        entries.push({
+          label: "More like this",
+          icon: <PictureIcon />,
+          onSelect: () => router.push(`/library?${new URLSearchParams({ view: "similar", account, path: item.path }).toString()}`),
+        });
+      }
       if (onRemoveFromAlbum) entries.push({ label: "Remove from album", icon: <StackIcon />, onSelect: () => removeFromAlbum(ids) });
       entries.push("separator");
       if (!item.remote || !desktop) {

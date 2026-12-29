@@ -11,6 +11,8 @@ export const ALBUM_ORIGINS = {
   history: { label: "History", path: "/history" },
   search: { label: "Search", path: "/search" },
   settings: { label: "Settings", path: "/settings" },
+  // Over the tabs, as Settings is, so the album lies there too.
+  similar: { label: "More like this", path: "/settings" },
   // Over the Library itself, so the album is its own screen.
   new: { label: "New", path: "" },
 } as const;

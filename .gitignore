@@ -26,6 +26,8 @@
 /build/gallery-dl/
 /build/phone-gallery-dl/
 /build/ffmpeg/
+# The picture model and its runtime (scripts/similar/fetch.mjs)
+/build/similar/
 *.tsbuildinfo
 next-env.d.ts
 .env*

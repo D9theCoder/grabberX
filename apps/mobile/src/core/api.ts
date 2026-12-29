@@ -35,6 +35,8 @@ import type { CopyProbe } from "./keep-engine";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
 import type { FoundPosts } from "./post-search";
+import { similarSchema } from "@grabberx/shared/lib/similar";
+import type { SimilarAnswer, SimilarProgress } from "@grabberx/shared/lib/similar";
 import { captionFillSchema } from "@grabberx/shared/lib/caption-fill";
 import type { CaptionFill } from "@grabberx/shared/lib/caption-fill";
 import { parseNewAccounts } from "./new-posts";
@@ -732,6 +734,17 @@ export async function fetchFoundPosts(session: Session, query: string, fetchImpl
   const { status, body } = await readRecords(session, `/m/api/search?q=${encodeURIComponent(query)}`, fetchImpl);
   const accounts = status === 200 ? parseNewAccounts(body?.accounts) : null;
   return accounts && { accounts, cut: body?.cut === true, reading: body?.reading === true, noCaptions: body?.noCaptions === true };
+}
+
+/** What looks like this file, by the PC's own look at every picture. Null from a PC too old to compare them. */
+export async function fetchSimilar(session: Session, account: string, path: string, fetchImpl: Fetch = fetch): Promise<SimilarAnswer | null> {
+  const { status, body } = await readRecords(session, `/m/api/similar?${new URLSearchParams({ account, path })}`, fetchImpl);
+  return status === 200 ? readable(similarSchema, body?.similar) : null;
+}
+
+export async function fetchSimilarProgress(session: Session, fetchImpl: Fetch = fetch): Promise<SimilarProgress | null> {
+  const { status, body } = await readRecords(session, "/m/api/similar", fetchImpl);
+  return status === 200 ? readable(similarSchema, body?.similar).progress : null;
 }
 
 /** How far Get captions is on the PC. Null from a PC too old to have it. */

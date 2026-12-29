@@ -54,8 +54,9 @@ import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, PhoneIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
+import { openScreen } from "../ui/go";
 import { useLook } from "../ui/look";
-import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, RateIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
+import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, PhotoIcon, RateIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
@@ -1173,6 +1174,19 @@ export function Viewer({
                   disabled={kept !== null && !(data.id in prefs.keep.pinned)}
                   hint={kept !== null && !(data.id in prefs.keep.pinned) ? KEPT_BY[kept] : "Saved here to open without the PC."}
                   onPress={choose(() => (data.id in prefs.keep.pinned ? pinFiles([data], false) : askKeep({ files: [data], say: actions.say })))}
+                />
+              )}
+              {phoneCopyOf(data.id) ? null : (
+                <SheetRow
+                  label="More like this"
+                  icon={PhotoIcon}
+                  disabled={away}
+                  hint={away ? "Your PC compares the pictures, and it can't be reached right now." : null}
+                  onPress={choose(() => {
+                    // It covers every screen, the new one too.
+                    onClose();
+                    openScreen({ pathname: "/similar", params: { account: data.account, path: offlineRelPath(data.folder, data.filename) } });
+                  })}
                 />
               )}
               {view.files.length > 1 ? (

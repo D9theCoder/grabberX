@@ -93,6 +93,7 @@ function Screens() {
             <Stack.Protected guard={session !== null}>
               <Stack.Screen name="(tabs)" />
               {/* Over the tabs and not in one of them, so that leaving Settings finds every tab as it was. */}
+              <Stack.Screen name="similar" />
               <Stack.Screen name="(settings)/settings" />
               <Stack.Screen name="(settings)/processed" />
               <Stack.Screen name="(settings)/phone-storage" />

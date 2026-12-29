@@ -201,6 +201,7 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
   await renameAccountState(source, target).catch(warn("move favorites"));
   await renameInCheckHistory(source, target);
   await renameCaptions(source, target).catch(warn("move captions"));
+  await import("@/server/similar").then(({ renameLooks }) => renameLooks(source, target)).catch(warn("move what the pictures look like"));
   // Also while Drive is off: turned on again, it would list the old name beside this folder and not sync it.
   const wasSelected = await renameDriveAccountSetting(source, target).catch(warn("update Google Drive settings"));
   await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch(warn("update Google Drive catalog"));

@@ -38,6 +38,8 @@ export function listenForShutdown(): void {
       await flushMediaIndex();
       const { requestBudget } = await import("@/server/request-budget");
       await requestBudget.flush();
+      const { closeLooks } = await import("@/server/similar");
+      await closeLooks();
       const { closeCaptions } = await import("@/server/caption-index");
       closeCaptions();
     } catch (error) {

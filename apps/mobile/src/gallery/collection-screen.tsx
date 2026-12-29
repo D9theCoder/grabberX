@@ -127,7 +127,12 @@ export function CollectionScreen({
   const section = useMonthPill(grid, top, ownTab);
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
   const { selecting, selected, store: selectionStore, tiles, barHeight, stop: stopSelecting } = selection;
-  const tools = { filters: KINDS, filter: filter, onFilter: setFilter, sort: sort, onSort: setSort };
+  // "Oldest first" says nothing about how alike files are, so it arranges them by date.
+  const changeSort = (next: GallerySort) => {
+    setSort(next);
+    if (order === "alike") setOrder("date");
+  };
+  const tools = { filters: KINDS, filter: filter, onFilter: setFilter, sort: sort, onSort: changeSort };
   const floatingFilter = useGridFilter<FavoritesFilter>(grid, top, tools, selecting);
   const { follow: followMonth } = section;
   const { follow: followFilter } = floatingFilter;
@@ -203,7 +208,7 @@ export function CollectionScreen({
       const all = ids?.every((id) => selected.has(id));
       return (
         <SectionBar style={styles.section}>
-          {!opens || order === "month" || order === "date" || selecting ? (
+          {!opens || order === "month" || order === "date" || order === "alike" || selecting ? (
             <View style={styles.name}>{name}</View>
           ) : (
             <PressScale accessibilityRole="link" accessibilityLabel={`Open ${row.title}`} to={1} dim={0.5} onPress={() => openAccount.current?.(row.title)} style={styles.name}>

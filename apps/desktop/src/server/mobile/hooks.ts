@@ -40,6 +40,7 @@ import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { settleFolderSources } from "@/server/folder-site";
 import { captionFiller } from "@/server/caption-fill";
+import { similarProgress, similarTo } from "@/server/similar";
 import { searchPosts } from "@/server/post-search";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
@@ -926,6 +927,17 @@ const onSearch = read(async (url) => {
   return ok({ accounts: [...accounts].map(([folder, keys]) => ({ folder, keys })), cut: found.cut, reading: found.reading, noCaptions: found.noCaptions });
 });
 
+const onSimilar = read(async (url) => {
+  const [account, path] = [url.searchParams.get("account"), url.searchParams.get("path")];
+  if (account === null || path === null) return ok({ similar: { files: [], progress: similarProgress() } });
+  try {
+    return ok({ similar: await similarTo(account, path) });
+  } catch (error) {
+    if (error instanceof MediaPathError) return refused(error.status, error.message);
+    throw error;
+  }
+});
+
 const onCaptions = read(async () => ok({ captions: await captionFiller.state() }));
 
 const onNewPosts = read(async () => ok({ accounts: [...(await newPostKeys())].map(([folder, posts]) => ({ folder, keys: posts.map(({ key }) => key) })) }));
@@ -1213,6 +1225,7 @@ export function createMobileHooks(): GatewayHooks {
     onMediaCopy: guard("That copy couldn't be built.", onMediaCopy),
     onSmooth: guard("The processed videos couldn't be read.", onSmooth),
     onSearch: guard("The posts couldn't be searched.", onSearch),
+    onSimilar: guard("The pictures couldn't be compared.", onSimilar),
     onCaptions: guard("The captions couldn't be read.", onCaptions),
     onNewPosts: guard("The new posts couldn't be read.", onNewPosts),
     onDuplicates: guard("The duplicates couldn't be read.", onDuplicates),

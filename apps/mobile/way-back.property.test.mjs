@@ -17,7 +17,7 @@ const DEEPER = {
   history: [{ pathname: "/history/[id]", params: { id: "run-1" } }, album("/history")],
   search: [album("/search"), { pathname: "/search/posts", params: { q: "sun" } }],
 };
-const FROM_SETTINGS = ["/processed", "/phone-storage", "/offline-accounts", "/storage-kept", "/storage-when", "/pair-again", album("/settings")];
+const FROM_SETTINGS = [{ pathname: "/similar", params: { account: "alice", path: "Image/1.jpg" } }, "/processed", "/phone-storage", "/offline-accounts", "/storage-kept", "/storage-when", "/pair-again", album("/settings")];
 
 /** Tabs pressed one after another, with some of each tab's screens opened: every place the app can be. */
 const place = fc.array(fc.tuple(fc.constantFrom(...TABS), fc.array(fc.nat(9), { maxLength: 3 })), { maxLength: 5 });

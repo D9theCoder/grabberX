@@ -1,4 +1,4 @@
-import { MONTH_NAMES, timeSections, viewerFiles } from "@grabberx/shared/gallery/sections";
+import { MONTH_NAMES, tileIds, timeSections, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { GridSection, GridTile } from "@grabberx/shared/gallery/sections";
 import { filterItems, groupByMonth, postKeyOf, sortPosts, splitPosts, toPosts } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GalleryItem, GalleryPost, GallerySort } from "@grabberx/shared/lib/gallery";
@@ -11,8 +11,8 @@ import type { Listing } from "./listing";
 
 export type FavoritesFilter = Exclude<GalleryFilter, "favorites">;
 
-/** Sections by account, in either order, or every account's posts together: by month, or by day for the last week too. */
-export type FavoritesOrder = "name" | "count" | "month" | "date";
+/** Sections by account, in either order, or every account's posts together: by month, or by day for the last week too, or as `rank` has them. */
+export type FavoritesOrder = "name" | "count" | "month" | "date" | "alike";
 
 interface FavoriteAccount {
   account: string;
@@ -27,6 +27,8 @@ export interface Favorites {
   accounts: FavoriteAccount[];
   posts: number;
   source: Map<string, OfflineIndexFile>;
+  /** The place of each file, for the order "alike". */
+  rank?: ReadonlyMap<string, number>;
 }
 
 export interface FavoritesView extends AccountView {
@@ -61,7 +63,7 @@ export function favoritesOf(listing: Listing): Favorites {
 }
 
 export function favoritesView(
-  { accounts, source }: Favorites,
+  { accounts, source, rank }: Favorites,
   {
     filter = "all",
     sort = "newest",
@@ -81,7 +83,11 @@ export function favoritesView(
   const tilesOf = (account: string, site: SiteId | undefined, posts: readonly GalleryPost[]): GridTile[] =>
     (grouped ? posts : splitPosts(posts)).map((post) => ({ account, site, post }));
   let sections: GridSection[];
-  if (order === "date" && sort === "newest") {
+  if (order === "alike") {
+    const placeOf = (tile: GridTile) => Math.min(...tileIds(tile).map((id) => rank?.get(id) ?? Number.POSITIVE_INFINITY));
+    const tiles = shown.flatMap(({ account, site, posts }) => tilesOf(account, site, posts)).map((tile) => ({ tile, place: placeOf(tile) }));
+    sections = tiles.length === 0 ? [] : [{ id: "alike", title: "Most alike first", tiles: tiles.sort((a, b) => a.place - b.place).map(({ tile }) => tile) }];
+  } else if (order === "date" && sort === "newest") {
     sections = timeSections(shown.flatMap(({ account, site, posts }) => posts.map((post) => ({ account, site, post }))), now, grouped);
   } else if (order === "month" || order === "date") {
     const owner = new Map(shown.flatMap(({ account, site, posts }) => posts.map((post) => [post, { account, site }] as const)));

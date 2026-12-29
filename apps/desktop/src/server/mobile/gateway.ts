@@ -47,6 +47,8 @@ const READ_HOOKS = {
   "/m/api/duplicates": ["duplicates", "onDuplicates"],
   // Posts by the words of their caption, by account and post key.
   "/m/api/search": ["search", "onSearch"],
+  // What looks like one file; without one, only how far the PC is with looking.
+  "/m/api/similar": ["similar", "onSimilar"],
   // How far Get captions is.
   "/m/api/captions": ["captions", "onCaptions"],
   // Which posts nobody has seen yet, by account and post key.

@@ -18,6 +18,7 @@ import { getCopyMaker } from "@/server/offline/copy-maker";
 import { getCopiesLimitMB, saveCopiesLimitMB } from "@/server/offline/settings";
 import { clearOfflineThumbs, OFFLINE_THUMBS_MB, offlineThumbDir } from "@/server/offline/thumbs";
 import { saveAndApplySettings } from "@/server/settings-commands";
+import { clearLooks, lookFiles } from "@/server/similar";
 import { clearCopies, getCacheSettings, saveCacheSettings, smoothCacheDir } from "@/server/smooth/cache";
 import { gatherHome, getSettings } from "@/server/store";
 import { clearThumbCache, pruneThumbCache, thumbCacheDir } from "@/server/thumbs";
@@ -40,15 +41,17 @@ export async function pcStorage(): Promise<PcStorage> {
   const [settings, copiesLimitMB, drive, smooth] = await Promise.all([getSettings(), getCopiesLimitMB(), getDriveSettings(), getCacheSettings()]);
   const copies = getDerivativeCache();
   const apart = new Set([thumbCacheDir(), offlineThumbDir(), smoothCacheDir(), driveCacheRoot(), phoneCopiesDir()]);
-  const [, driveUse, thumbs, smoothBytes, phoneThumbs, appData, homeFree] = await Promise.all([
+  const [, driveUse, thumbs, smoothBytes, phoneThumbs, appFiles, lookSizes, homeFree] = await Promise.all([
     copies.load(),
     driveCacheUse(),
     folderBytes(thumbCacheDir()),
     folderBytes(smoothCacheDir()),
     folderBytes(offlineThumbDir()),
     folderBytes(home, apart),
+    mapLimit(lookFiles(), 3, async (file) => (await stat(file).catch(() => null))?.size ?? 0),
     freeGB(home),
   ]);
+  const lookBytes = lookSizes.reduce((sum, size) => sum + size, 0);
   const freeBytes = homeFree === null ? null : homeFree * GB;
   const items: PcStorageItem[] = [
     { id: "phoneCopies", bytes: copies.bytes, limitMB: copiesLimitMB, freeBytes },
@@ -57,7 +60,8 @@ export async function pcStorage(): Promise<PcStorage> {
     { id: "thumbs", bytes: thumbs, limitMB: settings.thumbCacheMB, freeBytes },
     { id: "smooth", bytes: smoothBytes, limitMB: Math.round(smooth.limitGB * 1024), freeBytes },
     { id: "phoneThumbs", bytes: phoneThumbs, fixedMB: OFFLINE_THUMBS_MB, freeBytes },
-    { id: "appData", bytes: appData, freeBytes },
+    { id: "looks", bytes: lookBytes, freeBytes },
+    { id: "appData", bytes: Math.max(0, appFiles - lookBytes), freeBytes },
   ];
   return { items, freeBytes, offlineOn: false, smoothDays: smooth.days };
 }
@@ -69,6 +73,7 @@ const CLEAR: Record<PcClearable, () => Promise<unknown>> = {
   thumbs: clearThumbCache,
   smooth: clearCopies,
   phoneThumbs: clearOfflineThumbs,
+  looks: clearLooks,
 };
 
 export async function clearStorage(id: PcClearable): Promise<void> {

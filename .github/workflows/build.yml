@@ -240,6 +240,13 @@ jobs:
           path: build/ffmpeg
           key: ${{ runner.os }}-ffmpeg-${{ hashFiles('scripts/fetch-ffmpeg.mjs') }}
 
+      # scripts/similar/fetch.mjs skips the downloads when build/similar holds what it pins.
+      - name: Cache the picture model
+        uses: actions/cache@v4
+        with:
+          path: build/similar
+          key: ${{ runner.os }}-similar-${{ hashFiles('scripts/similar/fetch.mjs') }}
+
       # The same cache as in windows-checks.
       - name: Cache gallery-dl
         uses: actions/cache@v4
