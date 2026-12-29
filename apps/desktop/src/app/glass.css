@@ -311,6 +311,11 @@
   --glass-tint: var(--liquid-dark);
 }
 
+/* Red words and icons on dark glass, as light as the viewer has them: over a photo the page's own red is too dim. */
+:root[data-look="glass"][data-theme="dark"] :is([data-toolbar], [data-selection]) {
+  --color-danger: #ff6961;
+}
+
 /* Less transparency was asked for (`GlassTuning`). The glass turns nearly solid by itself; this is what stands in for it. */
 :root[data-look="glass"][data-less-transparency] {
   & [data-glass-host][class~="backdrop-blur-md"] {
