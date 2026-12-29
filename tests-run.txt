@@ -1,0 +1,61 @@
+(node:3370) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-XNyszh
+  Starting grabberX on 127.0.0.1:34295 with 204 files (a dev server: its first pages take a while)
+(node:3370) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+
+▶ Pairs with the PC
+  screenshot 01-library.png
+  ✓ Paired; 4 accounts with covers
+
+▶ Taps after a change of view and of tab
+  ✓ The list, the grid, History and the Library again answered
+
+▶ Going round the tabs leaves nothing behind (Classic)
+┌─────────┬───────────────────────┬────────────┬───────┬──────────┬────────┬──────┬──────────────────────────────────────────────────────────────────────┐
+│ (index) │ after                 │ idleFrames │ views │ memoryMB │ record │ sync │ threads                                                              │
+├─────────┼───────────────────────┼────────────┼───────┼──────────┼────────┼──────┼──────────────────────────────────────────────────────────────────────┤
+│ 0       │ '2 rounds'            │ 0          │ 320   │ 131      │ 0.1    │ 0.2  │ 'grabberx.mobile 7, mqt_v_js 3, ni4 Dispatcher 1, Signal Catcher 0'  │
+│ 1       │ '5 quick rounds more' │ 0          │ 320   │ 143      │ 0.1    │ 0.2  │ 'grabberx.mobile 8, mqt_v_js 2, Signal Catcher 0, perfetto_hprof_ 0' │
+│ 2       │ '5 quick rounds more' │ 0          │ 323   │ 148      │ 0.1    │ 0.2  │ 'grabberx.mobile 8, mqt_v_js 2, Signal Catcher 0, perfetto_hprof_ 0' │
+└─────────┴───────────────────────┴────────────┴───────┴──────────┴────────┴──────┴──────────────────────────────────────────────────────────────────────┘
+  ✓ 0 idle frames, 320 views, record 0.1, sync 0.2 → 0 idle frames, 320 views, record 0.1, sync 0.2 → 0 idle frames, 323 views, record 0.1, sync 0.2
+
+▶ Going round the tabs leaves nothing behind (Liquid Glass)
+  ✗ Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait
+
+▶ Going round the tabs leaves nothing behind (Liquid Glass) (again)
+  ✗ Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait
+
+▶ Cost of a scroll through the Library (Liquid Glass)
+  ✗ Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait
+
+▶ Cost of a scroll through the Library (Liquid Glass) (again)
+  ✗ Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait
+
+▶ No crashes or ANRs
+  ✗ 1 crashes, ANRs or errors, the first: 12-29 12:21:35.812   591  6628 E ActivityManager: ANR in com.grabberx.mobile (com.grabberx.mobile/.MainActivity)
+
+▶ No crashes or ANRs (again)
+  ✗ 1 crashes, ANRs or errors, the first: 12-29 12:21:35.812   591  6628 E ActivityManager: ANR in com.grabberx.mobile (com.grabberx.mobile/.MainActivity)
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+End to end
+┌─────────┬─────────────────────────────────────────────────────────────┬────────┬─────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ (index) │ test                                                        │ result │ seconds │ detail                                                                                                                                                   │
+├─────────┼─────────────────────────────────────────────────────────────┼────────┼─────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 0       │ 'Pairs with the PC'                                         │ 'PASS' │ 61      │ 'Paired; 4 accounts with covers'                                                                                                                         │
+│ 1       │ 'Taps after a change of view and of tab'                    │ 'PASS' │ 61      │ 'The list, the grid, History and the Library again answered'                                                                                             │
+│ 2       │ 'Going round the tabs leaves nothing behind (Classic)'      │ 'PASS' │ 111     │ '0 idle frames, 320 views, record 0.1, sync 0.2 → 0 idle frames, 320 views, record 0.1, sync 0.2 → 0 idle frames, 323 views, record 0.1, sync 0.2'       │
+│ 3       │ 'Going round the tabs leaves nothing behind (Liquid Glass)' │ 'FAIL' │ 177     │ "Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait"                                                                 │
+│ 4       │ 'Cost of a scroll through the Library (Liquid Glass)'       │ 'FAIL' │ 154     │ "Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait"                                                                 │
+│ 5       │ 'No crashes or ANRs'                                        │ 'FAIL' │ 1       │ '1 crashes, ANRs or errors, the first: 12-29 12:21:35.812   591  6628 E ActivityManager: ANR in com.grabberx.mobile (com.grabberx.mobile/.MainActivity)' │
+└─────────┴─────────────────────────────────────────────────────────────┴────────┴─────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+3 of 6 tests failed.
+Screenshots and logs: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/

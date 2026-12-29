@@ -1,0 +1,42 @@
+{
+  "asked": "test taps after, going round, cost of a scroll",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 61,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "Taps after a change of view and of tab",
+      "result": "PASS",
+      "seconds": 61,
+      "detail": "The list, the grid, History and the Library again answered"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Classic)",
+      "result": "PASS",
+      "seconds": 111,
+      "detail": "0 idle frames, 320 views, record 0.1, sync 0.2 → 0 idle frames, 320 views, record 0.1, sync 0.2 → 0 idle frames, 323 views, record 0.1, sync 0.2"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 177,
+      "detail": "Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait"
+    },
+    {
+      "test": "Cost of a scroll through the Library (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 154,
+      "detail": "Timed out waiting for General. On screen: grabberX isn't responding | Close app | Wait"
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "FAIL",
+      "seconds": 1,
+      "detail": "1 crashes, ANRs or errors, the first: 12-29 12:21:35.812   591  6628 E ActivityManager: ANR in com.grabberx.mobile (com.grabberx.mobile/.MainActivity)"
+    }
+  ],
+  "frames": []
+}
