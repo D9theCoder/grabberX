@@ -18,6 +18,7 @@ import { warmImage } from "@/components/gallery/warm";
 import { BackIcon, CheckIcon, StackIcon, StarIcon } from "@/components/icons";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
+import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 import { fileIdOf, tilesOfGroups, timeSections, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
@@ -188,9 +189,11 @@ export function QuickSort({ first, account }: { first: NewPosts; account?: strin
   const isStarred = file !== undefined && starred.has(fileIdOf(file.account, file.postKey));
 
   return (
-    <main className="flex h-[calc(100dvh-3.5rem)] min-h-105 flex-col gap-3 px-5 pt-6 pb-4 sm:px-7 md:h-dvh">
+    <main className="flex h-[calc(100dvh-5rem)] min-h-105 flex-col gap-3 px-5 pt-6 pb-4 sm:px-7 md:h-dvh glass:pt-3.5 glass:max-md:h-[calc(100dvh-5.5rem)]">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-        <BackLink {...back} className="self-center" />
+        <GlassBar>
+          <BackLink {...back} className="self-center" />
+        </GlassBar>
         <h1 className="m-0 text-display">Quick sort</h1>
         <p className="m-0 min-w-0 flex-1 truncate pb-0.5 text-ink-2 tabular-nums">{file ? `${formatCount(at + 1)} of ${next === null ? formatCount(files.length) : `about ${formatCount(total)}`}` : done}</p>
       </div>
@@ -221,11 +224,13 @@ export function QuickSort({ first, account }: { first: NewPosts; account?: strin
       )}
 
       <div role="group" aria-label="What to do with this file" className="flex flex-none flex-wrap items-center justify-center gap-2 pb-1">
-        <Choice label="Undo" keys="Z" icon={<BackIcon />} disabled={at === 0 || busy} onClick={act.undo} />
-        <Choice label="Delete" keys="D" icon={<TrashIcon />} danger disabled={!file || busy} onClick={act.remove} />
-        <Choice label="Album" keys="A" icon={<StackIcon />} disabled={!file || busy} onClick={act.album} />
-        <Choice label="Favorite" keys="F" icon={<StarIcon fill={isStarred ? "currentColor" : "none"} />} disabled={!file || busy} onClick={act.favorite} />
-        <Choice label="Keep" keys="K" icon={<CheckIcon />} primary disabled={!file || busy} onClick={act.keep} />
+        <GlassBar>
+          <Choice label="Undo" keys="Z" icon={<BackIcon />} disabled={at === 0 || busy} onClick={act.undo} />
+          <Choice label="Delete" keys="D" icon={<TrashIcon />} danger disabled={!file || busy} onClick={act.remove} />
+          <Choice label="Album" keys="A" icon={<StackIcon />} disabled={!file || busy} onClick={act.album} />
+          <Choice label="Favorite" keys="F" icon={<StarIcon fill={isStarred ? "currentColor" : "none"} />} disabled={!file || busy} onClick={act.favorite} />
+          <Choice label="Keep" keys="K" icon={<CheckIcon />} primary disabled={!file || busy} onClick={act.keep} />
+        </GlassBar>
       </div>
 
       <AddToAlbumDialog

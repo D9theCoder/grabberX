@@ -75,6 +75,20 @@ const CUSTOM = [
     ],
   },
   {
+    name: "the engine says whether a program is there (compiled), so a list never opens before its own",
+    file: "engine.ts",
+    edits: [
+      {
+        find: "  prepare: (parts?: readonly GlassPart[], later?: boolean) => void\n",
+        add: "  /** (Ours.) Whether glass that needs these parts can be drawn at once, without the page standing still for its program. */\n  compiled: (parts: readonly GlassPart[]) => boolean\n",
+      },
+      {
+        find: "  return {\n    prepare,\n",
+        add: "    compiled: (parts) => !beside || !!lightest(needOfParts(parts), (p) => !!p.ready || (p.ready === undefined && compiled(p.started))),\n",
+      },
+    ],
+  },
+  {
     name: "the plain CSS look without a graphics card (onGraphicsCard)",
     file: "engine.ts",
     edits: [{ find: `const gl = ${CONTEXT}`, replace: `const gl = onGraphicsCard(${CONTEXT})` }],

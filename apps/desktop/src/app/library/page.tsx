@@ -6,6 +6,7 @@ import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
 import { AlbumGallery } from "@/components/gallery/album-gallery";
 import { DuplicatesView } from "@/components/duplicates-view";
+import { PageBar } from "@/components/page-bar";
 import { StorageView } from "@/components/storage-view";
 import { SimilarView } from "@/components/gallery/similar-view";
 import { PostSearchView } from "@/components/gallery/post-search-view";
@@ -41,7 +42,6 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
   if (view === "duplicates") {
     return (
       <main className={PAGE}>
-        <BackToLibrary className="self-start" />
         <DuplicatesView initial={await currentDuplicates()} />
       </main>
     );
@@ -51,8 +51,6 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     const text = (Array.isArray(q) ? q[0] : q) ?? "";
     return (
       <main className={PAGE}>
-        <BackToLibrary className="self-start" />
-        <h1 className="m-0 text-display">Find posts</h1>
         <PostSearchView query={text} result={await searchPosts(text)} grouped={(await getSettings()).groupPosts} />
       </main>
     );
@@ -67,7 +65,6 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     if (!found) notFound();
     return (
       <main className={PAGE}>
-        <BackToLibrary className="self-start" />
         <SimilarView key={`${of.account}/${of.path}`} {...of} {...found} />
       </main>
     );
@@ -77,7 +74,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     return (
       <main className={PAGE}>
         <AutoSync scope="library" version={version} />
-        <BackToLibrary className="self-start" />
+        <PageBar start={<BackToLibrary />} />
         <StorageView overview={await storageOverview()} />
       </main>
     );
@@ -88,7 +85,6 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     return (
       <main className={PAGE}>
         <AutoSync scope="library" version={version} />
-        <BackToLibrary className="self-start" />
         {found ? (
           <AlbumGallery
             album={{ id: found.album.id, name: found.album.name, posts: found.album.posts.length }}
@@ -97,7 +93,10 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
             grouped={(await getSettings()).groupPosts}
           />
         ) : (
-          <p className="m-0 text-body text-ink-2">That album doesn&apos;t exist any more.</p>
+          <>
+            <PageBar start={<BackToLibrary />} />
+            <p className="m-0 text-body text-ink-2">That album doesn&apos;t exist any more.</p>
+          </>
         )}
       </main>
     );

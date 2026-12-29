@@ -1,10 +1,12 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, RefObject, SyntheticEvent } from "react";
 import { Select as Base } from "@base-ui/react/select";
 import { CheckIcon, UpDownIcon } from "@/components/icons";
+import { announceListGlass, isListGlassReady } from "@/components/glass-tuning";
 import { useGlass, useShadcn } from "@/components/look-provider";
-import { CAPSULE, GlassPicker, PRESSES, QUIET, useInBar, usePane } from "@/components/ui/glass";
+import { CAPSULE, FlatPicker, GlassPicker, PRESSES, QUIET, useInBar, usePane } from "@/components/ui/glass";
 import { ShadcnSelect } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
@@ -34,7 +36,8 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
   const bar = useInBar();
   const pane = usePane();
   if (useShadcn()) return <ShadcnSelect {...props} />;
-  if (glass && bar) return <GlassPicker {...props} />;
+  // The kit's list can't leave a dialog's scrolling part, and has no choice that is out of reach.
+  if (glass && (bar || (!pane && !options.some((option) => option.disabled)))) return <GlassSelect {...props} flat={!bar} />;
   return (
     <Base.Root
       items={options}
@@ -62,37 +65,102 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
           <UpDownIcon className="size-3.5" />
         </Base.Icon>
       </Base.Trigger>
-      <Base.Portal container={pane}>
-        <Base.Positioner sideOffset={5} align="end" alignItemWithTrigger={false} className="z-[60] outline-none">
-          <Base.Popup
-            data-glass="menu"
-            data-picker-list=""
-            className={cn(
-              "max-h-[min(var(--available-height),360px)] min-w-[max(var(--anchor-width),176px)] origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-surface p-1.25 text-ink shadow-float outline-none",
-              // In Liquid Glass it springs open at the chosen tempo (`data-picker-list` in glass.css).
-              !glass && "transition-[scale,opacity] duration-180 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120",
-            )}
-          >
-            <Base.List>
-              {options.map((option, place) => (
-                <Base.Item
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  data-menu-item
-                  style={{ "--place": Math.min(place, LAST_STAGGERED) } as CSSProperties}
-                  className="grid h-7 pointer-coarse:h-11 cursor-default grid-cols-[14px_minmax(0,1fr)] items-center gap-x-1.5 rounded-sm pr-4 pl-1.5 text-label font-normal outline-none select-none data-disabled:text-ink-3 data-highlighted:bg-primary data-highlighted:text-on-primary"
-                >
-                  <Base.ItemIndicator className="col-start-1">
-                    <CheckIcon strokeWidth={2.25} className="size-3.5" />
-                  </Base.ItemIndicator>
-                  <Base.ItemText className="col-start-2 truncate">{option.label}</Base.ItemText>
-                </Base.Item>
-              ))}
-            </Base.List>
-          </Base.Popup>
-        </Base.Positioner>
-      </Base.Portal>
+      <Choices options={options} />
     </Base.Root>
+  );
+}
+
+/**
+ * The kit's select. Until the glass of its list is compiled it opens the painted list instead, as the window would stand still for
+ * the glass one: half a minute with an empty shader cache, which every update of the graphics driver empties.
+ */
+function GlassSelect<Value extends string>({ flat, ...props }: SelectProps<Value> & { flat: boolean }) {
+  const { value, options, onChange, disabled } = props;
+  const root = useRef<HTMLSpanElement>(null);
+  const button = useRef<Element | null>(null);
+  const caught = useRef(false);
+  const [painted, setPainted] = useState(false);
+  useEffect(announceListGlass, []);
+
+  function hold(event: SyntheticEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+  function press(event: SyntheticEvent) {
+    caught.current = !disabled && !isListGlassReady();
+    if (caught.current) event.stopPropagation();
+  }
+  function open() {
+    button.current = root.current?.querySelector("[data-glass-host]") ?? null;
+    setPainted(true);
+  }
+
+  const Picker = flat ? FlatPicker : GlassPicker;
+  return (
+    <>
+      <span
+        ref={root}
+        className="contents"
+        onPointerDownCapture={press}
+        onMouseDownCapture={(event) => caught.current && event.stopPropagation()}
+        onPointerUpCapture={(event) => caught.current && event.stopPropagation()}
+        onClickCapture={(event) => {
+          if (!caught.current) return;
+          caught.current = false;
+          hold(event);
+          open();
+        }}
+        onKeyDownCapture={(event) => {
+          if (![" ", "Enter", "ArrowDown", "ArrowUp"].includes(event.key) || disabled || isListGlassReady()) return;
+          hold(event);
+          open();
+        }}
+      >
+        <Picker {...props} />
+      </span>
+      <Base.Root items={options} value={value} open={painted} onOpenChange={setPainted} onValueChange={(next) => next !== null && onChange(next as Value)}>
+        <Choices options={options} anchor={button} />
+      </Base.Root>
+    </>
+  );
+}
+
+/** The painted list. `anchor` is the button it hangs from, when that isn't its own. */
+function Choices({ options, anchor }: { options: ReadonlyArray<SelectOption>; anchor?: RefObject<Element | null> }) {
+  const glass = useGlass();
+  const pane = usePane();
+  return (
+    <Base.Portal container={pane}>
+      <Base.Positioner anchor={anchor} sideOffset={5} align="end" alignItemWithTrigger={false} className="z-[60] outline-none">
+        <Base.Popup
+          finalFocus={anchor as RefObject<HTMLElement | null> | undefined}
+          data-glass="menu"
+          data-picker-list=""
+          className={cn(
+            "max-h-[min(var(--available-height),360px)] min-w-[max(var(--anchor-width),176px)] origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-surface p-1.25 text-ink shadow-float outline-none",
+            // In Liquid Glass it springs open at the chosen tempo (`data-picker-list` in glass.css).
+            !glass && "transition-[scale,opacity] duration-180 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120",
+          )}
+        >
+          <Base.List>
+            {options.map((option, place) => (
+              <Base.Item
+                key={option.value}
+                value={option.value}
+                disabled={option.disabled}
+                data-menu-item
+                style={{ "--place": Math.min(place, LAST_STAGGERED) } as CSSProperties}
+                className="grid h-7 pointer-coarse:h-11 cursor-default grid-cols-[14px_minmax(0,1fr)] items-center gap-x-1.5 rounded-sm pr-4 pl-1.5 text-label font-normal outline-none select-none data-disabled:text-ink-3 data-highlighted:bg-primary data-highlighted:text-on-primary"
+              >
+                <Base.ItemIndicator className="col-start-1">
+                  <CheckIcon strokeWidth={2.25} className="size-3.5" />
+                </Base.ItemIndicator>
+                <Base.ItemText className="col-start-2 truncate">{option.label}</Base.ItemText>
+              </Base.Item>
+            ))}
+          </Base.List>
+        </Base.Popup>
+      </Base.Positioner>
+    </Base.Portal>
   );
 }

@@ -36,7 +36,6 @@
       border: 0.5px solid var(--color-line-strong);
       border-radius: 22px;
       box-shadow: 0 8px 28px rgb(0 0 0 / 0.08);
-      /* Over the toolbar's fade, which runs on under it. */
       z-index: 21;
     }
     & [data-sidebar] ~ [data-page] {
@@ -94,41 +93,28 @@
     }
   }
 
-  /* Toolbars: no bar. The controls float, and the content fades as it passes under them. */
+  /*
+   * Toolbars: no bar, and no ground under one, which would hide the very thing its glass shows. Only the controls take the mouse:
+   * between them is the page. A list or menu opened from one is inside the toolbar too.
+   */
   & [data-toolbar] {
     position: sticky;
     top: 0;
     z-index: 20;
     border-color: transparent;
     background: transparent;
-  }
-  & [data-toolbar]::before {
-    content: "";
-    position: absolute;
-    /* It starts above the bar, out of sight once the bar is at the window's top. Until then its edge is a fade, not a line. */
-    inset: -40px 0 -18px;
-    z-index: -1;
     pointer-events: none;
-    background: linear-gradient(to bottom, transparent, var(--color-paper) 40px, color-mix(in srgb, var(--color-paper) 55%, transparent) calc(100% - 22px), transparent);
   }
-  /* The album's header shows its cover through until something scrolls under the toolbar. */
-  /* Tied to the scroll position, so it moves only with the user's hand and stays under reduced motion. */
-  /* A page too short to scroll has no such position: there the animation does nothing, and the cover must still show. */
-  & main:has([data-extension]) [data-toolbar]::before {
-    opacity: 0;
-    animation: gx-veil-in linear both !important;
-    animation-timeline: scroll() !important;
-    animation-range: 80px 180px !important;
-  }
-  /* As wide as the cover, which carries on under the sidebar: ending at the page's edge, it left a strip of colour there. */
-  @media (width >= 48rem) {
-    & main:has([data-extension]) [data-toolbar]::before {
-      left: calc(-1 * (var(--spacing-sidebar) + 16px));
-    }
+  & [data-toolbar] :is([data-glass-host], [data-glass-popup]) {
+    pointer-events: auto;
   }
   & [data-toolbar="page"] {
     margin: -24px -28px -8px;
     padding: 14px 28px 10px;
+  }
+  /* What Tab brings into view stays clear of the buttons floating at the top. */
+  &:has(main [data-toolbar="page"]) {
+    scroll-padding-top: 64px;
   }
 
   /* The text-like buttons that aren't glass are capsules too, so they sit well beside it. */
@@ -325,6 +311,11 @@
   --glass-tint: var(--liquid-dark);
 }
 
+/* Red words and icons on dark glass, as light as the viewer has them: over a photo the page's own red is too dim. */
+:root[data-look="glass"][data-theme="dark"] :is([data-toolbar], [data-selection]) {
+  --color-danger: #ff6961;
+}
+
 /* Less transparency was asked for (`GlassTuning`). The glass turns nearly solid by itself; this is what stands in for it. */
 :root[data-look="glass"][data-less-transparency] {
   & [data-glass-host][class~="backdrop-blur-md"] {
@@ -339,16 +330,12 @@
   }
 }
 
-@keyframes gx-veil-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 @media (prefers-contrast: more) {
+  /* A painted control's edge. As an outline: the kit's picture of the control covers its border. */
+  :root[data-look="glass"] :is([data-flat][data-glass-host], [data-flat] [data-glass-host]):not(:focus-visible) {
+    outline: 1px solid var(--color-line);
+    outline-offset: -1px;
+  }
   :root[data-look="glass"] {
     --color-line: var(--color-control);
     --color-ink-2: var(--color-ink);

@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { duplicateScanAction, forgetDuplicatesAction, startDuplicateScanAction } from "@/app/library/duplicate-actions";
+import { BackToLibrary } from "@/components/back-link";
 import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
 import { deleteSelection } from "@/components/gallery/file-actions";
 import { PlayIcon } from "@/components/icons";
+import { PageBar } from "@/components/page-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { duplicateWord } from "@grabberx/shared/lib/duplicates";
@@ -87,11 +89,15 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="m-0 text-display">Duplicates</h1>
-          {/* One line whatever the state, so the groups below never move when it changes. */}
-          <p className="m-0 min-h-[1lh] text-ink-2 tabular-nums" aria-live="polite">
+      <PageBar start={<BackToLibrary />}>
+        <Button variant={scan.state === "done" ? "secondary" : "primary"} loading={running} disabled={running} onClick={() => void start()}>
+          {scan.state === "idle" ? "Find duplicates" : "Look again"}
+        </Button>
+      </PageBar>
+      <div>
+        <h1 className="m-0 text-display">Duplicates</h1>
+        {/* One line whatever the state, so the groups below never move when it changes. */}
+        <p className="m-0 min-h-[1lh] text-ink-2 tabular-nums" aria-live="polite">
             {scan.state === "idle"
               ? "Finds files saved more than once, and photos and videos saved again at another size or quality, in every account."
               : scan.state === "running"
@@ -103,11 +109,7 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
                   : groups.length === 0
                     ? `No duplicates among ${files(scan.files)}.`
                     : `${formatCount(groups.length)} ${groups.length === 1 ? "group" : "groups"} among ${files(scan.files)}. Deleting the spares frees ${formatBytes(spare)}.`}
-          </p>
-        </div>
-        <Button variant={scan.state === "done" ? "secondary" : "primary"} loading={running} disabled={running} onClick={() => void start()}>
-          {scan.state === "idle" ? "Find duplicates" : "Look again"}
-        </Button>
+        </p>
       </div>
 
       <p role="status" className="m-0 min-h-[18px] text-small text-ink-2">

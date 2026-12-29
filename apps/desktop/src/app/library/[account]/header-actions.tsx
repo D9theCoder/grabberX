@@ -10,7 +10,7 @@ import { AddFilesDialog } from "@/components/library/own-files-dialogs";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { openAccountFolder } from "@/components/open-folder";
 import { Button, SwapLabel } from "@/components/ui/button";
-import { GlassBar } from "@/components/ui/glass";
+import { BarGroup, GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
@@ -72,32 +72,36 @@ export function HeaderActions({
               {hasLocalFolder ? "Delete folder" : "Delete from Google Drive"}
             </Button>
           )}
-          {hasLocalFolder && size.files > 0 && !removed ? (
-            <Button icon={<CheckIcon />} onClick={() => router.push(`/new?view=sort&account=${encodeURIComponent(account)}`)}>
-              Quick sort
-            </Button>
-          ) : null}
-          {hasLocalFolder ? (
-            <>
-              <Button icon={<FolderIcon />} onClick={openFolder}>
-                Open folder
+          {hasLocalFolder || updates ? (
+            <BarGroup label="This account">
+            {hasLocalFolder && size.files > 0 && !removed ? (
+              <Button icon={<CheckIcon />} onClick={() => router.push(`/new?view=sort&account=${encodeURIComponent(account)}`)}>
+                Quick sort
               </Button>
-              <Button icon={<PlusIcon />} disabled={runStatus !== undefined} onClick={() => setAdding(true)}>
-                Add files
-              </Button>
-            </>
-          ) : null}
-          {updates ? (
-            <>
+            ) : null}
+            {hasLocalFolder ? (
+              <>
+                <Button icon={<FolderIcon />} onClick={openFolder}>
+                  Open folder
+                </Button>
+                <Button icon={<PlusIcon />} disabled={runStatus !== undefined} onClick={() => setAdding(true)}>
+                  Add files
+                </Button>
+              </>
+            ) : null}
+            {updates ? (
               <Button icon={<ClockIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
                 Update settings
               </Button>
-              <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
-                <SwapLabel others={["Update", "Queued", "Running"]}>
-                  {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
-                </SwapLabel>
-              </Button>
-            </>
+            ) : null}
+              </BarGroup>
+          ) : null}
+          {updates ? (
+            <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
+              <SwapLabel others={["Update", "Queued", "Running"]}>
+                {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
+              </SwapLabel>
+            </Button>
           ) : null}
         </GlassBar>
       </div>

@@ -143,7 +143,7 @@ export function LibraryCovers({
                       aria-label={`Split ${entry.folder}: mixed sites (${mixedSiteNames(entry.mixedSites)})`}
                       title={`Mixed sites (${mixedSiteNames(entry.mixedSites)}) — click to split`}
                       onClick={() => actions.split(entry.folder)}
-                      className="inline-flex items-center gap-1 rounded-full bg-surface/90 px-2 py-0.5 text-small font-medium text-warn shadow-float backdrop-blur-sm hover:bg-surface"
+                      className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-small font-medium text-warn shadow-float hover:bg-sunken"
                     >
                       <AlertIcon className="size-3.5 shrink-0" />
                       <span>Mixed</span>
@@ -151,7 +151,7 @@ export function LibraryCovers({
                   ) : null}
                   {actions.isPaused(entry.folder) ? (
                     // On the cover, where it can't be missed: automatic updates and Update all skip this account.
-                    <PausedMark className="pointer-events-none bg-surface/90 shadow-float backdrop-blur-sm" />
+                    <PausedMark className="pointer-events-none bg-surface shadow-float" />
                   ) : null}
                 </div>
               ) : null}
