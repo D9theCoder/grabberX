@@ -106,6 +106,9 @@ test("the viewer's controls go when nobody is there, and at once when the mouse 
   const file = page.locator("[role=dialog] img[data-viewer-media]");
   await expect(file).toBeVisible();
   await expect(page.getByTestId("hero-layer")).toHaveCount(0);
+  // It grows the last bit into its place.
+  let place = "";
+  await expect.poll(async () => place === (place = JSON.stringify(await file.boundingBox())), { intervals: [150] }).toBe(true);
 
   // With room to spare nothing lies over the file, and it stays put when the controls go.
   const strip = page.locator('[data-viewer-part="strip"]');

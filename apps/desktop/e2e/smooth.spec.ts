@@ -358,12 +358,19 @@ test("the player's motion menu switches between LSFG 3.1 and 4 while a video pla
 // The kit's stylesheet for menus arrives with the first glass menu opened and stays for the life of the page, so the
 // order matters: a menu elsewhere first, then the player's list, without a reload in between. Pickers in bars open glass lists.
 test("the player's motion menu can be read after a glass menu has been open elsewhere", async ({ page }) => {
+  // Every browser of these tests starts with an empty shader cache, and compiles the glass for up to 40 s.
+  test.setTimeout(180_000);
   // The library lists an account that has a download record.
   await writeFile(mediaPath(account, "archive.sqlite3"), "");
   await chooseLook(page, "glass");
   await page.goto("/library");
-  await page.getByRole("combobox", { name: "Sort accounts" }).click();
-  await expect(page.locator("[data-glass-popup]").getByRole("listbox")).toBeVisible();
+  // Until the glass of the list is compiled, the painted one opens in its place.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Sort accounts" }).click();
+    await expect(page.locator("[data-glass-popup]").getByRole("listbox")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 90_000 });
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-glass-popup]")).toBeHidden();
   // By its cover: the page being left can still list a processed video, whose link opens the player.
@@ -371,7 +378,12 @@ test("the player's motion menu can be read after a glass menu has been open else
   await page.locator("button[data-index]").first().click();
 
   const dialog = dialogOf(page);
-  await dialog.getByRole("button", { name: "Motion settings" }).click();
+  // The controls leave a playing video that nobody points at, and a slow start can take longer than that.
+  await expect(async () => {
+    await page.mouse.move(400, 300);
+    await page.mouse.move(440, 340);
+    await dialog.getByRole("button", { name: "Motion settings" }).click({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
   const list = dialog.getByRole("menu", { name: "Motion settings" });
   // Playwright calls a see-through element visible, so what reaches the screen is added up here.
   const opacity = () =>
