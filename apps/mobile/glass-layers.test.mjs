@@ -43,6 +43,11 @@ describe("a view of ours that holds a whole screen", () => {
     expect(/takeWhile \{(.*)\}/.exec(bands)[1]).toContain(`${base}::class.java`);
   });
 
+  it("takes no touch while it is out of sight, and none for itself", () => {
+    expect(holder).toMatch(/ExpoView\(context, appContext\), ReactPointerEventsView/);
+    expect(holder).toContain("if (visibility == VISIBLE) PointerEvents.BOX_NONE else PointerEvents.NONE");
+  });
+
   it("does no drawing itself, or the glass would draw it whole", () => {
     const drawing = [.../val DRAWING = setOf\((.*)\)/.exec(bands)[1].matchAll(/"(\w+)"/g)].map(([, name]) => name);
     expect(drawing.length).toBeGreaterThan(3);
