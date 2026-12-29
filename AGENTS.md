@@ -57,6 +57,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - Floating tracks on `<Glass>` capsules (`lens-track.tsx`, floating `GlassSegmented`) use `overGlass` with a translucent pill that contrasts on both pure `#ffffff` and `#000000` in every glass type, and `LensLayers.kt` never chains a `RuntimeShader` before Gaussian blur (`apps/mobile/glass-render.test.mjs`).
 - In-flight server cache coalescers (`store.ts`, `media.ts`, `media-index.ts`) must check that their job is still current before writing back into the cache after an `await` (`apps/desktop/src/server/cache-invalidation.property.test.ts`).
 - On the phone count smoothed frames only through `FrameClock.kt`: a number made at one rate means another moment at another, and the picture stands still.
+- On the PC the glass pictures the page itself, and leaves out a box that lies outside it with all in it: a wrapper with no height round placed children (the
+  grid's sections) is `contents`, or glass over them shows a blank page. Never draw a ground under a `[data-toolbar]` (`look.spec`).
 - Marks on the phone's tiles and covers are placed only by `apps/mobile/src/core/badges.ts`, and their words drawn by `BadgeWord` (`ui/badge.tsx`).
 
 ## Look at what you changed

@@ -72,7 +72,8 @@ script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `
 WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows that setting (see Accessibility).
 
 - **Material.** Glass is only for what floats over content (toolbars, tab bars, menus, the selection bar) and for controls over
-  photos and video. An account page's Back and actions lie over its cover, so they are glass too. Everything on a flat page or in a dialog is painted, in Hybrid and in Liquid: buttons, links drawn as
+  photos and video. An account page's Back and actions lie over its cover, so they are glass too, and so are a page's own buttons above its title (`PageBar`: New, an album,
+  Duplicates, Find posts, More like this, Storage, Processed videos), which float at the top as the page scrolls. Everything on a flat page or in a dialog is painted, in Hybrid and in Liquid: buttons, links drawn as
   buttons and pickers are grey capsules without an edge (`button`, a step darker than the track of a segmented control), fields are white ones (`surface`) with a hairline edge, and the main button is filled with the accent. With more contrast asked for, buttons get an edge too. Switches,
   sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
   and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
@@ -85,8 +86,8 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
   (`LIGHT_SHADE` in `packages/shared/src/lib/glass-settings.ts`). Dark glass, Hybrid, Frosted and the held lenses keep it.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
   under it.
-- **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
-  scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Select**, **Update** and the
+- **Toolbars.** No bar and no ground under one: nothing fades or hazes what scrolls under them, or their glass would show a blank page. Controls float, the mouse goes
+  through between them, and they start at the same height on every page. Actions that belong together share one body of glass, and one that removes something has a piece of its own. Actions with a clear icon show only the icon, with their name as a tooltip; **Select**, **Update** and the
   other main actions keep their words. Until its glass is drawn, a bar has a frosted ground of its own, so what scrolls under it never shows through its words. Back is a round button.
 - **Menus and questions.** In a bar a picker is the kit's select: its list swells out of the button, holds on by a neck and lets go. On a page or
   in a dialog the picker is painted, and its list is a plain panel like the right-click menu: it springs out of the button (scale and a few px of travel) while its
@@ -100,7 +101,7 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
   the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules under the video,
   or over it where there is no room and in full screen. The selection's actions are a floating bar over the grid.
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
-  glass stands still. While Windows' Transparency effects are off, glass is nearly solid and more blurred, and the cover colour goes, unless **Follow Windows' transparency** is off (`calmGlass`). Without WebGL2, or where no graphics card draws the page (Remote
+  glass stands still. With **Follow Windows' transparency** on (off unless chosen: many turn Windows' Transparency effects off for the sake of Windows alone), glass is nearly solid and more blurred while those effects are off, and the cover colour goes (`calmGlass`). Without WebGL2, or where no graphics card draws the page (Remote
   Desktop, a virtual machine), the controls keep a plain CSS look.
 - **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
   **Glass type** (Hybrid, the default, which blurs what is behind it; Liquid, which shows it sharp and bends it more; Frosted, milkier and quieter),
