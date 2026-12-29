@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { similarProgressAction } from "@/app/library/similar-actions";
+import { BackToLibrary } from "@/components/back-link";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
+import { PageBar } from "@/components/page-bar";
 import { Button } from "@/components/ui/button";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import type { GridSection } from "@grabberx/shared/gallery/sections";
@@ -54,6 +56,13 @@ export function SimilarView({ account, path, files, groups, favorites: starred, 
 
   return (
     <>
+      <PageBar start={<BackToLibrary />}>
+        {first.running ? (
+          <Button loading={looking} disabled={!isOld} onClick={() => startLooking(() => router.refresh())}>
+            Look again
+          </Button>
+        ) : null}
+      </PageBar>
       <div className="flex items-center gap-4">
         {/* eslint-disable-next-line @next/next/no-img-element -- a thumbnail of the user's own file */}
         <img src={mediaUrl(account, "", path, 480)} alt="" className="size-20 shrink-0 rounded-md bg-sunken object-cover" />
@@ -63,11 +72,6 @@ export function SimilarView({ account, path, files, groups, favorites: starred, 
             {problem ? SIMILAR_PROBLEMS[problem] : similarText(files.length, progress)}
           </p>
         </div>
-        {first.running ? (
-          <Button loading={looking} disabled={!isOld} onClick={() => startLooking(() => router.refresh())}>
-            Look again
-          </Button>
-        ) : null}
       </div>
       {problem ? null : (
         <MediaGrid

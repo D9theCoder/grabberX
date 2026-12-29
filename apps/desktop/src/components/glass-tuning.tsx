@@ -1,8 +1,8 @@
 "use client";
 
 import { useLayoutEffect } from "react";
-import { COHESION, getGlassEngine, PULL, setGlassTempo } from "@/components/liquid-glass/engine";
-import type { GlassView } from "@/components/liquid-glass/engine";
+import { announceGlass, COHESION, getGlassEngine, PULL, setGlassTempo } from "@/components/liquid-glass/engine";
+import type { GlassLens, GlassPart, GlassView } from "@/components/liquid-glass/engine";
 import { PANEL_DARK } from "@/components/liquid-glass/glass-surface";
 import { FRAME_CAP } from "@/lib/frame-cap";
 import { calmGlass, LIQUID_DARK, rgbOf, STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
@@ -23,6 +23,19 @@ export const CLEAR_TINT = 0.6;
 // What opens out of a control on a dark page has the control's own colour.
 Object.assign(PANEL_DARK.liquid, { color: LIQUID_DARK, rgb: rgbOf(LIQUID_DARK) });
 
+/** How much of the kit's light a press lets into a painted control. All of it turns light grey white, and dark grey too light for its words. */
+const FLAT_PRESS = 0.12;
+
+/** A painted control has the kit's motion but no light, edge or shadow, and takes nothing from Settings â†’ Glass. */
+const flatten = (lens: GlassLens): GlassLens => ({
+  ...lens,
+  shadow: 0,
+  cursorLight: false,
+  pointerLight: false,
+  tune: { ...lens.tune, rim: 0, fresnel: 0, inner: 0, reflection: 0, caustic: 0, mirror: 0 },
+  glow: lens.glow && { ...lens.glow, amount: lens.glow.amount * FLAT_PRESS },
+});
+
 const views = new Set<GlassView>();
 let current = STANDARD_GLASS;
 let hooked = false;
@@ -34,8 +47,14 @@ function hookedEngine() {
   const { add, remove } = engine;
   engine.add = (view) => {
     const lens = view.lens;
+    const flat = view.canvas.closest("[data-flat]") !== null;
+    if (flat && view.button) {
+      view.button = false;
+      view.flash = FLAT_PRESS;
+    }
     view.lens = (refresh) => {
       const frame = lens.call(view, refresh);
+      if (flat) return frame && flatten(frame);
       // The viewer is dark in both themes, whatever the tint.
       return frame && tuneGlass(frame, current.tint && view.canvas.closest("[data-viewer]") ? { ...current, tint: null } : current);
     };
@@ -50,6 +69,17 @@ function hookedEngine() {
   };
   return engine;
 }
+
+/** What the kit draws a list with as it leaves its button. */
+const listParts = (): GlassPart[] => (current.surface === "liquid" && current.bendStyle !== "rim" ? ["frame", "blob", "bend"] : ["frame", "blob"]);
+
+export const announceListGlass = () => announceGlass(...listParts());
+
+/**
+ * Whether a list of the kit can open at once. With an empty shader cache Direct3D takes up to half a minute for its program,
+ * and a list opened before that would stop the whole window until it is there.
+ */
+export const isListGlassReady = () => hookedEngine()?.compiled(listParts()) ?? true;
 
 function apply(settings: GlassSettings) {
   current = settings;

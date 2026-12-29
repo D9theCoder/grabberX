@@ -398,6 +398,8 @@ export type GlassEngine = {
    * whose program was never asked for waits for it. (What a view needs from the start is its `parts`.)
    */
   prepare: (parts?: readonly GlassPart[], later?: boolean) => void
+  /** (Ours.) Whether glass that needs these parts can be drawn at once, without the page standing still for its program. */
+  compiled: (parts: readonly GlassPart[]) => boolean
   /** Schedule a frame (call after changing state the springs read). */
   wake: () => void
   /**
@@ -5142,6 +5144,7 @@ function createEngine(): GlassEngine | null {
 
   return {
     prepare,
+    compiled: (parts) => !beside || !!lightest(needOfParts(parts), (p) => !!p.ready || (p.ready === undefined && compiled(p.started))),
     add: (v) => {
       views.add(v)
       own.add(v.canvas)

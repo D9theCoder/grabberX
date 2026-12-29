@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { CrossIcon } from "@/components/icons";
 import { useClearTint, useGlass } from "@/components/look-provider";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { Switch as KitSwitch } from "@/components/liquid-glass/controls/Switch";
+import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- `PaneDialog` below is where it is wrapped.
@@ -57,6 +58,10 @@ export const QUIET = "border-transparent bg-button text-ink contrast-more:border
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
 const REMOVES = "border-transparent bg-danger text-on-primary enabled:hover:brightness-108";
 
+/** The kit's motion on a painted control, which keeps its own flat colour (`flatten` in glass-tuning.tsx). */
+const FLAT = { light: 0, shadow: 0 };
+const FlatMotion = () => <GlassLayer material="tinted" optics={FLAT} pull={false} />;
+
 function PaintedButton({ variant, size, loading = false, icon, children, className, disabled, type = "button", ...rest }: ButtonProps) {
   const alone = useContext(PlaceContext) === "page" && icon && typeof children === "string" ? children : undefined;
   const content = alone ? (
@@ -75,16 +80,18 @@ function PaintedButton({ variant, size, loading = false, icon, children, classNa
       title={rest.title ?? alone}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
+      data-glass-host=""
+      data-flat=""
       className={cn(
         CAPSULE,
-        PRESSES,
-        "gap-1.5",
+        "gap-1.5 disabled:cursor-not-allowed disabled:opacity-40",
         size === "lg" ? "h-12 px-6 text-[15px]" : alone ? "size-8" : "h-8 px-4",
         variant === "primary" ? FILLED : variant === "danger" ? REMOVES : cn(QUIET, "enabled:hover:bg-button-2"),
-        loading && "relative",
+        "relative",
         className,
       )}
     >
+      <FlatMotion />
       {loading ? (
         <>
           {/* Transparent, not hidden: it still names the button and still sizes it. */}
@@ -99,7 +106,37 @@ function PaintedButton({ variant, size, loading = false, icon, children, classNa
 }
 
 export function GlassKitButton(props: ButtonProps) {
-  return useInBar() ? <BarButton {...props} /> : <PaintedButton {...props} />;
+  const bar = useInBar();
+  const grouped = useContext(GroupContext);
+  if (!bar) return <PaintedButton {...props} />;
+  return grouped ? <GroupedButton {...props} /> : <BarButton {...props} />;
+}
+
+/** One that removes something is red words on a page, and red words on glass in a bar. */
+export function GlassKitDanger({ plain, ...props }: ButtonProps & { plain: ReactNode }) {
+  return useInBar() ? <BarButton {...props} /> : plain;
+}
+
+const GroupContext = createContext(false);
+
+/** Buttons of a bar that belong together: in Liquid Glass they share one piece of it. */
+export function BarGroup({ label, children }: { label: string; children: ReactNode }) {
+  const tint = useClearTint();
+  if (!useGlass()) return children;
+  return (
+    <GlassButtonGroup material="clear" tint={tint} aria-label={label}>
+      <GroupContext.Provider value>{children}</GroupContext.Provider>
+    </GlassButtonGroup>
+  );
+}
+
+function GroupedButton({ icon, children, title, disabled, onClick }: ButtonProps) {
+  const word = icon && typeof children === "string" ? children : undefined;
+  return (
+    <GlassButtonGroupItem aria-label={word} title={title ?? word} disabled={disabled} onClick={onClick} className={word && "!px-2.5"}>
+      {word ? icon : children}
+    </GlassButtonGroupItem>
+  );
 }
 
 function BarButton({ variant = "secondary", size = "md", loading = false, icon, children, className, disabled, ...rest }: ButtonProps) {
@@ -119,7 +156,7 @@ function BarButton({ variant = "secondary", size = "md", loading = false, icon, 
       title={rest.title ?? word}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
-      className={cn(primary && "bg-primary text-on-primary", word && "w-10 !px-0", className)}
+      className={cn(primary && "bg-primary text-on-primary", variant === "danger" && "!text-danger", word && "w-10 !px-0", className)}
     >
       {loading ? (
         <span className="relative inline-flex items-center">
@@ -138,7 +175,8 @@ export function GlassKitLink({ href, children }: { href: string; children: strin
   const tint = useClearTint();
   if (!useInBar()) {
     return (
-      <Link href={href} className={cn(CAPSULE, PRESSES, QUIET, "h-8 px-4 hover:bg-button-2")}>
+      <Link href={href} data-glass-host="" data-flat="" className={cn(CAPSULE, QUIET, "h-8 px-4 hover:bg-button-2")}>
+        <FlatMotion />
         {children}
       </Link>
     );
@@ -166,7 +204,8 @@ export function GlassBackLink({ href, label, className, children }: { href: stri
     );
   }
   return (
-    <Link href={href} aria-label={label} title={label} className={cn(CAPSULE, PRESSES, QUIET, "size-10 hover:bg-button-2 [&_svg]:size-4", className)}>
+    <Link href={href} aria-label={label} title={label} data-glass-host="" data-flat="" className={cn(CAPSULE, QUIET, "size-10 hover:bg-button-2 [&_svg]:size-4", className)}>
+      <FlatMotion />
       {children}
     </Link>
   );
@@ -287,10 +326,25 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
   );
 }
 
-/**
- * One choice among a few, in a bar: the kit's select, whose list swells out of the button and lets go of it. On a page the
- * button is painted, and paint can't turn into glass and back without a jump, so there `Select` opens a list of its own.
- */
+/** `GlassPicker` on a page: the same motion, on a painted button whose list has its colour. */
+export function FlatPicker<Value extends string>(props: SelectProps<Value>) {
+  const root = useRef<HTMLSpanElement>(null);
+  // The kit reads its list's colour from a control painted by its owner, which GlassSelect has no prop for.
+  useLayoutEffect(() => root.current?.querySelector("[data-glass-host]")?.setAttribute("data-glass-fill", ""), []);
+  return (
+    <span ref={root} data-flat="" className="contents">
+      <GlassPicker
+        {...props}
+        className={cn(
+          "[&_[data-glass-host]]:h-8! [&_[data-glass-host]]:border-transparent! [&_[data-glass-host]]:bg-[#dbdbdf]! dark:[&_[data-glass-host]]:bg-[#404044]! [&_[data-glass-host]]:text-ink!",
+          props.className,
+        )}
+      />
+    </span>
+  );
+}
+
+/** One choice among a few, in a bar: the kit's select, whose list swells out of the button and lets go of it. */
 export function GlassPicker<Value extends string>({ label, value, options, onChange, disabled, className }: SelectProps<Value>) {
   return (
     <span className={cn("inline-grid max-w-full flex-none", className)}>

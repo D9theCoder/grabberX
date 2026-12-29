@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { BackToLibrary } from "@/components/back-link";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
 import { CaptionFillRow } from "@/components/caption-fill-row";
+import { PageBar } from "@/components/page-bar";
 import { Group } from "@/components/ui/group";
 import { SearchField } from "@/components/ui/search-field";
 import { favoriteSections, fileIdOf } from "@grabberx/shared/gallery/sections";
@@ -58,9 +60,17 @@ export function PostSearchView({ query, result, grouped }: { query: string; resu
 
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <SearchField label="Find posts" value={text} onChange={setText} className="w-full sm:w-96" />
-        <p role="status" className="m-0 text-small text-ink-2 tabular-nums">
+      <PageBar
+        start={
+          <>
+            <BackToLibrary />
+            <SearchField label="Find posts" value={text} onChange={setText} className="min-w-0 flex-1 sm:max-w-96" />
+          </>
+        }
+      />
+      <div>
+        <h1 className="m-0 text-display">Find posts</h1>
+        <p role="status" className="m-0 mt-0.5 text-small text-ink-2 tabular-nums">
           {status}
         </p>
       </div>

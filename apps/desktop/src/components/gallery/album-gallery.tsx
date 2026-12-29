@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { changeAlbumAction, deleteAlbumAction } from "@/app/library/gallery-actions";
+import { BackToLibrary } from "@/components/back-link";
 import { RenameAlbumDialog } from "@/components/gallery/album-dialogs";
 import { ConfirmDelete } from "@/components/gallery/confirm-delete";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
+import { PageBar } from "@/components/page-bar";
 import { Button } from "@/components/ui/button";
 import { favoriteSections, fileIdOf } from "@grabberx/shared/gallery/sections";
 import type { AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
@@ -76,21 +78,17 @@ export function AlbumGallery({ album, groups, ids, grouped }: { album: AlbumSumm
 
   return (
     <>
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="m-0 truncate text-display">{album.name}</h1>
-          <p className="m-0 text-small text-ink-2 tabular-nums">
-            {formatCount(count)} {count === 1 ? "post" : "posts"}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button size="sm" onClick={() => setRenaming(true)}>
-            Rename
-          </Button>
-          <Button size="sm" variant="danger" onClick={() => setDeleting(true)}>
-            Delete album
-          </Button>
-        </div>
+      <PageBar start={<BackToLibrary />}>
+        <Button onClick={() => setRenaming(true)}>Rename</Button>
+        <Button variant="danger" onClick={() => setDeleting(true)}>
+          Delete album
+        </Button>
+      </PageBar>
+      <div>
+        <h1 className="m-0 truncate text-display">{album.name}</h1>
+        <p className="m-0 text-small text-ink-2 tabular-nums">
+          {formatCount(count)} {count === 1 ? "post" : "posts"}
+        </p>
       </div>
       <MediaGrid
         sections={sections}

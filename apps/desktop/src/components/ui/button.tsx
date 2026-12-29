@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { InLook } from "@/components/look-provider";
-import { GlassKitButton, GlassKitLink } from "@/components/ui/glass";
+import { GlassKitButton, GlassKitDanger, GlassKitLink } from "@/components/ui/glass";
 import { ShadcnButton, ShadcnLink } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
@@ -45,7 +45,8 @@ export function Button(props: ButtonProps) {
   const classic = <ClassicButton {...props} />;
   const shadcn = <ShadcnButton {...props} />;
   // Buttons that read as text aren't glass either.
-  if (props.variant === "plain" || props.variant === "ghost" || props.variant === "danger") return <InLook classic={classic} shadcn={shadcn} />;
+  if (props.variant === "danger") return <InLook classic={classic} glass={<GlassKitDanger {...props} plain={classic} />} shadcn={shadcn} />;
+  if (props.variant === "plain" || props.variant === "ghost") return <InLook classic={classic} shadcn={shadcn} />;
   return <InLook classic={classic} glass={<GlassKitButton {...props} />} shadcn={shadcn} />;
 }
 

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { deleteSmoothCopyAction, stopSmoothJobAction } from "@/app/settings/smooth-actions";
 import { BackLink } from "@/components/back-link";
+import { PageBar } from "@/components/page-bar";
 import { SmoothVideos } from "@/components/smooth-videos";
 import { Notice } from "@/components/ui/notice";
 import { useSmoothLibrary } from "@/components/use-smooth-library";
@@ -23,10 +24,8 @@ export function SmoothVideosPage({ initial }: { initial: SmoothLibrary }) {
 
   return (
     <div ref={root} className="mx-auto flex w-full max-w-150 flex-col gap-5 px-5 py-6 sm:px-6">
-      <div className="flex flex-col items-start gap-2">
-        <BackLink href="/settings?tab=motion" label="Settings" />
-        <h1 className="m-0 text-display">Processed videos</h1>
-      </div>
+      <PageBar start={<BackLink href="/settings?tab=motion" label="Settings" />} />
+      <h1 className="m-0 text-display">Processed videos</h1>
       {failed ? <Notice tone="danger">{failed}</Notice> : null}
       <SmoothVideos
         library={library}

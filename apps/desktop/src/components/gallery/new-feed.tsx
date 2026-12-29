@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markAllSeenAction, markPostsSeenAction, newPostsAction, undoAllSeenAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
-import { Button } from "@/components/ui/button";
+import { PageBar } from "@/components/page-bar";
+import { Button, LinkButton } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { favoriteSections, fileIdOf, tilesOfGroups, timeSections } from "@grabberx/shared/gallery/sections";
 import type { GridTile } from "@grabberx/shared/gallery/sections";
@@ -141,44 +142,40 @@ export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: bo
   const left = Math.max(0, first.total - seenCount);
   return (
     <>
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-1 basis-64">
-          <h1 className="m-0 text-display">New</h1>
-          <p role="status" className="m-0 mt-0.5 min-h-[1lh] text-ink-2 tabular-nums">
-            {cleared !== null ? (
-              <>
-                Everything is marked as seen.{" "}
-                <button type="button" onClick={() => void undoAll()} className="rounded-sm text-link hover:underline">
-                  Undo
-                </button>
-              </>
-            ) : first.total === 0 ? (
-              "You have seen everything."
-            ) : (
-              `${formatCount(left)} new ${left === 1 ? "post" : "posts"} from ${formatCount(first.accounts)} ${first.accounts === 1 ? "account" : "accounts"}`
-            )}
-          </p>
-        </div>
-        {first.total > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              label="Arrange by"
-              size="sm"
-              value={arranged}
-              onChange={(value) => setArranged(value as "date" | "account")}
-              options={[
-                { value: "date", label: "Date" },
-                { value: "account", label: "Account" },
-              ]}
-            />
-            <Link href="/new?view=sort" className="rounded-sm px-2 text-link hover:underline">
-              Quick sort
-            </Link>
-            <Button size="sm" disabled={cleared !== null} onClick={() => void markAll()}>
-              Mark all seen
-            </Button>
-          </div>
-        ) : null}
+      {first.total > 0 ? (
+        <PageBar>
+          <Segmented
+            label="Arrange by"
+            size="sm"
+            value={arranged}
+            onChange={(value) => setArranged(value as "date" | "account")}
+            options={[
+              { value: "date", label: "Date" },
+              { value: "account", label: "Account" },
+            ]}
+          />
+          <Button disabled={cleared !== null} onClick={() => void markAll()}>
+            Mark all seen
+          </Button>
+          <LinkButton href="/new?view=sort">Quick sort</LinkButton>
+        </PageBar>
+      ) : null}
+      <div>
+        <h1 className="m-0 text-display">New</h1>
+        <p role="status" className="m-0 mt-0.5 min-h-[1lh] text-ink-2 tabular-nums">
+          {cleared !== null ? (
+            <>
+              Everything is marked as seen.{" "}
+              <button type="button" onClick={() => void undoAll()} className="rounded-sm text-link hover:underline">
+                Undo
+              </button>
+            </>
+          ) : first.total === 0 ? (
+            "You have seen everything."
+          ) : (
+            `${formatCount(left)} new ${left === 1 ? "post" : "posts"} from ${formatCount(first.accounts)} ${first.accounts === 1 ? "account" : "accounts"}`
+          )}
+        </p>
       </div>
       <MediaGrid
         viewKey={arranged}
