@@ -149,7 +149,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.5, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
+  `apps/desktop/src/components/liquid-glass` (upstream's files, version 4.0.7, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
   Update it only with the `liquid-glass-update` skill. Six things in those files are ours, and the kit's own install command
   (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
   `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, `data-glass-src`, a small picture in place of a big
@@ -171,7 +171,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `apps/mobile/src/ui/material.tsx`. `npm run screens` shows all three.
 - **Glass is only for what floats** (toolbars, tab bars, menus, selection bars) **and for controls over photos and video**, in both apps, in every type of glass. A control on a
   page or in a dialog or sheet is a painted capsule with a hairline edge: `PaintedButton` and `PaintedField` in `components/ui/glass.tsx`, `Select` (the default
-  outside `GlassBar`), `useCapsuleFill` on the phone. Switches, sliders and segmented controls are glass only while held. `look.spec` and `glass-place.test.mjs` check it.
+  outside `GlassBar`), `useCapsuleFill` on the phone. What opens or arrives over the page by itself is a `FloatingPanel`, and a bar of tabs lies on `BarGlass`. Switches, sliders and segmented controls are glass only while held. `look.spec` and `glass-place.test.mjs` check it.
   A painted control never opens the kit's popup: the change between paint and glass shows on the last frame. What scales with words in it needs `will-change: transform`
   and an end on whole pixels.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,

@@ -182,9 +182,11 @@ test("controls on a page and in a dialog are painted, in every type of glass", a
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
 
-    // What floats is still glass.
-    await visit(page, "/library");
-    await expect(page.locator("[data-toolbar] [data-glass-host]").first()).toBeVisible();
+    // What floats is still glass. An empty library has no toolbar.
+    await withAccount("e2e_painted", { "Image/1800000000000000301_1.png": solidPng() }, async () => {
+      await visit(page, "/library");
+      await expect(page.locator("[data-toolbar] [data-glass-host]").first()).toBeVisible();
+    });
   }
 });
 
@@ -311,4 +313,29 @@ test("a picker on a page opens a plain list, and what moves ends on whole pixels
   await page.getByRole("button", { name: /^Limit for thumbnails/i }).click();
   const box = (await page.getByRole("dialog").boundingBox())!;
   for (const side of [box.x, box.y, box.width, box.height]) expect(side).toBeCloseTo(Math.round(side), 2);
+});
+
+test("bars, and what opens or arrives over the page, are glass in every type", async ({ page, context, baseURL }) => {
+  await chooseLook(page, "glass");
+  for (const surface of ["hybrid", "liquid", "frosted"]) {
+    await context.addCookies([
+      { name: "gather-look", value: "glass", url: baseURL! },
+      { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
+    ]);
+    await visit(page, "/settings");
+    // One canvas is the lens, which every type has. The other is the bar.
+    await expect(page.getByRole("tablist", { name: "Settings" }).locator(":scope > canvas"), surface).toHaveCount(2);
+    await page.getByRole("button", { name: "About Glass type" }).click();
+    await expect(page.locator("[data-info][data-glass-host]"), surface).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Updates/ }).click();
+    await expect(page.locator("[data-glass-host][aria-label=Updates]"), surface).toBeVisible();
+
+    await withAccount("e2e_bars", { "Image/1800000000000000302_1.png": solidPng() }, async () => {
+      await visit(page, "/library");
+      const views = page.locator("[data-toolbar] [role=radiogroup]").first();
+      await expect(views).toBeVisible();
+      expect(await views.evaluate((group) => (group.closest("[data-toolbar] [data-glass-host]:not([role])") ?? group).querySelectorAll("canvas").length), surface).toBeGreaterThan(1);
+    });
+  }
 });

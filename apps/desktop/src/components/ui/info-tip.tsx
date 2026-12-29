@@ -4,6 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import type { ReactNode } from "react";
 import { InfoIcon } from "@/components/icons";
 import { useShadcn } from "@/components/look-provider";
+import { FloatingPanel } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 
 /**
@@ -32,11 +33,12 @@ export function InfoTip({ about, children }: { about: string; children: ReactNod
         <Popover.Positioner side="top" align="start" alignOffset={-10} sideOffset={6} collisionPadding={12} className="z-50 outline-none">
           <Popover.Popup
             data-info
+            render={shadcn ? undefined : <FloatingPanel plain="rounded-lg bg-surface text-ink shadow-float" />}
             className={cn(
               "max-w-72 origin-(--transform-origin) outline-none",
               shadcn
                 ? "rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95"
-                : "motion-menu-in rounded-lg bg-surface px-3 py-2.5 text-small text-ink shadow-float",
+                : "motion-menu-in px-3 py-2.5 text-small",
             )}
           >
             {children}

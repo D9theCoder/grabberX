@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { FloatingPanel } from "@/components/ui/glass";
 import { DOWNLOAD_LINK_EVENT, linkIn } from "@/lib/account-input";
 
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
@@ -74,8 +75,8 @@ export function LinkCatcher() {
 
   if (!over) return null;
   return (
-    <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-[57] -translate-x-1/2 rounded-[12px] bg-surface px-4 py-2.5 text-small text-ink shadow-float">
+    <FloatingPanel role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-[57] -translate-x-1/2 px-4 py-2.5 text-small" plain="rounded-[12px] bg-surface text-ink shadow-float">
       Drop the link to fill in the Download form
-    </div>
+    </FloatingPanel>
   );
 }

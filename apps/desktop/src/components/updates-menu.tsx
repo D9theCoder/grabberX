@@ -13,6 +13,7 @@ import { PausedMark } from "@/components/paused-mark";
 import { ReloadIcon } from "@/components/icons";
 import { useTasks } from "@/components/task-bubble";
 import { Button, Spinner } from "@/components/ui/button";
+import { FloatingPanel } from "@/components/ui/glass";
 import { useNow } from "@/components/use-now";
 import { usePresence } from "@/components/use-presence";
 import { useUpdateCheck } from "@/components/use-update-check";
@@ -309,13 +310,14 @@ export function UpdatesMenu() {
         ) : null}
       </button>
       {showPanel ? (
-        <div
+        <FloatingPanel
           ref={panelRef}
           id={panelId}
           role="region"
           aria-label="Updates"
           data-glass="menu"
-          className="motion-menu-in absolute top-[calc(100%+8px)] right-0 z-50 flex max-h-[min(36rem,80vh)] w-[min(25rem,calc(100vw-16px))] origin-top-right flex-col rounded-[10px] bg-surface p-1.25 text-ink shadow-float md:top-auto md:right-auto md:bottom-0 md:left-[calc(100%+14px)] md:origin-bottom-left"
+          className="motion-menu-in absolute top-[calc(100%+8px)] right-0 z-50 flex max-h-[min(36rem,80vh)] w-[min(25rem,calc(100vw-16px))] origin-top-right flex-col md:top-auto md:right-auto md:bottom-0 md:left-[calc(100%+14px)] md:origin-bottom-left"
+          plain="rounded-[10px] bg-surface p-1.25 text-ink shadow-float"
         >
           <div className="flex flex-col gap-2 px-2 pt-1.5 pb-2">
             <div className="flex items-center justify-between gap-3">
@@ -477,7 +479,7 @@ export function UpdatesMenu() {
               {busy === "*" ? "Queuing…" : "Update every account"}
             </button>
           </div>
-        </div>
+        </FloatingPanel>
       ) : null}
     </div>
   );

@@ -76,6 +76,11 @@ WebGL2 (ADR-20). It works without Windows' Transparency effects, but follows tha
   buttons, pickers (`fill`), and fields (`surface`) are capsules with a hairline edge, and the main button is filled with the accent. Switches,
   sliders and segmented controls are flat at rest and turn to glass only while held or dragged. The sidebar, groups, rows, tiles, the filmstrip
   and dialogs are plain surfaces. In a bar, a control is the kit's glass as it comes.
+- **Bars of tabs** (Settings, an album's filters, Grid and List) are glass in every type. The kit's own tabs have a flat track in Liquid, so there
+  `BarGlass` lies under them.
+- **What opens or arrives by itself** (the Updates panel, an ⓘ, Undo, the hint for a dragged link) is a `FloatingPanel`: frosted glass in every type, as it holds
+  words. It follows the Glass settings, Liquid's Blur and tint among them. The right-click menu stays solid: long, and opened over photos, it was hard to read as glass.
+- **Dark Liquid glass** is the grey of the phone (`LIQUID_DARK`), not the kit's black, and so is the list that opens out of a button.
 - **Light Liquid glass** has a thin, faint line for its edge in place of the kit's shading, in both apps: on a white page that shading was a grey ring
   (`LIGHT_SHADE` in `packages/shared/src/lib/glass-settings.ts`). Dark glass, Hybrid, Frosted and the held lenses keep it.
 - **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on

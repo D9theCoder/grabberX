@@ -166,6 +166,9 @@ export const LIGHT_SHADE = { reflection: 0, inner: 0.2, line: 0.1, lineWidth: 0.
 
 const isLight = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.5;
 
+/** Liquid glass on a dark page, as the phone has it. The kit's own is black, which stands out from the greys of every other control. */
+export const LIQUID_DARK = "#2c2c2e";
+
 /** The kit's own frost, on a face that names none. */
 const KIT_FROST = 10;
 
@@ -181,7 +184,7 @@ const TINT_COVER = { standard: 0.35, solid: 0.5 };
 
 type Rgb = [number, number, number];
 
-const rgbOf = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as Rgb;
+export const rgbOf = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as Rgb;
 
 function tuneFace(face: GlassFace, settings: GlassSettings, dye: { color: Rgb; alpha: number } | undefined, cover: (own: number) => number): GlassFace {
   const thinned = Math.max(0, (settings.transparency - 50) / 50);
@@ -194,7 +197,8 @@ function tuneFace(face: GlassFace, settings: GlassSettings, dye: { color: Rgb; a
     gain: tone(face.gain, 1, 0),
     curve: tone(face.curve, 0, 0),
     saturation: tone(face.saturation, 1, 0) * (settings.saturation / 100),
-    frost: (face.frost ?? KIT_FROST) * (settings.frost / 100),
+    // Liquid's own setting for it is Blur: there only the panels that open over the page have a face.
+    frost: (face.frost ?? KIT_FROST) * (settings.frost / 100) + (hasFace(settings.surface) ? 0 : settings.blur),
     bezel: face.bezel * (settings.edge / 100),
     pull: face.pull * (settings.bend / 100),
     split: settings.fringe ? (face.split ?? 0) + settings.fringe / 200 : face.split,
@@ -243,9 +247,15 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
     next.outline ??= { color: [0, 0, 0], alpha: LIGHT_SHADE.line, width: LIGHT_SHADE.lineWidth };
   }
 
+  // The kit's button with a list in it takes no colour on a dark page but black, and turns from it into the list's.
+  if (!faced && "blob" in frame && frame.color && !isLight(frame.color)) {
+    const least = rgbOf(LIQUID_DARK);
+    next.color = frame.color.map((part, at) => Math.max(part, least[at]!));
+  }
+
   if (frame.frame) next.frame = { ...frame.frame, shine: frame.frame.shine * shine, sheen: frame.frame.sheen * shine };
 
-  const dye = faced && settings.tint ? { color: rgbOf(settings.tint), alpha: transparency >= 50 ? cover(TINT_COVER.standard) : mix(TINT_COVER.standard, TINT_COVER.solid, (50 - transparency) / 50) } : undefined;
+  const dye = (faced || frame.face) && settings.tint ? { color: rgbOf(settings.tint), alpha: transparency >= 50 ? cover(TINT_COVER.standard) : mix(TINT_COVER.standard, TINT_COVER.solid, (50 - transparency) / 50) } : undefined;
   const dyed = (color: readonly number[]) => (dye ? (color.map((part, at) => mix(part, dye.color[at]!, dye.alpha)) as Rgb) : color);
   const face = frame.face && tuneFace(frame.face, settings, dye, cover);
   if (face) next.face = face;

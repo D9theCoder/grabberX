@@ -4,12 +4,14 @@ import Link from "next/link";
 import { createContext, useContext } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { CrossIcon } from "@/components/icons";
-import { useClearTint } from "@/components/look-provider";
+import { useClearTint, useGlass } from "@/components/look-provider";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { Switch as KitSwitch } from "@/components/liquid-glass/controls/Switch";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- `PaneDialog` below is where it is wrapped.
 import { GlassDialog, GlassDialogContent, GlassDialogDescription, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { GlassLayer } from "@/components/liquid-glass/glass-layer";
 import { GlassSelect } from "@/components/liquid-glass/glass-select";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import type { AlertProps } from "@/components/ui/alert";
@@ -213,17 +215,43 @@ export function PaintedField({ start, clearable = false, clearLabel = "Clear", c
   );
 }
 
+/** What stands in for a bar's glass until it is drawn, which can take seconds: the kit's own ground for its tabs. */
+export const BAR_GROUND = "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70";
+
+/** As in the kit's tabs: the lens takes the light of a press, not the bar under it. */
+const BAR_OPTICS = { pointerLight: false };
+
+/** The glass of a bar of tabs, in every type. It has to be the first child of its `data-glass-host`. */
+export function BarGlass() {
+  const tint = useClearTint();
+  return <GlassLayer swell={false} tint={tint} blur={tint === undefined ? undefined : 0} optics={BAR_OPTICS} />;
+}
+
+/**
+ * What opens or arrives over the page by itself: the Updates panel, a tip, Undo. It holds words, so in every type of glass it is
+ * the milky one. `plain` is its look where there is no glass.
+ */
+export function FloatingPanel({ className, plain, ...rest }: ComponentProps<"div"> & { plain: string }) {
+  if (!useGlass()) return <div {...rest} className={cn(className, plain)} />;
+  // The tint comes from `tuneGlass`: through --glass-tint a dark one would turn the panel dark under dark words.
+  return <GlassCard {...rest} surface="frosted" tintAmount="tinted" className={cn("rounded-[20px] text-ink shadow-float [--glass-tint:initial]", className)} />;
+}
+
 export function GlassSegmented({ label, options, value, onChange, className }: { label: string; options: SegmentedOption[]; value: string; onChange: (value: string) => void; className?: string }) {
   const bar = useInBar();
-  return (
+  // The kit's Liquid tabs have a flat track, which over pictures is neither glass nor a ground. So in a bar they get glass under them.
+  const under = useClearTint() !== undefined && bar;
+  const width = cn("max-w-full flex-none", !className?.includes("w-full") && "w-fit", className);
+  const tabs = (
     <GlassTabs
       aria-label={label}
       value={value}
       onValueChange={onChange}
       size={bar ? "md" : "sm"}
-      // The track of Hybrid and Frosted is glass. Liquid's is a flat fill, and its lens, drawn only while held, is the same one.
+      // The track of Hybrid and Frosted is glass. On a page every type has Liquid's, a flat fill, and its lens, drawn only while held, is the same one.
       surface={bar ? undefined : "liquid"}
-      className={cn("max-w-full flex-none", !className?.includes("w-full") && "w-fit", className)}
+      className={under ? "w-full bg-transparent [&_[role=radio]]:text-ink" : width}
+      highlightClassName={under ? "bg-black/[0.075] dark:bg-white/[0.12]" : undefined}
       options={options.map((option) => ({
         value: option.value,
         icon: option.icon ? <span title={option.label}>{option.icon}</span> : undefined,
@@ -236,6 +264,13 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
         ),
       }))}
     />
+  );
+  if (!under) return tabs;
+  return (
+    <span data-glass-host="" className={cn("inline-flex rounded-full", BAR_GROUND, width)}>
+      <BarGlass />
+      {tabs}
+    </span>
   );
 }
 

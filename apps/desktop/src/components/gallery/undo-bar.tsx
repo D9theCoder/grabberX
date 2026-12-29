@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useShadcn } from "@/components/look-provider";
+import { FloatingPanel } from "@/components/ui/glass";
 import { toast } from "@/components/shadcn/toast";
 import { restoreFiles } from "@/app/library/[account]/actions";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
@@ -100,12 +101,13 @@ function OwnUndoBar({ deletion, onUndo, onDismiss }: UndoBarProps) {
 
   if (!deletion || typeof document === "undefined") return null;
   return createPortal(
-    <div
+    <FloatingPanel
       role="status"
       aria-live="polite"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
-      className="motion-menu-in fixed bottom-5 left-1/2 z-[57] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-[12px] bg-surface py-1.5 pr-1.5 pl-4 text-small text-ink shadow-float"
+      className="motion-menu-in fixed bottom-5 left-1/2 z-[57] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 py-1.5 pr-1.5 pl-4 text-small"
+      plain="rounded-[12px] bg-surface text-ink shadow-float"
     >
       <span className={cn("min-w-0", deletion.plain ? "py-1.5 pr-2.5" : "truncate")}>{deletion.text}</span>
       {deletion.plain ? null : (
@@ -117,7 +119,7 @@ function OwnUndoBar({ deletion, onUndo, onDismiss }: UndoBarProps) {
           Undo
         </button>
       )}
-    </div>,
+    </FloatingPanel>,
     document.body,
   );
 }

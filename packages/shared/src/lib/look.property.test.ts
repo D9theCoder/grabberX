@@ -117,15 +117,23 @@ describe("glass", () => {
     const tune = drawn.tune as { reflection: number; inner?: number };
     return cleaned ? tune.reflection === 0 && tune.inner! <= 0.2 && (drawn as GlassFrame).outline!.alpha > 0 : near(tune.reflection, own.shine / 100) && tune.inner === undefined && (drawn as GlassFrame).outline === undefined;
   });
-  holds("every setting reaches hybrid and frosted glass too: one tone at 0, no tone at 100, and the rest in proportion", [faced, settings, fc.constantFrom("hybrid" as const, "frosted" as const)], (piece, own, kind) => {
+  holds("a button with a list in it is never darker than dark liquid glass, and no other glass is changed for it", [frame, settings, lit, fc.boolean()], (piece, own, color, lists) => {
+    const drawn = tuneGlass({ ...piece, frame: undefined, color, ...(lists && { blob: undefined }) } as GlassFrame, { ...own, tint: null }).color!;
+    const floored = lists && own.surface === "liquid" && 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2] <= 0.5;
+    return color.every((part, at) => (floored ? drawn[at]! >= 0x2c / 255 && drawn[at]! >= part : drawn[at] === part));
+  });
+  holds("every setting reaches hybrid and frosted glass too, and the milky panels of liquid: one tone at 0, no tone at 100, and the rest in proportion", [faced, settings, surface], (given, own, kind) => {
+    // Only a control that turns into its list has a part of a face, and in Liquid no control has one.
+    const piece = kind === "liquid" ? { ...given, face: { ...given.face, share: undefined } } : given;
     const hybrid = { ...own, surface: kind };
     const tint = own.tint === null ? undefined : ([1, 3, 5].map((at) => parseInt(own.tint!.slice(at, at + 2), 16) / 255) as [number, number, number]);
     const at = (transparency: number) => tuneGlass(piece, { ...hybrid, transparency });
     const [solid, clear, drawn] = [at(0).face!, at(100).face!, at(own.transparency).face!] as const;
     const { face } = piece;
+    const frost = own.frost / 10 + (kind === "liquid" ? own.blur : 0);
     return near(solid.gain, 0) && near(solid.curve, 0) && near(solid.lift, face.dark ? 0.2 : 1) && near(clear.lift, 0) && near(clear.gain, 1) && near(clear.curve, 0) &&
       (tint ? solid.tint!.alpha <= 0.5 && solid.tint!.alpha >= drawn.tint!.alpha && near(clear.tint!.alpha, 0) && JSON.stringify(drawn.tint!.color) === JSON.stringify(tint) : drawn.tint === undefined) &&
-      near(drawn.frost!, own.frost / 10) && near(at(own.transparency).refraction!.blur!, own.frost / 10) && near(drawn.bezel, (face.bezel * own.edge) / 100) && near(drawn.pull, (face.pull * own.bend) / 100) &&
+      near(drawn.frost!, frost) && near(at(own.transparency).refraction!.blur!, frost) && near(drawn.bezel, (face.bezel * own.edge) / 100) && near(drawn.pull, (face.pull * own.bend) / 100) &&
       near(drawn.split ?? 0, own.fringe / 200) && near(at(own.transparency).refraction!.magnify, 0.1 + own.magnify / 250) && near(drawn.shine, (0.3 * own.shine) / 100) && near(drawn.sheen, (0.1 * own.shine) / 100) &&
       near(drawn.shadow.alpha, (0.05 * own.shadow) / 100) && drawn.follow === (own.pointerLight ? 1 : 0) && (own.saturation > 0 || drawn.saturation === 0);
   });
