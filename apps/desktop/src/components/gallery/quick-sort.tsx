@@ -189,7 +189,7 @@ export function QuickSort({ first, account }: { first: NewPosts; account?: strin
   const isStarred = file !== undefined && starred.has(fileIdOf(file.account, file.postKey));
 
   return (
-    <main className="flex h-[calc(100dvh-3.5rem)] min-h-105 flex-col gap-3 px-5 pt-6 pb-4 sm:px-7 md:h-dvh">
+    <main className="flex h-[calc(100dvh-5rem)] min-h-105 flex-col gap-3 px-5 pt-6 pb-4 sm:px-7 md:h-dvh glass:pt-3.5 glass:max-md:h-[calc(100dvh-5.5rem)]">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
         <GlassBar>
           <BackLink {...back} className="self-center" />

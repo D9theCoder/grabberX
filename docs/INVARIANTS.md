@@ -187,7 +187,11 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Glass is drawn 58 to 116 times a second on any screen, or on each refresh of a slower one | Proved | `arithmetic.py`, `lib.property` |
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
-| Glass is nearly solid while Windows' Transparency effects are off, unless told not to follow | Tried, and the real page | `look.property`, `look.spec` |
+| Glass follows Windows' Transparency effects only when told to, and then is nearly solid while they are off. A saved "on" from before it started off counts as never chosen | Tried, and the real page | `look.property`, `look.spec` |
+| No toolbar has a ground under it, and a page's top buttons are glass in every type | Examples on the real pages | `look.spec` |
+| No box round a tile is without height, so the glass above the grid can picture it | Example on the real page | `look.spec` |
+| What removes has its own piece of glass in the selection bar | Example on the real page | `look.spec` |
+| A tile reached with the keys is never under what floats at the top | Example on the real page | `look.spec` |
 | Bars, and what opens or arrives over the page, are glass in every type | Examples on the real pages | `look.spec` |
 | A list opens at once, painted, while the glass of the kit's own list is still being compiled | Examples on the real pages, with a program that never gets ready | `look.spec` |
 | A list or a tip that opens in a dialog lies over it, in every look | Examples on the real page | `look.spec` |
@@ -369,6 +373,8 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.29 | A picker on a page and a dialog jumped on the last frame of their motion; glass moved at half the rate of a 144 Hz screen | Browser: `look.spec` (whole pixels, no glass in a page's picker). The jump itself: seen in recordings only |
 | after 1.2.29 | The viewer's controls stayed for good after an action, on a paused video or under a resting mouse | Rule: `idle-chrome.property`. Browser: `viewer.spec` |
 | after 1.2.29 | A grey ring round light Liquid glass on a white page | Rule: `look.property`, `glass-render` |
+| after 1.2.37 | Glass over the grid looked solid white: Windows' Transparency effects were followed unasked, and the glass never saw the tiles, in sections of no height | Rule: `look.property`; browser: `look.spec` |
+| after 1.2.37 | A haze under the toolbars hid what their glass should show; top buttons of New, albums and other pages were flat | Browser: `look.spec` |
 | after 1.2.29 | On the phone a menu was thrown past its place out of a control that vanished, and a button came down in one hurried step | Rule: `menu-motion.property`, `glass-render`. Seen in `npm run glass -- menu`, not on a phone |
 | 2bfe93bc | Storage's errors couldn't be closed | Browser: `storage.spec` |
 | (after 1.2.15) | "Show in Library" was a Classic button in every look | The compiler: `buttonClass` can't be used outside `button.tsx`, and `LinkButton` has all three looks |

@@ -50,7 +50,7 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
         <>
           <AutoSync scope={`account:${account}`} version={await pageVersion(`account:${account}`)} />
           <AlbumEnter account={account}>
-            <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
+            <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7 glass:pt-3.5">
               <nav aria-label="Breadcrumb">
                 <GlassBar>
                   <BackToLibrary className="h-control glass:h-10" />

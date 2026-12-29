@@ -96,6 +96,10 @@ for (const look of ["glass", "shadcn"] as const) {
       await page.getByRole("button", { name: "Select", exact: true }).filter({ hasText: "Select" }).click();
       await page.locator("[data-index='0']").click();
       const selection = page.getByRole("toolbar", { name: "Selection" });
+      // What removes has its own piece of glass.
+      if (look === "glass") {
+        expect(await selection.getByRole("button", { name: "Delete" }).evaluate((button) => button.closest("[data-glass-host]")!.querySelectorAll("button").length)).toBe(1);
+      }
       await selection.getByRole("button", { name: "Delete" }).click();
       await expect(question).toContainText("Delete");
       if (look === "glass") {
@@ -259,18 +263,69 @@ test("the tab bar of Settings covers what scrolls under it before its glass is d
   }
 });
 
-test("glass follows Windows' transparency, unless told not to", async ({ page, context, baseURL }) => {
+test("a page's top buttons are glass in every type, with no ground under them, and the glass can see the tiles", async ({ page, context, baseURL }) => {
+  await chooseLook(page, "glass");
+  // What came in before the app was first opened is never new.
+  await visit(page, "/library");
+  const account = "e2e_page_bar";
+  const posts = Object.fromEntries(Array.from({ length: 24 }, (_, n) => [`Image/18000000000000004${String(n).padStart(2, "0")}_1.png`, solidPng(160, 120, [40 + n * 8, 90, 140])]));
+  await withAccount(account, posts, async () => {
+    const paged = ["/new", "/library?view=search", "/library?view=storage", "/library?view=duplicates", "/library?view=album&id=nothinghere", `/library?view=similar&account=${account}&path=Image/1800000000000000400_1.png`, "/settings/videos"];
+    for (const surface of ["hybrid", "liquid", "frosted"]) {
+      await context.addCookies([
+        { name: "gather-look", value: "glass", url: baseURL! },
+        { name: "gather-glass", value: encodeURIComponent(JSON.stringify({ surface })), url: baseURL! },
+      ]);
+      for (const path of [...paged, "/library", `/library/${account}`]) {
+        await visit(page, path);
+        const bars = page.locator("[data-toolbar]");
+        await expect(bars.first(), `${surface} ${path}`).toBeAttached();
+        expect(await bars.evaluateAll((all) => all.map((bar) => getComputedStyle(bar, "::before").content).filter((content) => content !== "none")), `${surface} ${path}: a ground under a toolbar`).toEqual([]);
+        if (!paged.includes(path)) continue;
+        const buttons = page.locator("[data-toolbar=page] :is(a, button)");
+        await expect(buttons.first()).toBeVisible();
+        expect(await buttons.evaluateAll((all) => all.filter((button) => !button.closest("[data-glass-host]") || button.closest("[data-flat]")).map((button) => button.textContent || button.getAttribute("aria-label"))), `${surface} ${path}: flat`).toEqual([]);
+      }
+    }
+
+    // The kit leaves a box that lies outside the glass out of its picture, and all in it: a box of no height around the tiles hid them all.
+    await visit(page, "/new");
+    await expect(page.locator("button[data-index]").first()).toBeVisible();
+    expect(
+      await page.locator("button[data-index]").first().evaluate((tile) => {
+        const flat: string[] = [];
+        for (let box = tile.parentElement; box && box.tagName !== "MAIN"; box = box.parentElement) {
+          if (getComputedStyle(box).display !== "contents" && box.getBoundingClientRect().height === 0) flat.push(box.tagName);
+        }
+        return flat;
+      }),
+    ).toEqual([]);
+
+    // A tile reached with the keys is never under the floating buttons.
+    await page.setViewportSize({ width: 900, height: 500 });
+    const under = () => page.evaluate(() => document.querySelector("[data-toolbar=page]")!.getBoundingClientRect().bottom - document.activeElement!.getBoundingClientRect().top);
+    await page.locator("button[data-index='0']").focus();
+    for (const key of [...Array<string>(6).fill("ArrowDown"), ...Array<string>(6).fill("ArrowUp")]) {
+      await page.keyboard.press(key);
+      await expect.poll(under, key).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+test("glass follows Windows' transparency only when told to", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
   await chooseLook(page, "glass");
   const devtools = await context.newCDPSession(page);
   await devtools.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
   await visit(page, "/settings");
   const ground = () => page.getByRole("tablist", { name: "Settings" }).evaluate((element) => getComputedStyle(element).backdropFilter);
+  const follow = page.getByRole("switch", { name: "Follow Windows' transparency" });
+  await expect(follow).not.toBeChecked();
+  await expect.poll(ground).toContain("blur");
+  await follow.click();
   await expect.poll(ground).toBe("none");
   // A segmented control keeps its own track, or the chosen part would not stand out.
   await expect(page.getByRole("radiogroup", { name: "Glass type" })).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await page.getByRole("switch", { name: "Follow Windows' transparency" }).click();
-  await expect.poll(ground).toContain("blur");
 });
 
 test("the glass settings are there in Liquid Glass only, and are kept", async ({ page, context, baseURL }) => {

@@ -112,6 +112,10 @@
     margin: -24px -28px -8px;
     padding: 14px 28px 10px;
   }
+  /* What Tab brings into view stays clear of the buttons floating at the top. */
+  &:has(main [data-toolbar="page"]) {
+    scroll-padding-top: 64px;
+  }
 
   /* The text-like buttons that aren't glass are capsules too, so they sit well beside it. */
   & [data-button],

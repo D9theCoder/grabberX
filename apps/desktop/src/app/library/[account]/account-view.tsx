@@ -76,7 +76,7 @@ export function AccountView({
     <>
       <AutoSync scope={`account:${account}`} version={facts.version} catchUp={catchUp} />
       <AlbumEnter account={account}>
-        <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
+        <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7 glass:pt-3.5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <nav aria-label="Breadcrumb">
               <GlassBar>

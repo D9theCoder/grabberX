@@ -58,8 +58,10 @@ const schema = z.object({
    * cookie from before it says `highRefresh: false`, which nobody chose.
    */
   limitFrames: toggle(false),
-  /** Nearly solid glass while Windows' Transparency effects are off. */
-  followSystem: toggle(true),
+  /** Nearly solid glass while Windows' Transparency effects are off. Only for who asks: many turn them off for the sake of Windows alone. */
+  followSystem: toggle(false),
+  /** Tells settings saved since `followSystem` starts off from those before, whose "on" nobody chose. */
+  version: z.literal(2).catch(2),
 });
 
 export type GlassSettings = z.infer<typeof schema>;
@@ -86,7 +88,8 @@ export function parseGlassSettings(text: string | null | undefined): GlassSettin
   if (!text) return STANDARD_GLASS;
   try {
     const saved: unknown = JSON.parse(text.startsWith("%") ? decodeURIComponent(text) : text);
-    const settings = schema.parse(saved);
+    const read = schema.parse(saved);
+    const settings = (saved as Partial<GlassSettings>).version === undefined ? { ...read, followSystem: false } : read;
     if ((saved as Partial<GlassSettings>).surface !== undefined) return settings;
     // Saved before there was hybrid glass: the style that was chosen is the same style there.
     const style = GLASS_STYLES.find((entry) => entry.value === glassStyleOf({ ...settings, surface: "liquid" }));

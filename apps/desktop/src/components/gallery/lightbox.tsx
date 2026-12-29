@@ -948,11 +948,17 @@ export function Lightbox({
                       </ToolbarButton>
                     </>
                   )}
-                  <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-                    <TrashIcon />
-                  </ToolbarButton>
                   <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
                     <ExpandIcon />
+                  </ToolbarButton>
+                </>,
+              )}
+              {/* What removes stands apart from what doesn't. */}
+              {glassGroup(
+                "Remove",
+                <>
+                  <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+                    <TrashIcon />
                   </ToolbarButton>
                 </>,
               )}
