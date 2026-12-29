@@ -312,6 +312,39 @@ test("a page's top buttons are glass in every type, with no ground under them, a
   });
 });
 
+test("every control of a toolbar takes the mouse, and so does every choice of a list or menu opened from it", async ({ page }) => {
+  await chooseLook(page, "glass");
+  const account = "e2e_bar_mouse";
+  const files = { "Image/1800000000000000501_1.png": solidPng(), "Image/1800000000000000502_1.png": solidPng() };
+  await withAccount(account, files, async () => {
+    for (const path of ["/library", `/library/${account}`, "/new", "/library?view=search", "/library?view=storage"]) {
+      await visit(page, path);
+      const deaf = page.locator("[data-toolbar] :is(a, button, input, [role=tab], [role=radio]):not(:disabled)");
+      expect(
+        await deaf.evaluateAll((all) => all.filter((control) => getComputedStyle(control).pointerEvents === "none" && !control.closest("[aria-hidden=true], [inert]")).map((control) => control.getAttribute("aria-label") ?? control.textContent)),
+        path,
+      ).toEqual([]);
+
+      const openers = page.locator("[data-toolbar] :is([aria-haspopup=listbox], [aria-haspopup=menu]):not(:disabled)");
+      for (const opener of await openers.all()) {
+        await opener.click();
+        const choice = page.locator(":is([role=option], [role^=menuitem]):not([aria-disabled=true]):visible").last();
+        await choice.click({ trial: true });
+        await page.keyboard.press("Escape");
+        await expect(opener).toHaveAttribute("aria-expanded", "false");
+      }
+    }
+
+    await visit(page, "/library");
+    for (const [name, wanted] of [[/^Sort/, "Last opened"], [/per row|row/i, "4 per row"]] as const) {
+      const picker = page.locator("[data-toolbar]").getByRole("combobox", { name });
+      await picker.click();
+      await page.getByRole("option", { name: wanted }).click();
+      await expect(picker).toContainText(wanted);
+    }
+  });
+});
+
 test("glass follows Windows' transparency only when told to", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
   await chooseLook(page, "glass");

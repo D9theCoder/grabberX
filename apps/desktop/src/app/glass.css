@@ -95,7 +95,7 @@
 
   /*
    * Toolbars: no bar, and no ground under one, which would hide the very thing its glass shows. Only the controls take the mouse:
-   * between them is the page.
+   * between them is the page. A list or menu opened from one is inside the toolbar too.
    */
   & [data-toolbar] {
     position: sticky;
@@ -105,7 +105,7 @@
     background: transparent;
     pointer-events: none;
   }
-  & [data-toolbar] [data-glass-host] {
+  & [data-toolbar] :is([data-glass-host], [data-glass-popup]) {
     pointer-events: auto;
   }
   & [data-toolbar="page"] {

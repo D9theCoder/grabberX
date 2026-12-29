@@ -196,6 +196,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A list opens at once, painted, while the glass of the kit's own list is still being compiled | Examples on the real pages, with a program that never gets ready | `look.spec` |
 | A list or a tip that opens in a dialog lies over it, in every look | Examples on the real page | `look.spec` |
 | The chosen tab of a glass bar has a solid colour: the kit's moving lens takes it without its alpha | Examples on the real pages | `look.spec` |
+| Every control of a glass toolbar takes the mouse, and so does every choice of a list or menu opened from it | Examples on the real pages | `look.spec` |
 | On a dark page no Liquid button with a list in it is darker than the glass beside it | Tried | `look.property` |
 | Every Glass setting reaches every piece, of Hybrid, Frosted and Liquid glass: solid at 0, clear at 100. The standard settings leave each as the kit made it, but for the shading of light Liquid glass | Tried | `look.property` |
 | `npm run glass` draws the phone's glass with the app's own numbers: every value the shaders take is there and is a number, for any glass and setting | Tried | `glass-render` |
@@ -375,6 +376,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.29 | A grey ring round light Liquid glass on a white page | Rule: `look.property`, `glass-render` |
 | after 1.2.37 | Glass over the grid looked solid white: Windows' Transparency effects were followed unasked, and the glass never saw the tiles, in sections of no height | Rule: `look.property`; browser: `look.spec` |
 | after 1.2.37 | A haze under the toolbars hid what their glass should show; top buttons of New, albums and other pages were flat | Browser: `look.spec` |
+| after 1.2.37 | No choice in a list of a glass toolbar could be clicked: the list inherited `pointer-events: none` | Browser: `look.spec` |
 | after 1.2.29 | On the phone a menu was thrown past its place out of a control that vanished, and a button came down in one hurried step | Rule: `menu-motion.property`, `glass-render`. Seen in `npm run glass -- menu`, not on a phone |
 | 2bfe93bc | Storage's errors couldn't be closed | Browser: `storage.spec` |
 | (after 1.2.15) | "Show in Library" was a Classic button in every look | The compiler: `buttonClass` can't be used outside `button.tsx`, and `LinkButton` has all three looks |
