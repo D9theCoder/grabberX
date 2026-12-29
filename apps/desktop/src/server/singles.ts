@@ -12,6 +12,7 @@ import { removeEmptiedFolder } from "@/server/account-removal";
 import { invalidateArchiveCache, readAllArchiveEntries, writeArchiveFile } from "@/server/archive";
 import { hideDriveFiles } from "@/server/drive/catalog";
 import { retryTransient } from "@/server/fs-retry";
+import { moveCaptions } from "@/server/caption-index";
 import { moveFileMarks, peekAccountMarks } from "@/server/gallery-state";
 import { forgetAccountDir, listAccounts } from "@/server/library";
 import { claimFolders } from "@/server/library-commands";
@@ -109,6 +110,7 @@ async function move(mediaRoot: string, single: Single, ending?: string): Promise
     const warn = (what: string) => (error: unknown) => console.warn(`grabberX: could not ${what} after moving a file to Singles.`, error);
     await rememberSingle(path, url).catch(warn("keep the link"));
     await moveFileMarks(folder, single.path, SINGLES_FOLDER, path).catch(warn("move favorites"));
+    await moveCaptions(folder, SINGLES_FOLDER, (post) => (post === single.path ? path : post)).catch(warn("move captions"));
     const others = runsForFolder(folder, await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => run.id !== ending);
     await reassignFolderRuns(folder, new Map(others.map((run) => [run.id, SINGLES_FOLDER]))).catch(warn("update run history"));
     await hideDriveFiles(folder, [single.path]).catch(warn("update the Google Drive catalog"));

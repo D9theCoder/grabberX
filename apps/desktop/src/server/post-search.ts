@@ -1,7 +1,8 @@
 import "server-only";
 import type { GalleryPost } from "@grabberx/shared/lib/gallery";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
-import { isEmptyQuery, MAX_FOUND, parsePostQuery } from "@/lib/post-search";
+import { isEmptyQuery, parsePostQuery } from "@grabberx/shared/lib/post-query";
+import { MAX_FOUND } from "@/lib/post-search";
 import type { PostSearch } from "@/lib/post-search";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { findCaptions, hasCaptions, refreshCaptions } from "@/server/caption-index";
@@ -38,7 +39,7 @@ async function readCaptions(): Promise<boolean> {
 }
 
 /** Every account's posts with these words in their caption, made in this time. Null for an empty search. */
-export async function searchPosts(raw: string): Promise<PostSearch | null> {
+export async function searchPosts(raw: string, { readOnly = false } = {}): Promise<PostSearch | null> {
   const query = parsePostQuery(raw.slice(0, 200));
   if (isEmptyQuery(query)) return null;
   const { words, from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY } = query;
@@ -70,6 +71,6 @@ export async function searchPosts(raw: string): Promise<PostSearch | null> {
       if (starred.has(post.key)) favorites.push(fileIdOf(folder, post.key));
       return true;
     });
-  }, { skip });
+  }, { readOnly, skip });
   return { groups, ids, favorites, posts: ids.length, cut, reading, noCaptions: words.length > 0 && !reading && !(await hasCaptions()) };
 }

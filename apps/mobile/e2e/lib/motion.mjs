@@ -266,7 +266,7 @@ export async function motion({ device, pc, go, home, look }) {
   await go(["motion-search"], async ({ film }) => {
     await device.shell(`am start -W -a android.intent.action.VIEW -d "grabberx:///search" ${PACKAGE}`);
     await sleep(3500);
-    const field = await find("Search accounts");
+    const field = await find("Accounts, words, dates");
     await film("motion-search", { ...around(device, [field], 70), x: 0, w: 1 }, async () => {
       await device.type("au");
       await sleep(2500);

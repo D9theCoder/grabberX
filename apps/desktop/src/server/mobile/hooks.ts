@@ -39,6 +39,8 @@ import { DriveKeysDamagedError } from "@/server/drive/keys";
 import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone-access";
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { settleFolderSources } from "@/server/folder-site";
+import { captionFiller } from "@/server/caption-fill";
+import { searchPosts } from "@/server/post-search";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
@@ -404,6 +406,12 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
     case "duplicates.scan":
       startDuplicateScan();
       return ok();
+    case "captions.get":
+      captionFiller.start();
+      return ok();
+    case "captions.stop":
+      await captionFiller.stop();
+      return ok();
     case "posts.seen": {
       const seen = action.seen.filter(({ account, keys }) => isGalleryAccount(account) && isFavoriteKeys(keys));
       // A phone's clock that is ahead would hide posts that aren't here yet.
@@ -526,14 +534,14 @@ const onRun = read(async (url) => {
 /** Only the settings a phone may change are sent to it, never a path on the PC. */
 const onSettings = read(async () => {
   const [settings, copiesLimitMB] = await Promise.all([getSettings(), getCopiesLimitMB()]);
-  const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates } = settings;
+  const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates, saveCaptions } = settings;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
     console.error("grabberX: could not read Google Drive for a phone.", error);
     return undefined;
   });
   return ok({
-    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates },
+    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates, saveCaptions },
     // Only for a phone app from before the automatic offline copies were removed: it can't read the settings without it.
     offline: { enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: copiesLimitMB, onlyWhenPluggedIn: true },
     drive,
@@ -905,9 +913,24 @@ async function ownFolderAction(action: Extract<PhoneAction, { action: "own.creat
 
 const onSmooth = read(async () => ok({ library: await smoothLibrary() }));
 
-/** Where the PC's duplicate finder is, and what it found last. */
+const onSearch = read(async (url) => {
+  const found = await searchPosts(url.searchParams.get("q") ?? "", { readOnly: true });
+  if (!found) return ok({ accounts: [], cut: false, reading: false, noCaptions: false });
+  const accounts = new Map<string, string[]>();
+  for (const id of found.ids) {
+    // An account's name holds no slash, a post's key can.
+    const slash = id.indexOf("/");
+    const account = id.slice(0, slash);
+    accounts.set(account, [...(accounts.get(account) ?? []), id.slice(slash + 1)]);
+  }
+  return ok({ accounts: [...accounts].map(([folder, keys]) => ({ folder, keys })), cut: found.cut, reading: found.reading, noCaptions: found.noCaptions });
+});
+
+const onCaptions = read(async () => ok({ captions: await captionFiller.state() }));
+
 const onNewPosts = read(async () => ok({ accounts: [...(await newPostKeys())].map(([folder, posts]) => ({ folder, keys: posts.map(({ key }) => key) })) }));
 
+/** Where the PC's duplicate finder is, and what it found last. */
 const onDuplicates = read(async () => ok({ scan: await currentDuplicates() }));
 
 /** A phone's choices on top of the PC's Motion settings, at no more frames than the phone set for slow motion. */
@@ -1189,6 +1212,8 @@ export function createMobileHooks(): GatewayHooks {
     onOfflineFile: guard("That offline copy couldn't be built.", onOfflineFile),
     onMediaCopy: guard("That copy couldn't be built.", onMediaCopy),
     onSmooth: guard("The processed videos couldn't be read.", onSmooth),
+    onSearch: guard("The posts couldn't be searched.", onSearch),
+    onCaptions: guard("The captions couldn't be read.", onCaptions),
     onNewPosts: guard("The new posts couldn't be read.", onNewPosts),
     onDuplicates: guard("The duplicates couldn't be read.", onDuplicates),
     onSmoothFile: guard("That video couldn't be read.", onSmoothFile),

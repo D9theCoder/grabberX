@@ -27,6 +27,8 @@ const ROUTES: Record<string, string[]> = {
   "smooth-make": ["POST /m/api/smooth/make"],
   "smooth-lsfg": ["GET /m/api/smooth/lsfg", "GET /m/api/smooth/lsfg?bundle=1", "GET /m/api/smooth/lsfg?version=4&bundle=1"],
   duplicates: ["GET /m/api/duplicates", "HEAD /m/api/duplicates"],
+  search: ["GET /m/api/search?q=sun", "HEAD /m/api/search?q=sun"],
+  captions: ["GET /m/api/captions", "HEAD /m/api/captions"],
   "new-posts": ["GET /m/api/new", "HEAD /m/api/new"],
   "downloads-status": ["GET /m/api/downloads", "HEAD /m/api/downloads"],
   "downloads-start": ["POST /m/api/downloads"],

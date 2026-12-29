@@ -45,6 +45,10 @@ const READ_HOOKS = {
   "/m/api/smooth/stream": ["smooth-stream", "onSmoothStream"],
   "/m/api/smooth/lsfg": ["smooth-lsfg", "onSmoothLsfg"],
   "/m/api/duplicates": ["duplicates", "onDuplicates"],
+  // Posts by the words of their caption, by account and post key.
+  "/m/api/search": ["search", "onSearch"],
+  // How far Get captions is.
+  "/m/api/captions": ["captions", "onCaptions"],
   // Which posts nobody has seen yet, by account and post key.
   "/m/api/new": ["new-posts", "onNewPosts"],
 } as const;

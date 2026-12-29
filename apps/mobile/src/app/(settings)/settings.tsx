@@ -12,6 +12,7 @@ import { LOOKS } from "../../core/look";
 import { needsSecurePairing } from "../../core/api";
 import { cookiesPatch, frequencyOfKind, sectionsNow } from "../../core/settings";
 import { BROWSERS } from "../../download/options";
+import { CaptionFillRow } from "../../settings/captions";
 import { usePcSettings } from "../../settings/pc-settings";
 import { PhoneDownloadsSettings } from "../../settings/phone-downloads";
 import { PhoneServicesSettings } from "../../settings/phone-services";
@@ -346,6 +347,19 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
               />
             ) : null}
           </Group>
+
+          {read.settings.saveCaptions === undefined ? null : (
+            <Group title="Captions" status={statusOf("captions")} footer="Search finds posts by the words in them.">
+              <SwitchRow
+                label="Save captions"
+                hint="Every download on the PC keeps the words of its posts."
+                value={read.settings.saveCaptions}
+                disabled={locked}
+                onChange={(saveCaptions) => save("captions", { settings: { saveCaptions } })}
+              />
+              <CaptionFillRow />
+            </Group>
+          )}
 
           {read.settings.storyUpdates === undefined ? null : (
             <Group title="Stories" status={statusOf("stories")}>

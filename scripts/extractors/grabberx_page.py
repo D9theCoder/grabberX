@@ -142,6 +142,7 @@ class Page(HTMLParser):
         self.videos = {}
         self.cover = None
         self.published = None
+        self.title = ""
         self.scripts = []
         self.links = []
         self.player = False
@@ -278,6 +279,8 @@ class Page(HTMLParser):
         if self._in == "script":
             self.scripts.append(data)
             self.player = self.player or VIDEO_DATA.search(data) is not None
+        elif self._in == "title" and not self.pictures:
+            self.title += data
 
     def _meta(self, name, value):
         if name in ("og:image", "og:image:secure_url", "twitter:image"):
@@ -458,6 +461,8 @@ class PageExtractor(Extractor):
 
     def _files(self, page):
         data = {"post_url": page.url}
+        if title := " ".join(page.title.split()):
+            data["title"] = title
         if page.published and (date := self.parse_datetime_iso(page.published)):
             data["date"] = date
         data["_http_headers"] = {"Referer": page.url}

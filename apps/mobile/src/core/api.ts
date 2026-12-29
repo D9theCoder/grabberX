@@ -34,6 +34,9 @@ import { driveCopyOf } from "./drive-files";
 import type { CopyProbe } from "./keep-engine";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
+import type { FoundPosts } from "./post-search";
+import { captionFillSchema } from "@grabberx/shared/lib/caption-fill";
+import type { CaptionFill } from "@grabberx/shared/lib/caption-fill";
 import { parseNewAccounts } from "./new-posts";
 import type { NewAccount } from "./new-posts";
 import { phoneCopyOf } from "./phone-files";
@@ -500,6 +503,8 @@ const settingsSchema = z.object({
     removeEmptyAccounts: z.boolean().optional(),
     // Missing from a PC that predates stories.
     storyUpdates: z.enum(STORY_UPDATES).optional().catch(undefined),
+    // Missing from a PC that predates saved captions.
+    saveCaptions: z.boolean().optional(),
   }),
   // Missing from a PC that predates Google Drive on phones.
   drive: z
@@ -529,7 +534,7 @@ const settingsSchema = z.object({
     .optional(),
 });
 
-export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule"> & Partial<Pick<Settings, "removeEmptyAccounts" | "storyUpdates">>;
+export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule"> & Partial<Pick<Settings, "removeEmptyAccounts" | "storyUpdates" | "saveCaptions">>;
 
 export interface PcSettings {
   settings: PhoneSettings;
@@ -716,13 +721,26 @@ const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
   z.object({ state: z.literal("failed"), error: z.string() }),
 ]);
 
-/** Where the PC's duplicate finder is, and what it found last. Null from a PC too old to show them to a phone. */
 /** The posts nobody has looked at yet, by album. Null from a PC too old to know. */
 export async function fetchNewPosts(session: Session, fetchImpl: Fetch = fetch): Promise<NewAccount[] | null> {
   const { status, body } = await readRecords(session, "/m/api/new", fetchImpl);
   return status === 200 ? parseNewAccounts(body?.accounts) : null;
 }
 
+/** The posts with these words in their caption. Null from a PC too old to search for a phone. */
+export async function fetchFoundPosts(session: Session, query: string, fetchImpl: Fetch = fetch): Promise<FoundPosts | null> {
+  const { status, body } = await readRecords(session, `/m/api/search?q=${encodeURIComponent(query)}`, fetchImpl);
+  const accounts = status === 200 ? parseNewAccounts(body?.accounts) : null;
+  return accounts && { accounts, cut: body?.cut === true, reading: body?.reading === true, noCaptions: body?.noCaptions === true };
+}
+
+/** How far Get captions is on the PC. Null from a PC too old to have it. */
+export async function fetchCaptionFill(session: Session, fetchImpl: Fetch = fetch): Promise<CaptionFill | null> {
+  const { status, body } = await readRecords(session, "/m/api/captions", fetchImpl);
+  return status === 200 ? readable(captionFillSchema, body?.captions) : null;
+}
+
+/** Where the PC's duplicate finder is, and what it found last. Null from a PC too old to show them to a phone. */
 export async function fetchDuplicates(session: Session, fetchImpl: Fetch = fetch): Promise<DuplicateScan | null> {
   const { status, body } = await readRecords(session, "/m/api/duplicates", fetchImpl);
   if (status === 404) return null;

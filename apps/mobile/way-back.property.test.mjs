@@ -15,7 +15,7 @@ const DEEPER = {
   download: [],
   offline: [album("/offline")],
   history: [{ pathname: "/history/[id]", params: { id: "run-1" } }, album("/history")],
-  search: [album("/search")],
+  search: [album("/search"), { pathname: "/search/posts", params: { q: "sun" } }],
 };
 const FROM_SETTINGS = ["/processed", "/phone-storage", "/offline-accounts", "/storage-kept", "/storage-when", "/pair-again", album("/settings")];
 

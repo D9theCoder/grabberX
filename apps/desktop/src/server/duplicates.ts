@@ -179,7 +179,7 @@ async function scan(): Promise<DuplicateScan> {
     const local = listed.items.filter((item) => !item.remote);
     if (local.length === 0) continue;
     // Sizes come from the per-folder index, so this reads no picture that was indexed before.
-    const meta = await completeAccountMeta(account.folder, local).catch(() => ({ dimensions: {} as Record<string, [number, number]>, durations: {} }));
+    const meta = await completeAccountMeta(account.folder, local).catch(() => ({ dimensions: {} as Record<string, [number, number]>, durations: {} as Record<string, number> }));
     for (const item of local) {
       const [width, height] = meta.dimensions[item.path] ?? [];
       const duration = item.kind === "video" ? meta.durations[item.path] : undefined;

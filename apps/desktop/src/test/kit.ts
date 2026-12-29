@@ -100,6 +100,7 @@ export function settingsOf(overrides: Partial<Settings> = {}): Settings {
     pausedAccounts: [],
     closeToTray: true,
     groupPosts: true,
+    saveCaptions: false,
     skipQuietAccounts: true,
     storyUpdates: "account",
     removeEmptyAccounts: false,

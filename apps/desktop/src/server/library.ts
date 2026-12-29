@@ -200,6 +200,7 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
   await renameFolderInRuns(source, target).catch(warn("update run history"));
   await renameAccountState(source, target).catch(warn("move favorites"));
   await renameInCheckHistory(source, target);
+  await renameCaptions(source, target).catch(warn("move captions"));
   // Also while Drive is off: turned on again, it would list the old name beside this folder and not sync it.
   const wasSelected = await renameDriveAccountSetting(source, target).catch(warn("update Google Drive settings"));
   await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch(warn("update Google Drive catalog"));
@@ -269,7 +270,6 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
       const { folders } = await readTree(targetDir);
       await moveMediaIndex(folders.map(({ dir, prefix }) => [join(sourceDir, prefix), dir]));
     })
-    .then(() => renameCaptions(source, target))
     .catch((error: unknown) => console.warn("grabberX: could not keep the folder listing of a renamed account.", error));
 }
 

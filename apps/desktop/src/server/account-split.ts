@@ -1,4 +1,5 @@
 import "server-only";
+import { moveCaptions } from "@/server/caption-index";
 import { lstat, mkdir, readdir, readFile, rename, rmdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
@@ -390,6 +391,12 @@ export async function splitAccountFolder(
     await splitAccountState(source, keepSite, sourceOfBucket(keepBucket), stateSplits).catch((error: unknown) => {
       console.warn(`grabberX: could not split gallery marks after splitting ${source}.`, error);
     });
+
+    for (const { folder: target, movedFavoriteKeys } of stateSplits) {
+      await moveCaptions(source, target, (post) => (movedFavoriteKeys.has(post) ? post : null)).catch((error: unknown) => {
+        console.warn(`grabberX: could not move captions after splitting ${source}.`, error);
+      });
+    }
 
     // Hide moved paths from the source folder's local Drive catalog so they don't reappear as remote-only ghosts.
     if (onDrive) {

@@ -22,6 +22,8 @@ const PLAIN_MATERIAL = 48;
 interface Props {
   value: string;
   onChange: (value: string) => void;
+  /** The keyboard's Search key. */
+  onSubmit: () => void;
   onClose: () => void;
 }
 
@@ -32,7 +34,7 @@ export function SearchBar(props: Props) {
 }
 
 /** Classic and Material: the same row on the bar's own ground, with a plain field and no glass. */
-function PlainSearchBar({ value, onChange, onClose }: Props) {
+function PlainSearchBar({ value, onChange, onSubmit, onClose }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { material } = useLook();
@@ -67,14 +69,15 @@ function PlainSearchBar({ value, onChange, onClose }: Props) {
           <SearchIcon color={colors.ink2} size={20} />
           <TextInput
             ref={input}
-            accessibilityLabel="Search accounts"
-            placeholder="Search accounts"
+            accessibilityLabel="Accounts, words, dates"
+            placeholder="Accounts, words, dates"
             placeholderTextColor={colors.ink2}
             value={value}
             onChangeText={onChange}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
+            onSubmitEditing={onSubmit}
             style={[type.body, styles.input, { color: colors.ink }]}
           />
           {value.length > 0 ? (
@@ -97,7 +100,7 @@ function PlainSearchBar({ value, onChange, onClose }: Props) {
   );
 }
 
-function GlassSearchBar({ value, onChange, onClose }: Props) {
+function GlassSearchBar({ value, onChange, onSubmit, onClose }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const input = useRef<TextInputInstance>(null);
@@ -144,14 +147,15 @@ function GlassSearchBar({ value, onChange, onClose }: Props) {
           <Animated.View style={[styles.words, parted]}>
             <TextInput
               ref={input}
-              accessibilityLabel="Search accounts"
-              placeholder="Search accounts"
+              accessibilityLabel="Accounts, words, dates"
+              placeholder="Accounts, words, dates"
               placeholderTextColor={colors.ink2}
               value={value}
               onChangeText={onChange}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
+            onSubmitEditing={onSubmit}
               style={[type.body, styles.input, { color: colors.ink }]}
             />
           </Animated.View>
