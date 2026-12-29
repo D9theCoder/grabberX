@@ -5,10 +5,11 @@
  */
 import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
+import { DOT } from "../core/badges";
 import { withAlpha } from "../core/material-color";
 import { PauseBarsIcon } from "../ui/menu-icons";
 import { useColors, useShape } from "../ui/theme";
-import { Text } from "../ui/text";
+import { BadgeWord } from "../ui/badge";
 
 export function PausedBadge({ onCover = false, dot = false, style }: { onCover?: boolean; dot?: boolean; style?: StyleProp<ViewStyle> }) {
   const colors = useColors();
@@ -18,13 +19,12 @@ export function PausedBadge({ onCover = false, dot = false, style }: { onCover?:
   return (
     <View style={[styles.badge, { backgroundColor: onCover ? colors.paper : withAlpha(colors.warn, 0.14), borderRadius: badge }, style]}>
       <PauseBarsIcon color={colors.warn} size={10} />
-      <Text style={[styles.word, { color: colors.warn }]}>Paused</Text>
+      <BadgeWord style={{ color: colors.warn }}>Paused</BadgeWord>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   badge: { height: 18, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", gap: 3 },
-  word: { fontSize: 11, lineHeight: 14, fontWeight: "600" },
-  dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
+  dot: { width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 1.5 },
 });

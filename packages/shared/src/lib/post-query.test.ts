@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePostQuery } from "@/lib/post-search";
+import { parsePostQuery } from "./post-query";
 
 const day = (year: number, month: number, date: number) => +new Date(year, month - 1, date);
 

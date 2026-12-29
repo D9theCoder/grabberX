@@ -32,6 +32,7 @@ import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check"
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { LOOKS, setLook, useLook, useTheme } from "@/lib/appearance";
 import type { Look, ThemePreference } from "@/lib/appearance";
+import { CaptionFillRow } from "@/components/caption-fill-row";
 import { StartWithWindows } from "@/components/start-with-windows";
 import { useShell } from "@/lib/shell";
 import { STORY_UPDATES } from "@grabberx/shared/lib/spec";
@@ -49,6 +50,7 @@ type FieldKey =
   | "closeToTray"
   | "groupPosts"
   | "minFreeGB"
+  | "saveCaptions"
   | "skipQuietAccounts"
   | "storyUpdates"
   | "removeEmptyAccounts"
@@ -530,6 +532,17 @@ export function SettingsForm({
           </Group>
 
           <AutomaticUpdatesForm initial={settings} />
+
+          <Group title="Captions" info="A post's text, its date and its link, kept in grabberX's own data. Find posts looks through them, and Info shows them.">
+            <SwitchRow
+              label="Save captions"
+              checked={settings.saveCaptions}
+              onChange={(next) => void save("saveCaptions", { saveCaptions: next })}
+              saved={saved === "saveCaptions"}
+              {...failure("saveCaptions", "Every download keeps the words of its posts. No extra files in your folders.")}
+            />
+            <CaptionFillRow />
+          </Group>
 
           <Group title="Stories">
             <Row label="Stories in updates" saved={saved === "storyUpdates"} {...failure("storyUpdates", STORY_UPDATE_HINTS[settings.storyUpdates])}>

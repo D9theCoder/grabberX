@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { saveResumeAction, setFavoriteAction } from "@/app/library/gallery-actions";
 import { fileIdOf, resumePointFor } from "@grabberx/shared/gallery/sections";
 import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
@@ -110,21 +110,31 @@ function addMeta(target: GalleryMeta, account: string, meta: Partial<GalleryMeta
 export function useGalleryMeta(sources: readonly AccountMeta[]): GalleryMeta {
   const [fetched, setFetched] = useState<Record<string, Partial<GalleryMeta>>>({});
   const accounts = JSON.stringify(sources.map((source) => source.account));
+  const here = useRef(false);
+  /** Asked for already. A page that grows brings new accounts, and only those are asked for. */
+  const asked = useRef(new Set<string>());
 
   useEffect(() => {
-    let cancelled = false;
+    here.current = true;
+    const own = asked.current;
+    return () => {
+      here.current = false;
+      own.clear();
+    };
+  }, []);
+
+  useEffect(() => {
     for (const account of JSON.parse(accounts) as string[]) {
+      if (asked.current.has(account)) continue;
+      asked.current.add(account);
       const params = new URLSearchParams({ account, all: "1" });
       void fetch(`/api/media/dims?${params.toString()}`)
         .then((response) => (response.ok ? (response.json() as Promise<Partial<GalleryMeta>>) : null))
         .then((body) => {
-          if (!cancelled && body) setFetched((current) => ({ ...current, [account]: body }));
+          if (here.current && body) setFetched((current) => ({ ...current, [account]: body }));
         })
         .catch(() => {});
     }
-    return () => {
-      cancelled = true;
-    };
   }, [accounts]);
 
   return useMemo(() => {

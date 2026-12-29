@@ -35,6 +35,15 @@ export async function register(): Promise<void> {
     void import("@/server/offline/settings").then(({ retireAutomaticCopies }) => retireAutomaticCopies()).catch((error: unknown) => console.error("grabberX: could not remove the old offline copies.", error));
   }, LATER_DELAY_MS).unref();
   setTimeout(() => {
+    // Files left half written when the app was closed in the middle of saving.
+    void import("@/server/stale-temps").then(({ removeStaleTemps }) => removeStaleTemps());
+  }, LATER_DELAY_MS).unref();
+  setTimeout(() => {
+    // Captions a download had noted down when the app was closed in the middle of it.
+    const before = Date.now() - process.uptime() * 1000;
+    void Promise.all([import("@/server/caption-index"), import("@/server/store")]).then(async ([{ takeCaptionNotes }, { getSettings }]) => takeCaptionNotes((await getSettings()).mediaRoot, { before })).catch((error: unknown) => console.error("grabberX: could not take in the captions left over.", error));
+  }, LATER_DELAY_MS).unref();
+  setTimeout(() => {
     // Removes saved smoothed videos once their time is up.
     void import("@/server/smooth/cache").then(({ startCacheSweeper }) => startCacheSweeper());
   }, LATER_DELAY_MS).unref();

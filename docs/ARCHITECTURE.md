@@ -169,11 +169,14 @@ type RunEvent =
   rate-limits.json         requests per site in this window, its budget and any cooldown (ADR-29)
   update-checks.json       when each account was last up to date, the X List's members, a check under way
   walks/<hash>.json        an account's folders and files (ADR-30)
-  captions.sqlite3         posts' captions, copied from the metadata files for the search (ADR-31)
+  captions.sqlite3         posts' captions, for the search and the viewer (ADR-31, ADR-53)
+  captions/<run>.jsonl     captions a download notes down, taken into the database when it ends
+  similar.sqlite3          what each picture looks like, for More like this (ADR-54)
 ```
 
 History reads `runs/*.json` (200 small files at most, pruned by the retention setting).
-`captions.sqlite3` is the app's only database, and only a copy. gallery-dl's archives are **never opened for
+`captions.sqlite3` holds the only copy of captions that downloads noted down, so Storage never clears it. `similar.sqlite3` can
+be made again and can be cleared. Files left half written by an app that was closed are deleted after an hour (`stale-temps.ts`). gallery-dl's archives are **never opened for
 writing**.
 
 ---
@@ -1310,6 +1313,7 @@ which on many made-up inputs, with the bug each one would have caught.
   trigrams, which finds parts of words and works in Japanese). The index is brought up to date when a search runs. Dates
   come from file names, so they work for every post.
 - **Consequences:** a post saved without metadata can't be found by its words. Deleting the database costs one re-read.
+- **Changed by ADR-53:** downloads now note captions down by themselves, and deleting the database would lose those.
 
 ### ADR-32: Accounts are asked by what they post and how often they are opened
 
@@ -1973,3 +1977,42 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Not tried** on a real phone or against the real sites.
 - **Known and accepted:** a site that gives posts, says that these were the last, and is wrong, is believed. So is one that ends an account at the same post in three such looks.
 - **Revisit if:** gallery-dl can begin TikTok's list in the middle, or the PC is to go on in the middle too.
+
+### ADR-53: Every download notes its captions down
+
+- **Context:** only posts saved with **Save metadata** could be found by their words, and hardly anyone has it on: it puts a file beside every photo.
+- **Decision:** the queue adds a gallery-dl post-processor to each step (`captionStep`) that writes one line for each file, new or skipped, into
+  `captions/<run>.jsonl`. When the run ends the lines go into the table `told` of `captions.sqlite3`. It is added in `run-queue.ts` and not in
+  `buildCommand`, so the command that is shown and recorded stays the plain one. `saveCaptions` turns it off.
+- **Older posts:** **Get captions** (`caption-fill.ts`) reads each account's list with `--no-download` and a throwaway archive, one account at a time. It waits
+  for downloads and goes by the site's request budget. An account read to its end is noted in `whole` and not asked again.
+- **Consequences:**
+  - `told` is the only copy of these captions. Storage doesn't clear it, and it moves with a renamed, split or joined account. Lines are
+    taken in before files move, or they would name files that aren't there.
+  - gallery-dl can correct a wrong file extension after the line was written, so names are matched to what is on the disk (`nameFinder`).
+  - Phones search through `GET /m/api/search`; a phone's own downloads bring no captions, so its uploads make an account unread again.
+- **Not tried** against the real sites; the tests use the real gallery-dl with a small site of their own.
+- **Revisit if:** gallery-dl changes when it runs the events `prepare-after` and `skip`.
+
+### ADR-54: More like this, with a model on this PC
+
+- **Context:** a difference hash (Duplicates) finds the same photo, not another one of the same place or person.
+- **Decision:** DINOv2-small (quantized ONNX, 24 MB, Apache-2.0) in onnxruntime-node (MIT) turns each picture into 384 small numbers. A look compares
+  one with all of them, which needs no index at this size. It runs on the CPU in a worker thread, and ends after a minute without work.
+- **Why this model:** it says what a picture looks like without any words or labels, and is small. No picture leaves the PC.
+- **Consequences:**
+  - The installer carries `resources\similar` (55 MB on disk). It lies outside `server.asar`, as a worker's script and native libraries must be plain files.
+  - Nothing is read before the first use. After that each use reads only what is new or changed. An answer waits up to 2 s to know whether there is anything new, or the page would always say it is still looking.
+  - The looks are in `similar.sqlite3`, by account, path and version. They follow a rename and can be cleared in Storage.
+- **Measured:** 98, 50 and 30 ms a picture with 1, 2 and 4 threads, so 20,000 pictures take about 10 to 17 minutes once.
+- **Not measured:** the least likeness (0.4) was tried only on drawn pictures, not on a real library.
+- **Revisit if:** results near the end of the list have nothing in common with the file, or a library is so large that a comparison takes over a second.
+
+### ADR-55: What was seen is kept by post
+
+- **Context:** only the time an account was last opened was kept, so a page with the news of all accounts could not let go of single posts.
+- **Decision:** `gallery.json` holds, beside `seenAt`, the time each post was seen (`seenPosts`), only for posts with a file added after `seenAt`. A post is new while
+  a file of it came after both. Marking an account clears its single marks.
+- **Phones** read `GET /m/api/new` and send `posts.seen`, `posts.allSeen` and `posts.undoAllSeen` (with "Can change favorites"). What was seen while away waits on the phone.
+- **Consequences:** a time is kept and not a yes, so a post that gets another file is new again.
+- **Not seen** on a real phone.

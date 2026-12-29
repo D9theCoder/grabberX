@@ -19,6 +19,7 @@ const galleryDlPath = process.env.GATHER_GALLERY_DL || path.join(home, "bin", "g
 const ffmpegPath = process.env.GATHER_FFMPEG || bundled(["ffmpeg", "ffmpeg.exe"], "build", "ffmpeg", "ffmpeg.exe");
 const smoothPath = process.env.GATHER_SMOOTH || bundled(["smooth"], "build", "svpflow", "bin");
 const lsfgPath = process.env.GATHER_LSFG || bundled(["lsfg"], "build", "lsfg", "bin");
+const similarPath = process.env.GATHER_SIMILAR || bundled(["similar"], "build", "similar");
 const extractorsPath = process.env.GATHER_EXTRACTORS || bundled(["extractors"], "scripts", "extractors");
 const iconPath = path.join(__dirname, "icon.png");
 
@@ -333,6 +334,7 @@ function startServerProcess(port) {
     ...(fs.existsSync(ffmpegPath) ? { GATHER_FFMPEG: ffmpegPath } : {}),
     ...(fs.existsSync(smoothPath) ? { GATHER_SMOOTH: smoothPath } : {}),
     ...(fs.existsSync(lsfgPath) ? { GATHER_LSFG: lsfgPath } : {}),
+    ...(fs.existsSync(similarPath) ? { GATHER_SIMILAR: similarPath } : {}),
     ...(fs.existsSync(extractorsPath) ? { GATHER_EXTRACTORS: extractorsPath } : {}),
     GATHER_APP_VERSION: app.getVersion(),
     GATHER_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : repoRoot,

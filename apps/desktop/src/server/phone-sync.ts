@@ -25,6 +25,7 @@ import { archiveStamp, readAllArchiveEntries, readArchiveTip } from "@/server/ar
 import { settleFolderSources } from "@/server/folder-site";
 import { freeGB } from "@/server/disk-space";
 import { invalidateAccountStats, listAccounts } from "@/server/library";
+import { markWhole } from "@/server/caption-index";
 import { claimForPhone } from "@/server/library-commands";
 import { invalidateMediaPathCache, MediaPathError, mediaTargetPath } from "@/server/media";
 import { resolveAccountDir } from "@/server/paths";
@@ -216,6 +217,8 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   }
   await saveRun(run);
   if (status !== "arriving") await arrivedAfterAll(runId);
+  // A phone sends files and no captions.
+  if (status === "arriving") await markWhole(folder, false);
   // The posts TikTok didn't give the phone. The run counts as whole here too, so the PC's updates stop above them.
   if (status !== "arriving" && !spec.simulate && siteKey(spec) === "tiktok") await noteMissedPosts(settings.mediaRoot, folder, missedPostsInLog(log ?? ""), Date.parse(endedAt));
   if (log && !before) await appendLog(runId, log);

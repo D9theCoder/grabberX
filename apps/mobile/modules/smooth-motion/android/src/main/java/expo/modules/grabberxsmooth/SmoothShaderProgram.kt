@@ -566,7 +566,7 @@ internal class SmoothShaderProgram(
         return
       }
       miss()
-      if (!tick.between && source != null) emitCopy(source, tick.timeUs)
+      if (!tick.between && source != null) emitCopy(source, tick.timeUs) else standIn(tick.source, tick.timeUs)
       return
     }
     hit()

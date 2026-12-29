@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
+import { CaptionFillRow } from "@/components/caption-fill-row";
+import { Group } from "@/components/ui/group";
 import { SearchField } from "@/components/ui/search-field";
 import { favoriteSections, fileIdOf } from "@grabberx/shared/gallery/sections";
 import { formatCount } from "@grabberx/shared/lib/format";
@@ -62,6 +64,11 @@ export function PostSearchView({ query, result, grouped }: { query: string; resu
           {status}
         </p>
       </div>
+      {noCaptions ? (
+        <Group>
+          <CaptionFillRow />
+        </Group>
+      ) : null}
       {result === null ? null : (
         <MediaGrid
           viewKey={query}
@@ -78,7 +85,7 @@ export function PostSearchView({ query, result, grouped }: { query: string; resu
           notice={problem}
           empty={
             noCaptions
-              ? "No captions are saved yet. Turn on Save metadata under Advanced when you download, and new posts can be found by their words. Dates work for every post."
+              ? "No captions are saved yet. New downloads save them. Dates work for every post."
               : "No post matches."
           }
           sectionTitle={(section) => (

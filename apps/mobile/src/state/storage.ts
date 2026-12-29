@@ -31,6 +31,8 @@ import { parseUpdateWith } from "../core/update-with";
 import type { UpdateWith } from "../core/update-with";
 import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
+import { parseNewPosts } from "../core/new-posts";
+import type { NewPosts } from "../core/new-posts";
 import { isWholeHere, wholeSource } from "./keep";
 
 const SESSION_KEY = "grabberx.session";
@@ -39,6 +41,7 @@ const listingFile = () => new File(Paths.document, "listing.json");
 const listingChangesFile = () => new File(Paths.document, "listing-changes.json");
 const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
+const newPostsFile = () => new File(Paths.document, "new-posts.json");
 
 export interface Prefs {
   /** Covers or a list of accounts, as the PC's Library. */
@@ -360,7 +363,7 @@ export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
   wholeListing = null;
-  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile()]) deleteKept(file);
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile()]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.
@@ -393,6 +396,9 @@ export function savePendingFavorites(pending: PendingFavorites): void {
     writeNow(pendingFavoritesFile(), JSON.stringify(NO_PENDING));
   }
 }
+
+export const loadNewPosts = (): NewPosts => readNow(newPostsFile(), parseNewPosts);
+export const saveNewPosts = (state: NewPosts): void => writeNow(newPostsFile(), JSON.stringify(state));
 
 export const loadLook = (): Look => readNow(lookFile(), parseLook);
 

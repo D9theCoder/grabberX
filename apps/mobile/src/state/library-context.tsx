@@ -48,6 +48,7 @@ import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriv
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
+import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
 import { answerRemovals } from "./removals";
 import { followSplit, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
@@ -505,6 +506,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         changePrefs((saved) => (saved.mayFavorite === mayFavorite ? saved : { ...saved, mayFavorite }));
         void syncDriveAccess(current, allowed.canUseDrive && !driveOff.current);
         if (allowed.canDownload) void answerRemovals(current);
+        void syncNewPosts(current, allowed.canFavorite);
         const result = await (stop.signal.aborted ? fetchListing(current, base) : listingJob);
         if (sessionRef.current !== current) return;
         if (listingRef.current === base) {
@@ -540,6 +542,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           wasUnreachable.current = true;
           answering.current = false;
           setAccess(NO_PHONE_ACCESS);
+          newPostsAway();
           setProblem({ kind: "unreachable" });
           noteAway(true);
           if (onlineNow() !== false) void listDrive();
@@ -822,6 +825,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const markOpened = useCallback(
     (folder: string) => {
       const now = Date.now();
+      seeAlbum(folder);
       changePrefs((current) => ({
         ...withSeen(current, shownRef.current, folder),
         openedAt: { ...current.openedAt, [folder]: now },
@@ -832,7 +836,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     [changePrefs],
   );
-  const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, shownRef.current, folder)), [changePrefs]);
+  const markSeen = useCallback(
+    (folder: string) => {
+      seeAlbum(folder);
+      changePrefs((current) => withSeen(current, shownRef.current, folder));
+    },
+    [changePrefs],
+  );
   const albumRenamed = useCallback(
     (from: string, to: string) => {
       // A list read while the rename was out may have let the old name go already.
@@ -844,6 +854,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return id === file.id ? [] : [[fileKey(file), fileKey({ id, v: file.v })] as const];
       });
       keepRef.current?.rekey(moved);
+      newPostsRenamed(from, to);
       changePrefs((current) => {
         const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
         const openedAt = renamedEntry(current.openedAt, from, to);
@@ -1252,6 +1263,7 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
 
 /** Everything a pairing saved on this phone, for unpairing or pairing with another PC. */
 async function wipeEverything(keepDrivePair = false): Promise<void> {
+  forgetNewPosts();
   await Promise.allSettled([
     forgetEverything(),
     Image.clearDiskCache(),

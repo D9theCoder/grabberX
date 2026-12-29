@@ -65,6 +65,9 @@ Differences from the plan below:
   `npm run build:lsfg`, which also needs Visual Studio's C++ tools. Nothing of Lossless Scaling is shipped.
 - **The page reader ships in the installer** (`resources\extractors`, ADR-42) as a plain file, because gallery-dl.exe loads it.
   The shell passes the folder as `GATHER_EXTRACTORS`.
+- **The picture model ships in the installer** (`resources\similar`, ADR-54, 55 MB on disk): `npm run pack` and `npm run dist` get it with
+  `npm run fetch:similar`, pinned by SHA-256. Its packages lie in `lib`, because electron-builder leaves out any folder called `node_modules`.
+  The shell passes the folder as `GATHER_SIMILAR`. `LICENSES.txt` there has the licences of ONNX Runtime (MIT) and DINOv2 (Apache-2.0). `smoke-packaged.mjs` compares a picture with it.
 - **ffmpeg ships in the installer** (`resources\ffmpeg\ffmpeg.exe`, about 30 MB more in the installer, 110 MB on disk).
   Offline video copies need it, and a person who has never heard of ffmpeg must not have to install it.
   `scripts/fetch-ffmpeg.mjs` downloads the gyan.dev 9.1 "essentials" build into `build/ffmpeg/`, pinned by SHA-256 like

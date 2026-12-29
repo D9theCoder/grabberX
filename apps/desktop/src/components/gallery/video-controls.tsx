@@ -114,7 +114,8 @@ export interface VideoControlsProps {
   loop: boolean;
   onLoop: () => void;
   onSkip: (delta: number) => void;
-  onFullscreen: () => void;
+  /** Without it there is no such button: quick sort needs its own buttons in sight. */
+  onFullscreen?: () => void;
   fullscreen: boolean;
   /** Something the bar opened is up, so the bar must not hide under it. */
   onPanel: (open: boolean) => void;
@@ -230,7 +231,7 @@ export function VideoControls({
   const speeds = (
     <SpeedControl look={look} speed={speed} open={speedOpen} onOpen={setSpeedOpen} onSpeedChange={onSpeedChange} onPointerDone={onPointerDone} />
   );
-  const fill = canFullscreen
+  const fill = canFullscreen && onFullscreen
     ? button(fullscreen ? "Exit fullscreen" : "Fullscreen", fullscreen ? <ShrinkIcon /> : <ExpandIcon />, { shortcut: "F", onClick: onFullscreen })
     : null;
   const seek = <SeekBar look={look} video={video} failed={playback.failed} onPointerDone={onPointerDone} />;

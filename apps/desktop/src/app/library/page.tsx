@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { updateCheckState } from "@/app/library/actions";
 import { loadLibraryRows } from "@/app/library/library-data";
 import { AutoSync } from "@/components/auto-sync";
@@ -7,10 +7,13 @@ import { BackToLibrary } from "@/components/back-link";
 import { AlbumGallery } from "@/components/gallery/album-gallery";
 import { DuplicatesView } from "@/components/duplicates-view";
 import { StorageView } from "@/components/storage-view";
+import { SimilarView } from "@/components/gallery/similar-view";
 import { PostSearchView } from "@/components/gallery/post-search-view";
 import { NewFolderHost, NewFolderLink } from "@/components/library/own-files-dialogs";
 import { LibraryView } from "@/components/library-view";
 import { currentDuplicates } from "@/server/duplicates";
+import { MediaPathError } from "@/server/media";
+import { similarGroups } from "@/server/similar";
 import { searchPosts } from "@/server/post-search";
 import { storageOverview } from "@/server/storage";
 import { listAlbumGroups } from "@/server/gallery-media";
@@ -26,7 +29,7 @@ const PAGE = "flex flex-col gap-5 px-5 pt-6 pb-16 sm:px-7";
 
 export default async function LibraryPage({ searchParams }: PageProps<"/library">) {
   await requireSetup();
-  const { view, id, q } = await searchParams;
+  const { view, id, q, account, path } = await searchParams;
   // Taken before anything is read, so a change made while reading is picked up by the next check.
   const version = await pageVersion("library");
 
@@ -51,6 +54,21 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
         <BackToLibrary className="self-start" />
         <h1 className="m-0 text-display">Find posts</h1>
         <PostSearchView query={text} result={await searchPosts(text)} grouped={(await getSettings()).groupPosts} />
+      </main>
+    );
+  }
+
+  if (view === "similar") {
+    const of = { account: typeof account === "string" ? account : "", path: typeof path === "string" ? path : "" };
+    const found = await similarGroups(of.account, of.path).catch((error: unknown) => {
+      if (error instanceof MediaPathError) return null;
+      throw error;
+    });
+    if (!found) notFound();
+    return (
+      <main className={PAGE}>
+        <BackToLibrary className="self-start" />
+        <SimilarView key={`${of.account}/${of.path}`} {...of} {...found} />
       </main>
     );
   }

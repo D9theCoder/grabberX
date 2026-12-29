@@ -4,9 +4,23 @@
  * - Exact copies have the same size and the same SHA-1.
  * - Photos that look the same have difference hashes (dHash, 64 bits) at most `SIMILAR_BITS` apart, which catches the
  *   same photo saved again at another size or quality.
+ * - Videos that look the same are as long as each other and show the same picture at the same moments, which catches the
+ *   same video saved again in another size, quality or format.
  */
 
 export const SIMILAR_BITS = 4;
+
+/** Where in a video its pictures are taken, as a part of its length. Not its start or end, which are often black. */
+export const VIDEO_MOMENTS = [0.15, 0.38, 0.62, 0.85] as const;
+/** Two encodings of one video differ by a frame or two in length. */
+const LENGTH_SECONDS = 0.35;
+/** Between two encodings a moment can fall on the frame beside, which photos don't have. */
+const MOMENT_BITS = 7;
+/** The same, for a video whose picture hardly changes. */
+const STILL_BITS = 3;
+const STILL_SECONDS = 0.1;
+/** Moments that have to agree: a cut just at one of them may show the other side of it. */
+const MOMENTS_ALIKE = VIDEO_MOMENTS.length - 1;
 
 export interface Fingerprinted {
   /** `account/path`, the file's id in the gallery. */
@@ -23,15 +37,24 @@ export interface Fingerprinted {
   sha1?: string;
   /** 16 hex digits, photos only. */
   dhash?: string;
+  /** Seconds, videos only. */
+  duration?: number;
+  /** A dHash of each of `VIDEO_MOMENTS`, one after another. */
+  moments?: string;
 }
 
 export interface DuplicateGroup {
-  /** "exact": byte for byte the same. "similar": the same picture, in another size or quality. */
+  /** "exact": byte for byte the same. "similar": the same picture or video, in another size or quality. */
   match: "exact" | "similar";
   /** Best first: the one to keep. */
   files: Fingerprinted[];
   /** What deleting all but the first frees. */
   spare: number;
+}
+
+/** What a group is called on both apps. */
+export function duplicateWord({ match, files }: Pick<DuplicateGroup, "match" | "files">): string {
+  return match === "exact" ? "Same file" : files[0]?.kind === "video" ? "Same video" : "Same picture";
 }
 
 /** Where the duplicate finder is: never run, running, or what it found. */
@@ -89,6 +112,52 @@ export function sharedSizes(files: readonly Pick<Fingerprinted, "size">[]): Set<
     seen.add(size);
   }
   return shared;
+}
+
+type Clip = Pick<Fingerprinted, "duration" | "width" | "height">;
+
+/** Whether two videos could be one video in two encodings, before looking at their pictures. */
+export function sameLength(a: Clip, b: Clip): boolean {
+  if (!a.duration || !b.duration || Math.abs(a.duration - b.duration) > LENGTH_SECONDS) return false;
+  if (!a.width || !a.height || !b.width || !b.height) return true;
+  return Math.abs(Math.log((a.width * b.height) / (a.height * b.width))) < 0.04;
+}
+
+/** The videos that some other is as long as: only those need their pictures looked at. */
+export function videosToCompare<T extends Clip>(videos: readonly T[]): Set<T> {
+  const sorted = videos.filter(({ duration }) => duration).sort((a, b) => a.duration! - b.duration!);
+  const found = new Set<T>();
+  sorted.forEach((video, index) => {
+    for (let next = index + 1; next < sorted.length && sorted[next]!.duration! - video.duration! <= LENGTH_SECONDS; next++) {
+      if (found.has(video) && found.has(sorted[next]!)) continue;
+      if (!sameLength(video, sorted[next]!)) continue;
+      found.add(video);
+      found.add(sorted[next]!);
+    }
+  });
+  return found;
+}
+
+/**
+ * Whether two videos show the same. Where the picture hardly changes, as with a camera that stands still, two takes look
+ * alike too: then every moment and the length have to agree closely. A plain colour says nothing.
+ */
+export function sameVideo(a: Fingerprinted, b: Fingerprinted): boolean {
+  if (!a.moments || !b.moments || a.moments.length !== b.moments.length || !sameLength(a, b)) return false;
+  let alike = 0;
+  let close = 0;
+  const telling: string[] = [];
+  for (let at = 0; at < a.moments.length; at += 16) {
+    const [one, other] = [a.moments.slice(at, at + 16), b.moments.slice(at, at + 16)];
+    const bits = hammingHex(one, other);
+    if (bits > MOMENT_BITS) continue;
+    alike++;
+    if (bits <= STILL_BITS) close++;
+    if (informative(one) && informative(other)) telling.push(one);
+  }
+  if (alike < MOMENTS_ALIKE || telling.length < 2) return false;
+  if (telling.some((one) => hammingHex(one, telling[0]!) > MOMENT_BITS)) return true;
+  return close === VIDEO_MOMENTS.length && Math.abs(a.duration! - b.duration!) <= STILL_SECONDS;
 }
 
 /** Best first: most pixels, then largest file, then the one that came first (the original over a later copy). */
@@ -176,6 +245,13 @@ export function findDuplicates(files: readonly Fingerprinted[], similarBits = SI
     }
   }
 
+  const clips = files.flatMap((file, index) => (file.kind === "video" && file.moments && file.duration ? [{ file, index }] : [])).sort((a, b) => a.file.duration! - b.file.duration!);
+  clips.forEach((clip, at) => {
+    for (let next = at + 1; next < clips.length && clips[next]!.file.duration! - clip.file.duration! <= LENGTH_SECONDS; next++) {
+      if (sameVideo(clip.file, clips[next]!.file)) sets.join(clip.index, clips[next]!.index);
+    }
+  });
+
   const groups = new Map<number, number[]>();
   files.forEach((_, index) => {
     const root = sets.find(index);
@@ -200,9 +276,10 @@ function alike(sorted: Fingerprinted[], similarBits: number): Fingerprinted[][] 
   const groups: { files: Fingerprinted[]; shas: Set<string>; hashes: Set<string> }[] = [];
   for (const file of sorted) {
     const fits = groups.find(
-      ({ shas, hashes }) =>
+      ({ files: own, shas, hashes }) =>
         (file.sha1 !== undefined && shas.has(`${file.size}:${file.sha1}`)) ||
-        (file.dhash !== undefined && informative(file.dhash) && hashes.size > 0 && [...hashes].every((hash) => hammingHex(hash, file.dhash!) <= similarBits)),
+        (file.dhash !== undefined && informative(file.dhash) && hashes.size > 0 && [...hashes].every((hash) => hammingHex(hash, file.dhash!) <= similarBits)) ||
+        (file.moments !== undefined && own.every((other) => sameVideo(file, other))),
     );
     const group = fits ?? { files: [], shas: new Set(), hashes: new Set() };
     if (!fits) groups.push(group);

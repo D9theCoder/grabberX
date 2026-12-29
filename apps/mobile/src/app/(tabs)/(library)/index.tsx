@@ -25,13 +25,14 @@ import { CardMorph } from "../../../gallery/card-morph";
 import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
-import { UpdatesButton } from "../../../gallery/updates-button";
+import { NewButton, UpdatesButton } from "../../../gallery/updates-button";
 import { askNewFolder } from "../../../gallery/own-files-sheet";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
 import { thumbOf } from "../../../gallery/thumb";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
 import { useDrive } from "../../../state/drive";
 import { useLibrary } from "../../../state/library-context";
+import { useNewKeys } from "../../../state/new-posts";
 import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
@@ -97,7 +98,9 @@ export default function LibraryScreen() {
   const sorted = useMemo(() => sortCards(cards, sort, prefs.openedAt, prefs.views), [cards, sort, prefs.openedAt, prefs.views]);
   const focused = useIsFocused();
   // Albums with files that came in since they were last opened.
-  const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen)).map((card) => card.folder)), [cards, prefs.seen]);
+  const unseen = useNewKeys();
+  const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen, unseen)).map((card) => card.folder)), [cards, prefs.seen, unseen]);
+  const newCount = useMemo(() => [...(unseen?.values() ?? [])].reduce((sum, keys) => sum + keys.size, 0), [unseen]);
   const files = listing?.files.length ?? 0;
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
   useDeletedFolderNotice(pc);
@@ -269,6 +272,7 @@ export default function LibraryScreen() {
     <Screen
       header={
         <Header start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
+          <NewButton count={newCount} />
           <UpdatesButton count={updatesCount} checking={check?.status === "checking"} />
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
@@ -316,7 +320,7 @@ export default function LibraryScreen() {
                   />
                 </CardsMoving>
               </Animated.View>
-              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} /> : null}
+              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} paused={paused} /> : null}
               <CardReflow reflow={flip.reflow} width={layout.cardWidth} onDone={flip.done} renderCard={drawMoving} />
             </View>
           </GestureDetector>

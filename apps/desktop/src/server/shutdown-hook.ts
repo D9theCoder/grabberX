@@ -24,6 +24,8 @@ export function listenForShutdown(): void {
       // Its gallery-dl and temp folder would be left behind by the exit below.
       const { updateChecker } = await import("@/server/update-check");
       await updateChecker.cancel();
+      const { captionFiller } = await import("@/server/caption-fill");
+      await captionFiller.stop();
       const { stopMobileGateway } = await import("@/server/mobile/service");
       await stopMobileGateway();
       const { getCopyMaker } = await import("@/server/offline/copy-maker");
@@ -36,6 +38,8 @@ export function listenForShutdown(): void {
       await flushMediaIndex();
       const { requestBudget } = await import("@/server/request-budget");
       await requestBudget.flush();
+      const { closeLooks } = await import("@/server/similar");
+      await closeLooks();
       const { closeCaptions } = await import("@/server/caption-index");
       closeCaptions();
     } catch (error) {

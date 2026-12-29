@@ -98,6 +98,8 @@ export interface HistoryGap {
 export interface AccountMarks {
   /** Files added after this are "new". */
   seenAt: number;
+  /** When single posts were seen, by post key, for those with a file added after `seenAt`. */
+  seenPosts?: Record<string, number>;
   openedAt?: number;
   /** How much the account is looked at on this PC, for "Most viewed". */
   views?: ViewScore;
@@ -155,6 +157,15 @@ interface MonthSection {
   month: number;
   posts: GalleryPost[];
 }
+
+/** Whether a post has a file that came after it was last seen, by itself or with its whole account. */
+export function isNewPost(post: Pick<GalleryPost, "key" | "items">, marks: Pick<AccountMarks, "seenAt" | "seenPosts">): boolean {
+  const seen = Math.max(marks.seenAt, seenPostAt(marks.seenPosts, post.key));
+  return post.items.some((item) => item.addedAt > seen);
+}
+
+/** Own entries only: a post can be called "constructor". */
+const seenPostAt = (seen: AccountMarks["seenPosts"], key: string) => (seen && Object.hasOwn(seen, key) ? seen[key]! : 0);
 
 export function postKeyOf(item: Pick<GalleryItem, "name" | "path">, site?: SiteId): string {
   return postStampOf(item.name, site)?.id ?? item.path;

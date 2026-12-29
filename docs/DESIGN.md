@@ -156,8 +156,9 @@ The phone's are in `apps/mobile/src/ui`.
 
 ```
 /            Download     the form, then the run it started (90% of use)
-/library     Library      every account on disk, as albums or a list; `?view=` album, duplicates, storage, search (§6.3)
+/library     Library      every account on disk, as albums or a list; `?view=` album, duplicates, storage, search, similar (§6.3)
 /library/[account]        one account's media as a gallery
+/new         New          posts nobody has seen yet, from every account; `?view=sort` is Quick sort (§6.3.5)
 /favorites   Favorites    favorite posts from every account; the old address, `/library?view=favorites`, leads here
 /history     History      past runs beside the chosen one
 /history/[id]             one run: counts, settings used, command, log
@@ -167,7 +168,7 @@ The phone's are in `apps/mobile/src/ui`.
 ```
 
 **Sidebar** (212 px, `side`, full height): the wordmark with **Refresh** beside it, then Download, Library,
-Favorites and History, each with an accent icon; the current one has a `fill-2` background. At the bottom: **Updates**, the task bubble,
+New, Favorites and History, each with an accent icon; the current one has a `fill-2` background. At the bottom: **Updates**, the task bubble,
 `Get the desktop app` (in a browser only), the theme switch and Settings. Below 768 px it is one row across the
 top of the window; below 480 px the names are hidden and the icons remain.
 
@@ -582,6 +583,8 @@ and then what it found ("3 groups among 8,000 files. Deleting the spares frees 4
 - **Same picture**: photos whose difference hashes (dHash) are at most 4 bits apart, the same photo saved again at
   another size or quality. A group with both is a "Same picture" group. A plain or smooth picture hashes to
   nearly all zeros whatever it shows, so such photos only match as exact copies.
+- **Same video**: one video saved again at another size or quality. Its length must be the same, and so must four moments
+  of it, but for one that may fall on a cut. Only videos with a twin in length and shape are looked at.
 
 Each group lists its files as squares with the account and "1200 × 800 · 2.1 MB". The one to keep is ringed with
 **Keep** on it: the most pixels, then the largest file, then the one that came first. A click on another picks it.
@@ -617,7 +620,34 @@ Reached from **Find posts** under the Library's title, or from **Look for it in 
 typed. Words match the caption; `2025`, `2025-03`, `2025-03-14`, `march 2025` and `2025-01..2025-03` match when the post
 was made; quotes make a date a word. Results come as Favorites do, one section per account, the newest 500 posts at most.
 The line under the field counts them, and says when captions are still being read. With no captions saved at all, the
-empty page says to turn on **Save metadata**.
+empty page has **Captions of older posts** with **Get captions** (§8).
+
+On the phone the Search screen finds posts too: its field reads **Accounts, words, dates**, and the row **Posts with “…”**, or
+Search on the keyboard, opens them in a grid. The phone answers a date by itself; words need the PC, which has the captions.
+
+### 6.3.5 New and Quick sort (`/new`, and the phone's New)
+
+**New** shows every post with a file that came after it was last seen, from all accounts, newest first. The line under the
+title counts posts and accounts. **Arrange by** Date or Account. A post counts as seen once its row has gone over the top of the page
+or it was opened in the viewer, and it stays where it is until the page is opened again: nothing leaves under the user's
+eyes. **Mark all seen** has an **Undo** in the same line. Opening an account's own page marks that account, as before.
+
+**Quick sort** (from New, or an account's menu) shows one file at a time over the row **Undo, Delete, Album, Favorite, Keep**.
+The keys are `Z`, `D`, `A`, `F` and `K`; the arrows work too (right keeps, up is a favorite, left goes back). A line says what was
+done ("12 kept, 3 favorites, 4 deleted"). Delete moves the file to the Recycle Bin and Undo brings it back. A post is marked as seen
+once all its files are decided and Undo is five decisions away.
+
+On the phone, **New** is a button at the top of the Library with a count on it, and Quick sort is swiped: right keeps, up is a favorite, left deletes; the
+buttons under the picture do the same. A file that only this phone has a copy of asks first. There is no Album, as the phone has no albums. The PC
+says what is new, so a post seen on one side is seen on the other; what is seen while away is told later.
+
+### 6.3.6 More like this (`/library?view=similar&account=…&path=…`)
+
+In the menu of a file, in the grid and in the viewer, on both apps. The file stands at the top, and under it up to 120 photos and
+videos that look like it, from every account, the most alike first. A video goes by its poster. The other files of its
+own post are left out. The first time, every picture in the library is looked at once; the line under the title says how far it is
+("Looked at 1,204 of 8,000 new pictures…"), and **Look again** takes in what was read since. The page never changes by itself.
+A little model on the PC does this; no picture leaves it (ADR-54). The phone asks the PC, so it needs it.
 
 ### 6.4 Viewer
 
@@ -680,8 +710,8 @@ empty page says to turn on **Save metadata**.
 - **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
   percent. A resumed video says "Resumed where you left off" with **Start over**.
 - **Details:** posted, caption, account, dimensions, size, file, path, link to the post. Caption, date and link come
-  from the post's own metadata when gallery-dl saved it (**Save metadata**, `<file>.json` beside the file); otherwise
-  the date and link come from the file name, and there is no caption. A link is kept only when it points at the post
+  from the post's own metadata when gallery-dl saved it (**Save metadata**, `<file>.json` beside the file), else the caption
+  from what the download noted down (ADR-53) and the date and link from the file name. A link is kept only when it points at the post
   on its own site.
 - **Slideshow:** 4 s a photo, a 500 ms dissolve, round to the first after the last. It waits while zoomed or a delete
   is asked, and on a video until it has played to its end (unless Loop is on). Delete ends it.
@@ -763,7 +793,7 @@ Content is one narrow column of groups.
 | Tab | Groups |
 |---|---|
 | General | Appearance (System, Light, Dark), Look, Library folder, Group a post's files and Remove empty accounts · **Glass**, in Liquid Glass only (§2.1) · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Favorites and albums** (below) · **Window**, desktop app only · **About**, with updates and logs |
-| Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Stories** (Stories in updates: As downloaded, Always, Never) · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
+| Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Stories** (Stories in updates: As downloaded, Always, Never) · **Captions** (save captions, on by default; **Captions of older posts** with **Get captions**, which asks the sites for posts saved before, one account at a time, and downloads no file) · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` and the engine's own rows (LSFG: `LSFG version`, 3.1 or 4, right under the engine, whose line says what the version is good at, or in red that this copy of Lossless Scaling hasn't got it; `Motion detail`; `Performance mode` with 3.1 only; `Lossless.dll`) · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Smoothed video cache** (save smoothed videos to cache, finish skipped videos in the background, cache videos at other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Storage | What grabberX stores besides the library, its limits and **Clear** (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
@@ -954,6 +984,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   where others have one for each month, with the count at its end, in the Library and in Offline; in Liquid Glass the toolbar names the
   website as it names a month. A PC too old to send the websites leaves it by month. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
+- **Badges** (tiles and covers). Which marks fit, and where, is decided only by `core/badges.ts`, and words in one are drawn by
+  `BadgeWord`. Two marks never touch: where a tile is too small, the smooth mark goes first, then the length, and never the star. On
+  a cover, New and Paused are both words or both dots, and they stand inside the rounded corner.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Save to phone**,
   **Keep here** (or **Let go**), **Share** (one file at a time), **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
   there."); files the PC could not move stay and are counted in a notice. The notice after a delete has **Undo** for
@@ -1253,7 +1286,7 @@ One place for what grabberX stores, what it may take, and clearing it. Other tab
 - **Clear** always asks. The question says how much it frees and whether the data comes back.
 
 **On the PC** (Settings → Storage): **On this PC** lists Smaller copies for phones, Opened Drive files, Drive accounts kept on this
-PC, Thumbnails, Processed videos, Thumbnails for phones, and Search, history and app data. Accounts kept from
+PC, Picture comparisons (**More like this**), Thumbnails, Processed videos, Thumbnails for phones, and Search, history and app data. Accounts kept from
 Drive link to the tab that looks after them, and the app's own data has no button.
 
 **On the phone**, a switch at the top chooses **This phone** or **PC**:

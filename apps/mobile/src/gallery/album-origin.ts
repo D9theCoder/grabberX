@@ -11,6 +11,10 @@ export const ALBUM_ORIGINS = {
   history: { label: "History", path: "/history" },
   search: { label: "Search", path: "/search" },
   settings: { label: "Settings", path: "/settings" },
+  // Over the tabs, as Settings is, so the album lies there too.
+  similar: { label: "More like this", path: "/settings" },
+  // Over the Library itself, so the album is its own screen.
+  new: { label: "New", path: "" },
 } as const;
 
 export type AlbumOrigin = keyof typeof ALBUM_ORIGINS;
@@ -27,11 +31,11 @@ export function useAlbumRoutes(name: string, from: string | undefined) {
   const origin = isAlbumOrigin(from) ? ALBUM_ORIGINS[from] : null;
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
-    else router.replace(origin?.path ?? "/");
+    else router.replace(origin?.path || "/");
   }, [origin]);
   const openLimits = useCallback(
     () => openScreen({ pathname: origin ? `${origin.path}/update-limits` : "/update-limits", params: { name } }),
     [origin, name],
   );
-  return { label: origin?.label ?? "Library", back, openLimits };
+  return { label: origin?.label ?? "Library", back, openLimits, inLibrary: !origin?.path };
 }

@@ -50,7 +50,10 @@ try {
   const thumb = await get("/api/media?account=sample&path=Image%2F1800000000000000001_1.png&thumb=480");
   const type = thumb.headers.get("content-type");
   if (type !== "image/webp") throw new Error(`The thumbnail came back as ${type}: sharp did not load.`);
-  console.log("Packaged app: server, pages and thumbnail all answered.");
+  // Its worker, its libraries and its model all have to be plain files that the packaged server finds.
+  const similar = await (await get("/api/similar?account=sample&path=Image%2F1800000000000000001_1.png")).json();
+  if (similar.problem || !Array.isArray(similar.files)) throw new Error(`"More like this" can't compare pictures: ${JSON.stringify(similar)}`);
+  console.log("Packaged app: server, pages, thumbnail and picture model all answered.");
 } catch (error) {
   failed = true;
   console.error(String(error));

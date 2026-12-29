@@ -361,6 +361,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   /** Source frames processed since the last start, seek, or loop — used to ramp up buffering without a startup stall. */
   protected var framesSinceStart = 0
   private var passTracked = false
+  private var lastInputUs = Long.MIN_VALUE
   private var wanting = false
   protected var ending = false
     private set
@@ -427,6 +428,12 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
         recorder?.finishPass()
         passTracked = false
       }
+      // Frames that are earlier than the last one shown are left out, which would be all of them from here on.
+      if (!offline && startedOver(presentationTimeUs, lastInputUs)) {
+        drop()
+        restart(resetTimestamps = true)
+      }
+      lastInputUs = presentationTimeUs
       val smoothed = process(inputTexture, presentationTimeUs)
       if (!offline && recorder != null && !passTracked) {
         passTracked = true
@@ -630,6 +637,16 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     send(output, timeUs)
   }
 
+  /**
+   * For a frame that wasn't drawn in time: source frame `index` in its place, when nothing was shown since it was due.
+   * At a rate that isn't a multiple of the video's no smoothed frame falls on a source frame, so a card that is too slow
+   * would otherwise show nothing at all.
+   */
+  protected fun standIn(index: Long, timeUs: Long) {
+    val frame = kept.firstOrNull { it.index == index } ?: return
+    if (frame.timeUs > lastEmittedUs) emitCopy(frame.texture, timeUs)
+  }
+
   protected fun send(texture: GlTextureInfo, timeUs: Long) {
     if (!offline && recorder?.isRecording == true) {
       copy?.let { recorder.recordFrame(texture, timeUs, activeTier(), stride, it) }
@@ -689,7 +706,10 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     nextIndex += 1000
     starting = true
     framesSinceStart = 0
-    if (resetTimestamps) lastEmittedUs = Long.MIN_VALUE
+    if (resetTimestamps) {
+      lastEmittedUs = Long.MIN_VALUE
+      lastInputUs = Long.MIN_VALUE
+    }
   }
 
   /** An engine just put in place: judged only once it has had `warmNs` to get going. */

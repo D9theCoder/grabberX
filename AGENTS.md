@@ -56,6 +56,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - Mobile pinch gestures claim strictly `numberOfTouches === 2`, release on `> 2` and `onTouchesCancel`, and guard async `onShown` frame callbacks with `uncovering` so 3-finger screenshots never blank the grid (`apps/mobile/viewer-and-gestures.test.mjs`). Use `GrabberxSystemModule.kt` (`VibrationEffect`) for distinct Android haptic strengths, never `expo-haptics` alone.
 - Floating tracks on `<Glass>` capsules (`lens-track.tsx`, floating `GlassSegmented`) use `overGlass` with a translucent pill that contrasts on both pure `#ffffff` and `#000000` in every glass type, and `LensLayers.kt` never chains a `RuntimeShader` before Gaussian blur (`apps/mobile/glass-render.test.mjs`).
 - In-flight server cache coalescers (`store.ts`, `media.ts`, `media-index.ts`) must check that their job is still current before writing back into the cache after an `await` (`apps/desktop/src/server/cache-invalidation.property.test.ts`).
+- On the phone count smoothed frames only through `FrameClock.kt`: a number made at one rate means another moment at another, and the picture stands still.
+- Marks on the phone's tiles and covers are placed only by `apps/mobile/src/core/badges.ts`, and their words drawn by `BadgeWord` (`ui/badge.tsx`).
 
 ## Look at what you changed
 
@@ -365,6 +367,11 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 - The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
   is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
   keeps the recorded layout.
+- **Captions** (ADR-53): `captionStep` is added in `run-queue.ts`, never in `buildCommand`. `told` in `captions.sqlite3` is the only copy, so never clear it, and take a run's
+  notes in (`takeCaptionNotes`) before its files move.
+- **More like this** (ADR-54, `server/similar/`): `npm run fetch:similar` gets the model and its runtime into `build/similar`. The worker is a plain file outside the asar, and its packages
+  lie in `lib`, not `node_modules`. Close `similar.sqlite3` and `captions.sqlite3` (`closeLooks`, `closeCaptions`) before a test deletes their folder.
+- What is new is decided only by `isNewPost` (`packages/shared/src/lib/gallery.ts`), from the marks in `gallery.json` (ADR-55).
 - Press and hold to select is `apps/desktop/src/components/gallery/use-hold-select.ts` on the PC and
   `apps/mobile/src/gallery/use-select-gesture.ts` on the phone. Both take their numbers from
   `packages/shared/src/gallery/hold-select.ts`; the rules are in `docs/DESIGN.md` §6.5. No timer while select mode is on.
@@ -453,6 +460,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`. Smoothing made for a phone is
   `GET /m/api/smooth/info` and `/m/api/smooth/stream`, and `POST /m/api/smooth/make` (only older phone apps ask it): session only,
   no switch, because they add copies to the PC's cache and change nothing in the library.
+- `GET /m/api/new`, `/m/api/search?q=`, `/m/api/captions` and `/m/api/similar?account=&path=` (session only) are the phone's New, search by words, Get captions and More like this. The phone's
+  `similar` screen lies over the tabs, as Settings does.
 - **Storage** (ADR-39, `docs/DESIGN.md` §8.4) is the one home for sizes, limits and Clear on both apps; other tabs link to it.
   Anything new that is stored gets a row there with words from `packages/shared/src/lib/storage.ts`, and is cleared by the code
   that owns it. Never make the library, `archive.sqlite3`, Drive keys, run records or a phone's own downloads clearable there.

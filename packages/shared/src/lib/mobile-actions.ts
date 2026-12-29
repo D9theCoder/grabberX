@@ -40,6 +40,9 @@ export const NO_PHONE_ACCESS: PhoneAccess = Object.fromEntries(DEVICE_PERMISSION
 /** A phone deletes at most this many files in one request; a bigger selection goes in several. */
 export const PHONE_DELETE_BATCH = 500;
 
+/** Posts a phone says it saw in one request; more go in several. */
+export const PHONE_SEEN_BATCH = 200;
+
 /** The PC drops a bigger action request. */
 export const PHONE_ACT_BODY_BYTES = 16 * 1024;
 
@@ -63,6 +66,7 @@ export const phoneSettingsPatchSchema = z
     schedule: z.unknown(),
     removeEmptyAccounts: z.unknown(),
     storyUpdates: z.unknown(),
+    saveCaptions: z.unknown(),
   })
   .partial();
 
@@ -151,6 +155,17 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("storage.limit"), id: z.enum(PC_LIMITED), limitMB: z.number().int().min(1).max(10_000_000) }),
   // Looks for copies and lookalikes across the PC's library, as Duplicates does there. It reads files and deletes nothing.
   z.strictObject({ action: z.literal("duplicates.scan") }),
+  // Asks the sites for the captions of older posts, as Get captions does on the PC. It downloads no files.
+  z.strictObject({ action: z.literal("captions.get") }),
+  z.strictObject({ action: z.literal("captions.stop") }),
+  // Posts looked at on the phone, so New on the PC doesn't show them again. `at` is when, by the phone's clock.
+  z.strictObject({
+    action: z.literal("posts.seen"),
+    seen: z.array(z.strictObject({ account: folder, keys: z.array(z.string().min(1).max(1024)).min(1).max(PHONE_SEEN_BATCH), at: z.number().int().min(0) })).min(1).max(PHONE_SEEN_BATCH),
+  }),
+  z.strictObject({ action: z.literal("posts.allSeen") }),
+  // Undo for it. `at` came with its answer.
+  z.strictObject({ action: z.literal("posts.undoAllSeen"), at: z.number().int().min(0) }),
 ]);
 
 export type PhoneAction = z.infer<typeof phoneActionSchema>;
@@ -196,6 +211,12 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "storage.limit": "canChangeSettings",
   // The only reason to look is to delete the spares, which needs the same switch.
   "duplicates.scan": "canManageFiles",
+  "captions.get": "canDownload",
+  "captions.stop": "canDownload",
+  // Marks of the gallery, as favorites are.
+  "posts.seen": "canFavorite",
+  "posts.allSeen": "canFavorite",
+  "posts.undoAllSeen": "canFavorite",
 };
 
 export function phoneForbiddenMessage(permission: PhonePermission): string {
@@ -226,6 +247,8 @@ export type PhoneActionResult =
       /** `account.set`: the account, and whether the next update reads all of it. */
       linked?: { site: SiteId; account: string };
       reads?: "all";
+      /** `posts.allSeen`: what Undo needs. */
+      at?: number;
       /** `account.split`: what went where. */
       split?: SplitResult;
     }

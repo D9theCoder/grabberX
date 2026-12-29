@@ -48,7 +48,7 @@ import { SelectionBar } from "@/components/gallery/selection-bar";
 import { AddToAlbumDialog } from "@/components/gallery/album-dialogs";
 import type { AlbumPost } from "@grabberx/shared/lib/albums";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
-import { CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
+import { CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PictureIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
@@ -100,6 +100,10 @@ export interface MediaGridProps {
   onFavorite: (refs: PostRef[], on: boolean) => void;
   onResume: (account: string, path: string, position: number, duration: number) => void;
   onViewingChange: (viewing: boolean) => void;
+  /** Posts the user scrolled past, came to the end with, or opened. A post is told of once. Must not change between renders. */
+  onSeen?: (tiles: GridTile[]) => void;
+  /** The end of the grid is near. */
+  onNearEnd?: () => void;
   /** The sticky bar above the grid. */
   toolbar?: (select: { selecting: boolean; toggle: () => void }) => ReactNode;
   /** Gives the grid the page's side padding, for a page that has none of its own. */
@@ -108,6 +112,8 @@ export interface MediaGridProps {
   /** In Singles: the website of each file, by its path. */
   websites?: Record<string, string>;
   sectionExtra?: (section: GridSection) => ReactNode;
+  /** Every tile says whose it is. */
+  named?: boolean;
   /** Shown when no section has a tile. */
   empty: ReactNode;
   /** A problem from outside the grid, in the same status line as the grid's own messages. */
@@ -165,11 +171,14 @@ export function MediaGrid({
   onFavorite,
   onResume,
   onViewingChange,
+  onSeen,
+  onNearEnd,
   toolbar,
   inset = false,
   sectionTitle,
   websites,
   sectionExtra,
+  named,
   empty,
   notice,
   monthRail = false,
@@ -289,11 +298,39 @@ export function MediaGrid({
     setCurrentMonth(monthAt(blocks, -top + (bar.current?.offsetHeight ?? 0) + HEADER_HEIGHT));
   }, [rows, blocks]);
 
+  const seen = useRef(new Set<string>());
+  const seePassed = useCallback(() => {
+    const element = container.current;
+    if (!element || !onSeen) return;
+    const top = -element.getBoundingClientRect().top + (bar.current?.offsetHeight ?? 0);
+    // The last screenful never leaves the top of the window.
+    const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    const passed: GridTile[] = [];
+    for (const row of rows) {
+      if (!atEnd && row.top + row.height > top) break;
+      for (const tile of tiles.slice(row.start, row.end)) {
+        const id = fileIdOf(tile.account, tile.post.key);
+        if (seen.current.has(id)) continue;
+        seen.current.add(id);
+        passed.push(tile);
+      }
+    }
+    if (passed.length > 0) onSeen(passed);
+  }, [rows, tiles, onSeen]);
+
+  const nearEnd = rows.length > 0 && range.to >= layout.height;
+  useEffect(() => {
+    if (nearEnd) onNearEnd?.();
+  }, [nearEnd, layout.height, onNearEnd]);
+
   useEffect(() => {
     let frame = 0;
     function onScroll() {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updateRange);
+      frame = requestAnimationFrame(() => {
+        updateRange();
+        seePassed();
+      });
     }
     updateRange();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -303,7 +340,7 @@ export function MediaGrid({
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [updateRange]);
+  }, [updateRange, seePassed]);
 
   // Files that arrive or leave above what is on screen, and sizes that load late, must not move what is being looked
   // at. At the top of the grid they are meant to be seen, so nothing is held there. Runs before useFlip.
@@ -362,6 +399,15 @@ export function MediaGrid({
   useEffect(() => {
     onViewingChange(viewing);
   }, [viewing, onViewingChange]);
+
+  const openTile = viewing ? tiles[files[openIndex]!.tile] : undefined;
+  useEffect(() => {
+    if (!openTile || !onSeen) return;
+    const id = fileIdOf(openTile.account, openTile.post.key);
+    if (seen.current.has(id)) return;
+    seen.current.add(id);
+    onSeen([openTile]);
+  }, [openTile, onSeen]);
 
   useEffect(() => {
     if (!wantFocus.current) return;
@@ -620,6 +666,13 @@ export function MediaGrid({
         },
         { label: "Add to album…", icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
       );
+      if (!item.remote) {
+        entries.push({
+          label: "More like this",
+          icon: <PictureIcon />,
+          onSelect: () => router.push(`/library?${new URLSearchParams({ view: "similar", account, path: item.path }).toString()}`),
+        });
+      }
       if (onRemoveFromAlbum) entries.push({ label: "Remove from album", icon: <StackIcon />, onSelect: () => removeFromAlbum(ids) });
       entries.push("separator");
       if (!item.remote || !desktop) {
@@ -971,6 +1024,7 @@ export function MediaGrid({
                           count={tile.post.items.length}
                           duration={durations[id]}
                           website={websites?.[first.path]}
+                          named={named}
                           progress={point ? Math.min(1, point.position / point.duration) : undefined}
                           favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
                           onPress={onPress}

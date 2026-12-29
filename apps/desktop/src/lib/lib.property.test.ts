@@ -8,7 +8,7 @@ import { applyChanges, changesBetween } from "@/lib/gallery-changes";
 import { LIBRARY_COLUMNS, stepLibraryColumns } from "@/lib/library-columns";
 import { maskSecrets } from "@/lib/mask";
 import { formEncode, mediaUrl } from "@/lib/media-url";
-import { parsePostQuery } from "@/lib/post-search";
+import { parsePostQuery } from "@grabberx/shared/lib/post-query";
 import { jumpMatches } from "@/lib/quick-jump";
 import { freeAt, limitedBy, MAX_BUDGET, MIN_BUDGET, newBucket, rolled, spent, WINDOW_MS } from "@/lib/request-budget";
 import type { Bucket } from "@/lib/request-budget";

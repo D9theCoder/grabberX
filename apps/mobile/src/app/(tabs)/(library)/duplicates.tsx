@@ -1,17 +1,20 @@
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { duplicateWord } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateGroup, Fingerprinted } from "@grabberx/shared/lib/duplicates";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { act, fetchDuplicates } from "../../../core/api";
+import { BADGE, cornerInset } from "../../../core/badges";
 import { asIndexFile, scanLine } from "../../../core/duplicates";
 import { useFileActions } from "../../../gallery/use-file-actions";
 import { Thumb } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
+import { BadgeWord } from "../../../ui/badge";
 import { Notice, PrimaryButton, SecondaryButton } from "../../../ui/controls";
 import { Header } from "../../../ui/header";
 import { Screen, useTopSpace } from "../../../ui/screen";
@@ -138,7 +141,7 @@ function Group({
     <View style={styles.group}>
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={[type.label, { color: colors.ink }]}>
-          {group.match === "exact" ? "Same file" : "Same picture"}
+          {duplicateWord(group)}
         </Text>
         <Text style={[type.small, styles.fill, { color: colors.ink2 }]}>
           {files(group.files.length)} · {formatBytes(freed)} to free
@@ -162,6 +165,7 @@ function Group({
 function Candidate({ file, found, size, kept, onKeep }: { file: OfflineIndexFile; found: Fingerprinted; size: number; kept: boolean; onKeep: () => void }) {
   const colors = useColors();
   const shape = useShape();
+  const inset = cornerInset(shape.field - RING, shape.badge);
   const facts = [found.width && found.height ? `${found.width} × ${found.height}` : null, formatBytes(found.size)].filter(Boolean).join(" · ");
   return (
     <View style={{ width: size, gap: space.tight }}>
@@ -178,8 +182,8 @@ function Candidate({ file, found, size, kept, onKeep }: { file: OfflineIndexFile
       >
         <Thumb file={file} />
         {kept ? (
-          <View style={[styles.keep, { backgroundColor: colors.accent }]}>
-            <Text style={[type.small, styles.keepText, { color: colors.onAccent }]}>Keep</Text>
+          <View style={[styles.keep, { top: inset, left: inset, backgroundColor: colors.accent, borderRadius: shape.badge }]}>
+            <BadgeWord style={{ color: colors.onAccent }}>Keep</BadgeWord>
           </View>
         ) : null}
       </Pressable>
@@ -193,6 +197,9 @@ function Candidate({ file, found, size, kept, onKeep }: { file: OfflineIndexFile
   );
 }
 
+/** Round the file to keep, and as wide round the others. */
+const RING = 3;
+
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.section },
   intro: { gap: space.medium },
@@ -200,8 +207,7 @@ const styles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "baseline", gap: space.small },
   fill: { flex: 1 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: space.small },
-  square: { overflow: "hidden", borderWidth: 3 },
+  square: { overflow: "hidden", borderWidth: RING },
   quiet: { opacity: 0.8 },
-  keep: { position: "absolute", top: 6, left: 6, borderRadius: 4, paddingHorizontal: 6 },
-  keepText: { fontWeight: "600" },
+  keep: { position: "absolute", height: BADGE.height, justifyContent: "center", paddingHorizontal: 6 },
 });

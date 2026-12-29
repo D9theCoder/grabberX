@@ -44,6 +44,8 @@ export interface Settings {
   closeToTray: boolean;
   /** Library: a post with several files is one tile. */
   groupPosts: boolean;
+  /** Downloads note down each post's text and link, so it can be found and shown. */
+  saveCaptions: boolean;
   /** Automatic updates ask an account that rarely posts less often. */
   skipQuietAccounts: boolean;
   /** Whether updates take stories: as each account was downloaded, always, or never. */

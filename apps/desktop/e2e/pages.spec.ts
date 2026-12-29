@@ -7,6 +7,7 @@ const PAGES = [
   ["/library", "Library"],
   ["/library/ACCOUNT", "ACCOUNT"],
   ["/favorites", "Favorites"],
+  ["/new", "New"],
   ["/library?view=duplicates", "Duplicates"],
   ["/library?view=storage", "Storage"],
   ["/library?view=search", "Find posts"],

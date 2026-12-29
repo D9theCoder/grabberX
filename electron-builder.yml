@@ -28,6 +28,13 @@ extraResources:
   # Smooth motion: open-svpflow and its driver, built by `npm run build:svpflow`.
   - from: build/svpflow/bin
     to: smooth
+  # "More like this": the model that compares pictures and what runs it, fetched by `npm run fetch:similar`. Windows loads
+  # its libraries, and Node its worker, from plain files.
+  - from: build/similar
+    to: similar
+    filter:
+      - "**/*"
+      - "!.pins"
   # LSFG: grabberX's programs only, built by `npm run build:lsfg`. The shaders are the user's own Lossless.dll's.
   - from: build/lsfg/bin
     to: lsfg

@@ -20,6 +20,18 @@ export function rowTops(rows: readonly GridRow[], { tile, gap, monthHeight }: Gr
   return tops;
 }
 
+/** How many rows from the first end at or above `y`, measured from the first row. Of the last row nothing says where it ends. */
+export function rowsAbove(tops: readonly number[], y: number): number {
+  let low = 0;
+  let high = Math.max(0, tops.length - 1);
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (tops[middle]! <= y) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
 /**
  * The title of the last month that starts at or above `y`, measured from the first row. Null above the first.
  * `months` are the rows that are month titles, in order.

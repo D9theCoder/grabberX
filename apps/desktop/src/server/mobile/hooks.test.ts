@@ -2,12 +2,13 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { OWN_PART_BYTES } from "@grabberx/shared/lib/own-files";
 import { PHONE_KNOWS, PHONE_KNOWS_HEADER } from "@grabberx/shared/lib/mobile-actions";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import { writeArchiveFile } from "@/server/archive";
+import { closeCaptions } from "@/server/caption-index";
 import { createDriveKey } from "@/server/drive/keys";
 import { saveDriveRootFolderId, saveDriveSettings } from "@/server/drive/settings";
 import { peekAccountMarks } from "@/server/gallery-state";
@@ -75,6 +76,7 @@ vi.mock("@/server/runner", async (importOriginal) => {
 });
 
 const box = fileSandbox();
+afterAll(closeCaptions);
 let upstream: Awaited<ReturnType<typeof listen>>;
 let gateway: GatewayHandle;
 let upstreamHits = 0;
@@ -898,7 +900,7 @@ describe("reads a phone's screens ask for", () => {
     expect((await get("/m/api/history/nope", cookie)).status).toBe(404);
 
     const settings = await getJson<{ settings: object; offline: object }>("/m/api/settings", cookie);
-    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "schedule", "storyUpdates"]);
+    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "saveCaptions", "schedule", "storyUpdates"]);
     // Older phone apps refuse the whole answer without these.
     expect(settings.offline).toMatchObject({ enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: expect.any(Number), onlyWhenPluggedIn: true });
 

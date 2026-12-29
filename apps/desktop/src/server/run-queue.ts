@@ -2,6 +2,7 @@ import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { accountInLine, canAskById, identityStep, learnAccount, stepById } from "@grabberx/shared/lib/account-id";
+import { captionStep } from "@grabberx/shared/lib/caption-step";
 import { browsedStep, buildCommand, isTikTokStep, pageStep, stepTargetDirs, tiktokStep, withoutHold, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -17,6 +18,7 @@ import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site"
 import { classifyError, isFailedTry, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import { browserLabel } from "@/lib/cookie-check";
 import { compareRunIds } from "@/lib/run-order";
+import { captionNotesDir, markWhole, takeCaptionNotes } from "@/server/caption-index";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
 import { browser as defaultBrowser } from "@/server/browse-page";
 import type { BrowsedPage } from "@/server/browse-page";
@@ -84,6 +86,13 @@ const folderOf = (run: Run) => normalizeFolder(folderNameFor(run.spec));
 export function canStart(next: Run, running: Run[], limit: number): boolean {
   // Previews (spec.simulate) wait like downloads: --simulate still opens the account's archive.sqlite3.
   return running.length < limit && !running.some((run) => folderOf(run) === folderOf(next));
+}
+
+/** A download of a whole account from its newest post to its first, with nothing left out. */
+function readsEveryPost(spec: JobSpec): boolean {
+  const { range, abortAfterSkipped, sincePostId, sinceTime, filesizeMin, filesizeMax } = spec.advanced;
+  const part = spec.dateFrom || spec.dateTo || range || abortAfterSkipped || sincePostId || sinceTime || filesizeMin || filesizeMax;
+  return coversWholeAccount(spec) && takesPosts(spec) && spec.media === "all" && !part;
 }
 
 /** Local time as `2026-01-31T23-59-59`, which is safe in a file name. */
@@ -601,7 +610,8 @@ export class RunQueue {
       const step = run.steps[index]!;
       const failedBefore = run.counts.failed;
       active.storyErrors = isStory(step.label) && takesPosts(run.spec) ? new Set() : undefined;
-      const own = identityStep(await this.ownReader(step, run.spec), run.spec);
+      const read = identityStep(await this.ownReader(step, run.spec), run.spec);
+      const own = settings.saveCaptions && !run.spec.simulate ? captionStep(read, captionNotesDir(), run.id) : read;
       active.listsEnded = 0;
       const handle = await this.startStep(active, own);
       active.handle = handle;
@@ -1102,9 +1112,25 @@ export class RunQueue {
     }
     await this.flushLog(active);
     this.emitCounts(run);
+    if (!run.spec.simulate) await this.takeCaptions(active, completed);
     if (completed && !run.spec.simulate && mayBeSingle(run.spec)) await this.moveSingle(run);
     await this.setStatus(run, status);
     this.rememberFinished(run.id);
+  }
+
+  /** Before the file may move, since what was noted down goes by where the files are. */
+  private async takeCaptions({ run, settings }: ActiveRun, completed: boolean): Promise<void> {
+    const folder = folderNameFor(run.spec);
+    try {
+      if (!settings.saveCaptions) {
+        if (run.counts.saved > 0) await markWhole(folder, false);
+        return;
+      }
+      await takeCaptionNotes(settings.mediaRoot, { name: run.id });
+      if (completed && run.counts.failed === 0 && readsEveryPost(run.spec)) await markWhole(folder, true);
+    } catch (error) {
+      console.warn("grabberX: could not save the captions of a download.", error);
+    }
   }
 
   /** Before the end is told, so whoever hears of it finds the file where it stays. */
