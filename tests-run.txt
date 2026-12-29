@@ -1,0 +1,58 @@
+(node:3569) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-b0biqw
+  Starting grabberX on 127.0.0.1:41633 with 204 files (a dev server: its first pages take a while)
+(node:3569) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+
+▶ Pairs with the PC
+  "Pairing link" holds 89 letters where 101 were typed, wrong from the 20th; typing it again, slower
+  screenshot 01-library.png
+  ✓ Paired; 4 accounts with covers
+
+▶ Taps after a change of view and of tab
+  ✗ Timed out waiting for 1 selected. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Taps after a change of view and of tab (again)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Going round the tabs leaves nothing behind (Classic)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Going round the tabs leaves nothing behind (Classic) (again)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Going round the tabs leaves nothing behind (Liquid Glass)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Going round the tabs leaves nothing behind (Liquid Glass) (again)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Cost of a scroll through the Library (Liquid Glass)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ Cost of a scroll through the Library (Liquid Glass) (again)
+  ✗ Timed out waiting for /^aurora(, [^,]+)?, \d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow
+
+▶ No crashes or ANRs
+  ✓ No crash, ANR or JavaScript error in logcat for the whole run
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+End to end
+┌─────────┬─────────────────────────────────────────────────────────────┬────────┬─────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ (index) │ test                                                        │ result │ seconds │ detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 │
+├─────────┼─────────────────────────────────────────────────────────────┼────────┼─────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 0       │ 'Pairs with the PC'                                         │ 'PASS' │ 135     │ 'Paired; 4 accounts with covers'                                                                                                                                                                                                                                                                                                                                                                                                                                                                       │
+│ 1       │ 'Taps after a change of view and of tab'                    │ 'FAIL' │ 208     │ 'Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow' │
+│ 2       │ 'Going round the tabs leaves nothing behind (Classic)'      │ 'FAIL' │ 250     │ 'Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow' │
+│ 3       │ 'Going round the tabs leaves nothing behind (Liquid Glass)' │ 'FAIL' │ 251     │ 'Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow' │
+│ 4       │ 'Cost of a scroll through the Library (Liquid Glass)'       │ 'FAIL' │ 249     │ 'Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow' │
+│ 5       │ 'No crashes or ANRs'                                        │ 'PASS' │ 1       │ 'No crash, ANR or JavaScript error in logcat for the whole run'                                                                                                                                                                                                                                                                                                                                                                                                                                        │
+└─────────┴─────────────────────────────────────────────────────────────┴────────┴─────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+4 of 6 tests failed.
+Screenshots and logs: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/

@@ -1,0 +1,42 @@
+{
+  "asked": "test taps after, going round, cost of a scroll",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 135,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "Taps after a change of view and of tab",
+      "result": "FAIL",
+      "seconds": 208,
+      "detail": "Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Classic)",
+      "result": "FAIL",
+      "seconds": 250,
+      "detail": "Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 251,
+      "detail": "Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow"
+    },
+    {
+      "test": "Cost of a scroll through the Library (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 249,
+      "detail": "Timed out waiting for /^aurora(, [^,]+)?, \\d+ files?$/. On screen: View as | Grid | List | New posts | Updates | Settings | Library options | Library | 4 accounts, 204 files | Status: Any status | Any status | Site: All sites | All sites | Select all visible accounts | Select all | Select lumen | lumen, TikTok, 13 files, 2.4 MB, Up to date | lumen | TikTok | 13 files, 2.4 MB | Up to date | More actions for lumen | Select meadow | meadow, 9 files, 1.6 MB, Account not set | meadow"
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "PASS",
+      "seconds": 1,
+      "detail": "No crash, ANR or JavaScript error in logcat for the whole run"
+    }
+  ],
+  "frames": []
+}
