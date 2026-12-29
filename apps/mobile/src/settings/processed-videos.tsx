@@ -2,7 +2,7 @@
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
@@ -25,6 +25,7 @@ import { ChevronIcon } from "../ui/icons";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { SmoothedPlayer } from "./smoothed-player";
+import { Loading } from "../ui/loading";
 
 /** While something is being processed on the PC. */
 const BUSY_POLL_MS = 2000;
@@ -35,7 +36,6 @@ const working = (item: SmoothItem) => item.state === "processing" || item.state 
 /** `limit` lists that many, with a way to the screen that lists them all. */
 export function ProcessedVideos({ limit }: { limit?: number }) {
   const { session, access, prefs, setVideoPrefs } = useLibrary();
-  const colors = useColors();
   const pc = usePc("smooth", fetchSmoothLibrary, (data) => (data?.items.some(working) ? BUSY_POLL_MS : IDLE_POLL_MS));
   const { busy, message, say, perform } = useAct();
   const { away } = useMedia();
@@ -50,7 +50,7 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
   if (away && copies.length === 0 && limit !== undefined) return null;
   if (!library && !away && (copies.length === 0 || !pc.error)) {
     if (pc.data === null) return <Notice text="Update grabberX on the PC to see its processed videos here." />;
-    return pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <ActivityIndicator color={colors.accent} />;
+    return pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <Loading />;
   }
 
   const locked = !access.canChangeSettings || away || busy !== null;

@@ -103,7 +103,7 @@ export function PairForm({ title, intro, note, onPair }: { title: string; intro:
           </Text>
           <Text style={[type.body, { color: colors.ink2 }]}>{intro}</Text>
           {note ? <Text style={[type.body, { color: colors.ink }]}>{note}</Text> : null}
-          <PrimaryButton label="Scan QR code" busy={busy} onPress={() => void startScanning()} />
+          <PrimaryButton main label="Scan QR code" busy={busy} onPress={() => void startScanning()} />
           {permission && !permission.granted && !permission.canAskAgain ? (
             <TextButton label="Open phone settings" onPress={() => void Linking.openSettings()} />
           ) : null}

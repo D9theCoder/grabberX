@@ -6,7 +6,7 @@
 import { whyNotSet } from "../../../core/set-account";
 import { askSetAccount } from "../../../gallery/set-account-sheet";
 import { router } from "expo-router";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { checkSummary, newFilesLabel, unknownGroups } from "@grabberx/shared/lib/update-check";
@@ -32,6 +32,8 @@ import { Screen, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
+import { Loading } from "../../../ui/loading";
+import { ProgressRail } from "../../../ui/progress-rail";
 
 const OLD_PC = "Your PC's grabberX can't check for new posts from a phone yet. Update it on the PC to check from here.";
 
@@ -147,14 +149,7 @@ export default function UpdatesScreen() {
             )}
           </View>
           {checking && fraction !== null ? (
-            <View
-              accessibilityRole="progressbar"
-              accessibilityLabel="Accounts checked"
-              accessibilityValue={{ min: 0, max: check.total, now: check.checked }}
-              style={[styles.rail, { backgroundColor: colors.line }]}
-            >
-              <View style={[styles.done, { width: `${fraction * 100}%`, backgroundColor: colors.accent }]} />
-            </View>
+            <ProgressRail label="Accounts checked" fraction={fraction} />
           ) : null}
         </View>
 
@@ -251,7 +246,7 @@ export default function UpdatesScreen() {
           </Row>
         </Group>
 
-        {updates.data === undefined && !updates.error ? <ActivityIndicator color={colors.accent} /> : null}
+        {updates.data === undefined && !updates.error ? <Loading /> : null}
         {updates.error && !updates.data ? <Notice text={updates.error} action="Try again" onAction={() => void updates.reload()} /> : null}
       </ScrollView>
     </Screen>
@@ -263,8 +258,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1, gap: 2 },
   check: { gap: space.medium },
   checkTop: { flexDirection: "row", alignItems: "center", gap: space.medium },
-  rail: { height: 6, borderRadius: 3, overflow: "hidden" },
-  done: { height: 6, borderRadius: 3 },
   section: { gap: space.tight },
   heading: { paddingHorizontal: space.tight },
 });

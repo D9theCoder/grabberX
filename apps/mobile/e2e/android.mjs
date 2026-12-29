@@ -1176,8 +1176,8 @@ try {
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
   await test("Downloads by itself while the PC is away, then syncs", ownDownloads);
-  await test("Library list (Material 3)", async () => {
-    await chooseLook("Material 3");
+  await test("Library list (Material 3 Expressive)", async () => {
+    await chooseLook("Material 3 Expressive");
     return libraryList("material");
   });
   await test("No crashes or ANRs", noCrashes);

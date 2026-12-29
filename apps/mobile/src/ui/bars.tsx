@@ -104,7 +104,7 @@ function ActionButton({
   // On a capsule of glass the capsule answers the press.
   const onGlass = useRealGlass() && iconOnly;
   const off = action.disabled || Boolean(action.blocked);
-  // Material's bottom bar draws its actions in the variant colour, as icon buttons do.
+  // Material's toolbar draws its actions in the variant colour, as icon buttons do.
   const plain = iconOnly || material ? (material ? colors.ink2 : colors.ink) : colors.accent;
   const color = off ? (onStage ? "rgba(252,252,252,0.4)" : colors.ink3) : onStage ? "#fcfcfc" : action.danger ? colors.danger : plain;
   return (
@@ -159,16 +159,21 @@ export function SelectionBar({ note, onLayout, children }: { note: string | null
   const shape = useShape();
   const insets = useSafeAreaInsets();
   if (material) {
-    // Material's bottom app bar: the container colour with no line, in the navigation bar's place.
+    // Material's floating toolbar: a round container off the edges of the screen, and what it has to say on a pill above it.
     return (
       <Animated.View
         entering={rise}
         exiting={sink}
-        style={[selectionBarStyles.bar, selectionBarStyles.material, { backgroundColor: m.surfaceContainer, paddingBottom: insets.bottom + 4 }]}
+        style={[selectionBarStyles.toolbarPlace, { paddingBottom: insets.bottom + space.small }]}
         onLayout={onLayout}
+        pointerEvents="box-none"
       >
-        {note ? <Text style={[materialType.bodyMedium, selectionBarStyles.note, { color: m.onSurfaceVariant }]}>{note}</Text> : null}
-        <View>{children}</View>
+        {note ? (
+          <View style={[selectionBarStyles.toolbarNote, { backgroundColor: m.surfaceContainerHigh }]}>
+            <Text style={[materialType.bodyMedium, { color: m.onSurfaceVariant, textAlign: "center" }]}>{note}</Text>
+          </View>
+        ) : null}
+        <View style={[selectionBarStyles.toolbar, { backgroundColor: m.surfaceContainerHigh }]}>{children}</View>
       </Animated.View>
     );
   }
@@ -203,12 +208,17 @@ export function SelectionBar({ note, onLayout, children }: { note: string | null
   );
 }
 
+/** Material's elevation level 3. */
+const TOOLBAR_SHADOW = "0 1px 3px rgba(0,0,0,0.3), 0 4px 8px 3px rgba(0,0,0,0.15)";
+
 const selectionBarStyles = StyleSheet.create({
   bar: { position: "absolute", left: 0, right: 0, bottom: 0, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.tight },
   note: { textAlign: "center", paddingHorizontal: space.screen, paddingTop: space.tight },
   floating: { position: "absolute", left: space.medium, right: space.medium, bottom: 0, gap: space.small },
   floatingNote: { textAlign: "center", paddingHorizontal: space.screen, paddingVertical: space.small },
-  material: { borderTopWidth: 0, paddingTop: 8 },
+  toolbarPlace: { position: "absolute", left: space.screen, right: space.screen, bottom: 0, gap: space.small },
+  toolbar: { minHeight: 64, borderRadius: 32, justifyContent: "center", paddingHorizontal: space.small, boxShadow: TOOLBAR_SHADOW },
+  toolbarNote: { alignSelf: "center", borderRadius: 20, paddingHorizontal: space.screen, paddingVertical: 10, boxShadow: TOOLBAR_SHADOW },
 });
 
 /**

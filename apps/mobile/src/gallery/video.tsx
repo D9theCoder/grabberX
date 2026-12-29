@@ -3,14 +3,16 @@ import { VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Keyframe, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, SPEED_PRESETS, speedIndex } from "@grabberx/shared/gallery/video-player";
+import { evenly } from "../core/expressive";
 import { withAlpha } from "../core/material-color";
+import { MaterialSegmented, Morph } from "../ui/material";
 import { bufferedShare, clock, playedOut } from "../core/playback";
 import type { Timeline } from "../state/use-pc-smooth";
 import { ExpandIcon, MoreIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, SmoothIcon, VolumeIcon } from "../ui/icons";
@@ -19,6 +21,7 @@ import { Slider } from "../ui/slider";
 import { Text } from "../ui/text";
 import { ON_STAGE, OnStage, space, STAGE, type } from "../ui/theme";
 import { STAGE_TOUCH, StageButton } from "./stage-button";
+import { Loading } from "../ui/loading";
 
 export function VideoSurface({ player }: { player: VideoPlayer }) {
   // Keeps the poster underneath showing until the first frame is painted, so buffering never shows black.
@@ -205,7 +208,7 @@ function Button({
   children: (color: string) => ReactNode;
 }) {
   const { material } = useLook();
-  const { primary } = useMaterialSchemes().dark;
+  const { primaryContainer, onPrimaryContainer } = useMaterialSchemes().dark;
   return (
     <StageButton
       ref={ref}
@@ -221,18 +224,39 @@ function Button({
           <View style={styles.pressed} />
         </View>
       ) : null}
-      {children(pressed && material ? primary : ON_STAGE)}
+      {pressed && material ? (
+        <View style={styles.pressedPlace} pointerEvents="none">
+          <View style={[styles.pressed, styles.toggled, { backgroundColor: primaryContainer }]} />
+        </View>
+      ) : null}
+      {children(pressed && material ? onPrimaryContainer : ON_STAGE)}
     </StageButton>
   );
 }
 
-/** A larger glyph than the rest, and in Material the one filled button. */
+/** A larger glyph than the rest, and in Material the one filled button: wide, round while it stands still and squarer while the video plays. */
 function PlayButton({ playing, onPress }: { playing: boolean; onPress: () => void }) {
   const { material } = useLook();
   const { primary, onPrimary } = useMaterialSchemes().dark;
   const color = material ? onPrimary : ON_STAGE;
+  if (material) {
+    return (
+      <Morph
+        accessibilityRole="button"
+        accessibilityLabel={playing ? "Pause" : "Play"}
+        onPress={onPress}
+        rest={evenly(playing ? 16 : STAGE_TOUCH / 2)}
+        pressed={evenly(12)}
+        fill={primary}
+        ink={onPrimary}
+        style={styles.widePlay}
+      >
+        {playing ? <PauseIcon color={color} size={30} strokeWidth={3.6} /> : <PlayIcon color={color} size={30} filled />}
+      </Morph>
+    );
+  }
   return (
-    <StageButton flat filled={color} accessibilityLabel={playing ? "Pause" : "Play"} onPress={onPress} style={[styles.play, material && { backgroundColor: primary }]}>
+    <StageButton flat filled={color} accessibilityLabel={playing ? "Pause" : "Play"} onPress={onPress} style={styles.play}>
       {playing ? <PauseIcon color={color} size={30} strokeWidth={3.6} /> : <PlayIcon color={color} size={30} filled />}
     </StageButton>
   );
@@ -401,27 +425,39 @@ function Speeds({ speed, onChange, onChoose }: { speed: number; onChange: (speed
             max={PLAYBACK_SPEEDS.length - 1}
             onChange={(index) => onChange(PLAYBACK_SPEEDS[index]!)}
           />
-          <View accessibilityRole="radiogroup" accessibilityLabel="Common speeds" style={styles.presets}>
-            {SPEED_PRESETS.map((rate) => {
-              const on = rate === speed;
-              return (
-                <StageButton
-                  key={rate}
-                  flat
-                  filled={on && material ? dark.onSecondaryContainer : ON_STAGE}
-                  accessibilityRole="radio"
-                  accessibilityLabel={formatSpeed(rate)}
-                  accessibilityState={{ checked: on }}
-                  onPress={() => onChoose(rate)}
-                  style={[styles.preset, (glass || material) && styles.round, on && { backgroundColor: material ? dark.secondaryContainer : ON_STAGE }]}
-                >
-                  <Text maxFontSizeMultiplier={1.2} style={[styles.speed, on && { color: material ? dark.onSecondaryContainer : STAGE }]}>
-                    {formatSpeed(rate)}
-                  </Text>
-                </StageButton>
-              );
-            })}
-          </View>
+          {material ? (
+            <View style={styles.connected}>
+              <MaterialSegmented
+                stretch
+                label="Common speeds"
+                value={String(speed)}
+                options={SPEED_PRESETS.map((rate) => ({ value: String(rate), label: formatSpeed(rate) }))}
+                onChange={(rate) => onChoose(Number(rate))}
+              />
+            </View>
+          ) : (
+            <View accessibilityRole="radiogroup" accessibilityLabel="Common speeds" style={styles.presets}>
+              {SPEED_PRESETS.map((rate) => {
+                const on = rate === speed;
+                return (
+                  <StageButton
+                    key={rate}
+                    flat
+                    filled={ON_STAGE}
+                    accessibilityRole="radio"
+                    accessibilityLabel={formatSpeed(rate)}
+                    accessibilityState={{ checked: on }}
+                    onPress={() => onChoose(rate)}
+                    style={[styles.preset, glass && styles.round, on && { backgroundColor: ON_STAGE }]}
+                  >
+                    <Text maxFontSizeMultiplier={1.2} style={[styles.speed, on && { color: STAGE }]}>
+                      {formatSpeed(rate)}
+                    </Text>
+                  </StageButton>
+                );
+              })}
+            </View>
+          )}
         </View>
       </View>
     </OnStage>
@@ -594,7 +630,7 @@ export function Buffering({ player, seeking }: { player: VideoPlayer; seeking: b
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.waiting]}>
       <View style={styles.spinner}>
-        <ActivityIndicator accessibilityLabel="Loading" size="large" color={material ? primary : ON_STAGE} />
+        <Loading label="Loading" size="large" color={material ? primary : ON_STAGE} />
       </View>
     </View>
   );
@@ -656,6 +692,9 @@ const styles = StyleSheet.create({
   loaded: { position: "absolute", left: 0, top: (SEEK_HEIGHT - 6) / 2, height: 6, borderRadius: 3, backgroundColor: "rgba(252,252,252,0.3)" },
   button: { flexShrink: 1, minWidth: PRESSED },
   play: { borderRadius: STAGE_TOUCH / 2 },
+  widePlay: { width: 68, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
+  toggled: { borderRadius: 12 },
+  connected: { paddingBottom: space.small },
   pressedPlace: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   // A size of its own, as a button gives up width on a narrow screen and its fill must stay a circle.
   pressed: { width: PRESSED, height: PRESSED, borderRadius: PRESSED / 2, backgroundColor: "rgba(252,252,252,0.2)" },
@@ -671,12 +710,12 @@ const styles = StyleSheet.create({
   rail: { height: 4, borderRadius: 2, backgroundColor: "rgba(252,252,252,0.3)", overflow: "hidden" },
   part: { position: "absolute", left: 0, height: 4 },
   knob: { position: "absolute", left: 0, width: KNOB, height: KNOB, borderRadius: KNOB / 2, backgroundColor: ON_STAGE },
-  materialPart: { position: "absolute", height: 8, overflow: "hidden" },
-  materialPlayed: { left: 0, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  materialRest: { right: 0, borderTopLeftRadius: 2, borderBottomLeftRadius: 2, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
-  materialAhead: { position: "absolute", left: 0, height: 8 },
-  stop: { position: "absolute", right: 2, top: 2, width: 4, height: 4, borderRadius: 2 },
-  handle: { position: "absolute", left: 0, width: HANDLE, height: 28, borderRadius: HANDLE / 2 },
+  materialPart: { position: "absolute", height: 16, overflow: "hidden" },
+  materialPlayed: { left: 0, borderTopLeftRadius: 8, borderBottomLeftRadius: 8, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  materialRest: { right: 0, borderTopLeftRadius: 2, borderBottomLeftRadius: 2, borderTopRightRadius: 8, borderBottomRightRadius: 8 },
+  materialAhead: { position: "absolute", left: 0, height: 16 },
+  stop: { position: "absolute", right: 6, top: 6, width: 4, height: 4, borderRadius: 2 },
+  handle: { position: "absolute", left: 0, width: HANDLE, height: 36, borderRadius: HANDLE / 2 },
   waiting: { alignItems: "center", justifyContent: "center" },
   spinner: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(14,14,14,0.5)" },
   flash: { position: "absolute", top: 0, bottom: 0, width: "33%", alignItems: "center", justifyContent: "center" },

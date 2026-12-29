@@ -17,7 +17,7 @@ const ROOM = SIZE * 1.25;
 const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
 /** The plain looks' field, as tall as the Library's own find field. */
 const PLAIN = 44;
-const PLAIN_MATERIAL = 48;
+const PLAIN_MATERIAL = 56;
 
 interface Props {
   value: string;

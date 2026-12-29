@@ -401,6 +401,7 @@ export default function DownloadScreen() {
             <View style={styles.actions}>
               <View style={styles.buttons}>
                 <SecondaryButton
+                  main
                   label="Preview files"
                   busy={pc.busy === "preview"}
                   disabled={off}
@@ -408,6 +409,7 @@ export default function DownloadScreen() {
                   style={styles.preview}
                 />
                 <PrimaryButton
+                  main
                   label={hint?.kind === "active" ? "Queue" : "Download"}
                   busy={pc.busy === "download"}
                   disabled={off}

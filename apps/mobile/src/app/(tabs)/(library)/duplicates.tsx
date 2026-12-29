@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { duplicateWord } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateGroup, Fingerprinted } from "@grabberx/shared/lib/duplicates";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
@@ -21,6 +21,7 @@ import { Screen, useTopSpace } from "../../../ui/screen";
 import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
 import { Text } from "../../../ui/text";
 import { space, type, useColors, useShape } from "../../../ui/theme";
+import { Loading } from "../../../ui/loading";
 
 /** While the PC is looking, how often to ask how far it got. */
 const RUNNING_POLL_MS = 1000;
@@ -70,7 +71,7 @@ export default function DuplicatesScreen() {
   } else if (scan === null) {
     body = <Notice text="Update grabberX on the PC to look for duplicates from here." />;
   } else if (!scan) {
-    body = pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <ActivityIndicator color={colors.accent} />;
+    body = pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <Loading />;
   } else {
     const running = scan.state === "running";
     const groups = scan.state === "done" ? scan.groups : [];

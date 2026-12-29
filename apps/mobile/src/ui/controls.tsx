@@ -1,19 +1,22 @@
 import { cloneElement, createContext, isValidElement, use, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
+import { BUTTON, evenly } from "../core/expressive";
+import type { ButtonSize } from "../core/expressive";
 import { InAnchor, rememberAnchor } from "./anchor";
 import { useRealGlass } from "./glass";
 import { CloseIcon } from "./icons";
 import type { IconProps } from "./icons";
+import { Loading } from "./loading";
 import { useLook } from "./look";
-import { offButton, ripple } from "./material";
+import { IconButton, InTopBar, Morph, offButton } from "./material";
 import { menuFinger, tick } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
-import { radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import { materialType, radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 
 const HOLD_MS = 220;
 
@@ -130,6 +133,7 @@ export function TextButton({
   const body = use(InAnchor);
   const button = useRef<ViewInstance>(null);
   const { glass, material } = useLook();
+  const topBar = use(InTopBar);
   const pill = glass && !toolbar && label !== undefined;
   const Item = toolbar ? GlassItem : PressScale;
   const press = () => {
@@ -137,24 +141,31 @@ export function TextButton({
     onPress();
   };
   if (material) {
-    // Material's text button: label large in primary, a ripple instead of shrinking. An icon alone is an icon button.
+    // Material's text button: label large in primary, with corners for the press. An icon alone is an icon button, which
+    // the top app bar gives a disc of its own.
     const ink = disabled || off ? colors.ink3 : colors.accent;
-    const item = (
-      <Pressable
+    if (!label) {
+      const drawn = (color: string) => (topBar && isValidElement<IconProps>(icon) ? cloneElement(icon, { color: disabled || off ? colors.ink3 : on ? colors.accent : color }) : icon);
+      return <IconButton ref={button} label={accessibilityLabel} icon={drawn} tone={topBar ? "tonal" : "plain"} disabled={disabled} onPress={press} style={style} />;
+    }
+    return (
+      <Morph
         ref={button}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityState={{ disabled }}
         disabled={disabled}
-        android_ripple={ripple(ink, !label, label ? undefined : 20)}
+        hitSlop={4}
+        rest={evenly(BUTTON.small.height / 2)}
+        pressed={evenly(BUTTON.small.pressed)}
+        ink={ink}
         onPress={press}
-        style={[styles.textButton, label ? styles.materialText : styles.materialIcon, style]}
+        style={[styles.textButton, styles.materialText, style]}
       >
         {icon}
-        {label ? <Text style={[type.label, { color: ink }]}>{label}</Text> : null}
-      </Pressable>
+        <Text style={[type.label, { color: ink }]}>{label}</Text>
+      </Morph>
     );
-    return item;
   }
   const toolColor = disabled || off ? colors.ink3 : on ? colors.accent : colors.ink;
   const face = toolbar && isValidElement<IconProps>(icon) ? cloneElement(icon, { color: toolColor, size: TOOL_ICON }) : icon;
@@ -199,11 +210,13 @@ interface ButtonProps {
   onPress: () => void;
   busy?: boolean;
   disabled?: boolean;
+  /** What a whole screen is for. Material draws it a size larger. */
+  main?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /** A button that lies on the page, painted in `fill`; `quiet` is Liquid Glass's capsule with a hairline edge. */
-function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, style, fill, ink, quiet }: ButtonProps & { fill: string; ink: string; quiet?: boolean }) {
+function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, main, style, fill, ink, quiet }: ButtonProps & { fill: string; ink: string; quiet?: boolean }) {
   const shape = useShape();
   const button = useRef<ViewInstance>(null);
   const off = busy || disabled;
@@ -215,32 +228,36 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
     onPress();
   };
   if (material) {
-    // Material's filled, tonal and text buttons: 40 dp, fully round, label large, a ripple for the press.
-    const face = disabled ? { fill: fill === "transparent" ? fill : offButton(m).fill, ink: offButton(m).ink } : { fill, ink };
+    // Material's filled, tonal and text buttons: fully round, with corners while pressed.
+    const face = disabled && !busy ? { fill: fill === "transparent" ? fill : offButton(m).fill, ink: offButton(m).ink } : { fill, ink };
+    const size: ButtonSize = main ? "medium" : "small";
     return (
-      <Pressable
+      <Morph
         ref={button}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled: off, busy }}
         disabled={off}
-        android_ripple={ripple(ink)}
         hitSlop={4}
+        rest={evenly(BUTTON[size].height / 2)}
+        pressed={evenly(BUTTON[size].pressed)}
+        fill={face.fill}
+        ink={face.ink}
         onPress={press}
-        style={[styles.materialButton, { backgroundColor: face.fill }, style]}
+        style={[styles.materialButton, { minHeight: BUTTON[size].height, paddingHorizontal: BUTTON[size].padding }, style]}
       >
         {busy ? (
-          <ActivityIndicator color={ink} />
+          <Loading size="medium" color={ink} />
         ) : (
-          <Text numberOfLines={1} style={[type.label, { color: face.ink }]}>
+          <Text numberOfLines={1} style={[main ? materialType.titleMedium : type.label, { color: face.ink }]}>
             {label}
           </Text>
         )}
-      </Pressable>
+      </Morph>
     );
   }
   const face = busy ? (
-    <ActivityIndicator color={ink} />
+    <Loading color={ink} />
   ) : (
     <Text numberOfLines={1} style={[type.label, glass && styles.glassLabel, { color: ink }]}>
       {label}
@@ -346,9 +363,8 @@ const styles = StyleSheet.create({
   pillTarget: { minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
   pill: { minHeight: PILL_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 14 },
   toolbarWord: { paddingHorizontal: 14 },
-  materialButton: { minHeight: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, overflow: "hidden" },
-  materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, overflow: "hidden", gap: 8 },
-  materialIcon: { width: 48, height: 48, borderRadius: 24 },
+  materialButton: { alignItems: "center", justifyContent: "center" },
+  materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, gap: 8 },
   notice: { flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 6, minHeight: TOUCH + 8 },
   noticeText: { flex: 1, paddingVertical: 10, paddingRight: 8 },
 });

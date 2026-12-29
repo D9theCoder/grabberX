@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { useState } from "react";
 import type { ComponentType } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { CLEAR_HISTORY_BODY, clearedText } from "@grabberx/shared/lib/history-groups";
 import type { PhoneAction, PhonePermission } from "@grabberx/shared/lib/mobile-actions";
@@ -36,6 +36,7 @@ import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
+import { Loading } from "../../../ui/loading";
 
 /** The most failed runs the PC takes in one retry. */
 const RETRY_LIMIT = 200;
@@ -146,7 +147,7 @@ export default function HistoryScreen() {
           ) : history.error ? (
             <Notice text={history.error} action="Try again" onAction={() => void history.reload()} />
           ) : (
-            <ActivityIndicator color={colors.accent} style={styles.empty} />
+            <Loading style={styles.empty} />
           )
         }
         renderItem={({ item }) =>

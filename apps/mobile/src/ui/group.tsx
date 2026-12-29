@@ -1,9 +1,13 @@
-import { Children, createContext, isValidElement, use, useContext, useEffect, useState } from "react";
+import { Children, createContext, isValidElement, use, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } from "react-native";
-import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
+import type { GestureResponderEvent, KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import { AT_ONCE_CHOICES, atOnceIndex } from "@grabberx/shared/lib/at-once";
+import { PIECE_GAP, rowCorners } from "../core/expressive";
+import type { Corners } from "../core/expressive";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
@@ -13,12 +17,12 @@ import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
 import { usePressedInto } from "./lens-track";
 import { useLook } from "./look";
-import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
+import { MaterialSegmented, MaterialSwitch, ripple, usePress } from "./material";
 import { Menu } from "./overlays";
 import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
 import { Slider } from "./slider";
 import type { SliderProps } from "./plain-slider";
-import { MATERIAL_ROW_CORNER, MATERIAL_ROW_GAP, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import { MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 import { PressScale } from "./motion";
 import { Text, TextInput } from "./text";
 
@@ -27,6 +31,33 @@ export type Tone = "quiet" | "warn" | "danger";
 // The box must not clip, or it would cut the glass lens that reaches past a control. So a row that fills itself
 // while pressed rounds the corners it sits in.
 const Edges = createContext({ top: 0, bottom: 0 });
+
+/** In Material, the finger on a row's own piece of its group, for the piece to round its corners. */
+const PiecePress = createContext<Omit<ReturnType<typeof usePress>, "press"> | null>(null);
+const NO_EDGES = { top: 0, bottom: 0 };
+
+/** One row of a Material group: a piece with small corners towards its neighbours, which get rounder while it is pressed. */
+function Piece({ corners, children }: { corners: Corners; children: ReactNode }) {
+  const colors = useColors();
+  const { press, onPressIn, onPressOut } = usePress();
+  const finger = useMemo(() => ({ onPressIn, onPressOut }), []);
+  const { topLeft: top, bottomLeft: bottom } = corners;
+  const shape = useAnimatedStyle(() => pieceShape(top, bottom, press), [top, bottom]);
+  return (
+    <Animated.View style={[styles.piece, { backgroundColor: colors.sunken }, shape]}>
+      <PiecePress value={finger}>
+        <Edges.Provider value={NO_EDGES}>{children}</Edges.Provider>
+      </PiecePress>
+    </Animated.View>
+  );
+}
+
+function pieceShape(top: number, bottom: number, press: SharedValue<number>) {
+  "worklet";
+  const over = top + Math.max(0, MATERIAL_ROW_PRESSED - top) * press.value;
+  const under = bottom + Math.max(0, MATERIAL_ROW_PRESSED - bottom) * press.value;
+  return { borderTopLeftRadius: over, borderTopRightRadius: over, borderBottomLeftRadius: under, borderBottomRightRadius: under };
+}
 
 /** Rows in one rounded box. `status` sits at the end of the title's line, which is there with or without it. */
 export function Group({
@@ -60,26 +91,11 @@ export function Group({
       {material ? (
         // Android's own settings: each row its own rounded piece of the group, a small gap between them.
         <View style={styles.pieces}>
-          {rows.map((row, index) => {
-            const top = index === 0 ? shape.group : MATERIAL_ROW_CORNER;
-            const bottom = index === rows.length - 1 ? shape.group : MATERIAL_ROW_CORNER;
-            return (
-              <Edges.Provider key={row.key} value={{ top, bottom }}>
-                <View
-                  style={{
-                    backgroundColor: colors.sunken,
-                    borderTopLeftRadius: top,
-                    borderTopRightRadius: top,
-                    borderBottomLeftRadius: bottom,
-                    borderBottomRightRadius: bottom,
-                    overflow: "hidden",
-                  }}
-                >
-                  {row}
-                </View>
-              </Edges.Provider>
-            );
-          })}
+          {rows.map((row, index) => (
+            <Piece key={row.key} corners={rowCorners(index, rows.length, shape.group, MATERIAL_ROW_CORNER)}>
+              {row}
+            </Piece>
+          ))}
         </View>
       ) : (
         <InGroup value>
@@ -186,7 +202,23 @@ function PressRow({ style, ...props }: Omit<PressableProps, "style"> & { style?:
   const colors = useColors();
   const rowShape = useRowShape();
   const { material } = useLook();
-  if (material) return <Pressable accessibilityRole="button" android_ripple={ripple(colors.ink)} {...props} style={[styles.row, rowShape, style]} />;
+  const piece = use(PiecePress);
+  if (material) {
+    const finger = (feel: (() => void) | undefined, own: PressableProps["onPressIn"]) => (event: GestureResponderEvent) => {
+      feel?.();
+      own?.(event);
+    };
+    return (
+      <Pressable
+        accessibilityRole="button"
+        android_ripple={ripple(colors.ink)}
+        {...props}
+        onPressIn={finger(piece?.onPressIn, props.onPressIn)}
+        onPressOut={finger(piece?.onPressOut, props.onPressOut)}
+        style={[styles.row, rowShape, style]}
+      />
+    );
+  }
   return (
     <Pressable
       accessibilityRole="button"
@@ -763,6 +795,7 @@ export function CommitRow({ value, onCommit, ...rest }: Omit<Parameters<typeof F
 /** A row that opens to show more rows under it. */
 export function Disclosure({ label, summary, children }: { label: string; summary?: string; children: ReactNode }) {
   const colors = useColors();
+  const { material } = useLook();
   const [open, setOpen] = useState(false);
   const rows = Children.toArray(children).filter(isValidElement);
   const { bottom } = useContext(Edges);
@@ -783,7 +816,8 @@ export function Disclosure({ label, summary, children }: { label: string; summar
       {open
         ? rows.map((row, index) => (
             <Edges.Provider key={row.key} value={{ top: 0, bottom: index === rows.length - 1 ? bottom : 0 }}>
-              <View style={[styles.line, { borderTopColor: colors.line }]}>{row}</View>
+              {/* Material's rows are parted by the page showing through, inside one too. */}
+              <View style={material ? { borderTopWidth: PIECE_GAP, borderTopColor: colors.paper } : [styles.line, { borderTopColor: colors.line }]}>{row}</View>
             </Edges.Provider>
           ))
         : null}
@@ -793,7 +827,8 @@ export function Disclosure({ label, summary, children }: { label: string; summar
 
 const styles = StyleSheet.create({
   group: { gap: 6 },
-  pieces: { gap: MATERIAL_ROW_GAP },
+  pieces: { gap: PIECE_GAP },
+  piece: { overflow: "hidden" },
   heading: { flexDirection: "row", alignItems: "center", gap: space.medium },
   title: { fontWeight: "600" },
   status: { flex: 1, textAlign: "right" },

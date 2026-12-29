@@ -3,8 +3,8 @@ import { materialRole, materialText, ROLES } from "./material-type";
 
 describe("materialRole", () => {
   it("draws each step of the phone's scale in the Material role it stands for", () => {
-    expect(materialRole({ fontSize: 32, fontWeight: "700" })).toBe(ROLES.headlineMedium);
-    expect(materialRole({ fontSize: 18, fontWeight: "600" })).toBe(ROLES.titleLarge);
+    expect(materialRole({ fontSize: 32, fontWeight: "700" })).toBe(ROLES.headlineLargeEmphasized);
+    expect(materialRole({ fontSize: 18, fontWeight: "600" })).toBe(ROLES.titleLargeEmphasized);
     expect(materialRole({ fontSize: 16 })).toBe(ROLES.bodyLarge);
     expect(materialRole({ fontSize: 16, fontWeight: "600" })).toBe(ROLES.titleMedium);
     expect(materialRole({ fontSize: 15, fontWeight: "500" })).toBe(ROLES.labelLarge);
@@ -15,7 +15,7 @@ describe("materialRole", () => {
   });
 
   it("changes nothing but the size's role: not a role that is set, nor text without a size of its own", () => {
-    for (const role of [ROLES.headlineMedium, ROLES.headlineSmall, ROLES.titleLarge, ROLES.bodyLarge, ROLES.labelLarge, ROLES.bodyMedium, ROLES.labelMedium, ROLES.bodySmall]) {
+    for (const role of Object.values(ROLES).filter((role) => role !== ROLES.labelSmall)) {
       expect(materialRole(role)).toBe(role);
     }
 

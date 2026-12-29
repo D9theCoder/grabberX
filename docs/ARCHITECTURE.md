@@ -2016,3 +2016,15 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Phones** read `GET /m/api/new` and send `posts.seen`, `posts.allSeen` and `posts.undoAllSeen` (with "Can change favorites"). What was seen while away waits on the phone.
 - **Consequences:** a time is kept and not a yes, so a post that gets another file is new again.
 - **Not seen** on a real phone.
+
+### ADR-56: Material 3 Expressive replaces Material 3 on the phone
+
+- **Context:** Google made most parts of Expressive stable in November 2026 (Compose Material 3 1.5.0). The phone's Material look was the plain one.
+- **Decision:** one Material look, now Expressive, under the same saved value (`material`), so phones that had it get it by themselves. The controls stay the app's own,
+  drawn in React Native with Reanimated: Compose's would need a second copy of every control's state and couldn't be mixed into the lists. Sizes, shapes and springs are Google's tokens (`core/expressive.ts`).
+- **Native** are only the loading shape and the wavy line (`ExpressiveViews.kt` in the `system` module). A path that changes in every frame would otherwise go through React's
+  layout, at the moment the app is busiest. An app without them shows Android's spinner and a straight bar.
+- **Update** became a split button, and left the top bar of an account's page, where the name now comes on scrolling.
+- **Consequences:** corners, opacity and transforms are all that is animated, so no width squeezes a neighbour as in Google's standard button groups. The shapes of the loader come from
+  formulas close to Google's, not from its library.
+- **Revisit if:** Google's loading indicator leaves its experimental state with other shapes.

@@ -5,10 +5,10 @@ import type { AlbumCard } from "./library";
 
 export type Look = "classic" | "glass" | "material";
 
-export const LOOKS: { value: Look; label: string }[] = [
+export const LOOKS: { value: Look; label: string; spoken?: string }[] = [
   { value: "classic", label: "Classic" },
   { value: "glass", label: "Liquid Glass" },
-  { value: "material", label: "Material 3" },
+  { value: "material", label: "Expressive", spoken: "Material 3 Expressive" },
 ];
 
 export function parseLook(text: string | null): Look {

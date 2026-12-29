@@ -1,6 +1,6 @@
 grabberX is a quiet, local front end for `gallery-dl`, on a PC and on a paired Android phone. It looks like a good Mac or iOS app without the glass: solid surfaces, grouped rows, one blue accent, and the pictures doing the talking.
 
-**This system is Classic, the default look.** The user can also choose Liquid Glass or shadcn on the PC, and Liquid Glass or Material 3 on the phone. Those looks have their own shapes and materials; `docs/DESIGN.md` §2.1, §8.2 and §8.3 describe them. Every shared control works in all of them, and what a screen does is the same in each. Where this system and `docs/DESIGN.md` say something about behaviour, `docs/DESIGN.md` is right.
+**This system is Classic, the default look.** The user can also choose Liquid Glass or shadcn on the PC, and Liquid Glass or Material 3 Expressive on the phone. Those looks have their own shapes and materials; `docs/DESIGN.md` §2.1, §8.2 and §8.3 describe them. Every shared control works in all of them, and what a screen does is the same in each. Where this system and `docs/DESIGN.md` say something about behaviour, `docs/DESIGN.md` is right.
 
 ## Principles
 

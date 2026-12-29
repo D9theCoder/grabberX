@@ -26,8 +26,8 @@ export interface SliderProps {
 }
 
 const CLASSIC = { height: 36, track: 4, thumb: 26 };
-/** A 16 dp track that stops 6 dp short of a 4 × 44 handle, which thins to 2 while it is held. */
-const MATERIAL = { height: 44, track: 16, handle: 4, held: 2, gap: 6, inner: 2, stop: 4 };
+/** Expressive's small slider: a 24 dp track that stops 6 dp short of a 4 × 44 handle, which thins to 2 while it is held. */
+const MATERIAL = { height: 44, track: 24, handle: 4, held: 2, gap: 6, inner: 2, outer: 8, stop: 4 };
 
 const share01 = (value: number) => {
   "worklet";
@@ -148,15 +148,15 @@ const styles = StyleSheet.create({
   whole: { right: 0, borderRadius: CLASSIC.track / 2 },
   round: { borderRadius: CLASSIC.track / 2 },
   filled: {
-    borderTopLeftRadius: MATERIAL.track / 2,
-    borderBottomLeftRadius: MATERIAL.track / 2,
+    borderTopLeftRadius: MATERIAL.outer,
+    borderBottomLeftRadius: MATERIAL.outer,
     borderTopRightRadius: MATERIAL.inner,
     borderBottomRightRadius: MATERIAL.inner,
   },
   rest: {
     right: 0,
-    borderTopRightRadius: MATERIAL.track / 2,
-    borderBottomRightRadius: MATERIAL.track / 2,
+    borderTopRightRadius: MATERIAL.outer,
+    borderBottomRightRadius: MATERIAL.outer,
     borderTopLeftRadius: MATERIAL.inner,
     borderBottomLeftRadius: MATERIAL.inner,
     alignItems: "flex-end",

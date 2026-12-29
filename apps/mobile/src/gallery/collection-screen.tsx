@@ -2,7 +2,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
-import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
@@ -46,6 +46,7 @@ import { useOpenViewer } from "./use-open-viewer";
 import { usePrepareTile } from "./use-prepare-tile";
 import { useTileSelection } from "./use-tile-selection";
 import { Viewer } from "./viewer";
+import { Loading } from "../ui/loading";
 
 type SectionRow = Extract<GridRow, { type: "month" }>;
 type BarAction = ComponentProps<typeof ActionBar>["actions"][number];
@@ -290,7 +291,7 @@ export function CollectionScreen({
   const nothing =
     !listing && refreshing && !ownTab ? (
       <View style={styles.loading}>
-        <ActivityIndicator color={colors.accent} />
+        <Loading />
         <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
       </View>
     ) : !listing && !ownTab ? null : (

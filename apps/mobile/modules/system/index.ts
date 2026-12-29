@@ -1,4 +1,5 @@
-import { requireOptionalNativeModule } from "expo";
+import { requireNativeView, requireOptionalNativeModule } from "expo";
+import type { ViewProps } from "react-native";
 
 interface Native {
   fileNames(uri: string): string[];
@@ -30,6 +31,11 @@ interface Native {
 
 // Absent anywhere but in the Android build.
 const native = requireOptionalNativeModule<Native>("GrabberxSystem");
+
+/** Material 3 Expressive's loading shape (ExpressiveViews.kt), in a colour from `processColor`. */
+export const LoadingShapeView = native ? requireNativeView<ViewProps & { tone: number }>("GrabberxSystem", "LoadingShapeView") : null;
+/** Its wavy progress line, `fraction` from 0 to 1. */
+export const WaveProgressView = native ? requireNativeView<ViewProps & { tone: number; track: number; fraction: number }>("GrabberxSystem", "WaveProgressView") : null;
 
 /** The names in a folder, read natively and fast; null where the app's native code isn't there to do it. */
 export function fileNames(uri: string): string[] | null {

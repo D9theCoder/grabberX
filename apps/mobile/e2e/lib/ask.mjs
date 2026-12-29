@@ -2,7 +2,7 @@
 // album]` in a commit message on GitHub. Words for looks, themes and screens each narrow the choice; none means all.
 
 /** `liquid` is Liquid Glass with its other glass type, which only comes when it is named. */
-export const LOOKS = { classic: "Classic", glass: "Liquid Glass", liquid: "Liquid Glass of the Liquid type", material: "Material 3" };
+export const LOOKS = { classic: "Classic", glass: "Liquid Glass", liquid: "Liquid Glass of the Liquid type", material: "Material 3 Expressive" };
 export const isGlass = (look) => look === "glass" || look === "liquid";
 export const THEMES = ["light", "dark"];
 

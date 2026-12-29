@@ -8,6 +8,7 @@ import Animated, { Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, 
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
+import { cornerStyle, evenly, PIECE_GAP, rowCorners } from "../core/expressive";
 import { titleCase, placeMenu } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import type { MaterialScheme } from "../core/material-color";
@@ -20,7 +21,7 @@ import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
 import { useGlassSettings, useLook, useMaterialSchemes } from "./look";
-import { MaterialTextButton, ripple } from "./material";
+import { MaterialTextButton, Morph } from "./material";
 import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
 import { Text, TextInput } from "./text";
@@ -106,8 +107,7 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, o
   const insets = inline ? { ...safe, bottom: 0 } : safe;
   const { glass, material } = useLook();
   const m = useOverlayScheme(onStage);
-  // Material's sheets rise on its emphasized curve instead of a spring.
-  const rise = () => (material ? withTiming(0, M3.enter) : withSpring(0, SPRING.sheet));
+  const rise = () => withSpring(0, material ? M3.rise : SPRING.sheet);
   const onClose = () => {
     if (!held) close();
   };
@@ -330,6 +330,7 @@ export function SheetRow({
   const colors = useColors();
   const { glass, material } = useLook();
   const materialMenu = use(InMaterialMenu);
+  const scheme = useMaterial();
   const shape = useShape();
   const choose = use(ChoiceLight);
   const menu = use(InMenu);
@@ -346,24 +347,31 @@ export function SheetRow({
   useLayoutEffect(place, [disabled]);
   useEffect(() => () => menu?.remove(id), []);
   if (material) {
-    // Material's menu item, 48 dp, or a 56 dp list item in a sheet: an icon in the variant colour, a ripple, and a
-    // check at the end for the chosen one.
+    // Material's menu item, or a 56 dp list item in a sheet: an icon in the variant colour, corners for the press, and the
+    // chosen one in a shape and a colour of its own with a check at the end.
+    const m = scheme;
+    const on = checked === true;
+    const ink = on ? (materialMenu ? m.onTertiaryContainer : m.onSecondaryContainer) : color;
+    const quiet = disabled ? colors.ink3 : on ? ink : colors.ink2;
     return (
-      <Pressable
+      <Morph
         accessibilityRole={checked === undefined ? "button" : "radio"}
         accessibilityState={checked === undefined ? { disabled } : { checked, disabled }}
         disabled={disabled}
-        android_ripple={ripple(colors.ink)}
+        rest={evenly(on ? (materialMenu ? 12 : 16) : 4)}
+        pressed={evenly(materialMenu ? 12 : 16)}
+        fill={on ? (materialMenu ? m.tertiaryContainer : m.secondaryContainer) : "transparent"}
+        ink={ink}
         onPress={onPress}
         style={[sheetStyles.row, materialMenu ? sheetStyles.materialMenuRow : sheetStyles.materialRow]}
       >
-        {Icon ? <Icon color={disabled ? colors.ink3 : danger ? colors.danger : colors.ink2} size={materialMenu ? 20 : 24} /> : null}
+        {Icon ? <Icon color={danger && !disabled ? colors.danger : quiet} size={materialMenu ? 20 : 24} /> : null}
         <View style={sheetStyles.fill}>
-          <Text style={[materialMenu ? materialType.labelLarge : materialType.bodyLarge, { color }]}>{label}</Text>
-          {hint ? <Text style={[materialType.bodySmall, { color: colors.ink2 }]}>{hint}</Text> : null}
+          <Text style={[materialType.bodyLarge, { color: ink }]}>{label}</Text>
+          {hint ? <Text style={[materialType.bodySmall, { color: on ? ink : colors.ink2 }]}>{hint}</Text> : null}
         </View>
-        {checked ? <CheckIcon color={colors.accent} size={materialMenu ? 18 : 20} /> : null}
-      </Pressable>
+        {checked ? <CheckIcon color={ink} size={20} /> : null}
+      </Morph>
     );
   }
   return (
@@ -635,8 +643,9 @@ const sheetStyles = StyleSheet.create({
   material: { flexShrink: 1, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
   materialHandle: { paddingTop: 16, paddingBottom: 12, alignItems: "center" },
   materialGrabber: { width: 32, height: 4, borderRadius: 2 },
-  materialHeading: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 },
-  materialRow: { minHeight: 56, gap: 16, paddingHorizontal: 16 },
+  materialHeading: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 },
+  materialRow: { minHeight: 56, gap: 16, paddingHorizontal: 16, marginHorizontal: 8 },
+  // 48 and not the 44 of its tokens, which count on a 4 dp gap for the finger.
   materialMenuRow: { minHeight: 48, gap: 12, paddingHorizontal: 12 },
   outlined: { borderRadius: 4, marginTop: 6 },
   materialInput: { minHeight: 52, paddingHorizontal: 15 },
@@ -987,11 +996,11 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
   useBackLayer(open, onClose);
   useEffect(() => {
     if (material) {
-      // Material's dialog fades in while growing a little, on the emphasized curves.
+      // Material's dialog fades in while it springs to its size.
       if (open) {
-        scale.value = 0.9;
-        scale.value = withTiming(1, M3.enter);
-        shown.value = withTiming(1, M3.enter);
+        scale.value = 0.8;
+        scale.value = withSpring(1, M3.enter);
+        shown.value = withSpring(1, M3.appear);
         return;
       }
       shown.value = withTiming(0, M3.exit, (done) => {
@@ -1057,8 +1066,8 @@ const MATERIAL_MENU_WIDTH = 248;
 const MATERIAL_MENU_SHADOW = "0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)";
 
 /**
- * Material's menu: a plain panel in the container colour next to the control that opened it, growing out of the
- * corner by that control and fading in, then fading out quicker when it closes. Groups are split by a line.
+ * Material's menu next to the control that opened it, springing out of the corner by that control and fading in, then fading
+ * out quicker when it closes. Each group is a piece of its own, with a small gap between them.
  */
 function MaterialMenu({ open, onClose, onStage, children }: PopoverProps) {
   const { present, shown, gone } = usePresence(open, children);
@@ -1082,10 +1091,13 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
   const [height, setHeight] = useState<number>();
   const measured = height !== undefined;
   const shown = useSharedValue(0);
+  const size = useSharedValue(0);
   useBackLayer(open, onClose);
   useEffect(() => {
     if (open) {
-      if (measured) shown.value = still ? 1 : withTiming(1, M3.enter);
+      if (!measured) return;
+      shown.value = still ? 1 : withSpring(1, M3.appear);
+      size.value = still ? 1 : withSpring(1, M3.enter);
       return;
     }
     shown.value = withTiming(0, still ? { duration: 0 } : M3.exit, (done) => {
@@ -1094,25 +1106,25 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
     });
   }, [open, measured]);
   const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH, height);
-  const grow = useAnimatedStyle(() => ({ opacity: Math.min(1, shown.value * 1.5), transform: [{ scale: 0.8 + 0.2 * shown.value }] }));
+  const grow = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: 0.7 + 0.3 * size.value }] }));
   const groups = groupRows(children);
   return (
     <OnStage value={onStage}>
       {open ? <Pressable accessibilityLabel="Close" style={popoverStyles.outside} onPress={onClose} /> : null}
       <Animated.View
-        style={[materialMenuStyles.panel, position, { backgroundColor: m.surfaceContainer, transformOrigin: origin }, grow]}
+        style={[materialMenuStyles.panel, position, { transformOrigin: origin }, grow]}
         pointerEvents={open ? "auto" : "none"}
         onLayout={(event) => {
           if (!measured) setHeight(event.nativeEvent.layout.height);
         }}
       >
         {/* Clips what scrolls, not the shadow. */}
-        <View style={materialMenuStyles.clip}>
+        {/* The gaps have a colour of their own, or slivers of the page's words show through them. */}
+        <View style={[materialMenuStyles.clip, { backgroundColor: m.surfaceContainerHighest }]}>
           <InMaterialMenu value>
-            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={materialMenuStyles.padding}>
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={materialMenuStyles.groups}>
               {groups.map((group, index) => (
-                <View key={group.heading?.key ?? index}>
-                  {index > 0 ? <View style={[materialMenuStyles.divider, { backgroundColor: m.outlineVariant }]} /> : null}
+                <View key={group.heading?.key ?? index} style={[materialMenuStyles.group, { backgroundColor: m.surfaceContainerLow }, cornerStyle(rowCorners(index, groups.length, 16, 8))]}>
                   {group.heading}
                   {group.rows}
                 </View>
@@ -1128,8 +1140,8 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
 const materialMenuStyles = StyleSheet.create({
   panel: { position: "absolute", width: MATERIAL_MENU_WIDTH, borderRadius: 16, boxShadow: MATERIAL_MENU_SHADOW },
   clip: { borderRadius: 16, overflow: "hidden" },
-  padding: { paddingVertical: 8 },
-  divider: { height: 1, marginVertical: 8 },
+  groups: { gap: PIECE_GAP },
+  group: { padding: 4, gap: PIECE_GAP },
 });
 
 /** A glass menu's groups, with a line between them. The rows stay side by side, for a dragged finger to find. */

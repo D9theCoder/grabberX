@@ -29,7 +29,7 @@ import { rememberAnchor } from "../ui/anchor";
 import { tick } from "../ui/menu-finger";
 import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
-import { PrimaryButton, TextButton } from "../ui/controls";
+import { TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { Glass, GlassRow } from "../ui/glass";
 import { openScreen } from "../ui/go";
@@ -38,13 +38,15 @@ import { Capsule, LargeTitle } from "../ui/header";
 import { CloseIcon, MoreIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
+import { cornerStyle, evenly, PIECE_GAP, rowCorners } from "../core/expressive";
 import { FilterChip, IconButton } from "../ui/material";
+import { SplitButton } from "../ui/split-button";
 import { CalendarIcon, FilterIcon, GlobeIcon, ReloadIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { useHideTabs, useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
+import { space, TOUCH, type, useColors, useMaterial, useShape, MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED } from "../ui/theme";
 import { NewBadge } from "./album-card";
 import { PausedBadge } from "./paused-badge";
 import { useAccountMenu } from "./account-menu";
@@ -105,17 +107,24 @@ interface RowSkin {
   still: boolean;
   row: ViewStyle;
   rowStriped: ViewStyle;
+  /** Material: every row is a piece of the list with a gap to the next, and a chosen one has its own shape and colour. */
+  piece: ViewStyle | null;
+  chosen: ViewStyle;
+  /** All the words of a chosen row in Material: the quieter ink and the red can't be read on its container. */
+  chosenInk: TextStyle | null;
   cover: ViewStyle;
   ink: TextStyle;
   ink2: TextStyle;
   danger: TextStyle;
   ink3: TextStyle;
   moreIcon: ReactElement;
+  chosenMoreIcon: ReactElement;
 }
 
 export function AccountList({
   cards,
   summary,
+  aside,
   top,
   empty,
   pc,
@@ -128,6 +137,8 @@ export function AccountList({
   cards: readonly AlbumCard[];
   /** Under the screen's large title, while no filter is on. */
   summary: string | null;
+  /** Beside the large title. */
+  aside?: ReactElement;
   /** How much of the list's top the floating header covers. */
   top: number;
   /** Shown when the library has nothing to list. */
@@ -142,6 +153,7 @@ export function AccountList({
 }) {
   const { listing, prefs, access } = useLibrary();
   const colors = useColors();
+  const m = useMaterial();
   const shape = useShape();
   const dark = useColorScheme() === "dark";
   const { still, glass, material } = useLook();
@@ -172,16 +184,19 @@ export function AccountList({
       dark,
       still,
       row: { borderRadius: shape.segment },
-      // Material's lists have no stripes.
-      rowStriped: { borderRadius: shape.segment, backgroundColor: material ? undefined : colors.sunken },
+      rowStriped: { borderRadius: shape.segment, backgroundColor: colors.sunken },
+      piece: material ? { backgroundColor: colors.sunken, marginTop: PIECE_GAP } : null,
+      chosen: { backgroundColor: colors.segment, ...cornerStyle(evenly(MATERIAL_ROW_PRESSED)) },
+      chosenInk: material ? { color: m.onSecondaryContainer } : null,
       cover: { backgroundColor: colors.fill },
       ink: { color: colors.ink },
       ink2: { color: colors.ink2 },
       danger: { color: colors.danger },
       ink3: { color: colors.ink3 },
       moreIcon: <MoreIcon color={material ? colors.ink2 : colors.accent} />,
+      chosenMoreIcon: <MoreIcon color={material ? m.onSecondaryContainer : colors.accent} />,
     }),
-    [dark, still, material, shape.segment, colors],
+    [dark, still, material, shape.segment, colors, m],
   );
 
   // `known` is null from a PC that can't say, undefined until it has answered. Either way no status is shown.
@@ -306,6 +321,8 @@ export function AccountList({
         <AccountRow
           card={card}
           striped={index % 2 === 0}
+          first={index === 0}
+          last={index === visible.length - 1}
           meta={metaByFolder.get(card.folder) ?? ""}
           fresh={fresh.has(card.folder)}
           status={status.text}
@@ -317,7 +334,7 @@ export function AccountList({
         />
       );
     },
-    [runs, statusByFolder, metaByFolder, fresh, selected, skin, rowActions],
+    [runs, statusByFolder, metaByFolder, fresh, selected, skin, rowActions, visible.length],
   );
 
   const contentStyle = useMemo(() => ({ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }), [tabSpace]);
@@ -332,7 +349,7 @@ export function AccountList({
 
   const header = useMemo(() => {
     const pickFrom = (what: "status" | "site") => () => setPicking({ what, open: true });
-    const heading = <LargeTitle title="Library" subtitle={subtitle} inset={false} />;
+    const heading = <LargeTitle title="Library" subtitle={subtitle} inset={false} aside={aside} />;
     if (cards.length === 0) return <View style={[styles.title, { paddingTop: top }]}>{heading}</View>;
     return (
       <View style={[styles.header, { paddingTop: top }]}>
@@ -364,7 +381,7 @@ export function AccountList({
         ) : null}
       </View>
     );
-  }, [subtitle, top, cards.length, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
+  }, [subtitle, aside, top, cards.length, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
 
   const closePicker = () => setPicking((current) => current && { ...current, open: false });
   const pick = afterClosing(closePicker);
@@ -447,7 +464,7 @@ const NO_LAYOUT = () => {};
 
 /**
  * What to do with the chosen accounts, in the tab bar's place: the way out, how many, their update settings and the update. Liquid Glass
- * floats the three over the list, Classic lays them on a toolbar, and Material on its bottom app bar.
+ * floats the three over the list, Classic lays them on a toolbar, and Material on its floating toolbar, the update a split button with the settings in its menu.
  */
 function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number; busy: boolean; onUpdate: () => void; onLimits: () => void; onClear: () => void }) {
   const colors = useColors();
@@ -469,8 +486,14 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
           <View style={styles.chosen}>
             <IconButton label="Clear selection" icon={(color) => <CloseIcon color={color} />} onPress={onClear} />
             <View style={styles.fill}>{words}</View>
-            <IconButton label="Update settings" icon={(color) => <CalendarIcon color={color} />} disabled={busy} onPress={onLimits} />
-            <PrimaryButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
+            <SplitButton
+              label={label}
+              accessibilityLabel={spoken}
+              disabled={busy}
+              onPress={onUpdate}
+              menuLabel="More ways to update"
+              menu={(choose) => <SheetRow label="Update settings…" icon={CalendarIcon} onPress={choose(onLimits)} />}
+            />
           </View>
         ) : glass ? (
           <GlassRow>
@@ -509,6 +532,14 @@ interface RowActions {
   more: (folder: string) => void;
 }
 
+// Worked out once: a list scrolls through hundreds of these.
+const PIECES = {
+  only: cornerStyle(rowCorners(0, 1, 24, MATERIAL_ROW_CORNER)),
+  first: cornerStyle(rowCorners(0, 3, 24, MATERIAL_ROW_CORNER)),
+  middle: cornerStyle(rowCorners(1, 3, 24, MATERIAL_ROW_CORNER)),
+  last: cornerStyle(rowCorners(2, 3, 24, MATERIAL_ROW_CORNER)),
+};
+
 const accountStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.accountPressed : styles.account);
 const moreStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.morePressed : styles.more);
 
@@ -516,6 +547,8 @@ const moreStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.moreP
 const AccountRow = memo(function AccountRow({
   card,
   striped,
+  first,
+  last,
   meta,
   fresh,
   status,
@@ -527,6 +560,8 @@ const AccountRow = memo(function AccountRow({
 }: {
   card: AlbumCard;
   striped: boolean;
+  first: boolean;
+  last: boolean;
   meta: string;
   /** Files came in since it was last opened. */
   fresh: boolean;
@@ -543,6 +578,7 @@ const AccountRow = memo(function AccountRow({
   // Hidden while its copy flies into the album, as a grid card's cover is.
   const away = useAway(card.cover?.id ?? "");
   const { folder } = card;
+  const chosenInk = selected ? skin.chosenInk : null;
   useEffect(() => {
     const view = cover.current;
     if (!view) return;
@@ -553,7 +589,7 @@ const AccountRow = memo(function AccountRow({
     };
   }, [folder]);
   return (
-    <View ref={row} collapsable={false} style={[styles.row, striped ? skin.rowStriped : skin.row]}>
+    <View ref={row} collapsable={false} style={[styles.row, skin.piece ? [styles.pieceRow, skin.piece, selected ? skin.chosen : PIECES[first ? (last ? "only" : "first") : last ? "last" : "middle"]] : striped ? skin.rowStriped : skin.row]}>
       <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
       <Pressable
         accessibilityRole="button"
@@ -575,17 +611,17 @@ const AccountRow = memo(function AccountRow({
         </View>
         <View style={styles.names}>
           <View style={styles.nameLine}>
-            <Text numberOfLines={1} style={[type.label, styles.name, skin.ink]}>
+            <Text numberOfLines={1} style={[type.label, styles.name, skin.ink, chosenInk]}>
               {albumName(card)}
             </Text>
             <SiteTag album={card} />
             {paused ? <PausedBadge /> : null}
             {fresh ? <NewBadge /> : null}
           </View>
-          <Text numberOfLines={1} style={[type.small, styles.numbers, skin.ink2]}>
+          <Text numberOfLines={1} style={[type.small, styles.numbers, skin.ink2, chosenInk]}>
             {meta}
           </Text>
-          <Text numberOfLines={1} style={[type.small, failed ? skin.danger : skin.ink2]}>
+          <Text numberOfLines={1} style={[type.small, failed ? skin.danger : skin.ink2, chosenInk]}>
             {status}
           </Text>
         </View>
@@ -600,7 +636,7 @@ const AccountRow = memo(function AccountRow({
         }}
         style={moreStyle}
       >
-        {skin.moreIcon}
+        {selected ? skin.chosenMoreIcon : skin.moreIcon}
       </Pressable>
     </View>
   );
@@ -624,6 +660,7 @@ const styles = StyleSheet.create({
   count: { fontWeight: "600", fontVariant: ["tabular-nums"] },
   countGlass: { height: TOUCH, justifyContent: "center", paddingHorizontal: space.screen },
   row: { flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight, paddingVertical: 6 },
+  pieceRow: { paddingVertical: 10 },
   account: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
   accountPressed: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium, opacity: 0.5 },
   cover: { width: COVER_SIZE, height: COVER_SIZE, borderRadius: COVER_RADIUS, overflow: "hidden" },

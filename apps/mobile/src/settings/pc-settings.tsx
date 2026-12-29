@@ -1,7 +1,6 @@
 /** The PC's settings on a screen of the phone's: reading them, changing them in order, and what stands there without them. */
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator } from "react-native";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { act, fetchSettings } from "../core/api";
 import type { PcSettings, Session } from "../core/api";
@@ -13,6 +12,7 @@ import { usePc } from "../state/use-pc";
 import { Notice } from "../ui/controls";
 import { type, useColors } from "../ui/theme";
 import { Text } from "../ui/text";
+import { Loading } from "../ui/loading";
 
 export type Section = "signin" | "downloads" | "schedule" | "captions" | "stories" | "drive";
 type Status = { section: Section; text: string; danger?: boolean };
@@ -97,7 +97,7 @@ export function usePcSettings(): PcSettingsForm {
     saveNumber,
     statusOf: (section) => (status?.section === section ? status : null),
     reload: pc.reload,
-    unread: away ? null : pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <ActivityIndicator color={colors.accent} />,
+    unread: away ? null : pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <Loading />,
     viewOnly: access.canChangeSettings || away ? null : (
       <Text style={[type.small, { color: colors.ink2 }]}>
         This phone can only view the PC&apos;s settings. To change them, turn on &quot;{PHONE_PERMISSION_LABEL.canChangeSettings}&quot; for it on the PC in

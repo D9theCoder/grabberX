@@ -2,7 +2,7 @@ import { Stack } from "expo-router/js-stack";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeepHost } from "../gallery/keep-sheet";
@@ -22,6 +22,7 @@ import { LookProvider } from "../ui/look";
 import { PortalHost } from "../ui/portal";
 import { TabVisibility } from "../ui/tab-space";
 import { useColors } from "../ui/theme";
+import { Loading } from "../ui/loading";
 
 // The launch screen stays until the app has something to show in its place; nothing of the unstyled window shows.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -84,7 +85,7 @@ function Screens() {
       {booting ? (
         // Under the launch screen, and only seen if starting outlasts it.
         <View style={{ flex: 1, justifyContent: "center" }}>
-          <ActivityIndicator accessibilityLabel="Opening grabberX" color={colors.accent} />
+          <Loading label="Opening grabberX" />
         </View>
       ) : (
         <TabVisibility>

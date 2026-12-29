@@ -1,12 +1,16 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { progressLines, runLine, STATUS_WORD } from "../core/runs";
+import { atLeast, PIECE_GAP, rowCorners } from "../core/expressive";
 import { ChevronIcon } from "../ui/icons";
+import { Loading } from "../ui/loading";
+import { useLook } from "../ui/look";
+import { Morph } from "../ui/material";
 import { ProgressRail } from "../ui/progress-rail";
-import { space, type, useColors, useShape } from "../ui/theme";
+import { MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED, space, type, useColors, useShape } from "../ui/theme";
 import { Text } from "../ui/text";
 
 export function Status({ state, detail }: { state: RunStatus; detail?: string | null }) {
@@ -15,7 +19,7 @@ export function Status({ state, detail }: { state: RunStatus; detail?: string | 
   const color = state === "failed" ? colors.danger : quiet ? colors.ink2 : colors.ink;
   return (
     <View style={styles.status}>
-      {state === "running" || state === "stopping" ? <ActivityIndicator size={12} color={colors.accent} /> : null}
+      {state === "running" || state === "stopping" ? <Loading size="small" /> : null}
       <Text style={[type.small, styles.word, { color }]}>
         {STATUS_WORD[state]}
         {detail ? <Text style={[styles.detail, { color: colors.ink2 }]}> · {detail}</Text> : null}
@@ -56,19 +60,10 @@ export function RunRow({
   const shape = useShape();
   const { saved, skipped, failed } = run.counts;
   const corners = shape.group;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${run.account}, ${STATUS_WORD[run.status]}`}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        { minHeight: shape.row, paddingHorizontal: shape.rowPadding },
-        { backgroundColor: pressed ? colors.fill : colors.sunken, borderTopColor: first ? "transparent" : colors.line },
-        first && { borderTopLeftRadius: corners, borderTopRightRadius: corners },
-        last && { borderBottomLeftRadius: corners, borderBottomRightRadius: corners },
-      ]}
-    >
+  const { material } = useLook();
+  const spoken = { accessibilityRole: "button", accessibilityLabel: `${run.account}, ${STATUS_WORD[run.status]}` } as const;
+  const content = (
+    <>
       <View style={styles.body}>
         <View style={styles.top}>
           <Text numberOfLines={1} style={[type.body, styles.account, { color: colors.ink }]}>
@@ -89,6 +84,30 @@ export function RunRow({
         {isActiveStatus(run.status) ? <Progress run={run} /> : null}
       </View>
       <ChevronIcon color={colors.ink3} size={16} />
+    </>
+  );
+  if (material) {
+    // A piece of the list with a gap to the next, as in a group of settings.
+    const rest = rowCorners(first ? 0 : 1, last ? (first ? 1 : 2) : 3, corners, MATERIAL_ROW_CORNER);
+    return (
+      <Morph {...spoken} rest={rest} pressed={atLeast(rest, MATERIAL_ROW_PRESSED)} fill={colors.sunken} ink={colors.ink} onPress={onPress} style={[styles.row, styles.piece, { minHeight: shape.row, paddingHorizontal: shape.rowPadding }, !first && styles.apart]}>
+        {content}
+      </Morph>
+    );
+  }
+  return (
+    <Pressable
+      {...spoken}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        { minHeight: shape.row, paddingHorizontal: shape.rowPadding },
+        { backgroundColor: pressed ? colors.fill : colors.sunken, borderTopColor: first ? "transparent" : colors.line },
+        first && { borderTopLeftRadius: corners, borderTopRightRadius: corners },
+        last && { borderBottomLeftRadius: corners, borderBottomRightRadius: corners },
+      ]}
+    >
+      {content}
     </Pressable>
   );
 }
@@ -101,6 +120,8 @@ const styles = StyleSheet.create({
   numbers: { fontVariant: ["tabular-nums"] },
   strong: { fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: space.medium, borderTopWidth: StyleSheet.hairlineWidth },
+  piece: { borderTopWidth: 0 },
+  apart: { marginTop: PIECE_GAP },
   body: { flex: 1, gap: 2 },
   top: { flexDirection: "row", alignItems: "center", gap: space.medium },
   account: { flex: 1, fontWeight: "500" },

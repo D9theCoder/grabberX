@@ -55,7 +55,7 @@ import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, PhoneIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { openScreen } from "../ui/go";
-import { useLook } from "../ui/look";
+import { useLook, useMaterialSchemes } from "../ui/look";
 import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, PhotoIcon, RateIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
@@ -995,7 +995,7 @@ export function Viewer({
           ) : null}
         </Animated.View>
 
-        {/* Floating top header overlay (Apple Photos style) across Classic, Material 3, and Liquid Glass. */}
+        {/* Floating top header overlay (Apple Photos style) across Classic, Material, and Liquid Glass. */}
         <Animated.View
           style={[
             styles.header,
@@ -1088,13 +1088,15 @@ export function Viewer({
             pointerEvents={bars ? "auto" : "none"}
             onLayout={(event) => setToolbarHeight(event.nativeEvent.layout.height)}
           >
-            {groups.map((group, at) => (
-              <Group key={at}>
-                {group.map((tool) => (
-                  <Tool key={tool.label} {...tool} onBlocked={(why) => actions.say(why, true)} />
-                ))}
-              </Group>
-            ))}
+            <StageToolbar>
+              {groups.map((group, at) => (
+                <Group key={at}>
+                  {group.map((tool) => (
+                    <Tool key={tool.label} {...tool} onBlocked={(why) => actions.say(why, true)} />
+                  ))}
+                </Group>
+              ))}
+            </StageToolbar>
           </View>
         </Animated.View>
       </View>
@@ -1357,6 +1359,13 @@ function ViewerVideo({
   return player ? <VideoSurface player={player} /> : null;
 }
 
+/** Material's tools lie on its floating toolbar, dark over a photo in either theme. */
+function StageToolbar({ children }: { children: ReactNode }) {
+  const { material } = useLook();
+  const { dark } = useMaterialSchemes();
+  return material ? <View style={[styles.stageToolbar, { backgroundColor: dark.surfaceContainerHigh }]}>{children}</View> : children;
+}
+
 /** Classic spreads the tools evenly; Liquid Glass puts those that belong together in one capsule. */
 function Group({ children }: { children: ReactNode[] }) {
   const { glass } = useLook();
@@ -1541,6 +1550,7 @@ const styles = StyleSheet.create({
   sub: { color: ON_STAGE, opacity: 0.7, fontVariant: ["tabular-nums"] },
   toolbar: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 4 },
   capsule: { flexDirection: "row", gap: 8, padding: 4 },
+  stageToolbar: { flex: 1, height: 64, borderRadius: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-evenly", paddingHorizontal: 8 },
   tool: { width: STAGE_TOUCH, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
   off: { opacity: 0.35 },
   message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.85)", paddingHorizontal: 12, paddingVertical: 8 },

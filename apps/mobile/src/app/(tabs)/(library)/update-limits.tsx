@@ -25,7 +25,12 @@ import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { PrimaryButton, SecondaryButton } from "../../../ui/controls";
 import { FieldRow, Group, Segmented, StackedRow, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
+import { CheckIcon } from "../../../ui/icons";
+import { useLook } from "../../../ui/look";
+import { ReloadIcon } from "../../../ui/menu-icons";
+import { SheetRow } from "../../../ui/overlays";
 import { Screen, useTopSpace } from "../../../ui/screen";
+import { SplitButton } from "../../../ui/split-button";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
@@ -128,6 +133,7 @@ export default function UpdateLimitsScreen() {
   const top = useTopSpace();
   const tabSpace = useTabSpace();
   const onScroll = useTabScroll();
+  const { material } = useLook();
   const pc = useAct();
   const { access, prefs } = useLibrary();
   const [edited, setDraft] = useState<Draft | null>(null);
@@ -273,15 +279,37 @@ export default function UpdateLimitsScreen() {
         </Text>
 
         <View style={styles.actions}>
-          {here ? (
-            pc.away ? null : <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || saveBlocked !== null} onPress={() => void keepOnly()} />
+          {material ? (
+            // One button for what is meant most, and the other two in its menu.
+            <SplitButton
+              size="medium"
+              stretch
+              label={here ? "Update" : "Save and update"}
+              busy={pc.busy !== null}
+              disabled={!ready || blocked !== null}
+              onPress={() => void start(false)}
+              menuDisabled={!ready || pc.busy !== null || (here && pc.away)}
+              menuLabel="More ways to update"
+              menu={(choose) => (
+                <>
+                  {here ? null : <SheetRow label="Update once" icon={ReloadIcon} disabled={blocked !== null} hint={blocked} onPress={choose(() => void start(true))} />}
+                  <SheetRow label="Save" icon={CheckIcon} disabled={!changed || (here ? saveBlocked : blocked) !== null} hint={here ? saveBlocked : blocked} onPress={choose(() => void keepOnly())} />
+                </>
+              )}
+            />
           ) : (
-            <View style={styles.pair}>
-              <SecondaryButton label="Update once" disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(true)} style={styles.half} />
-              <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || blocked !== null} onPress={() => void keepOnly()} style={styles.half} />
-            </View>
+            <>
+              {here ? (
+                pc.away ? null : <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || saveBlocked !== null} onPress={() => void keepOnly()} />
+              ) : (
+                <View style={styles.pair}>
+                  <SecondaryButton label="Update once" disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(true)} style={styles.half} />
+                  <SecondaryButton label="Save" busy={pc.busy === "take"} disabled={!ready || !changed || pc.busy !== null || blocked !== null} onPress={() => void keepOnly()} style={styles.half} />
+                </View>
+              )}
+              <PrimaryButton label={here ? "Update" : "Save and update"} busy={pc.busy === "update"} disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(false)} />
+            </>
           )}
-          <PrimaryButton label={here ? "Update" : "Save and update"} busy={pc.busy === "update"} disabled={!ready || pc.busy !== null || blocked !== null} onPress={() => void start(false)} />
           {here ? null : <Text style={[type.small, { color: colors.ink2 }]}>Save sets this for later updates, automatic ones too. Update once uses it now and leaves later updates as they were.</Text>}
           {empty ? <Text style={[type.small, { color: colors.danger }]}>{NOTHING_TAKEN}</Text> : null}
           {blocked ? <Text style={[type.small, { color: colors.ink2 }]}>{blocked}</Text> : here ? <Text style={[type.small, { color: colors.ink2 }]}>{`${whyHere(prefs.updateWith)} How far back is for this update only${pc.away ? "" : ", unless you save it"}.`}</Text> : null}

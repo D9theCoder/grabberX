@@ -5,6 +5,7 @@ import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tabScroll } from "../core/look";
 import type { TabScroll } from "../core/look";
+import { useBarScroll } from "./bar-title";
 import { useLook } from "./look";
 import { bars, space } from "./theme";
 
@@ -67,14 +68,16 @@ export function useFullTabs() {
   useFocusEffect(useCallback(() => setSmall(false), [setSmall]));
 }
 
-/** For a screen's main list, so the floating tab bar can make room while it is read. Classic ignores it. */
+/** For a screen's main list, so the floating tab bar can make room while it is read, and Material's top bar take the title over. Classic ignores it. */
 export function useTabScroll() {
-  const { glass } = useLook();
+  const { glass, material } = useLook();
+  const nameBar = useBarScroll();
   const { setSmall, isSmall } = use(ControlContext);
   const last = useRef<TabScroll>({ y: 0, small: false });
   return useCallback(
     /** `placed`: the screen moved the list itself, which says nothing about where the reader is going. */
     (event: NativeSyntheticEvent<NativeScrollEvent>, placed = false) => {
+      if (material) nameBar?.(event.nativeEvent.contentOffset.y);
       if (!glass) return;
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const y = contentOffset.y;
@@ -88,7 +91,7 @@ export function useTabScroll() {
       last.current = tabScroll(from, { y, contentHeight: contentSize.height, layoutHeight: layoutMeasurement.height });
       if (last.current.small !== small) setSmall(last.current.small);
     },
-    [glass, setSmall, isSmall],
+    [glass, material, nameBar, setSmall, isSmall],
   );
 }
 

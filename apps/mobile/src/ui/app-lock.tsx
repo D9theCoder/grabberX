@@ -67,7 +67,7 @@ function Cover() {
         grabberX is locked
       </Text>
       {note ? <Text style={[type.small, styles.note, { color: colors.ink2 }]}>{note}</Text> : null}
-      <PrimaryButton label="Unlock" busy={asking} onPress={() => void ask()} style={styles.button} />
+      <PrimaryButton main label="Unlock" busy={asking} onPress={() => void ask()} style={styles.button} />
     </View>
   );
 }

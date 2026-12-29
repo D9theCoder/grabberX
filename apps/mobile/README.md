@@ -213,13 +213,13 @@ runs. `metro.config.js` keeps Expo's defaults, which watch this app, that packag
 Settings → **General** → **Group a post's files** (on by default) shows a post's photos and videos as one tile.
 
 Settings → **General** → **Look** switches between **Classic** (the default), **Liquid Glass**, Apple's current
-design language, and **Material 3**, Android's own. It applies at once and is kept on the phone, through unpairing too.
+design language, and **Material 3 Expressive**, Android's own. It applies at once and is kept on the phone, through unpairing too.
 
 Liquid Glass changes more than the material: a floating tab bar with search that shrinks as you scroll down, toolbar
 icons in floating capsules with content scrolling under them, menus and questions that grow out of the button you
 pressed, and floating sheets. See `docs/DESIGN.md` §8.2.
 
-Material 3 follows Google's design: colours from the wallpaper, a top app bar, Material's switches, chips, menus and dialogs. It
+Material 3 Expressive follows Google's design: colours from the wallpaper, controls whose shape answers the finger, button groups, a floating toolbar, wavy progress, menus and dialogs. It
 has no settings of its own. See `docs/DESIGN.md` §8.3; its controls are in `src/ui/material.tsx`.
 
 With Liquid Glass, **Glass** under the choice has the PC's settings (`docs/DESIGN.md` §2.1), among them **Glass type**: Hybrid, the default, or Liquid. The

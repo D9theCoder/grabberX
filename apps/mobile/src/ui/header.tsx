@@ -2,6 +2,7 @@ import { useNavigation } from "expo-router";
 import { Children, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { MenuAnchor, useAnchorBody } from "./anchor";
 import { InToolbar, TextButton, useCapsuleFill } from "./controls";
 import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "./detached";
@@ -9,7 +10,8 @@ import { Glass, GlassRow } from "./glass";
 import { openSettings } from "./go";
 import { ArrowBackIcon, BackIcon, CloseIcon, SettingsIcon } from "./icons";
 import { useLook } from "./look";
-import { IconButton } from "./material";
+import { IconButton, InTopBar } from "./material";
+import { useBarTitle, useNameBar } from "./bar-title";
 import { bars, space, TOUCH, type, useColors } from "./theme";
 import { Text } from "./text";
 
@@ -106,8 +108,8 @@ export function Header({
 }
 
 /**
- * Material's small top app bar: 64 dp, the way back an arrow, the screen's name in title large beside it (a screen
- * with a large title of its own has the headline under the bar instead), actions at the end.
+ * Material's top app bar: 64 dp, the way back an arrow, the screen's name beside it, actions on discs at the end. A screen
+ * with a large title of its own has that under the bar, and its name comes up into the bar once it has scrolled away.
  */
 function TopAppBar({
   back,
@@ -123,10 +125,15 @@ function TopAppBar({
   children?: ReactNode;
 }) {
   const colors = useColors();
+  const { name, shown } = useBarTitle();
+  const arriving = useAnimatedStyle(() => {
+    const share = shown?.value ?? 0;
+    return { opacity: share, transform: [{ translateY: 12 * (1 - share) }] };
+  }, [shown]);
   return (
     <View style={styles.material}>
       {back ? (
-        <IconButton label={`Back to ${back.label}`} icon={(color) => <ArrowBackIcon color={color} />} color={colors.ink} onPress={back.onPress} />
+        <IconButton tone="tonal" label={`Back to ${back.label}`} icon={(color) => <ArrowBackIcon color={color} />} color={colors.ink} onPress={back.onPress} />
       ) : start ? (
         <View style={styles.start}>{start}</View>
       ) : null}
@@ -135,10 +142,19 @@ function TopAppBar({
           <Text accessibilityRole="header" numberOfLines={1} style={[type.title, { color: colors.ink }]}>
             {title}
           </Text>
+        ) : name && !label && !start ? (
+          // The large title itself is what a screen reader reads.
+          <Animated.View style={arriving} importantForAccessibility="no-hide-descendants">
+            <Text numberOfLines={1} style={[type.title, { color: colors.ink }]}>
+              {name}
+            </Text>
+          </Animated.View>
         ) : null}
         {label ? <ConnectionLabel label={label} style={title ? [styles.materialUnder, !back && !start && styles.materialAlone] : styles.materialLabel} /> : null}
       </View>
-      <View style={styles.end}>{children}</View>
+      <InTopBar value>
+        <View style={styles.end}>{children}</View>
+      </InTopBar>
     </View>
   );
 }
@@ -151,7 +167,7 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
     // Material's contextual top app bar: close, the count, then the action.
     return (
       <View style={styles.material}>
-        <IconButton label="Cancel" icon={(color) => <CloseIcon color={color} />} color={colors.ink} onPress={onCancel} />
+        <IconButton tone="tonal" label="Cancel" icon={(color) => <CloseIcon color={color} />} color={colors.ink} onPress={onCancel} />
         <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.title, styles.materialTitle, styles.numbers, { color: colors.ink }]}>
           {title}
         </Text>
@@ -234,10 +250,22 @@ function ToolbarButtons({ children }: { children: ReactNode }) {
   );
 }
 
-export function LargeTitle({ title, subtitle, inset = true }: { title: string; subtitle?: string | null; inset?: boolean }) {
+export function LargeTitle({
+  title,
+  subtitle,
+  inset = true,
+  aside,
+}: {
+  title: string;
+  subtitle?: string | null;
+  inset?: boolean;
+  /** At the end of the title's line, for what would keep the name out of Material's bar. */
+  aside?: ReactNode;
+}) {
   const colors = useColors();
-  return (
-    <View style={[styles.titleBlock, inset && { paddingHorizontal: space.screen }]}>
+  useNameBar(title);
+  const block = (
+    <View style={[styles.titleBlock, inset && { paddingHorizontal: space.screen }, aside !== undefined && styles.beside]}>
       <Text accessibilityRole="header" numberOfLines={1} style={[type.display, { color: colors.ink }]}>
         {title}
       </Text>
@@ -246,6 +274,13 @@ export function LargeTitle({ title, subtitle, inset = true }: { title: string; s
           {subtitle}
         </Text>
       ) : null}
+    </View>
+  );
+  if (aside === undefined) return block;
+  return (
+    <View style={styles.titleLine}>
+      {block}
+      {aside}
     </View>
   );
 }
@@ -272,6 +307,8 @@ const styles = StyleSheet.create({
   countText: { fontWeight: "600", fontVariant: ["tabular-nums"] },
   selectTitle: { flex: 1, textAlign: "center", fontWeight: "600", fontVariant: ["tabular-nums"] },
   titleBlock: { paddingBottom: space.medium },
+  titleLine: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
+  beside: { flex: 1 },
   material: { height: bars.materialHeader, flexDirection: "row", alignItems: "center", paddingHorizontal: space.tight, gap: space.tight },
   materialTitle: { flex: 1, paddingHorizontal: space.tight },
   materialAlone: { paddingLeft: space.medium },

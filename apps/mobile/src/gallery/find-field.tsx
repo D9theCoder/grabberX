@@ -9,7 +9,8 @@ import { TextInput } from "../ui/text";
 import { radius, space, type, useColors } from "../ui/theme";
 
 const HEIGHT = 44;
-const MATERIAL_HEIGHT = 48;
+/** Material's search bar. */
+const MATERIAL_HEIGHT = 56;
 
 /** Narrows the list it heads to what is typed: a painted capsule in Liquid Glass, as the PC's is on a page. */
 export function FindField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
@@ -65,7 +66,7 @@ export function FindField({ label, value, onChange }: { label: string; value: st
 }
 
 const styles = StyleSheet.create({
-  field: { flexDirection: "row", alignItems: "center", gap: space.small, paddingLeft: space.medium, marginHorizontal: space.screen, marginBottom: space.medium },
+  field: { flexDirection: "row", alignItems: "center", gap: space.small, paddingLeft: space.screen, marginHorizontal: space.screen, marginBottom: space.medium },
   input: { flex: 1, height: "100%", padding: 0 },
   clear: { alignItems: "center", justifyContent: "center" },
 });
