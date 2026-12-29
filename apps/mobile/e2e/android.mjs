@@ -253,6 +253,7 @@ async function libraryList(look) {
 }
 
 const OFF_TITLE = "Downloads are off for this phone";
+const CROWD = 120;
 const FINISHED_RUN = /^aurora, Done$/;
 const pageTitle = (nodes) => nodes.find((node) => node.text === "Download" && node.y < device.height * 0.3);
 /** The top of the tab bar's labels, which is where nothing of the page may reach at rest. */
@@ -794,6 +795,54 @@ async function tabTiming() {
   return ["after", "mount", "layout", "record", "all"].map((key) => `${key} ${median(key)} ms`).join(", ");
 }
 
+/** Grid and List pressed in turn from the first moment there is something to press. The taps are blind: to look takes longer than the app needs to settle. */
+async function quickSwitch() {
+  await openApp();
+  const nodes = await device.nodes();
+  const [list, grid] = ["List", "Grid"].map((name) => matching(nodes, name)[0]);
+  assert(list && grid, "The Library has no Grid and List to press.");
+  try {
+    for (let start = 0; start < 4; start++) {
+      await device.relaunch();
+      const pid = await device.pid();
+      await device.shell(`for i in $(seq 14); do input tap ${list.x} ${list.y}; sleep 0.3; input tap ${grid.x} ${grid.y}; sleep 0.3; done`);
+      await assertAlive(pid, `The app crashed or restarted on start ${start + 1}.`);
+      await assertNoFaults();
+    }
+    await device.waitFor(card("aurora"), 40_000);
+  } finally {
+    await device.tapOn("Grid").catch(() => {});
+    await sleep(1500);
+  }
+  return "4 starts, 28 presses in each, and the app went on";
+}
+
+/** What a frame of a scroll through a long Library costs beside the drawing itself: glass that records the whole page shows here. */
+async function scrollCost() {
+  await pc.addAccounts(CROWD);
+  await openApp();
+  await device.waitFor(/^crowd_/, 60_000);
+  const rows = [];
+  for (const view of ["Grid", "List"]) {
+    await device.tapOn(view);
+    await sleep(4000);
+    const x = Math.round(device.width / 2);
+    await device.swipe(x, device.height * 0.75, x, device.height * 0.3, 1500);
+    await sleep(3000);
+    await device.resetFrames();
+    for (const [from, to] of [[0.75, 0.3], [0.3, 0.75], [0.75, 0.3]]) await device.swipe(x, device.height * from, x, device.height * to, SLOW ? 15_000 : 1500);
+    const { each } = await device.frames();
+    const median = (key) => each.map((frame) => frame[key]).sort((a, b) => a - b)[each.length >> 1];
+    rows.push({ view, frames: each.length, record: median("record"), sync: median("sync") });
+    await shot(`scroll-cost-${view.toLowerCase()}`);
+  }
+  await device.tapOn("Grid");
+  await sleep(1500);
+  console.table(rows);
+  assert(rows.every((row) => row.frames >= 8), "Too few frames to say anything.");
+  return rows.map((row) => `${row.view}: record ${row.record.toFixed(1)} ms, sync ${row.sync.toFixed(1)} ms of ${row.frames} frames`).join("; ");
+}
+
 async function noCrashes() {
   const { faults, log: everything } = await device.faults();
   await writeFile(join(artifacts, "logcat.txt"), everything);
@@ -812,6 +861,7 @@ try {
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
   await test("No swipe back; Android's Back and the header's button slide back (Classic)", () => noSwipeBack("classic"));
   await test("Timing of the tabs", tabTiming);
+  await test("Quick changes of Grid and List from the start", quickSwitch);
   await test("Library list (Classic)", () => libraryList("classic"));
   await test("Library list (Liquid Glass)", async () => {
     await chooseLook("Liquid Glass");
@@ -824,6 +874,10 @@ try {
   await test("Library list (Material 3 Expressive)", async () => {
     await chooseLook("Material 3 Expressive");
     return libraryList("material");
+  });
+  await test("Cost of a scroll through the Library (Liquid Glass)", async () => {
+    await chooseLook("Liquid Glass");
+    return scrollCost();
   });
   await test("No crashes or ANRs", noCrashes);
 } catch (error) {
