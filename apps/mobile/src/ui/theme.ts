@@ -7,9 +7,9 @@ import { useLook, useMaterialSchemes } from "./look";
 
 // The PC app's colors (`src/app/globals.css`), light and dark.
 const light = {
-  paper: "#ffffff",
+  paper: "#fbfbfc",
   surface: "#ffffff",
-  sunken: "#f5f5f7",
+  sunken: "#f2f2f5",
   line: "rgba(0,0,0,0.09)",
   ink: "#1d1d1f",
   ink2: "#6e6e73",
@@ -23,8 +23,9 @@ const light = {
   fill: "rgba(118,118,128,0.1)",
   /** The track of a switch that is off. */
   switchOff: "rgba(118,118,128,0.24)",
-  /** A quiet button on a page in Liquid Glass (SOFT in the PC's ui/glass.tsx). */
-  soft: "#ffffff",
+  /** A quiet button on a page in Liquid Glass (`button` on the PC), and a field there. */
+  button: "rgba(118,118,128,0.16)",
+  field: "#ffffff",
 };
 
 export type Colors = typeof light;
@@ -44,7 +45,8 @@ const dark: Colors = {
   segment: "#636366",
   fill: "rgba(118,118,128,0.24)",
   switchOff: "rgba(118,118,128,0.36)",
-  soft: "#48484c",
+  button: "rgba(118,118,128,0.32)",
+  field: "rgba(118,118,128,0.24)",
 };
 
 /** Behind the viewer in either theme. */
@@ -72,7 +74,8 @@ function materialColors(scheme: MaterialScheme, darkTheme: boolean): Colors {
     segment: scheme.secondaryContainer,
     fill: scheme.surfaceContainerHighest,
     switchOff: scheme.surfaceContainerHighest,
-    soft: scheme.secondaryContainer,
+    button: scheme.secondaryContainer,
+    field: scheme.surfaceContainerHighest,
   };
 }
 

@@ -57,7 +57,7 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
         <Autocomplete.InputGroup
           data-search-field
           className={cn(
-            "flex h-13 items-center gap-2.5 rounded-[14px] bg-paper pr-2.5 pl-4 shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_1px_var(--color-line)] transition-shadow duration-140",
+            "flex h-13 items-center gap-2.5 rounded-[14px] bg-surface dark:bg-paper pr-2.5 pl-4 shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_1px_var(--color-line)] transition-shadow duration-140",
             "focus-within:shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_3px_var(--color-focus)]",
             error && "shadow-[0_0_0_2px_var(--color-danger)]",
           )}

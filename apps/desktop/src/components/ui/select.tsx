@@ -49,7 +49,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
         data-select
         className={cn(
           glass
-            ? cn(CAPSULE, PRESSES, QUIET, "h-8 max-w-full gap-2 px-3 enabled:hover:bg-fill-2 data-popup-open:bg-fill-2")
+            ? cn(CAPSULE, PRESSES, QUIET, "h-8 max-w-full gap-2 px-3 enabled:hover:bg-button-2 data-popup-open:bg-button-2")
             : cn(
                 "inline-flex h-control-sm max-w-full flex-none cursor-default items-center gap-2 rounded-sm bg-surface pr-1.5 pl-3 text-label font-normal text-ink shadow-lift select-none",
                 "transition-[scale,background-color] duration-140 ease-out active:scale-[0.98] data-disabled:opacity-40",

@@ -304,7 +304,7 @@ export function SettingsForm({
                 className={cn(
                   "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
                   glass ? "rounded-full" : "rounded-md",
-                  glass && (faced || tab !== id) ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
+                  glass ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
                   !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
                 )}
               >

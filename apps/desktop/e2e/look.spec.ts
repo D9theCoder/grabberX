@@ -362,6 +362,21 @@ test("the chosen tab of a glass bar has a solid colour, and its label takes its 
   });
 });
 
+test("on a page a button has no line round it and a field has one, and the light page is not white", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseLook(page, "glass");
+  await page.emulateMedia({ colorScheme: "light" });
+  await visit(page, "/settings?tab=downloads");
+  await expect(html(page)).toHaveCSS("background-color", "rgb(251, 251, 252)");
+  const clear = /, 0\)$|\/ 0\)$|transparent/;
+  const line = (part: Locator) => part.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const picker = page.getByRole("combobox", { name: "Stories in updates" });
+  expect(await line(picker)).toMatch(clear);
+  expect(await line(page.locator("#panel-downloads span:has(> input)").first())).not.toMatch(clear);
+  await page.emulateMedia({ colorScheme: "light", contrast: "more" });
+  expect(await line(picker)).not.toMatch(clear);
+});
+
 test("a list and a tip that open in a dialog lie over it, in every look", async ({ page, context, baseURL }) => {
   const onTop = (part: Locator) =>
     part.evaluate((element) => {

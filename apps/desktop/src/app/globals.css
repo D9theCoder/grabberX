@@ -8,9 +8,10 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
-  --color-paper: #ffffff;
+  /* Not white: white glass and white fields need a page they can stand out from. */
+  --color-paper: #fbfbfc;
   --color-surface: #ffffff;
-  --color-sunken: #f5f5f7;
+  --color-sunken: #f2f2f5;
   --color-line: rgb(0 0 0 / 0.09);
   --color-line-strong: rgb(0 0 0 / 0.15);
   --color-control: #8e8e93;
@@ -26,10 +27,13 @@
   /* The one filled action of a view, and anything switched on. */
   --color-primary: #0071e3;
   --color-on-primary: #ffffff;
-  --color-side: #f5f5f7;
+  --color-side: #f2f2f5;
   /* Quiet fills for controls that sit on the page or inside a group. */
   --color-fill: rgb(118 118 128 / 0.1);
   --color-fill-2: rgb(118 118 128 / 0.17);
+  /* A button without an edge: a step darker than the track of a segmented control beside it. */
+  --color-button: rgb(118 118 128 / 0.16);
+  --color-button-2: rgb(118 118 128 / 0.25);
   --color-thumb: #ffffff;
   --color-switch-off: rgb(118 118 128 / 0.24);
   --color-knob: #ffffff;
@@ -223,6 +227,8 @@
   --color-side: #242426;
   --color-fill: rgb(118 118 128 / 0.24);
   --color-fill-2: rgb(118 118 128 / 0.36);
+  --color-button: rgb(118 118 128 / 0.32);
+  --color-button-2: rgb(118 118 128 / 0.44);
   --color-thumb: #636366;
   --color-switch-off: rgb(118 118 128 / 0.36);
   --color-stage: #0a0a0a;

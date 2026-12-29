@@ -29,7 +29,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 240,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#fbfbfc",
           "dark": {
             "image": "./assets/splash-icon-dark.png",
             "backgroundColor": "#1c1c1e"

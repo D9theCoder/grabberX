@@ -131,7 +131,7 @@ function windowBackground() {
   return backgroundOf(dark);
 }
 
-const backgroundOf = (dark) => (dark ? "#1c1c1e" : "#ffffff");
+const backgroundOf = (dark) => (dark ? "#1c1c1e" : "#fbfbfc");
 
 /** Only a media file inside the library folder, whatever the page asks for. Checks realpath against symlinks. */
 function libraryMediaPath(filePath) {

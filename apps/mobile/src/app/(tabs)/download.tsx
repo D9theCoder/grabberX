@@ -49,7 +49,7 @@ import { openLinkOnce } from "../../state/open-link";
 import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
-import { PrimaryButton, SecondaryButton, TextButton, useCapsuleFill } from "../../ui/controls";
+import { PrimaryButton, SecondaryButton, TextButton, useFieldFill } from "../../ui/controls";
 import { openScreen } from "../../ui/go";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
@@ -474,7 +474,7 @@ function FieldBox({ danger, children }: { danger: boolean; children: ReactNode }
   const colors = useColors();
   const shape = useShape();
   const { glass } = useLook();
-  const painted = useCapsuleFill();
+  const painted = useFieldFill();
   const edge = glass && !danger ? painted : { backgroundColor: colors.sunken, borderColor: danger ? colors.danger : "transparent", borderWidth: FIELD_BORDER };
   return <View style={[styles.field, { borderRadius: shape.field, paddingHorizontal: shape.rowPadding - edge.borderWidth }, edge]}>{children}</View>;
 }

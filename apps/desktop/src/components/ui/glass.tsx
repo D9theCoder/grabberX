@@ -52,7 +52,8 @@ export const usePane = () => useContext(PaneContext) ?? undefined;
 /** The kit's shape and sizes for a button, without its glass. */
 export const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
 export const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
-export const QUIET = "border-line bg-fill text-ink";
+/** Its fill is its edge. A line comes only where Windows asks for more contrast. */
+export const QUIET = "border-transparent bg-button text-ink contrast-more:border-line";
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
 const REMOVES = "border-transparent bg-danger text-on-primary enabled:hover:brightness-108";
 
@@ -79,7 +80,7 @@ function PaintedButton({ variant, size, loading = false, icon, children, classNa
         PRESSES,
         "gap-1.5",
         size === "lg" ? "h-12 px-6 text-[15px]" : alone ? "size-8" : "h-8 px-4",
-        variant === "primary" ? FILLED : variant === "danger" ? REMOVES : cn(QUIET, "enabled:hover:bg-fill-2"),
+        variant === "primary" ? FILLED : variant === "danger" ? REMOVES : cn(QUIET, "enabled:hover:bg-button-2"),
         loading && "relative",
         className,
       )}
@@ -137,7 +138,7 @@ export function GlassKitLink({ href, children }: { href: string; children: strin
   const tint = useClearTint();
   if (!useInBar()) {
     return (
-      <Link href={href} className={cn(CAPSULE, PRESSES, QUIET, "h-8 px-4 hover:bg-fill-2")}>
+      <Link href={href} className={cn(CAPSULE, PRESSES, QUIET, "h-8 px-4 hover:bg-button-2")}>
         {children}
       </Link>
     );
@@ -165,7 +166,7 @@ export function GlassBackLink({ href, label, className, children }: { href: stri
     );
   }
   return (
-    <Link href={href} aria-label={label} title={label} className={cn(CAPSULE, PRESSES, QUIET, "size-10 hover:bg-fill-2 [&_svg]:size-4", className)}>
+    <Link href={href} aria-label={label} title={label} className={cn(CAPSULE, PRESSES, QUIET, "size-10 hover:bg-button-2 [&_svg]:size-4", className)}>
       {children}
     </Link>
   );

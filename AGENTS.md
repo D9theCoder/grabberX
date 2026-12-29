@@ -170,8 +170,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   phone control (`apps/mobile/src/ui`) has to work in all three, and Material's own controls are in
   `apps/mobile/src/ui/material.tsx`. `npm run screens` shows all three.
 - **Glass is only for what floats** (toolbars, tab bars, menus, selection bars) **and for controls over photos and video**, in both apps, in every type of glass. A control on a
-  page or in a dialog or sheet is a painted capsule with a hairline edge: `PaintedButton` and `PaintedField` in `components/ui/glass.tsx`, `Select` (the default
-  outside `GlassBar`), `useCapsuleFill` on the phone. What opens or arrives over the page by itself is a `FloatingPanel`, and a bar of tabs lies on `BarGlass`. Switches, sliders and segmented controls are glass only while held. `look.spec` and `glass-place.test.mjs` check it.
+  page or in a dialog or sheet is a painted capsule, a button without an edge and a field with a hairline: `PaintedButton` and `PaintedField` in `components/ui/glass.tsx`, `Select` (the default
+  outside `GlassBar`), `useCapsuleFill` and `useFieldFill` on the phone. What opens or arrives over the page by itself is a `FloatingPanel`, and a bar of tabs lies on `BarGlass`. Switches, sliders and segmented controls are glass only while held. `look.spec` and `glass-place.test.mjs` check it.
   A painted control never opens the kit's popup: the change between paint and glass shows on the last frame. What scales with words in it needs `will-change: transform`
   and an end on whole pixels.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
