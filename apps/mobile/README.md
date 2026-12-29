@@ -144,8 +144,8 @@ use when, what each can't show, and every word and setting they take.
 ### `npm run test:e2e`
 
 Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and
-drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the Download screen
-in Classic and Liquid Glass and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
+drives it through adb: online thumbnails, History and the PC's settings, the Library list in every look, the Download screen
+in Classic and Liquid Glass and both themes (with "Can start downloads" off and on), ten
 quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and gestures. Screenshots, the
 phone's requests, the log and `report.json` land in `apps/mobile/e2e/.artifacts/`.
 
@@ -169,7 +169,7 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 | `E2E_GPU` | How the emulator draws: `host` (the PC's graphics card) unless set. `lavapipe` needs none, and is slow. |
 | `E2E_SLOW` | `1` leaves out the tests that depend on when a frame comes. Set on GitHub, whose emulators have no graphics card. |
 | `E2E_RETRIES` | How often a failed test is tried again: 0 unless set. The report names what passed only then. |
-| `E2E_ONLY` | Comma-separated pieces of test names (`sideways,glass`): only those tests run, after pairing and before the log check. |
+| `E2E_ONLY` | Comma-separated pieces of test names (`library list,glass`): only those tests run, after pairing and before the log check. |
 
 ## Layout
 
