@@ -8,7 +8,7 @@ import "./load-app.mjs";
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { matching, sleep } from "./lib/device.mjs";
+import { matching, PACKAGE, sleep } from "./lib/device.mjs";
 import { ACCOUNTS } from "./lib/pc.mjs";
 import { ARTIFACTS as artifacts, card, cleanUp, enterText, openSession, pair, startUnpaired, TILE } from "./lib/session.mjs";
 
@@ -253,6 +253,7 @@ async function libraryList(look) {
 }
 
 const OFF_TITLE = "Downloads are off for this phone";
+const CROWD = 120;
 const FINISHED_RUN = /^aurora, Done$/;
 const pageTitle = (nodes) => nodes.find((node) => node.text === "Download" && node.y < device.height * 0.3);
 /** The top of the tab bar's labels, which is where nothing of the page may reach at rest. */
@@ -756,6 +757,187 @@ async function frameTiming() {
   return `${frameResults.length} scenarios; viewer starts ${latency["tap to first frame ms"]} ms after the tap${canPinch ? columns : "; pinch skipped (no root)"}`;
 }
 
+/**
+ * Where the time of a change of tabs goes, in the slowest frame after each press: `mount` is React Native taking the new views in,
+ * with the screens Android attaches and detaches, `layout` measures them and `record` walks them for drawing. No graphics card is in it.
+ */
+async function tabTiming() {
+  const nodes = await device.nodes();
+  const spots = TABS.slice(0, 2).map((name) => matching(nodes, name).sort((a, b) => b.y - a.y)[0]);
+  for (const spot of [...spots].reverse()) {
+    await device.tap(spot.x, spot.y);
+    await sleep(3000);
+  }
+  const rows = [];
+  for (let turn = 0; turn < 24; turn++) {
+    const spot = spots[(turn + 1) % 2];
+    await device.shell(`dumpsys gfxinfo ${PACKAGE} reset`);
+    const before = Number((await device.shell(`cat /proc/uptime; input tap ${Math.round(spot.x)} ${Math.round(spot.y)}`)).split(/\s/)[0]) * 1000;
+    await sleep(1000);
+    const dump = await device.shell(`dumpsys gfxinfo ${PACKAGE} framestats`);
+    let columns = null;
+    const frames = [];
+    for (const line of dump.split(/\r?\n/)) {
+      if (line.startsWith("Flags,")) columns = line.split(",");
+      else if (columns && /^\d+,[-\d,]+$/.test(line)) {
+        const values = line.split(",").map(Number);
+        const at = (name) => values[columns.indexOf(name)] / 1e6;
+        const spent = { mount: at("PerformTraversalsStart") - at("HandleInputStart"), layout: at("DrawStart") - at("PerformTraversalsStart"), record: at("SyncQueued") - at("DrawStart") };
+        frames.push({ to: TABS[(turn + 1) % 2], after: at("HandleInputStart") - before, ...spent, all: spent.mount + spent.layout + spent.record });
+      }
+    }
+    const slowest = frames.sort((a, b) => b.all - a.all)[0];
+    if (slowest) rows.push(Object.fromEntries(Object.entries(slowest).map(([key, value]) => [key, typeof value === "number" ? Math.round(value * 10) / 10 : value])));
+  }
+  console.table(rows);
+  assert(rows.length >= 12, "The change of tabs couldn't be timed.");
+  const median = (key) => rows.map((row) => row[key]).sort((a, b) => a - b)[rows.length >> 1];
+  return ["after", "mount", "layout", "record", "all"].map((key) => `${key} ${median(key)} ms`).join(", ");
+}
+
+/** Grid and List pressed in turn from the first moment there is something to press. The taps are blind: to look takes longer than the app needs to settle. */
+async function quickSwitch() {
+  await openApp();
+  const nodes = await device.nodes();
+  const [list, grid] = ["List", "Grid"].map((name) => matching(nodes, name)[0]);
+  assert(list && grid, "The Library has no Grid and List to press.");
+  try {
+    for (let start = 0; start < 4; start++) {
+      await device.relaunch();
+      const pid = await device.pid();
+      await device.shell(`for i in $(seq 14); do input tap ${list.x} ${list.y}; sleep 0.3; input tap ${grid.x} ${grid.y}; sleep 0.3; done`);
+      await assertAlive(pid, `The app crashed or restarted on start ${start + 1}.`);
+      await assertNoFaults();
+    }
+    await device.waitFor(card("aurora"), 40_000);
+  } finally {
+    await device.tapOn("Grid").catch(() => {});
+    await sleep(1500);
+  }
+  return "4 starts, 28 presses in each, and the app went on";
+}
+
+/** What was changed to answers to a finger: a covered view or tab lies in the same place, and must not take the tap. */
+async function tapsAfterChanges() {
+  await openApp();
+  for (const name of ["List", "Grid", "List"]) {
+    await device.tapOn(name);
+    await sleep(1500);
+  }
+  await device.tapOn("Select aurora");
+  await device.waitFor("1 selected");
+  await device.back();
+  await sleep(1000);
+  await device.tapOn("Grid");
+  await sleep(1500);
+  await device.tapOn(card("harbor"));
+  await device.waitFor(TILE);
+  await device.back();
+  await sleep(1500);
+  await device.tapOn("History");
+  await device.tapOn("Library");
+  await sleep(1500);
+  await device.tapOn("History");
+  await device.tapOn(FINISHED_RUN);
+  await device.waitFor("Run options");
+  await device.back();
+  await sleep(1000);
+  await device.tapOn("Library");
+  await sleep(1500);
+  await device.tapOn(card("aurora"));
+  await device.waitFor(TILE);
+  return "The list, the grid, History and the Library again answered";
+}
+
+/** What the app costs with nothing touched, and in a scroll: views, memory, the busiest threads. */
+async function burden(pid) {
+  const ticks = async () => {
+    const out = await device.shell(`for t in /proc/${pid}/task/*/stat; do cat $t 2>/dev/null; done`);
+    return new Map(
+      out.split(/\r?\n/).filter(Boolean).map((line) => {
+        const [, id, name, rest] = /^(\d+) \((.*)\) (.*)$/.exec(line);
+        const values = rest.split(" ");
+        return [id, { name, ticks: Number(values[11]) + Number(values[12]) }];
+      }),
+    );
+  };
+  await sleep(6000);
+  await device.resetFrames();
+  const before = await ticks();
+  await sleep(6000);
+  const after = await ticks();
+  const idle = (await device.frames()).frames;
+  const busy = [...after].map(([id, { name, ticks: now }]) => ({ name, spent: now - (before.get(id)?.ticks ?? 0) })).sort((a, b) => b.spent - a.spent).slice(0, 4);
+  const memory = await device.shell(`dumpsys meminfo ${PACKAGE}`);
+  const number = (pattern) => Number(pattern.exec(memory)?.[1] ?? Number.NaN);
+  const x = device.width / 2;
+  await device.resetFrames();
+  for (const [from, to] of [[0.75, 0.3], [0.3, 0.75], [0.75, 0.3], [0.3, 0.75]]) await device.swipe(x, device.height * from, x, device.height * to, 1500);
+  const { each } = await device.frames();
+  const median = (key) => Math.round((each.map((frame) => frame[key]).sort((a, b) => a - b)[each.length >> 1] ?? Number.NaN) * 10) / 10;
+  return {
+    idleFrames: idle,
+    views: number(/\bViews:\s+(\d+)/),
+    memoryMB: Math.round(number(/TOTAL PSS:\s+(\d+)/) / 1024),
+    record: median("record"),
+    sync: median("sync"),
+    threads: busy.map(({ name, spent }) => `${name} ${spent}`).join(", "),
+  };
+}
+
+/** Whether going round the tabs and views leaves anything behind that costs a frame. The same places are visited before the first look. */
+async function wear() {
+  await openApp();
+  const pid = await device.pid();
+  const nodes = await device.nodes();
+  const spot = (name) => matching(nodes, name).sort((a, b) => b.y - a.y)[0];
+  const stops = [...TABS.slice(1), "Library", "List", "Grid"].map(spot);
+  assert(stops.every(Boolean), "Not every place to press is on the screen.");
+  const round = async (times, pause) => {
+    const taps = stops.map(({ x, y }) => `input tap ${x} ${y}; sleep ${pause}`).join("; ");
+    for (let i = 0; i < times; i++) await device.shell(taps);
+  };
+  await round(2, 1.5);
+  const rows = [{ after: "2 rounds", ...(await burden(pid)) }];
+  for (const more of [5, 5]) {
+    await round(more, 0.3);
+    rows.push({ after: `${more} quick rounds more`, ...(await burden(pid)) });
+  }
+  await assertAlive(pid);
+  console.table(rows);
+  const [first, , last] = rows;
+  const told = rows.map(({ idleFrames, views, record, sync }) => `${idleFrames} idle frames, ${views} views, record ${record}, sync ${sync}`).join(" → ");
+  assert(last.views <= first.views * 1.25, `Views pile up: ${told}`);
+  assert(last.idleFrames <= first.idleFrames + 20, `Something keeps moving with nothing touched: ${told}`);
+  return told;
+}
+
+/** What a frame of a scroll through a long Library costs beside the drawing itself: glass that records the whole page shows here. */
+async function scrollCost() {
+  await pc.addAccounts(CROWD);
+  await device.relaunch();
+  await device.waitFor(/^crowd_/, 60_000);
+  const rows = [];
+  for (const view of ["Grid", "List"]) {
+    await device.tapOn(view);
+    await sleep(4000);
+    const x = Math.round(device.width / 2);
+    await device.swipe(x, device.height * 0.75, x, device.height * 0.3, 1500);
+    await sleep(3000);
+    await device.resetFrames();
+    for (const [from, to] of [[0.75, 0.3], [0.3, 0.75], [0.75, 0.3]]) await device.swipe(x, device.height * from, x, device.height * to, SLOW ? 15_000 : 1500);
+    const { each } = await device.frames();
+    const median = (key) => each.map((frame) => frame[key]).sort((a, b) => a - b)[each.length >> 1];
+    rows.push({ view, frames: each.length, record: median("record"), sync: median("sync") });
+    await shot(`scroll-cost-${view.toLowerCase()}`);
+  }
+  await device.tapOn("Grid");
+  await sleep(1500);
+  console.table(rows);
+  assert(rows.every((row) => row.frames >= 8), "Too few frames to say anything.");
+  return rows.map((row) => `${row.view}: record ${row.record.toFixed(1)} ms, sync ${row.sync.toFixed(1)} ms of ${row.frames} frames`).join("; ");
+}
+
 async function noCrashes() {
   const { faults, log: everything } = await device.faults();
   await writeFile(join(artifacts, "logcat.txt"), everything);
@@ -773,6 +955,10 @@ try {
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
   await test("No swipe back; Android's Back and the header's button slide back (Classic)", () => noSwipeBack("classic"));
+  await test("Timing of the tabs", tabTiming);
+  await test("Quick changes of Grid and List from the start", quickSwitch);
+  await test("Taps after a change of view and of tab", tapsAfterChanges);
+  await test("Going round the tabs leaves nothing behind (Classic)", wear);
   await test("Library list (Classic)", () => libraryList("classic"));
   await test("Library list (Liquid Glass)", async () => {
     await chooseLook("Liquid Glass");
@@ -785,6 +971,14 @@ try {
   await test("Library list (Material 3 Expressive)", async () => {
     await chooseLook("Material 3 Expressive");
     return libraryList("material");
+  });
+  await test("Going round the tabs leaves nothing behind (Liquid Glass)", async () => {
+    await chooseLook("Liquid Glass");
+    return wear();
+  });
+  await test("Cost of a scroll through the Library (Liquid Glass)", async () => {
+    await chooseLook("Liquid Glass");
+    return scrollCost();
   });
   await test("No crashes or ANRs", noCrashes);
 } catch (error) {
