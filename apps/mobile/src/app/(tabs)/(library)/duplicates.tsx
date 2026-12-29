@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { duplicateWord } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateGroup, Fingerprinted } from "@grabberx/shared/lib/duplicates";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
@@ -140,7 +141,7 @@ function Group({
     <View style={styles.group}>
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={[type.label, { color: colors.ink }]}>
-          {group.match === "exact" ? "Same file" : "Same picture"}
+          {duplicateWord(group)}
         </Text>
         <Text style={[type.small, styles.fill, { color: colors.ink2 }]}>
           {files(group.files.length)} · {formatBytes(freed)} to free

@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
-import { dhashOf, findDuplicates, sharedSizes } from "@grabberx/shared/lib/duplicates";
+import { dhashOf, findDuplicates, sharedSizes, VIDEO_MOMENTS, videosToCompare } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateScan, Fingerprinted } from "@grabberx/shared/lib/duplicates";
 export type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
 import { completeAccountMeta, listAccountMedia } from "@/server/gallery-media";
 import { listAccounts } from "@/server/library";
+import { runFfmpeg } from "@/server/offline/ffmpeg";
+import { findFfmpeg } from "@/server/video-poster";
 import { parseRelativePath, resolveMediaPath, statAll } from "@/server/media";
 import { resolveAccountDir } from "@/server/paths";
 import { globalSingleton } from "@/server/singleton";
@@ -29,11 +31,14 @@ interface Cached {
   v: string;
   sha1?: string;
   dhash?: string;
+  /** "" for a video whose pictures couldn't be read. */
+  moments?: string;
 }
 
 const WORKERS = 4;
 const SAVE_EVERY = 500;
 const READ_BYTES = 1024 * 1024;
+const MOMENTS_TIMEOUT_MS = 60_000;
 
 /** `versions`: the size and date each listed file had when it was compared. */
 const shared = () => globalSingleton("duplicates", () => ({ scan: { state: "idle" } as DuplicateScan, versions: new Map<string, string>() }));
@@ -69,11 +74,11 @@ async function readCache(): Promise<Map<string, Cached>> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return cache;
   for (const [id, value] of Object.entries(raw)) {
     if (typeof value !== "object" || value === null || typeof (value as Cached).v !== "string") continue;
-    const { n, v, sha1, dhash } = value as Cached;
+    const { n, v, sha1, dhash, moments } = value as Cached;
     // Before version 2 a large file was hashed only in part, and an animation by its first frame.
     const size = Number.parseInt(v, 16);
     if (n !== CACHE_VERSION && (size > 512 * 1024 * 1024 || /\.(gif|webp)$/i.test(id))) continue;
-    cache.set(id, { n: CACHE_VERSION, v, ...(typeof sha1 === "string" ? { sha1 } : {}), ...(typeof dhash === "string" ? { dhash } : {}) });
+    cache.set(id, { n: CACHE_VERSION, v, ...(typeof sha1 === "string" ? { sha1 } : {}), ...(typeof dhash === "string" ? { dhash } : {}), ...(typeof moments === "string" ? { moments } : {}) });
   }
   return cache;
 }
@@ -105,6 +110,19 @@ async function dhashFile(path: string): Promise<string | undefined> {
     // A picture the decoder can't read has no fingerprint; an exact copy of it is still found by its hash.
     return undefined;
   }
+}
+
+/** The pictures of a video at `VIDEO_MOMENTS`, as one dHash after another. Null when ffmpeg can't read them all. */
+async function momentsOf(ffmpeg: string, path: string, duration: number): Promise<string | null> {
+  const inputs = VIDEO_MOMENTS.flatMap((part) => ["-ss", (duration * part).toFixed(3), "-i", path]);
+  const each = VIDEO_MOMENTS.map((_, index) => `[${index}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,scale=9:8:flags=area,setsar=1,format=gray[p${index}]`);
+  const graph = `${each.join(";")};${VIDEO_MOMENTS.map((_, index) => `[p${index}]`).join("")}concat=n=${VIDEO_MOMENTS.length}:v=1:a=0[out]`;
+  const pixels: Buffer[] = [];
+  const args = ["-hide_banner", "-loglevel", "error", "-nostdin", ...inputs, "-filter_complex", graph, "-map", "[out]", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"];
+  const run = await runFfmpeg(ffmpeg, args, { timeoutMs: MOMENTS_TIMEOUT_MS, onStdout: (chunk) => pixels.push(chunk) });
+  const all = Buffer.concat(pixels);
+  if (!run.ok || all.length !== VIDEO_MOMENTS.length * 72) return null;
+  return VIDEO_MOMENTS.map((_, index) => dhashOf(all.subarray(index * 72, (index + 1) * 72))).join("");
 }
 
 async function runPool<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
@@ -164,6 +182,7 @@ async function scan(): Promise<DuplicateScan> {
     const meta = await completeAccountMeta(account.folder, local).catch(() => ({ dimensions: {} as Record<string, [number, number]>, durations: {} }));
     for (const item of local) {
       const [width, height] = meta.dimensions[item.path] ?? [];
+      const duration = item.kind === "video" ? meta.durations[item.path] : undefined;
       files.push({
         id: fileIdOf(account.folder, item.path),
         account: account.folder,
@@ -172,6 +191,7 @@ async function scan(): Promise<DuplicateScan> {
         size: item.size,
         addedAt: item.addedAt,
         ...(width && height ? { width, height } : {}),
+        ...(duration ? { duration } : {}),
         full: join(accountDir, ...parseRelativePath(item.path)),
         v: versionOf(item),
       });
@@ -179,14 +199,17 @@ async function scan(): Promise<DuplicateScan> {
   }
 
   const sizes = sharedSizes(files);
+  const ffmpeg = await findFfmpeg();
+  const clips = ffmpeg ? videosToCompare(files.filter((file) => file.kind === "video")) : new Set<(typeof files)[number]>();
   const work = files.filter((file) => {
     const cached = cache.get(file.id);
     const fresh = cached?.v === file.v ? cached : undefined;
     if (fresh?.sha1) file.sha1 = fresh.sha1;
     if (fresh?.dhash) file.dhash = fresh.dhash;
+    if (fresh?.moments) file.moments = fresh.moments;
     const needsSha = sizes.has(file.size) && !file.sha1;
     const needsHash = file.kind === "image" && fresh?.dhash === undefined;
-    return needsSha || needsHash;
+    return needsSha || needsHash || (clips.has(file) && fresh?.moments === undefined);
   });
   if (progress.scan.state === "running") progress.scan = { ...progress.scan, total: work.length };
 
@@ -200,6 +223,10 @@ async function scan(): Promise<DuplicateScan> {
         // "" marks a picture that couldn't be read, so the next scan doesn't try it again until it changes.
         entry.dhash = dhash ?? "";
         if (dhash) file.dhash = dhash;
+      }
+      if (ffmpeg && clips.has(file) && entry.moments === undefined) {
+        entry.moments = (await momentsOf(ffmpeg, file.full, file.duration!)) ?? "";
+        if (entry.moments) file.moments = entry.moments;
       }
       cache.set(file.id, entry);
     } catch {

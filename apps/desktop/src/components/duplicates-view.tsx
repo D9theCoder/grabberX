@@ -8,6 +8,7 @@ import { deleteSelection } from "@/components/gallery/file-actions";
 import { PlayIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { duplicateWord } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateGroup, DuplicateScan, Fingerprinted } from "@grabberx/shared/lib/duplicates";
 import { mediaUrl } from "@/lib/media-url";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
@@ -92,7 +93,7 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
           {/* One line whatever the state, so the groups below never move when it changes. */}
           <p className="m-0 min-h-[1lh] text-ink-2 tabular-nums" aria-live="polite">
             {scan.state === "idle"
-              ? "Finds files saved more than once, and photos saved again at another size, in every account."
+              ? "Finds files saved more than once, and photos and videos saved again at another size or quality, in every account."
               : scan.state === "running"
                 ? scan.total === 0
                   ? "Listing the library…"
@@ -121,7 +122,7 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
           return (
             <li key={key} className="flex flex-col gap-2">
               <div className="flex flex-wrap items-baseline gap-x-3">
-                <span className="font-medium">{group.match === "exact" ? "Same file" : "Same picture"}</span>
+                <span className="font-medium">{duplicateWord(group)}</span>
                 <span className="text-small text-ink-2 tabular-nums">
                   {files(group.files.length)} · {formatBytes(spares.reduce((sum, file) => sum + file.size, 0))} to free
                 </span>

@@ -1,9 +1,13 @@
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSandbox, put } from "@/test/kit";
 
+const FFMPEG = join(process.cwd(), "build/ffmpeg/ffmpeg.exe");
 let media = "";
 let home = "";
 beforeEach(async () => {
@@ -69,6 +73,24 @@ describe("the duplicate scan", () => {
     forgetDuplicates(new Set(["bob/Image/2_1.png", "bob/Image/3_1.jpg"]));
     const after = duplicateScan();
     expect(after.state === "done" && after.groups).toEqual([]);
+  });
+
+  it.skipIf(!existsSync(FFMPEG))("finds one video in two encodings, and not another as long", { timeout: 60_000 }, async () => {
+    vi.stubEnv("GATHER_FFMPEG", FFMPEG);
+    await put(media, "alice/archive.sqlite3", "");
+    await put(media, "alice/Video/keep.txt", "");
+    const make = (name: string, ...args: string[]) => promisify(execFile)(FFMPEG, ["-loglevel", "error", "-f", "lavfi", ...args, "-pix_fmt", "yuv420p", join(media, "alice/Video", name)]);
+    const moving = ["-i", "mandelbrot=s=640x360:r=30:end_scale=0.01:end_pts=120", "-t", "4"];
+    await make("1_1.mp4", ...moving, "-crf", "20");
+    await make("2_1.mp4", ...moving, "-vf", "scale=320:180,fps=25", "-crf", "34", "-g", "250");
+    await make("3_1.mp4", "-i", "testsrc2=s=640x360:r=30:d=4", "-crf", "28");
+    vi.resetModules();
+    const { duplicateScan, startDuplicateScan } = await import("@/server/duplicates");
+    startDuplicateScan();
+    await until(() => duplicateScan().state === "done");
+    const scan = duplicateScan();
+    expect(scan.state === "done" && scan.groups.map((group) => [group.match, group.files.map((file) => file.path)])).toEqual([["similar", ["Video/1_1.mp4", "Video/2_1.mp4"]]]);
+    vi.unstubAllEnvs();
   });
 
   it("doesn't call two animations that start alike the same picture", async () => {

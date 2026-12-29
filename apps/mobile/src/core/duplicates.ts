@@ -8,7 +8,7 @@ const files = (count: number) => `${formatCount(count)} ${count === 1 ? "file" :
 
 /** The line under the title, the same as the PC's. */
 export function scanLine(scan: DuplicateScan): string {
-  if (scan.state === "idle") return "Finds files saved more than once, and photos saved again at another size, in every account on your PC.";
+  if (scan.state === "idle") return "Finds files saved more than once, and photos and videos saved again at another size or quality, in every account on your PC.";
   if (scan.state === "running") return scan.total === 0 ? "Listing the library…" : `Checking ${formatCount(scan.done)} of ${files(scan.total)}…`;
   if (scan.state === "failed") return scan.error;
   const spare = scan.groups.reduce((sum, group) => sum + group.spare, 0);

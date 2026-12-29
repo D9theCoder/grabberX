@@ -3,7 +3,7 @@ import { fc, holds } from "@grabberx/shared/testing/property";
 import { galleryItems } from "@grabberx/shared/testing/arbitraries";
 import { DRIVE_UPLOADS_MAX, driveSettingsSchema, isDriveSyncableFile } from "./drive";
 import { blockCount, SEALED_HEADER_BYTES, SEALED_TAG_BYTES, sealedSize } from "./drive-remote";
-import { findDuplicates, hammingHex, informative, SIMILAR_BITS } from "./duplicates";
+import { findDuplicates, hammingHex, informative, sameLength, sameVideo, SIMILAR_BITS, videosToCompare } from "./duplicates";
 import type { Fingerprinted } from "./duplicates";
 import { mediaKindOf } from "./media-types";
 import { calmGlass, GLASS_STYLES, GLASS_SURFACES, glassStyleOf, parseGlassSettings, STANDARD_GLASS, tuneGlass, type GlassFrame } from "./glass-settings";
@@ -42,6 +42,30 @@ describe("copies and lookalikes", () => {
     const twin = { ...a, id: "a/twin", dhash: undefined };
     return findDuplicates([a, twin])[0]?.match === "exact" && (!informative(b.dhash!) || findDuplicates([a, b]).length === 1);
   }, { runs: 500 });
+
+  const clip = fc.record({ from: fc.nat(2), cut: fc.option(fc.nat(3), { nil: undefined }), bits: fc.uniqueArray(fc.nat(63), { maxLength: 5 }), late: fc.nat(20), wide: fc.boolean() });
+  const moments = fc.uniqueArray(hash.filter(informative), { minLength: 4, maxLength: 4 });
+  const film = (bases: string[][], { from, cut, bits, late, wide }: { from: number; cut?: number; bits: number[]; late: number; wide: boolean }, at: number): Fingerprinted => ({
+    id: `a/${at}`, account: "a", path: `${at}`, kind: "video", size: at + 1, addedAt: at, duration: 10 + late / 10, width: wide ? 1920 : 720, height: wide ? 1080 : 1280,
+    moments: bases[from]!.map((base, index) => (index === cut ? flip(base, Array.from({ length: 64 }, (_, bit) => bit)) : flip(base, bits))).join(""),
+  });
+  holds("videos of a group are all as long as each other and look alike, whatever chain led there", [fc.tuple(moments, moments, moments), fc.array(clip, { minLength: 2, maxLength: 12 })], (bases, specs) =>
+    findDuplicates(specs.map((spec, at) => film(bases, spec, at))).every(({ match, files: own }) => match === "similar" && own.every((a) => own.every((b) => a === b || sameVideo(a, b)))), { runs: 300 });
+  const apart = moments.filter((all) => all.every((one, at) => all.every((other, index) => index === at || hammingHex(one, other) > 24)));
+  holds("one video in two encodings is found, also with a cut at one of the moments, and is among those to look at", [apart, clip, fc.nat(3), fc.uniqueArray(fc.nat(63), { maxLength: 7 })], (base, spec, late, bits) => {
+    const [a, b] = [film([base, base, base], { ...spec, cut: undefined, bits: [] }, 0), film([base, base, base], { ...spec, bits, late: spec.late + late }, 1)];
+    return findDuplicates([a, b]).length === 1 && videosToCompare([a, b]).size === 2;
+  }, { runs: 300 });
+  holds("a video is looked at exactly when another is as long", [fc.array(fc.record({ duration: fc.option(fc.integer({ min: 1, max: 40 }).map((tenths) => tenths / 10), { nil: undefined }), width: fc.constantFrom(720, 1280), height: fc.constant(720) }), { maxLength: 15 })], (videos) => {
+    const found = videosToCompare(videos);
+    return videos.every((video) => found.has(video) === videos.some((other) => other !== video && sameLength(video, other)));
+  }, { runs: 300 });
+  holds("a video of one colour matches nothing, and one that stands still only what is almost its copy", [hash, fc.uniqueArray(fc.nat(63), { maxLength: 7 }), fc.nat(3)], (still, bits, late) => {
+    const same = [[still, still, still, still]];
+    const found = findDuplicates([film(same, { from: 0, bits: [], late: 0, wide: true }, 0), film(same, { from: 0, bits, late, wide: true }, 1)]).length === 1;
+    const telling = informative(still) && informative(flip(still, bits));
+    return found === (telling && bits.length <= 3 && late <= 1);
+  }, { runs: 300 });
 });
 
 describe("a post's own words", () => {
