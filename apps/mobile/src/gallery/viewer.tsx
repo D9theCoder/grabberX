@@ -12,7 +12,6 @@ import type { VideoPlayer } from "expo-video";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import type { ViewStyle } from "react-native";
 import type { ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
@@ -62,11 +61,11 @@ import { BASE, EASE_OUT, FAST, M3, Pop, SPRING } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SHEET_EXIT, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
-import { ON_STAGE, STAGE, TOUCH, type, useShape } from "../ui/theme";
+import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
 import { smoothedRows, toggleCached } from "./cache-smoothed";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
 import { askKeep, KEPT_BY } from "./keep-sheet";
-import { STAGE_TOUCH, StageButton, StageRound } from "./stage-button";
+import { STAGE_TOUCH, StageButton, StageNote, StageRound, StageTitle } from "./stage-button";
 import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
 import { useFullscreen } from "./use-fullscreen";
@@ -1377,35 +1376,6 @@ function StageToolbar({ children }: { children: ReactNode }) {
   return material ? <View style={[styles.stageToolbar, { backgroundColor: dark.surfaceContainerHigh }]}>{children}</View> : children;
 }
 
-/** White words over a file that may be white: Liquid Glass gives them a ground, as the other looks shade the edge of the screen. */
-function StageTitle({ children }: { children: ReactNode }) {
-  const { glass } = useLook();
-  return glass ? (
-    <Glass clear radius={STAGE_TOUCH / 2} style={styles.titleGlass}>
-      {children}
-    </Glass>
-  ) : (
-    children
-  );
-}
-
-/** What the viewer has to say, over the file: on glass in Liquid Glass. */
-function StageNote({ style, touchable, children }: { style: ViewStyle; touchable: boolean; children: ReactNode }) {
-  const { glass } = useLook();
-  const { field } = useShape();
-  const place = [styles.message, touchable && styles.messageWithAction, style];
-  const pointerEvents = touchable ? "box-none" : "none";
-  return glass ? (
-    <Glass clear radius={field} style={place} pointerEvents={pointerEvents}>
-      {children}
-    </Glass>
-  ) : (
-    <View style={[place, styles.messageGround, { borderRadius: field }]} pointerEvents={pointerEvents}>
-      {children}
-    </View>
-  );
-}
-
 /** Classic spreads the tools evenly; Liquid Glass puts those that belong together in one capsule. */
 function Group({ children }: { children: ReactNode[] }) {
   const { glass } = useLook();
@@ -1585,7 +1555,6 @@ const styles = StyleSheet.create({
   bottomOverlay: { position: "absolute", left: 0, right: 0, bottom: 0 },
   bottomScrim: { position: "absolute", top: -48, left: 0, right: 0, bottom: 0 },
   titles: { flex: 1, alignItems: "center" },
-  titleGlass: { height: STAGE_TOUCH, maxWidth: "94%", alignItems: "center", justifyContent: "center", paddingHorizontal: 18 },
   titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },
   day: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },
   sub: { color: ON_STAGE, opacity: 0.7, fontVariant: ["tabular-nums"] },
@@ -1594,10 +1563,7 @@ const styles = StyleSheet.create({
   stageToolbar: { flex: 1, height: 64, borderRadius: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-evenly", paddingHorizontal: 8 },
   tool: { width: STAGE_TOUCH, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
   off: { opacity: 0.35 },
-  message: { position: "absolute", left: 12, right: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  messageGround: { backgroundColor: "rgba(14,14,14,0.85)" },
   messageText: { color: ON_STAGE, textAlign: "center" },
-  messageWithAction: { flexDirection: "row", alignItems: "center", paddingVertical: 0, paddingRight: 0 },
   messageTextWithAction: { flex: 1, textAlign: "left", paddingVertical: 8 },
   messageAction: { minHeight: TOUCH, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   messageActionText: { color: ON_STAGE, fontWeight: "600" },

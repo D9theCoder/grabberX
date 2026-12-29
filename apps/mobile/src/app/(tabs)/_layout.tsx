@@ -1,6 +1,6 @@
 import { router, useIsFocused, usePathname } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { offlineMove } from "../../core/connectivity";
 import { FirstFileWatch } from "../../gallery/first-file-watch";
@@ -30,19 +30,39 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
   const { offline } = useLibrary();
   // The two share one place: there is nothing to download without a connection, and no need for Offline with one.
   const out = offline ? "download" : "offline";
-  const tabs = state.routes.flatMap((route, index) => {
+  const front = state.routes[state.index]!;
+  /**
+   * The tab that was pressed, until its screen is in front. The bar answers in the next frame, as the screen takes several to
+   * be drawn and attached, and both used to come together.
+   */
+  const [going, setGoing] = useState<{ to: string; from: string } | null>(null);
+  if (going && going.from !== front.key) setGoing(null);
+  const next = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(next.current), []);
+  const go = (to: string, open: () => void) => {
+    cancelAnimationFrame(next.current);
+    setGoing({ to, from: front.key });
+    next.current = requestAnimationFrame(open);
+  };
+  const shown = going?.to ?? front.name;
+  const tabs = state.routes.flatMap((route) => {
     const tab = TABS[route.name];
     if (!tab || route.name === out) return [];
-    const current = state.index === index;
     return [
       {
         key: route.key,
         ...tab,
-        current,
+        current: shown === route.name,
         // Pressing the tab in front takes its screens back to the first one.
         onPress: () => {
           const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-          if (!current && !event.defaultPrevented) navigateToTab(route.key);
+          if (event.defaultPrevented) return;
+          if (route.key !== front.key) go(route.name, () => navigateToTab(route.key));
+          // Back to the tab in front, before the one pressed a moment ago has opened.
+          else if (going) {
+            cancelAnimationFrame(next.current);
+            setGoing(null);
+          }
         },
       },
     ];
@@ -55,8 +75,8 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
         hidden={hidden}
         small={small}
         onExpand={expand}
-        searching={state.routes[state.index]?.name === "search"}
-        onSearch={() => router.navigate("/search")}
+        searching={shown === "search"}
+        onSearch={() => (front.name === "search" ? router.navigate("/search") : go("search", () => router.navigate("/search")))}
       />
     </Portal>
   );

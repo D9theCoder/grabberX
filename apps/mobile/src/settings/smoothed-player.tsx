@@ -13,7 +13,7 @@ import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-play
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 import type { Session } from "../core/api";
 import { smoothedRows } from "../gallery/cache-smoothed";
-import { StageRound } from "../gallery/stage-button";
+import { StageNote, StageRound, StageTitle } from "../gallery/stage-button";
 import { useFullscreen } from "../gallery/use-fullscreen";
 import { useViewerGestures } from "../gallery/use-viewer-gestures";
 import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "../gallery/video";
@@ -31,7 +31,7 @@ import { EASE_OUT } from "../ui/motion";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
-import { ON_STAGE, space, STAGE, type, useShape } from "../ui/theme";
+import { ON_STAGE, space, STAGE, type } from "../ui/theme";
 
 const OVER_VIDEO = "rgba(0,0,0,0.6)";
 const BARS = { duration: 200, easing: EASE_OUT };
@@ -66,7 +66,6 @@ export function SmoothedPlayer({
   const screen = useWindowDimensions();
   const [stage, setStage] = useState({ width: screen.width, height: screen.height });
   const { glass, material, solid } = useLook();
-  const { field } = useShape();
   const cacheState = useCopyState(item.id);
   useKeepPlayed(session, item);
   const [full, setFull] = useState(false);
@@ -187,15 +186,38 @@ export function SmoothedPlayer({
   const choose = afterClosing(() => setMenu(false));
   const name = item.path.slice(item.path.lastIndexOf("/") + 1);
 
+  const note = message?.text ?? (status === "error" ? "This video couldn't be played. Check that your PC can be reached, or that this phone can play a video this large." : null);
+  // In Liquid Glass the video has the whole screen and the controls lie over it: their glass shows only what is in the backdrop.
+  const stageView = (
+    <View
+      style={[glass ? StyleSheet.absoluteFill : styles.fill, styles.clip]}
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        setStage((current) => (current.width === width && current.height === height ? current : { width, height }));
+      }}
+    >
+      <GestureDetector gesture={motion.gesture}>
+        <View collapsable={false} style={StyleSheet.absoluteFill}>
+          <Animated.View style={[StyleSheet.absoluteFill, zoomStyle]}>
+            <VideoSurface player={player} />
+          </Animated.View>
+        </View>
+      </GestureDetector>
+      <Buffering player={player} seeking={false} />
+      <SkipFlash flash={flash} />
+    </View>
+  );
+
   return (
     <Portal>
       <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
         <Backdrop active={glass && !solid} style={StyleSheet.absoluteFill}>
           <View style={[StyleSheet.absoluteFill, styles.stage]} />
+          {glass ? stageView : null}
         </Backdrop>
-        <View style={styles.fill}>
+        <View style={styles.fill} pointerEvents="box-none">
           <Animated.View
-            style={[styles.header, { paddingTop: insets.top }, full && styles.gone, barStyle]}
+            style={[styles.header, glass && styles.overVideoClear, { paddingTop: insets.top }, full && styles.gone, barStyle]}
             pointerEvents={bars ? "auto" : "none"}
             onTouchStart={() => setTouched((count) => count + 1)}
           >
@@ -203,12 +225,14 @@ export function SmoothedPlayer({
               {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
             </StageRound>
             <View style={[styles.titles, material && styles.titlesAtStart]}>
-              <Text numberOfLines={1} style={[type.body, styles.title]}>
-                {item.account}, {name}
-              </Text>
-              <Text numberOfLines={1} style={[type.small, styles.sub]}>
-                {item.madeWith}
-              </Text>
+              <StageTitle>
+                <Text numberOfLines={1} style={[type.body, styles.title]}>
+                  {item.account}, {name}
+                </Text>
+                <Text numberOfLines={1} style={[type.small, styles.sub]}>
+                  {item.madeWith}
+                </Text>
+              </StageTitle>
             </View>
             <MenuAnchor body={more}>
               <HoldMenu onOpen={() => openMenu()}>
@@ -219,34 +243,20 @@ export function SmoothedPlayer({
             </MenuAnchor>
           </Animated.View>
 
-          <View
-            style={[styles.fill, styles.clip]}
-            onLayout={(event) => {
-              const { width, height } = event.nativeEvent.layout;
-              setStage((current) => (current.width === width && current.height === height ? current : { width, height }));
-            }}
-          >
-            <GestureDetector gesture={motion.gesture}>
-              <View collapsable={false} style={StyleSheet.absoluteFill}>
-                <Animated.View style={[StyleSheet.absoluteFill, zoomStyle]}>
-                  <VideoSurface player={player} />
-                </Animated.View>
-              </View>
-            </GestureDetector>
-            <Buffering player={player} seeking={false} />
-            <SkipFlash flash={flash} />
-            {message || status === "error" ? (
-              <View pointerEvents="none" style={[styles.message, { borderRadius: field }, full && { bottom: VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 }]}>
+          <View style={styles.fill} pointerEvents="box-none">
+            {glass ? null : stageView}
+            {note ? (
+              <StageNote touchable={false} style={{ bottom: full ? VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 : 8 }}>
                 <Text accessibilityRole="alert" style={[type.small, styles.messageText]}>
-                  {message?.text ?? "This video couldn't be played. Check that your PC can be reached, or that this phone can play a video this large."}
+                  {note}
                 </Text>
-              </View>
+              </StageNote>
             ) : null}
           </View>
 
           <Animated.View
             style={[
-              full ? [styles.overVideo, glass && styles.overVideoClear, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }] : { paddingBottom: Math.max(space.medium, insets.bottom) },
+              full ? [styles.overVideo, glass && styles.overVideoClear, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }] : [glass && styles.overVideoClear, { paddingBottom: Math.max(space.medium, insets.bottom) }],
               barStyle,
             ]}
             pointerEvents={bars ? "auto" : "none"}
@@ -300,7 +310,6 @@ const styles = StyleSheet.create({
   titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },
   title: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },
   sub: { color: ON_STAGE, opacity: 0.7 },
-  message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.85)", paddingHorizontal: 12, paddingVertical: 8 },
   messageText: { color: ON_STAGE, textAlign: "center" },
   overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: OVER_VIDEO },
   // A trace of color, as a bar with none would let touches between its buttons through to the video's gestures.
