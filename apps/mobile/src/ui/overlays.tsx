@@ -610,7 +610,8 @@ const sheetStyles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     boxShadow: "0 -10px 30px rgba(0,0,0,0.14)",
   },
-  stage: { backgroundColor: STAGE, borderColor: STAGE_LINE },
+  // Android softens the edges of a view with round corners: without the pixel more at each side the photo shines through there.
+  stage: { backgroundColor: STAGE, borderColor: STAGE_LINE, marginHorizontal: -1 },
   floating: { flexShrink: 1, marginHorizontal: FLOAT_GAP },
   // The line is what parts it from a dark page, where the shadow can't be seen.
   painted: { borderRadius: SHEET_RADIUS, boxShadow: "0 10px 30px rgba(0,0,0,0.18)", outlineWidth: 1, outlineStyle: "solid" },

@@ -233,13 +233,18 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.waitFor(PHOTO);
         await sleep(1500);
         await tapInTheClear(PHOTO);
-        await device.waitFor("Close");
-        await shot("photo", 2000);
-        // The bars leave a photo too; a tap on it brings them back.
+        // The bars leave a photo too, here before the screen is read for the first time; a tap on it brings them back.
         const control = async (wanted) => {
           if (!matching(await device.nodes(), wanted)[0]) await device.tap(width / 2, height * 0.35);
           await device.tapOn(wanted);
         };
+        await sleep(3000);
+        await device.until("the viewer's buttons", async () => {
+          if (matching(await device.nodes(), "Close")[0]) return true;
+          await device.tap(width / 2, height * 0.35);
+          return false;
+        });
+        await shot("photo", 300);
         if (wants("photo-menu")) {
           await open("More options", () => control("More options"));
           await shot("photo-menu");
