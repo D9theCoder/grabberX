@@ -28,6 +28,12 @@ describe("a phone's download that went on while the PC did its own", () => {
   it("left files above what is known, so the update looks from where the PC's own one ended", () => {
     expect(plan([base, late("2026-11-06T09:00:00.000Z")], "username", ENTRY, { archiveTip: tip }).spec.advanced.sincePostId).toBe(newest);
     expect(plan([base, late("2026-11-21T09:00:00.000Z")], "username", ENTRY, { archiveTip: tip }).spec.advanced.sincePostId).toBe(base.newestPostId);
+    // The same for an older TikTok run that recorded no newestPostId of its own.
+    const tiktok = jobSpec({ site: "tiktok" });
+    const ttBase = run(at("10"), tiktok, { counts: saved(3), startedAt: "2026-11-10T09:00:00.000Z" });
+    const ttNewest = checkpointFromIso("tiktok", "2026-11-20T00:00:00Z", 0)!;
+    const ttLate = run(at("05"), jobSpec({ site: "tiktok" }, { range: 3 }), { phone: true, counts: saved(3), startedAt: "2026-11-05T09:00:00.000Z", endedAt: "2026-11-21T09:00:00.000Z" });
+    expect(plan([ttBase, ttLate], "username", undefined, { archiveTip: { tiktokId: ttNewest } }).spec.advanced.sincePostId).toBe(checkpointFromIso("tiktok", "2026-11-10T09:00:00.000Z"));
   });
 });
 

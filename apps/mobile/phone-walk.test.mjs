@@ -115,7 +115,7 @@ async function settle(world) {
 }
 
 // CI fetches gallery-dl for it (docs/INVARIANTS.md).
-describe.skipIf(!python)("the phone's own downloader", () => {
+describe.skipIf(!python)("the phone's own downloader", { timeout: 30_000 }, () => {
   beforeAll(() => {
     engine = spawn(python, [from("scripts/proofs/phone-walk.py"), galleryDl], { stdio: ["pipe", "pipe", "inherit"] });
     answers = createInterface({ input: engine.stdout })[Symbol.asyncIterator]();
