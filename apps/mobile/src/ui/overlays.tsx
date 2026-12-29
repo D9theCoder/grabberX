@@ -33,6 +33,8 @@ const DISMISS_VELOCITY = 500;
 const SHEET_RADIUS = 38;
 const FLOAT_GAP = 8;
 const STAGE_LINE = "rgba(252,252,252,0.2)";
+/** A sheet on its way out, for what moves with it. */
+export const SHEET_EXIT = { duration: 220, easing: EASE_OUT };
 /** Material's scrim: black at 32%. */
 const MATERIAL_SCRIM = "rgba(0,0,0,0.32)";
 
@@ -80,6 +82,8 @@ interface SheetProps {
   onHeight?: (height: number) => void;
   /** Rises from the bottom of the view it is in, which stops above the screen's own edge, rather than over everything. */
   inline?: boolean;
+  /** Room at its end for what lies over its foot, such as a toolbar. */
+  foot?: number;
   /** A solid dark panel in both looks, as the PC's viewer shows its details. */
   onStage?: boolean;
   /** Something in it is under way: a tap beside it, Back and a drag leave it where it is. */
@@ -101,7 +105,7 @@ export function Sheet({ open, children, ...props }: SheetProps) {
   return props.inline ? panel : <Portal>{panel}</Portal>;
 }
 
-function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, onStage, held = false, children }: SheetProps & { onGone: () => void }) {
+function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, foot = 0, onStage, held = false, children }: SheetProps & { onGone: () => void }) {
   const colors = useColors();
   const safe = useSafeAreaInsets();
   const insets = inline ? { ...safe, bottom: 0 } : safe;
@@ -128,7 +132,7 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, o
     }
     onHeight?.(0);
     dim.value = withTiming(0, FAST);
-    offset.value = withTiming(size.value + FLOAT_GAP + insets.bottom, { duration: 220, easing: EASE_OUT }, (done) => {
+    offset.value = withTiming(size.value + FLOAT_GAP + insets.bottom, SHEET_EXIT, (done) => {
       "worklet";
       if (done) scheduleOnRN(onGone);
     });
@@ -165,7 +169,7 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, o
           )}
         </View>
       </GestureDetector>
-      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={sheetStyles.scroll} contentContainerStyle={{ paddingBottom: glass && !onStage ? space.medium : Math.max(space.screen, insets.bottom) }}>
+      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={sheetStyles.scroll} contentContainerStyle={{ paddingBottom: glass && !onStage ? space.medium : Math.max(space.screen, insets.bottom) + foot }}>
         {children}
       </ScrollView>
     </>
@@ -606,7 +610,8 @@ const sheetStyles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     boxShadow: "0 -10px 30px rgba(0,0,0,0.14)",
   },
-  stage: { backgroundColor: STAGE, borderColor: STAGE_LINE },
+  // Android softens the edges of a view with round corners: without the pixel more at each side the photo shines through there.
+  stage: { backgroundColor: STAGE, borderColor: STAGE_LINE, marginHorizontal: -1 },
   floating: { flexShrink: 1, marginHorizontal: FLOAT_GAP },
   // The line is what parts it from a dark page, where the shadow can't be seen.
   painted: { borderRadius: SHEET_RADIUS, boxShadow: "0 10px 30px rgba(0,0,0,0.18)", outlineWidth: 1, outlineStyle: "solid" },

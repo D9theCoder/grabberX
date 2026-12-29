@@ -16,11 +16,12 @@ import { MaterialSegmented, Morph } from "../ui/material";
 import { bufferedShare, clock, playedOut } from "../core/playback";
 import type { Timeline } from "../state/use-pc-smooth";
 import { ExpandIcon, MoreIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, SmoothIcon, VolumeIcon } from "../ui/icons";
+import { Glass } from "../ui/glass";
 import { useLook, useMaterialSchemes } from "../ui/look";
 import { Slider } from "../ui/slider";
 import { Text } from "../ui/text";
 import { ON_STAGE, OnStage, space, STAGE, type } from "../ui/theme";
-import { STAGE_TOUCH, StageButton } from "./stage-button";
+import { STAGE_TOUCH, StageButton, StageSign } from "./stage-button";
 import { Loading } from "../ui/loading";
 
 export function VideoSurface({ player }: { player: VideoPlayer }) {
@@ -47,8 +48,6 @@ export function VideoSurface({ player }: { player: VideoPlayer }) {
 const SIDE = 8;
 /** Behind what lies over the picture itself. */
 const PANEL = "rgba(14,14,14,0.85)";
-/** Liquid Glass's capsules: dark enough for white on a white video, with a light edge to be seen on a black one. */
-const CAPSULE = { borderRadius: STAGE_TOUCH / 2, backgroundColor: "rgba(40,40,44,0.72)", outlineWidth: StyleSheet.hairlineWidth, outlineColor: "rgba(252,252,252,0.25)", outlineStyle: "solid" } as const;
 const PRESSED = 40;
 const SEEK_HEIGHT = STAGE_TOUCH;
 const TIMES_DROP = 6;
@@ -60,8 +59,7 @@ const WIDE = 600;
 
 /**
  * The player's bar: the scrubber over three clusters, with Play in the middle where either thumb reaches it. In Liquid
- * Glass each is a capsule floating on its own. Like the PC's they draw no glass but the slider's thumb, as the video
- * under them would have to be bent again on every frame: they are plainly see-through instead.
+ * Glass each is a capsule of clear glass floating on its own: on a phone they lie over the video itself, which has to be seen through them.
  */
 export function VideoControls({
   player,
@@ -187,7 +185,13 @@ function Cluster({ middle, end, children }: { middle?: boolean; end?: boolean; c
   const { glass } = useLook();
   return (
     <View style={[styles.cluster, !middle && styles.side, end && styles.end]}>
-      <View style={[styles.together, glass && styles.capsule]}>{children}</View>
+      {glass ? (
+        <Glass clear control radius={STAGE_TOUCH / 2} style={styles.together}>
+          {children}
+        </Glass>
+      ) : (
+        <View style={styles.together}>{children}</View>
+      )}
     </View>
   );
 }
@@ -207,12 +211,12 @@ function Button({
   onPress: () => void;
   children: (color: string) => ReactNode;
 }) {
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const { primaryContainer, onPrimaryContainer } = useMaterialSchemes().dark;
   return (
     <StageButton
       ref={ref}
-      flat
+      flat={!glass}
       accessibilityLabel={label}
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityState={pressed === undefined ? undefined : { selected: pressed }}
@@ -236,7 +240,7 @@ function Button({
 
 /** A larger glyph than the rest, and in Material the one filled button: wide, round while it stands still and squarer while the video plays. */
 function PlayButton({ playing, onPress }: { playing: boolean; onPress: () => void }) {
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const { primary, onPrimary } = useMaterialSchemes().dark;
   const color = material ? onPrimary : ON_STAGE;
   if (material) {
@@ -256,7 +260,7 @@ function PlayButton({ playing, onPress }: { playing: boolean; onPress: () => voi
     );
   }
   return (
-    <StageButton flat filled={color} accessibilityLabel={playing ? "Pause" : "Play"} onPress={onPress} style={styles.play}>
+    <StageButton flat={!glass} filled={color} accessibilityLabel={playing ? "Pause" : "Play"} onPress={onPress} style={styles.play}>
       {playing ? <PauseIcon color={color} size={30} strokeWidth={3.6} /> : <PlayIcon color={color} size={30} filled />}
     </StageButton>
   );
@@ -335,8 +339,8 @@ function SeekRow({ player, duration, timeline, onSkip }: { player: VideoPlayer; 
       {length}
     </Text>
   );
-  return (
-    <View style={[styles.seek, beside && styles.beside, glass && styles.seekCapsule]}>
+  const row = (
+    <>
       {/* As wide as the length is, so the scrubber doesn't move when the minutes get another digit. */}
       {beside ? <View style={{ minWidth: length.length * 8 }}>{elapsed}</View> : null}
       <View
@@ -374,7 +378,15 @@ function SeekRow({ player, duration, timeline, onSkip }: { player: VideoPlayer; 
           {whole}
         </View>
       )}
-    </View>
+    </>
+  );
+  const place = [styles.seek, beside && styles.beside];
+  return glass ? (
+    <Glass clear radius={STAGE_TOUCH / 2} style={[place, styles.seekCapsule]}>
+      {row}
+    </Glass>
+  ) : (
+    <View style={place}>{row}</View>
   );
 }
 
@@ -391,11 +403,13 @@ function Readout({ text, position, span }: { text: string; position: SharedValue
     <Animated.View
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
-      style={[styles.readout, material && { backgroundColor: inverseSurface }, over]}
+      style={[styles.readout, over]}
     >
-      <Text maxFontSizeMultiplier={1.2} style={[styles.readoutText, material && { color: inverseOnSurface }]}>
-        {text}
-      </Text>
+      <StageSign radius={16} ground={material ? inverseSurface : PANEL} style={styles.readoutSign}>
+        <Text maxFontSizeMultiplier={1.2} style={[styles.readoutText, material && { color: inverseOnSurface }]}>
+          {text}
+        </Text>
+      </StageSign>
     </Animated.View>
   );
 }
@@ -406,11 +420,10 @@ function Readout({ text, position, span }: { text: string; position: SharedValue
  */
 function Speeds({ speed, onChange, onChoose }: { speed: number; onChange: (speed: number) => void; onChoose: (speed: number) => void }) {
   const { glass, material } = useLook();
-  const dark = useMaterialSchemes().dark;
   return (
     <OnStage value>
       <View style={styles.speeds} pointerEvents="box-none">
-        <View style={[styles.speedPanel, (glass || material) && styles.round, material && { backgroundColor: dark.surfaceContainerHigh }]}>
+        <SpeedPane>
           <View style={styles.speedNow}>
             <Text style={[type.label, styles.onStage]}>Speed</Text>
             <Text maxFontSizeMultiplier={1.2} style={styles.speed}>
@@ -458,10 +471,23 @@ function Speeds({ speed, onChange, onChoose }: { speed: number; onChange: (speed
               })}
             </View>
           )}
-        </View>
+        </SpeedPane>
       </View>
     </OnStage>
   );
+}
+
+function SpeedPane({ children }: { children: ReactNode }) {
+  const { glass, material } = useLook();
+  const { surfaceContainerHigh } = useMaterialSchemes().dark;
+  if (glass) {
+    return (
+      <Glass clear radius={28} style={styles.speedPanel}>
+        {children}
+      </Glass>
+    );
+  }
+  return <View style={[styles.speedPanel, styles.speedGround, material && [styles.round, { backgroundColor: surfaceContainerHigh }]]}>{children}</View>;
 }
 
 const KNOB = 16;
@@ -629,9 +655,9 @@ export function Buffering({ player, seeking }: { player: VideoPlayer; seeking: b
   if (!shown) return null;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.waiting]}>
-      <View style={styles.spinner}>
+      <StageSign radius={32} ground="rgba(14,14,14,0.5)" style={styles.spinner}>
         <Loading label="Loading" size="large" color={material ? primary : ON_STAGE} />
-      </View>
+      </StageSign>
     </View>
   );
 }
@@ -646,11 +672,13 @@ export function SkipFlash({ flash }: { flash: { id: number; direction: -1 | 1; s
   if (!flash) return null;
   return (
     <View pointerEvents="none" style={[styles.flash, flash.direction < 0 ? styles.flashLeft : styles.flashRight]}>
-      <Animated.View key={flash.id} entering={flashIn} style={styles.flashPill}>
-        <Text style={[type.label, styles.flashText]}>
-          {flash.direction < 0 ? "−" : "+"}
-          {flash.seconds}s
-        </Text>
+      <Animated.View key={flash.id} entering={flashIn}>
+        <StageSign radius={18} ground="rgba(14,14,14,0.7)" style={styles.flashPill}>
+          <Text style={[type.label, styles.flashText]}>
+            {flash.direction < 0 ? "−" : "+"}
+            {flash.seconds}s
+          </Text>
+        </StageSign>
       </Animated.View>
     </View>
   );
@@ -674,11 +702,8 @@ const styles = StyleSheet.create({
     bottom: SEEK_HEIGHT,
     width: READOUT,
     height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: PANEL,
   },
+  readoutSign: { flex: 1, alignItems: "center", justifyContent: "center" },
   readoutText: { color: ON_STAGE, fontSize: 15, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
   buttons: { flexDirection: "row", alignItems: "center" },
   apart: { gap: space.small, marginTop: TIMES_DROP },
@@ -687,8 +712,7 @@ const styles = StyleSheet.create({
   side: { flexGrow: 1, flexBasis: 2 * STAGE_TOUCH },
   end: { justifyContent: "flex-end" },
   together: { flexDirection: "row", flexShrink: 1 },
-  capsule: CAPSULE,
-  seekCapsule: { ...CAPSULE, paddingHorizontal: 14 },
+  seekCapsule: { paddingHorizontal: 14 },
   loaded: { position: "absolute", left: 0, top: (SEEK_HEIGHT - 6) / 2, height: 6, borderRadius: 3, backgroundColor: "rgba(252,252,252,0.3)" },
   button: { flexShrink: 1, minWidth: PRESSED },
   play: { borderRadius: STAGE_TOUCH / 2 },
@@ -700,7 +724,8 @@ const styles = StyleSheet.create({
   pressed: { width: PRESSED, height: PRESSED, borderRadius: PRESSED / 2, backgroundColor: "rgba(252,252,252,0.2)" },
   speed: { color: ON_STAGE, fontSize: 14, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
   speeds: { position: "absolute", left: SIDE, right: SIDE, bottom: "100%", marginBottom: space.small, alignItems: "center" },
-  speedPanel: { width: "100%", maxWidth: 360, borderRadius: 14, backgroundColor: PANEL, paddingHorizontal: space.screen, paddingTop: space.medium, paddingBottom: space.small },
+  speedPanel: { width: "100%", maxWidth: 360, paddingHorizontal: space.screen, paddingTop: space.medium, paddingBottom: space.small },
+  speedGround: { borderRadius: 14, backgroundColor: PANEL },
   speedNow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   onStage: { color: ON_STAGE },
   presets: { flexDirection: "row", gap: space.tight },
@@ -717,10 +742,10 @@ const styles = StyleSheet.create({
   stop: { position: "absolute", right: 6, top: 6, width: 4, height: 4, borderRadius: 2 },
   handle: { position: "absolute", left: 0, width: HANDLE, height: 36, borderRadius: HANDLE / 2 },
   waiting: { alignItems: "center", justifyContent: "center" },
-  spinner: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(14,14,14,0.5)" },
+  spinner: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   flash: { position: "absolute", top: 0, bottom: 0, width: "33%", alignItems: "center", justifyContent: "center" },
   flashLeft: { left: 0 },
   flashRight: { right: 0 },
-  flashPill: { backgroundColor: "rgba(14,14,14,0.7)", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 },
+  flashPill: { height: 36, justifyContent: "center", paddingHorizontal: 16 },
   flashText: { color: ON_STAGE },
 });

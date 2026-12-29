@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
@@ -57,22 +57,22 @@ import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, PhoneIcon, SaveIcon, Smoot
 import { openScreen } from "../ui/go";
 import { useLook, useMaterialSchemes } from "../ui/look";
 import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, PhotoIcon, RateIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
-import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
-import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
+import { BASE, EASE_OUT, FAST, M3, Pop, SPRING } from "../ui/motion";
+import { afterClosing, Menu, Sheet, SHEET_EXIT, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
-import { ON_STAGE, STAGE, TOUCH, type, useShape } from "../ui/theme";
+import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
 import { smoothedRows, toggleCached } from "./cache-smoothed";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
 import { askKeep, KEPT_BY } from "./keep-sheet";
-import { STAGE_TOUCH, StageButton, StageRound } from "./stage-button";
+import { STAGE_TOUCH, StageButton, StageNote, StageRound, StageTitle } from "./stage-button";
 import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
 import { useFullscreen } from "./use-fullscreen";
 import { DISMISS_SHRINK, useViewerGestures } from "./use-viewer-gestures";
 import type { ViewerMotion } from "./use-viewer-gestures";
 import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "./video";
-import { viewerTitle, ViewerDetails } from "./viewer-info";
+import { useReadAhead, viewerTitle, ViewerDetails } from "./viewer-info";
 
 /** The black between two pages while swiping. */
 const PAGE_GAP = 16;
@@ -150,12 +150,10 @@ export function Viewer({
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { glass, material, solid } = useLook();
-  const { field: messageRadius } = useShape();
   const [size, setSize] = useState({ width: window.width, height: window.height });
   const [index, setIndex] = useState(startIndex);
   const [bars, setBars] = useState(true);
   const [details, setDetails] = useState(false);
-  const [sheetHeight, setSheetHeight] = useState(0);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
   const [speeds, setSpeeds] = useState(false);
@@ -223,6 +221,8 @@ export function Viewer({
   const arrived = useSharedValue(entrance ? 0 : 1);
   const barsOn = useSharedValue(1);
   const lift = useSharedValue(0);
+  /** 1 while the details have the place of the filmstrip and of a player's controls. */
+  const underDetails = useSharedValue(0);
   // Dips the pictures out and back in between two slides of a slideshow.
   const slideFade = useSharedValue(1);
 
@@ -536,9 +536,19 @@ export function Viewer({
   useEffect(() => {
     barsOn.value = withTiming(bars ? 1 : 0, BARS);
   }, [bars, barsOn]);
+  // The file makes room with the sheet's own movement, and without the viewer being drawn again in the middle of it.
+  const liftOver = useCallback(
+    (height: number) => {
+      const room = Math.round(Math.max(0, height - toolbarHeight - FILMSTRIP_HEIGHT) / 2);
+      lift.value = height > 0 ? withSpring(-room, material ? M3.rise : SPRING.sheet) : withTiming(0, SHEET_EXIT);
+    },
+    [lift, toolbarHeight, material],
+  );
+  useReadAhead(file, bars && !scrubbing && !away);
+  const closeDetails = useCallback(() => setDetails(false), []);
   useEffect(() => {
-    lift.value = withTiming(details ? -Math.round(Math.max(0, sheetHeight - FILMSTRIP_HEIGHT) / 2) : 0, BASE);
-  }, [details, sheetHeight, lift]);
+    underDetails.value = withTiming(details ? 1 : 0, details ? FAST : BASE);
+  }, [details, underDetails]);
   useEffect(() => {
     setSharp(false);
     setFlash(null);
@@ -729,6 +739,8 @@ export function Viewer({
     const on = arrived.value * barsOn.value;
     return { opacity: on * (1 - Math.min(1, pulled.value * 8)), transform: [{ translateY: 8 * (1 - on) }] };
   });
+  // The details lie under the bottom controls. All but the toolbar make way, and stay mounted: a player's controls made anew as the sheet leaves cost it frames.
+  const makesWay = useAnimatedStyle(() => ({ opacity: 1 - underDetails.value }));
   // A file dragged away, or lifted over its details, takes the stage along, so the stage can always clip.
   const staged = useAnimatedStyle(() => ({
     transform: [{ translateX: dragX.value }, { translateY: dragY.value + lift.value }, { scale: 1 - pulled.value * DISMISS_SHRINK }],
@@ -891,11 +903,9 @@ export function Viewer({
 
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill} pointerEvents={phase === "closing" ? "none" : "auto"}>
-      {/* What the viewer's glass shows, so it never looks through to the grid underneath. */}
+      {/* All that the viewer's glass shows: the file, the black round it and the details, and never the grid underneath. */}
       <Backdrop active={glass && !solid} style={StyleSheet.absoluteFill}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: STAGE }, backdrop]} />
-      </Backdrop>
-      <View style={styles.fill}>
         {/* Full-bleed media stage: always 100% of the viewport so split-screen / pop-out never crushes media. */}
         <Animated.View
           collapsable={false}
@@ -969,32 +979,38 @@ export function Viewer({
               </View>
             </Animated.View>
           </GestureDetector>
-          {player ? <Buffering key={`${data.id} ${smoothKey}`} player={player} seeking={pc?.timeline?.seeking != null} /> : null}
-          <SkipFlash flash={flash} />
-          {message ? (
-            <View
-              // Keep the message above whichever bottom chrome is visible right now.
-              style={[
-                styles.message,
-                { borderRadius: messageRadius },
-                { bottom: bars ? Math.max(bottomChromeHeight + 8, insets.bottom + 8) : insets.bottom + 12 },
-                (undo || closeNote) && styles.messageWithAction,
-              ]}
-              pointerEvents={undo || closeNote ? "box-none" : "none"}
-            >
-              <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText, (undo || closeNote) && styles.messageTextWithAction]}>
-                {message}
-              </Text>
-              {undo ? (
-                <Pressable accessibilityRole="button" onPress={undo.onPress} hitSlop={8} style={styles.messageAction}>
-                  <Text style={[type.small, styles.messageActionText]}>{undo.label}</Text>
-                </Pressable>
-              ) : null}
-              {closeNote ? <CloseButton onPress={closeNote} color={ON_STAGE} /> : null}
-            </View>
-          ) : null}
         </Animated.View>
-
+        {detailsUsed.current ? (
+          // From the screen's own edge and under the toolbar, so that it leaves the screen as it goes and never lies over the buttons.
+          <View style={[styles.details, { height: window.height * 0.75 + toolbarHeight }]} pointerEvents="box-none">
+            <Sheet inline onStage scrim={false} foot={toolbarHeight} open={details} onClose={closeDetails} onHeight={liftOver}>
+              <ViewerDetails file={file} open={details} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
+            </Sheet>
+          </View>
+        ) : null}
+      </Backdrop>
+      <Animated.View style={[StyleSheet.absoluteFill, staged]} pointerEvents="none">
+        {player ? <Buffering key={`${data.id} ${smoothKey}`} player={player} seeking={pc?.timeline?.seeking != null} /> : null}
+        <SkipFlash flash={flash} />
+      </Animated.View>
+      <View style={styles.fill} pointerEvents="box-none">
+        {message ? (
+          <StageNote
+            // Above whichever bottom chrome is visible right now.
+            style={{ bottom: bars ? Math.max(bottomChromeHeight + 8, insets.bottom + 8) : insets.bottom + 12 }}
+            touchable={Boolean(undo || closeNote)}
+          >
+            <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText, (undo || closeNote) && styles.messageTextWithAction]}>
+              {message}
+            </Text>
+            {undo ? (
+              <Pressable accessibilityRole="button" onPress={undo.onPress} hitSlop={8} style={styles.messageAction}>
+                <Text style={[type.small, styles.messageActionText]}>{undo.label}</Text>
+              </Pressable>
+            ) : null}
+            {closeNote ? <CloseButton onPress={closeNote} color={ON_STAGE} /> : null}
+          </StageNote>
+        ) : null}
         {/* Floating top header overlay (Apple Photos style) across Classic, Material, and Liquid Glass. */}
         <Animated.View
           style={[
@@ -1016,12 +1032,14 @@ export function Viewer({
             {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
           </StageRound>
           <View style={[styles.titles, material && styles.titlesAtStart]} accessibilityLiveRegion="polite">
-            <Text numberOfLines={1} style={[type.body, styles.day]}>
-              {title.day}
-            </Text>
-            <Text numberOfLines={1} style={[type.small, styles.sub]}>
-              {subtitle}
-            </Text>
+            <StageTitle>
+              <Text numberOfLines={1} style={[type.body, styles.day]}>
+                {title.day}
+              </Text>
+              <Text numberOfLines={1} style={[type.small, styles.sub]}>
+                {subtitle}
+              </Text>
+            </StageTitle>
           </View>
           <MenuAnchor body={more}>
             <HoldMenu onOpen={() => openMenu()}>
@@ -1045,11 +1063,13 @@ export function Viewer({
           onLayout={(event) => setBottomChromeHeight(event.nativeEvent.layout.height)}
         >
           {!glass ? (
-            <LinearGradient colors={["rgba(0,0,0,0)", OVER_VIDEO]} style={styles.bottomScrim} pointerEvents="none" />
+            <Animated.View style={[styles.bottomScrim, makesWay]} pointerEvents="none">
+              <LinearGradient colors={["rgba(0,0,0,0)", OVER_VIDEO]} style={styles.fill} />
+            </Animated.View>
           ) : null}
 
-          {(videoSource || pc) && !details ? (
-            <View style={[styles.videoControls, styles.catchTouch, fullOn && { paddingBottom: insets.bottom }]} pointerEvents={bars ? "auto" : "none"}>
+          {videoSource || pc ? (
+            <Animated.View style={[styles.videoControls, styles.catchTouch, fullOn && { paddingBottom: insets.bottom }, makesWay]} pointerEvents={bars && !details ? "auto" : "none"}>
               {player ? (
                 <VideoControls
                   key={data.id}
@@ -1074,14 +1094,14 @@ export function Viewer({
                   }}
                 />
               ) : null}
-            </View>
+            </Animated.View>
           ) : null}
 
-          <View style={[styles.filmstrip, styles.catchTouch, (fullOn || compact) && styles.aside]} pointerEvents={bars && !compact && !details ? "auto" : "none"}>
+          <Animated.View style={[styles.filmstrip, styles.catchTouch, (fullOn || compact) && styles.aside, makesWay]} pointerEvents={bars && !compact && !details ? "auto" : "none"}>
             {stripped && !compact ? (
               <Filmstrip view={view} index={index} onScrub={setScrubbing} onPick={pick} />
             ) : null}
-          </View>
+          </Animated.View>
           <View
             accessibilityRole="toolbar"
             style={[styles.toolbar, styles.catchTouch, { paddingBottom: Math.max(compact ? 8 : 16, insets.bottom) }, fullOn && styles.aside]}
@@ -1100,14 +1120,6 @@ export function Viewer({
           </View>
         </Animated.View>
       </View>
-
-      {detailsUsed.current ? (
-        <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
-          <Sheet inline onStage scrim={false} open={details} onClose={() => setDetails(false)} onHeight={setSheetHeight}>
-            <ViewerDetails file={file} open={details} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
-          </Sheet>
-        </View>
-      ) : null}
 
       {menuUsed.current ? (
         <Menu onStage open={menu} onClose={() => setMenu(false)}>
@@ -1553,13 +1565,11 @@ const styles = StyleSheet.create({
   stageToolbar: { flex: 1, height: 64, borderRadius: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-evenly", paddingHorizontal: 8 },
   tool: { width: STAGE_TOUCH, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
   off: { opacity: 0.35 },
-  message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.85)", paddingHorizontal: 12, paddingVertical: 8 },
   messageText: { color: ON_STAGE, textAlign: "center" },
-  messageWithAction: { flexDirection: "row", alignItems: "center", paddingVertical: 0, paddingRight: 0 },
   messageTextWithAction: { flex: 1, textAlign: "left", paddingVertical: 8 },
   messageAction: { minHeight: TOUCH, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   messageActionText: { color: ON_STAGE, fontWeight: "600" },
-  details: { position: "absolute", left: 0, right: 0 },
+  details: { position: "absolute", left: 0, right: 0, bottom: 0 },
   // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
   videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },
   overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: OVER_VIDEO },

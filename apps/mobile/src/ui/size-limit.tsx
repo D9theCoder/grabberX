@@ -5,6 +5,7 @@ import { limitNote, parseSizeGB, sizeChoices, sizeIndex, sizeInGB, sizeLabel, us
 import type { SizeRange } from "@grabberx/shared/lib/storage";
 import { withAlpha } from "../core/material-color";
 import { PrimaryButton, SecondaryButton, useCapsuleFill } from "./controls";
+import { FlatMotion } from "./glass";
 import { FieldRow, Group } from "./group";
 import { useHeadingCase, useLook } from "./look";
 import { Chip as MaterialChip } from "./material";
@@ -119,16 +120,24 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
     : glass
       ? [capsule, { borderRadius: 16 }]
       : { backgroundColor: withAlpha(colors.ink, 0.07), borderRadius: 16 };
+  const word = <Text style={[type.small, styles.numbers, styles.chipText, { color: ink }]}>{label}</Text>;
+  const answers = {
+    accessibilityRole: "radio",
+    accessibilityLabel: label,
+    accessibilityState: { checked: on },
+    hitSlop: { top: 6, bottom: 6 },
+    onPress,
+  } as const;
+  if (glass) {
+    return (
+      <Pressable {...answers}>
+        <FlatMotion style={[styles.chip, face]}>{word}</FlatMotion>
+      </Pressable>
+    );
+  }
   return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: on }}
-      hitSlop={{ top: 6, bottom: 6 }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.chip, face, pressed && styles.pressed]}
-    >
-      <Text style={[type.small, styles.numbers, styles.chipText, { color: ink }]}>{label}</Text>
+    <Pressable {...answers} style={({ pressed }) => [styles.chip, face, pressed && styles.pressed]}>
+      {word}
     </Pressable>
   );
 }

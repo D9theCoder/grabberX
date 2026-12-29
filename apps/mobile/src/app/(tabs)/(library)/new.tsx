@@ -10,10 +10,9 @@ import type { CollectionOrder } from "../../../gallery/collection-screen";
 import type { FileActions } from "../../../gallery/use-file-actions";
 import { useLibrary } from "../../../state/library-context";
 import { seeEverything, seePosts, useNewKeys } from "../../../state/new-posts";
-import { SecondaryButton } from "../../../ui/controls";
 import { openScreen } from "../../../ui/go";
 import { StarIcon } from "../../../ui/icons";
-import { ByNameIcon, CalendarIcon } from "../../../ui/menu-icons";
+import { AllSeenIcon, ByNameIcon, CalendarIcon, QuickSortIcon } from "../../../ui/menu-icons";
 import { Text } from "../../../ui/text";
 import { type, useColors } from "../../../ui/theme";
 
@@ -63,14 +62,10 @@ export default function NewScreen() {
       starred={starredOf}
       onOpenAccount={(name) => openAlbumFrom("new", name)}
       onSeen={see}
-      tools={(actions) =>
-        collection && collection.posts > 0 ? (
-          <>
-            <SecondaryButton label="Quick sort" onPress={() => openScreen("/quick-sort")} />
-            <SecondaryButton label="Mark all seen" disabled={busy || left === 0} onPress={() => void markAll(actions)} />
-          </>
-        ) : null
-      }
+      gridActions={(actions) => [
+        { label: "Quick sort", icon: (color) => <QuickSortIcon color={color} size={20} />, onPress: () => openScreen("/quick-sort") },
+        { label: "Mark all seen", icon: (color) => <AllSeenIcon color={color} size={20} />, disabled: busy || left === 0, onPress: () => void markAll(actions) },
+      ]}
       action={({ tiles, blocked, actions, done }) => ({
         label: "Favorite",
         icon: (color) => <StarIcon color={color} />,

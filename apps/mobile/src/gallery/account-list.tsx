@@ -31,7 +31,7 @@ import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
 import { TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
-import { Glass, GlassRow } from "../ui/glass";
+import { Glass, GlassOnPage, GlassRow } from "../ui/glass";
 import { openScreen } from "../ui/go";
 import { SelectPill } from "../ui/group";
 import { Capsule, LargeTitle } from "../ui/header";
@@ -360,10 +360,14 @@ export function AccountList({
             {showSite ? <FilterChip label={site ? siteLabel : "Site"} accessibilityLabel={`Site: ${siteLabel}`} on={site} onPress={pickFrom("site")} /> : null}
           </ScrollView>
         ) : glass ? (
-          <View style={styles.pickers}>
-            <SelectPill value={statusLabel} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
-            {showSite ? <SelectPill value={siteLabel} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
-          </View>
+          <GlassOnPage ground={colors.paper}>
+            <GlassRow>
+              <View style={styles.pickers}>
+                <SelectPill value={statusLabel} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
+                {showSite ? <SelectPill value={siteLabel} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
+              </View>
+            </GlassRow>
+          </GlassOnPage>
         ) : (
           <View style={styles.tools}>
             <Tool menu icon={FilterIcon} label={statusLabel} on={status} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />

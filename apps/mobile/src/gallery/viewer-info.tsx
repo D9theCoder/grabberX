@@ -6,6 +6,7 @@ import { formatBytes } from "@grabberx/shared/lib/format";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import { fetchPostInfo } from "../core/api";
+import type { Session } from "../core/api";
 import { counted } from "../core/look";
 import { useLibrary } from "../state/library-context";
 import { ExternalIcon } from "../ui/icons";
@@ -32,19 +33,37 @@ export function viewerTitle(file: ViewerFile): { day: string; sub: string } {
 const savedPosts = new Map<string, PostMetadata | null>();
 const SAVED_POSTS_MAX = 64;
 
+function read(session: Session, file: ViewerFile): Promise<PostMetadata | null> {
+  return fetchPostInfo(session, file.account, file.item.path).then((post) => {
+    if (savedPosts.size >= SAVED_POSTS_MAX) savedPosts.delete(savedPosts.keys().next().value!);
+    savedPosts.set(file.id, post);
+    return post;
+  });
+}
+
+const READ_AHEAD_MS = 600;
+
+/** Has the caption of the file someone stays on before its details are opened, or the sheet would grow in the middle of its way up. */
+export function useReadAhead(file: ViewerFile, on: boolean) {
+  const { session } = useLibrary();
+  useEffect(() => {
+    if (!on || !session || savedPosts.has(file.id)) return;
+    const timer = setTimeout(() => void read(session, file).catch(() => {}), READ_AHEAD_MS);
+    return () => clearTimeout(timer);
+  }, [on, session, file]);
+}
+
 /** The post's own metadata from the PC while `open`, or null until it comes or where gallery-dl saved none. */
 function usePostMetadata(file: ViewerFile, open: boolean): PostMetadata | null {
   const { session } = useLibrary();
-  const [read, setRead] = useState<{ id: string; post: PostMetadata | null } | null>(null);
+  const [answer, setAnswer] = useState<{ id: string; post: PostMetadata | null } | null>(null);
   const known = savedPosts.has(file.id);
   useEffect(() => {
     if (!open || !session || known) return;
     let cancelled = false;
-    fetchPostInfo(session, file.account, file.item.path)
+    read(session, file)
       .then((post) => {
-        if (savedPosts.size >= SAVED_POSTS_MAX) savedPosts.delete(savedPosts.keys().next().value!);
-        savedPosts.set(file.id, post);
-        if (!cancelled) setRead({ id: file.id, post });
+        if (!cancelled) setAnswer({ id: file.id, post });
       })
       // Not kept: the PC may only be out of reach for now.
       .catch(() => {});
@@ -52,7 +71,7 @@ function usePostMetadata(file: ViewerFile, open: boolean): PostMetadata | null {
       cancelled = true;
     };
   }, [open, session, known, file.id, file.account, file.item.path]);
-  return savedPosts.get(file.id) ?? (read?.id === file.id ? read.post : null);
+  return savedPosts.get(file.id) ?? (answer?.id === file.id ? answer.post : null);
 }
 
 export function ViewerDetails({ file, size, open = true }: { file: ViewerFile; size: { width: number; height: number } | null; open?: boolean }) {

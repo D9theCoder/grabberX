@@ -17,7 +17,7 @@ import {
   CalendarIcon,
   CopiesIcon,
   EraseIcon,
-  FinishedIcon,
+  QuickSortIcon,
   KeepIcon,
   NewFolderIcon,
   PauseBarsIcon,
@@ -126,7 +126,7 @@ export function AccountMenu({
 
   return (
     <Menu open={open} onClose={onClose}>
-      {onQuickSort ? <SheetRow label="Quick sort" icon={FinishedIcon} disabled={empty} onPress={choose(onQuickSort)} /> : null}
+      {onQuickSort ? <SheetRow label="Quick sort" icon={QuickSortIcon} disabled={empty} onPress={choose(onQuickSort)} /> : null}
       <KeepRows kept={kept} empty={empty} onKeep={choose(onKeep)} onLetGo={choose(onLetGo)} />
       <SheetRow
         label="Update settings…"

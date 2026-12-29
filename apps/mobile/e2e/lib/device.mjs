@@ -452,7 +452,7 @@ export class Device {
       } else if (inside) {
         const values = line.split(",");
         const ms = (name) => Number(values[columns.indexOf(name)]) / 1e6;
-        each.push({ start: ms("IntendedVsync"), done: ms("FrameCompleted") });
+        each.push({ start: ms("IntendedVsync"), done: ms("FrameCompleted"), record: ms("SyncQueued") - ms("DrawStart"), sync: ms("IssueDrawCommandsStart") - ms("SyncStart") });
       }
     }
     return {

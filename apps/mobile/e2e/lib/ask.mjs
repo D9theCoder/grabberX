@@ -13,9 +13,9 @@ export const THEMES = ["light", "dark"];
 export const SCREENS = {
   library: ["library", "library-menu", "library-list", "library-selected", "set-account"],
   album: ["album", "album-scrolled", "album-filter", "album-menu", "album-select", "album-stories", "album-stories-menu", "update-limits"],
-  photo: ["photo", "photo-menu"],
+  photo: ["photo", "photo-menu", "photo-details"],
   video: ["video", "video-speed", "video-fullscreen"],
-  favorites: ["favorites", "favorites-scrolled"],
+  favorites: ["favorites", "favorites-scrolled", "favorites-selected"],
   download: ["download", "download-options", "download-stories"],
   history: ["history", "run"],
   search: ["search"],
@@ -26,6 +26,7 @@ export const SCREENS = {
     "motion-tabs", "motion-shrink", "motion-press", "motion-menu", "motion-picks", "motion-type", "motion-melt", "motion-slider", "motion-switch",
     "motion-picker", "motion-search", "motion-dialog", "motion-pages", "motion-viewer", "motion-return", "motion-notice", "motion-tilt", "motion-none",
   ],
+  new: ["new"],
   away: ["away-library", "away-offline"],
   pair: ["pair"],
 };

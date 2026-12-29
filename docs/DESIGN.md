@@ -647,7 +647,8 @@ The keys are `Z`, `D`, `A`, `F` and `K`; the arrows work too (right keeps, up is
 done ("12 kept, 3 favorites, 4 deleted"). Delete moves the file to the Recycle Bin and Undo brings it back. A post is marked as seen
 once all its files are decided and Undo is five decisions away.
 
-On the phone, **New** is a button at the top of the Library with a count on it, and Quick sort is swiped: right keeps, up is a favorite, left deletes; the
+On the phone, **New** is a button at the top of the Library with a count on it. **Quick sort** and **Mark all seen** are in the line of the grid's filter and sort,
+as icons where their words don't fit, and as glass in Liquid Glass. Quick sort is swiped: right keeps, up is a favorite, left deletes; the
 buttons under the picture do the same. A file that only this phone has a copy of asks first. There is no Album, as the phone has no albums. The PC
 says what is new, so a post seen on one side is seen on the other; what is seen while away is told later.
 
@@ -1191,10 +1192,11 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
-- **Where glass goes.** Only on what floats (toolbars, the tab bar, menus, the bar for a choice) and on controls over photos and video.
+- **Where glass goes.** Only on what floats (toolbars, the tab bar, menus, the bar for a choice), on controls over photos and video, and on a screen's own tools at the head
+  of its grid or list (filter, order, stories, the Status and Site pickers). Those scroll with the page, so they can't look through it: they show the paper's color (`GlassOnPage`).
   What lies on a page and scrolls with it, or is in a sheet or a dialog, is a painted capsule: a button in `button` without an edge (`useCapsuleFill`; with high contrast text it
   gets one), a field in `field` with a hairline edge (`useFieldFill`). `glass-place.test.mjs` lists the files that may draw glass.
-- **Buttons** on a page or in a sheet are painted capsules with 15/20 semibold words: the main one and the red one in their
+- **Buttons** on a page or in a sheet are painted capsules that stretch and lean under the finger as glass does, in their own flat color (`FlatMotion`), with 15/20 semibold words: the main one and the red one in their
   color, a quiet one in `button` without an edge and words in the text color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
   is always an exact circle.
 - **Values.** A setting's value sits in a 36 dp painted capsule with up and down arrows and grows into its menu of glass, a long text in
@@ -1209,14 +1211,14 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
-- **In the page.** Nothing that scrolls with the page is glass. Show is a segmented control, the kit's
+- **In the page.** But for the tools at the head of a grid or list, nothing that scrolls with the page is glass. Show is a segmented control, the kit's
   tabs, with icons where the words don't fit, sort is an icon in a painted circle, and **Find an account** a filled field.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
-  check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in every look, as on
-  the PC.
-- **Video player.** The scrubber, with its times, and each cluster is a capsule of its own, see-through with a light edge, so
-  in full screen they float over the video with no bar behind them. As on the PC they draw no glass but the thumb's: the
-  phone's glass can't see a playing video, and would be opaque over it.
+  check mark; the actions are icons, with Delete apart. On a phone the controls lie over the file itself, so all of them, the title and
+  the notes are clear glass that shows it. A file's details are a solid dark panel in every look, as on
+  the PC. It rises from the edge of the screen and under the toolbar, and the photo moves with it on the same spring, both ways.
+- **Video player.** The scrubber, with its times, each cluster and the list of speeds is a capsule of clear glass of its own, over the playing video, with no bar
+  behind them. The PC draws none there, because its controls lie under the video and not over it. The player of a processed video (Settings → Motion) is the same.
 - **Light that follows the tilt.** On the PC the light on the rim turns towards the pointer. A phone has none, so there it stays where it is in the room: lean the
   phone and the higher side lights up, on the rim and as a soft sheen on the face. A phone that is held still, however it is held, shows the glass exactly as the
   PC does. A finger on a button goes first. How much sheen a face has depends on what is on it:

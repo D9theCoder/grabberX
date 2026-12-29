@@ -213,6 +213,26 @@ export class ThrowawayPc {
   /** Every request the phone has made, oldest first. */
   requests = [];
 
+  /** One more post in "aurora", which nobody has seen yet. */
+  async addPost() {
+    const images = join(this.media, "aurora", "Image");
+    const photo = (await readdir(images)).sort()[0];
+    await cp(join(images, photo), join(images, `${snowflake(Date.UTC(2026, 10, 29))}_1.jpg`));
+  }
+
+  /** Adds this many accounts of one photo each, enough to scroll the Library. The tests that name every account come before it. */
+  async addAccounts(count) {
+    const from = join(this.media, "harbor");
+    const photo = (await readdir(join(from, "Image")))[0];
+    await Promise.all(
+      Array.from({ length: count }, async (_, i) => {
+        const to = join(this.media, `crowd_${String(i + 1).padStart(3, "0")}`);
+        await cp(join(from, "Image", photo), join(to, "Image", photo));
+        await cp(join(from, "archive.sqlite3"), join(to, "archive.sqlite3"));
+      }),
+    );
+  }
+
   /** `favorites`: every fifth photo and every video is one already. */
   constructor(artifacts, log, { favorites = false } = {}) {
     this.artifacts = artifacts;

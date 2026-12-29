@@ -186,6 +186,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | --- | --- | --- |
 | Glass is drawn 58 to 116 times a second on any screen, or on each refresh of a slower one | Proved | `arithmetic.py`, `lib.property` |
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
+| The glass over a photo or video on the phone can see it: the file is in the backdrop, and the glass is not | The code is read | `glass-place` |
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
 | Glass follows Windows' Transparency effects only when told to, and then is nearly solid while they are off. A saved "on" from before it started off counts as never chosen | Tried, and the real page | `look.property`, `look.spec` |
 | No toolbar has a ground under it, and a page's top buttons are glass in every type | Examples on the real pages | `look.spec` |

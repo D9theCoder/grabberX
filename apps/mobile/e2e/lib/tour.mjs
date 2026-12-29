@@ -233,11 +233,27 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.waitFor(PHOTO);
         await sleep(1500);
         await tapInTheClear(PHOTO);
-        await device.waitFor("Close");
-        await shot("photo", 2000);
-        if (!wants("photo-menu")) return;
-        await open("More options");
-        await shot("photo-menu");
+        // The bars leave a photo too, here before the screen is read for the first time; a tap on it brings them back.
+        const control = async (wanted) => {
+          if (!matching(await device.nodes(), wanted)[0]) await device.tap(width / 2, height * 0.35);
+          await device.tapOn(wanted);
+        };
+        await sleep(3000);
+        await device.until("the viewer's buttons", async () => {
+          if (matching(await device.nodes(), "Close")[0]) return true;
+          await device.tap(width / 2, height * 0.35);
+          return false;
+        });
+        await shot("photo", 300);
+        if (wants("photo-menu")) {
+          await open("More options", () => control("More options"));
+          await shot("photo-menu");
+          await back();
+        }
+        if (!wants("photo-details")) return;
+        await control("Details");
+        await device.waitFor("Dimensions");
+        await shot("photo-details", 1200);
       });
 
       await go(SCREENS.video, async ({ shot, wants }) => {
@@ -270,9 +286,16 @@ export async function tour({ device, pc }, ask, results = []) {
         await device.tapOn("Favorites");
         await device.waitFor(TILE);
         await shot("favorites", 2200);
-        if (!wants("favorites-scrolled")) return;
-        await device.drag(0.5);
-        await shot("favorites-scrolled", 1200);
+        if (wants("favorites-scrolled")) {
+          await device.drag(0.5);
+          await shot("favorites-scrolled", 1200);
+          await device.drag(-0.5);
+        }
+        if (!wants("favorites-selected")) return;
+        await device.tapOn("Select");
+        await tapInTheClear(TILE);
+        await device.waitFor("1 selected");
+        await shot("favorites-selected", 1000);
       });
 
       await go(SCREENS.download, async ({ shot, wants }) => {
@@ -411,6 +434,15 @@ export async function tour({ device, pc }, ask, results = []) {
           await shot(route, 3000);
         });
       }
+
+      await go(SCREENS.new, async ({ shot }) => {
+        // Only what came in after the first look at the library is new, so it comes now, and the Library is opened again for it.
+        await pc.addPost();
+        await start(() => device.waitFor(/^New: \d/, 60_000));
+        await device.tapOn(/^New: \d/);
+        await device.waitFor("Mark all seen");
+        await shot("new", 2200);
+      });
 
       await go(
         SCREENS.away,

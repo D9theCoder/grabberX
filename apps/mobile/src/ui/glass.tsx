@@ -71,6 +71,14 @@ export function GlassRow({ children }: { children: ReactNode }) {
   return <GlassGroup value={id}>{children}</GlassGroup>;
 }
 
+/** The colour of the page that glass scrolls with, for the tools at the head of a grid or a list. */
+const PageGround = createContext<string | undefined>(undefined);
+
+/** Around glass that lies in a page and scrolls with it: it can't look through the page that holds it, so it shows the page's colour. */
+export function GlassOnPage({ ground, children }: { ground: string; children: ReactNode }) {
+  return <PageGround value={ground}>{children}</PageGround>;
+}
+
 type GlassProps = ViewProps & {
   radius: number;
   clear?: boolean;
@@ -105,8 +113,26 @@ type GlassProps = ViewProps & {
  */
 export function Glass({ control, ...props }: GlassProps) {
   const { solid } = useLook();
+  const page = use(PageGround);
   const Body = solid || !GlassSurfaceView ? SolidGlass : control ? PressedGlass : StillGlass;
-  return <Body {...props} />;
+  return <Body {...props} ground={props.ground ?? page} />;
+}
+
+/**
+ * The body of a painted control on a page or in a sheet, which moves as glass does: it swells under the finger, follows it a little and
+ * wobbles back (`data-flat` on the PC). Nothing about its look is glass.
+ */
+export function FlatMotion({ off, style, children }: { off?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const { stretch } = useGlassSettings();
+  const { glass, still } = useLook();
+  const nods = use(InAnchor)?.nods;
+  const nodding = useAnimatedProps(() => ({ nods: nods ? nods.value : 0 }));
+  if (!useRealGlass() || !glass || !NoddingView) return <View style={style}>{children}</View>;
+  return (
+    <NoddingView style={style} stretch={stretch && !off} pull still={still} animatedProps={nodding}>
+      {children}
+    </NoddingView>
+  );
 }
 
 function SolidGlass({

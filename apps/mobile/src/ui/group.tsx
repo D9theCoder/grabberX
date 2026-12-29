@@ -11,7 +11,7 @@ import type { Corners } from "../core/expressive";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { InGroup, InToolbar, PILL_HEIGHT, PillBody, useFieldFill } from "./controls";
+import { GlassItem, InGroup, InToolbar, PILL_HEIGHT, PillBody, useFieldFill } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useHybrid, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
@@ -23,7 +23,6 @@ import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
 import { Slider } from "./slider";
 import type { SliderProps } from "./plain-slider";
 import { MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
-import { PressScale } from "./motion";
 import { Text, TextInput } from "./text";
 
 export type Tone = "quiet" | "warn" | "danger";
@@ -329,14 +328,13 @@ export function SwitchRow({
   );
 }
 
-/** Shows the choice made; a tap lists the others. */
-/** SelectRow's value on its own in Liquid Glass, for a choice that heads a list. Its owner shows the menu it grows into. */
-export function SelectPill({ value, accessibilityLabel, disabled, tall, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; tall?: boolean; onPress: () => void }) {
+/** SelectRow's value on its own in Liquid Glass, for a choice that heads a list: one of the screen's tools, and so of glass. Its owner shows the menu it grows into. */
+export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { value: string; accessibilityLabel: string; disabled?: boolean; onPress: () => void }) {
   const colors = useColors();
   const chosen = useAnchorBody();
   const ink = disabled ? colors.ink3 : colors.ink;
   const shown = (
-    <View style={[styles.picker, styles.glassPicker, tall && styles.tallPicker]}>
+    <View style={[styles.picker, styles.glassPicker, styles.tallPicker]}>
       <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: ink }]}>
         {value}
       </Text>
@@ -346,9 +344,7 @@ export function SelectPill({ value, accessibilityLabel, disabled, tall, onPress 
     </View>
   );
   return (
-    <PressScale
-      to={1}
-      dim={0.5}
+    <GlassItem
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
@@ -359,13 +355,16 @@ export function SelectPill({ value, accessibilityLabel, disabled, tall, onPress 
       }}
       style={styles.pickerTarget}
     >
-      <MenuAnchor body={chosen} painted>
-        <PillBody style={tall && styles.tallBody}>{shown}</PillBody>
+      <MenuAnchor body={chosen}>
+        <Glass control radius={TOUCH / 2}>
+          {shown}
+        </Glass>
       </MenuAnchor>
-    </PressScale>
+    </GlassItem>
   );
 }
 
+/** Shows the choice made; a tap lists the others. */
 export function SelectRow<T extends string>({
   value,
   options,
@@ -849,7 +848,6 @@ const styles = StyleSheet.create({
   value: { maxWidth: "65%" },
   word: { flexShrink: 1 },
   tallPicker: { minHeight: TOUCH },
-  tallBody: { borderRadius: TOUCH / 2 },
   glassWord: { fontWeight: "600" },
   arrows: { opacity: 0.6 },
   summary: { maxWidth: "45%", flexShrink: 1 },

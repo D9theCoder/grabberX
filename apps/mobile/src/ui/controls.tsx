@@ -7,7 +7,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { BUTTON, evenly } from "../core/expressive";
 import type { ButtonSize } from "../core/expressive";
 import { InAnchor, rememberAnchor } from "./anchor";
-import { useRealGlass } from "./glass";
+import { FlatMotion, useRealGlass } from "./glass";
 import { CloseIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { Loading } from "./loading";
@@ -35,7 +35,7 @@ export const InGroup = createContext(false);
 /** The body of a quiet button or of a setting's value in Liquid Glass. */
 export function PillBody({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const painted = useCapsuleFill();
-  return <View style={[styles.capsule, painted, style]}>{children}</View>;
+  return <FlatMotion style={[styles.capsule, painted, style]}>{children}</FlatMotion>;
 }
 
 /**
@@ -54,7 +54,7 @@ export function useFieldFill() {
   return { backgroundColor: colors.field, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth };
 }
 
-/** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
+/** A button on a body that answers the press for it, glass or `FlatMotion`: on its own it neither shrinks nor dims. */
 export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof PressScale>) {
   const { glass } = useLook();
   const real = useRealGlass();
@@ -142,7 +142,7 @@ export function TextButton({
   const { glass, material } = useLook();
   const topBar = use(InTopBar);
   const pill = glass && !toolbar && label !== undefined;
-  const Item = toolbar ? GlassItem : PressScale;
+  const Item = toolbar || pill ? GlassItem : PressScale;
   const press = () => {
     rememberAnchor(button.current, body);
     onPress();
@@ -228,6 +228,7 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
   const button = useRef<ViewInstance>(null);
   const off = busy || disabled;
   const { glass, material } = useLook();
+  const moves = useRealGlass() && glass;
   const m = useMaterial();
   const painted = useCapsuleFill();
   const press = () => {
@@ -270,16 +271,25 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
       {label}
     </Text>
   );
+  const body = [styles.button, { borderRadius: shape.button }, quiet ? painted : { backgroundColor: fill }, disabled && styles.off, style];
+  const answers = {
+    ref: button,
+    accessibilityRole: "button",
+    accessibilityLabel,
+    accessibilityState: { disabled: off, busy },
+    disabled: off,
+    onPress: press,
+  } as const;
+  if (moves) {
+    return (
+      <FlatMotion off={disabled} style={body}>
+        {face}
+        <Pressable {...answers} style={StyleSheet.absoluteFill} />
+      </FlatMotion>
+    );
+  }
   return (
-    <PressScale
-      ref={button}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: off, busy }}
-      disabled={off}
-      onPress={press}
-      style={[styles.button, { borderRadius: shape.button }, quiet ? painted : { backgroundColor: fill }, disabled && styles.off, style]}
-    >
+    <PressScale {...answers} style={body}>
       {face}
     </PressScale>
   );
