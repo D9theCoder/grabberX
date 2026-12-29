@@ -35,6 +35,7 @@ import { space, TOUCH, type, useColors } from "../ui/theme";
 import { FindField } from "./find-field";
 import { GridCell, GridMorph, GridReflow, GridRows } from "./grid-morph";
 import { GridTools, useGridFilter } from "./grid-tools";
+import type { GridAction } from "./grid-tools";
 import { HoldPreview } from "./hold-preview";
 import { keepAction } from "./keep-sheet";
 import { useMonthPill } from "./month-pill";
@@ -76,6 +77,7 @@ export function CollectionScreen({
   ownTab,
   back,
   tools: extra,
+  gridActions,
   onSeen,
 }: {
   title: string;
@@ -98,6 +100,8 @@ export function CollectionScreen({
   back?: { label: string; onPress: () => void };
   /** Buttons under the title, for what is done with all of it. */
   tools?: (actions: FileActions) => ReactNode;
+  /** In the line of the grid's own tools, while there is something in it. */
+  gridActions?: (actions: FileActions) => readonly GridAction[];
   /** Posts that were scrolled past, came to the end with, or were opened. A post may be told of again. */
   onSeen?: (tiles: readonly GridTile[]) => void;
 }) {
@@ -273,7 +277,7 @@ export function CollectionScreen({
       {collection && total > 0 ? (
         <>
           {collection.accounts.length > 1 ? <FindField label="Find an account" value={query} onChange={setQuery} /> : null}
-          <GridTools<FavoritesFilter> {...tools} />
+          <GridTools<FavoritesFilter> {...tools} actions={gridActions?.(actions)} />
         </>
       ) : null}
     </View>

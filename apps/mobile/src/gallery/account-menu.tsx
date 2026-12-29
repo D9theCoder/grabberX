@@ -13,7 +13,7 @@ import { useAccountRuns } from "../state/use-account-runs";
 import type { useAct } from "../state/use-pc";
 import { openScreen } from "../ui/go";
 import { SettingsIcon } from "../ui/icons";
-import { AlbumIcon, BinIcon, CalendarIcon, FinishedIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
+import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, QuickSortIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { askKeep } from "./keep-sheet";
 import { AddFilesRow, KeepRows, RenameFolderSheet, SetAccountRow } from "./menus";
@@ -124,7 +124,7 @@ export function useAccountMenu(
             />
             <SheetRow
               label="Quick sort"
-              icon={FinishedIcon}
+              icon={QuickSortIcon}
               disabled={filesOf(acting.folder).length === 0}
               onPress={choose(() => openScreen({ pathname: "/quick-sort", params: { name: acting.folder } }))}
             />

@@ -26,6 +26,7 @@ export const SCREENS = {
     "motion-tabs", "motion-shrink", "motion-press", "motion-menu", "motion-picks", "motion-type", "motion-melt", "motion-slider", "motion-switch",
     "motion-picker", "motion-search", "motion-dialog", "motion-pages", "motion-viewer", "motion-return", "motion-notice", "motion-tilt", "motion-none",
   ],
+  new: ["new"],
   away: ["away-library", "away-offline"],
   pair: ["pair"],
 };

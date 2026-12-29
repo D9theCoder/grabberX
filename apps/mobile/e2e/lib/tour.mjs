@@ -435,6 +435,15 @@ export async function tour({ device, pc }, ask, results = []) {
         });
       }
 
+      await go(SCREENS.new, async ({ shot }) => {
+        // Only what came in after the first look at the library is new, so it comes now, and the Library is opened again for it.
+        await pc.addPost();
+        await start(() => device.waitFor(/^New: \d/, 60_000));
+        await device.tapOn(/^New: \d/);
+        await device.waitFor("Mark all seen");
+        await shot("new", 2200);
+      });
+
       await go(
         SCREENS.away,
         async ({ shot, wants }) => {

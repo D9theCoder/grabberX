@@ -647,7 +647,8 @@ The keys are `Z`, `D`, `A`, `F` and `K`; the arrows work too (right keeps, up is
 done ("12 kept, 3 favorites, 4 deleted"). Delete moves the file to the Recycle Bin and Undo brings it back. A post is marked as seen
 once all its files are decided and Undo is five decisions away.
 
-On the phone, **New** is a button at the top of the Library with a count on it, and Quick sort is swiped: right keeps, up is a favorite, left deletes; the
+On the phone, **New** is a button at the top of the Library with a count on it. **Quick sort** and **Mark all seen** are in the line of the grid's filter and sort,
+as icons where their words don't fit, and as glass in Liquid Glass. Quick sort is swiped: right keeps, up is a favorite, left deletes; the
 buttons under the picture do the same. A file that only this phone has a copy of asks first. There is no Album, as the phone has no albums. The PC
 says what is new, so a post seen on one side is seen on the other; what is seen while away is told later.
 
