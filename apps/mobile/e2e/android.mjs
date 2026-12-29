@@ -768,11 +768,11 @@ async function tabTiming() {
     await sleep(3000);
   }
   const rows = [];
-  for (let turn = 0; turn < 12; turn++) {
+  for (let turn = 0; turn < 24; turn++) {
     const spot = spots[(turn + 1) % 2];
     await device.shell(`dumpsys gfxinfo ${PACKAGE} reset`);
     const before = Number((await device.shell(`cat /proc/uptime; input tap ${Math.round(spot.x)} ${Math.round(spot.y)}`)).split(/\s/)[0]) * 1000;
-    await sleep(1500);
+    await sleep(1000);
     const dump = await device.shell(`dumpsys gfxinfo ${PACKAGE} framestats`);
     let columns = null;
     const frames = [];
@@ -789,7 +789,7 @@ async function tabTiming() {
     if (slowest) rows.push(Object.fromEntries(Object.entries(slowest).map(([key, value]) => [key, typeof value === "number" ? Math.round(value * 10) / 10 : value])));
   }
   console.table(rows);
-  assert(rows.length >= 6, "The change of tabs couldn't be timed.");
+  assert(rows.length >= 12, "The change of tabs couldn't be timed.");
   const median = (key) => rows.map((row) => row[key]).sort((a, b) => a - b)[rows.length >> 1];
   return ["after", "mount", "layout", "record", "all"].map((key) => `${key} ${median(key)} ms`).join(", ");
 }
