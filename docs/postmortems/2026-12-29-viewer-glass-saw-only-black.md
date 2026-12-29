@@ -21,7 +21,7 @@ The pictures of the viewer have a photo with dark edges, where dark glass looks 
 - The photo, the video and the details are in the backdrop, in the viewer and in the player of a processed video.
 - The panel tells the photo how far it is, so both move as one. What is under the panel fades and stays mounted. The caption is read ahead.
 - Both views of the Library stay, only opened sections of Settings are built, and a screen that has something to show asks the PC after the movement.
-- The bar marks the pressed tab first, and the screen follows in the next frame. A covered screen stays in the view tree, see-through (`ui/kept-screens.tsx`).
+- The bar marks the pressed tab first, and the screen follows in the next frame. A covered screen stays in the view tree and is only invisible (`ui/kept-screens.tsx`).
 
 ## Prevention
 
