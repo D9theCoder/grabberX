@@ -1174,7 +1174,7 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Tab bar.** A floating capsule, with **Search** as its own circle beside it. In Hybrid the current tab has a darker shade beneath it and every word is in the
   text color, as on the PC; in Liquid it has a tinted pill and the accent. On its way to another tab the pill is a lens of glass. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
   scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
-  a bounce off the bottom leave it alone. It settles without a bounce. In every look the bar marks a tab as chosen in the frame after the press, and its screen follows. Search finds accounts by name, with the field
+  a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
   at the bottom above the keyboard.
 - **Toolbar.** No header bar. Back and Cancel float in a circle, each action in words in a capsule, and the icons
   together in one, as a PC toolbar's groups do. A switch in the toolbar, such as Grid and List, is glass too. Content scrolls under them: at the top it goes

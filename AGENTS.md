@@ -27,8 +27,6 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
   frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles, and
   with `-- --open` while pages open.
-- A native view of ours that holds a page must be a kind `PageBands.kt` looks into (`opens`), or the glass draws the whole page in every frame. On the phone, leave work for
-  later with `whenIdle` (`apps/mobile/src/core/idle.ts`): `cancelIdleCallback` with anything but its own handle closes the app.
 - Android empties every `RenderNode` when the app leaves the screen. Ask `hasDisplayList()` before skipping a recording
   (`LensLayers.kt`), and after a change to the glass, go to the Home screen, come back and look.
 - Whose account a folder is comes from `settleFolderSources` (`apps/desktop/src/server/folder-site.ts`), never from its runs alone:

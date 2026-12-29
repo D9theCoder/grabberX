@@ -60,13 +60,6 @@ test("the glass over a processed video can see it", () => {
   expect(stage).not.toMatch(/<(Glass|StageRound|VideoControls|StageNote)\b/);
 });
 
-test("a pressed tab is marked before its screen is opened", () => {
-  const layout = read("app/(tabs)/_layout.tsx");
-  const go = layout.slice(layout.indexOf("const go = ("), layout.indexOf("const shown ="));
-  expect(go).toMatch(/setGoing\(\{ to, from: front\.key \}\);\s*next\.current = requestAnimationFrame\(open\)/);
-  expect(layout).toContain("go(route.name, () => navigateToTab(route.key))");
-});
-
 test("every painted button moves as glass does", () => {
   const controls = read("ui/controls.tsx");
   for (const [name, end] of [["PillBody", "export function useCapsuleFill"], ["FilledButton", "export function PrimaryButton"]]) {

@@ -11,7 +11,6 @@ import androidx.annotation.RequiresApi
 import com.facebook.react.views.scroll.ReactScrollView
 import com.facebook.react.views.swiperefresh.ReactSwipeRefreshLayout
 import com.facebook.react.views.view.ReactViewGroup
-import expo.modules.kotlin.views.ExpoView
 import kotlin.math.max
 import kotlin.math.min
 
@@ -157,8 +156,7 @@ internal class PageBands(private val page: ViewGroup, private val drawView: (Can
       is ReactScrollView -> !ScrollEdges.mayStretch(view)
       // Its spinner lies over the list, whatever their order.
       is ReactSwipeRefreshLayout -> (0 until view.childCount).count { view.getChildAt(it).visibility == View.VISIBLE } == 1
-      // One of the app's own, such as the one that keeps each view of the Library (KeptScreenView).
-      is ReactViewGroup, is ExpoView -> placesOnly(view.javaClass)
+      is ReactViewGroup -> placesOnly(view.javaClass)
       else -> false
     }
     return plain && (0 until view.childCount).none { view.getChildAt(it).run { visibility == View.VISIBLE && z != 0f } }
@@ -167,7 +165,7 @@ internal class PageBands(private val page: ViewGroup, private val drawView: (Can
   /** A view of React's own, or one made from it that leaves the drawing alone, as a gesture's is. An SVG doesn't. */
   private fun placesOnly(type: Class<*>): Boolean = placing.getOrPut(type) {
     generateSequence(type) { it.superclass }
-      .takeWhile { it != ReactViewGroup::class.java && it != ExpoView::class.java }
+      .takeWhile { it != ReactViewGroup::class.java }
       .none { own -> own.declaredMethods.any { it.name in DRAWING } }
   }
 }

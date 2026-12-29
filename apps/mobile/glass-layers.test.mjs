@@ -28,29 +28,3 @@ describe("glass that keeps a layer for later frames", () => {
     expect(/val current = ([\s\S]*?)\n\s*\n/.exec(source("LensLayers.kt").replaceAll("\r", ""))?.[1]).toContain("&& held()");
   });
 });
-
-// Glass draws only the rows behind it. A holder it can't look into is drawn whole, for each strip, in every frame: right, but no phone keeps up.
-describe("a view of ours that holds a whole screen", () => {
-  const holder = readFileSync(
-    fileURLToPath(new URL("./modules/system/android/src/main/java/expo/modules/grabberxsystem/KeptScreenView.kt", import.meta.url)),
-    "utf8",
-  );
-  const bands = source("PageBands.kt");
-
-  it("is of a kind the glass looks into", () => {
-    const base = /class KeptScreenView\([^)]*\) : (\w+)\(/.exec(holder)[1];
-    expect(/^\s*is ReactViewGroup.* -> placesOnly/m.exec(bands)[0]).toContain(`is ${base}`);
-    expect(/takeWhile \{(.*)\}/.exec(bands)[1]).toContain(`${base}::class.java`);
-  });
-
-  it("takes no touch while it is out of sight, and none for itself", () => {
-    expect(holder).toMatch(/ExpoView\(context, appContext\), ReactPointerEventsView/);
-    expect(holder).toContain("if (visibility == VISIBLE) PointerEvents.BOX_NONE else PointerEvents.NONE");
-  });
-
-  it("does no drawing itself, or the glass would draw it whole", () => {
-    const drawing = [.../val DRAWING = setOf\((.*)\)/.exec(bands)[1].matchAll(/"(\w+)"/g)].map(([, name]) => name);
-    expect(drawing.length).toBeGreaterThan(3);
-    expect(drawing.filter((name) => holder.includes(`fun ${name}(`))).toEqual([]);
-  });
-});

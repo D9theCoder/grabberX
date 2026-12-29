@@ -122,7 +122,6 @@ interface RowSkin {
 }
 
 export function AccountList({
-  shown,
   cards,
   summary,
   aside,
@@ -134,8 +133,6 @@ export function AccountList({
   onScroll,
   refreshControl,
 }: {
-  /** Off while the Library shows its grid: the list stays as it is, out of sight. */
-  shown: boolean;
   /** In the order chosen. */
   cards: readonly AlbumCard[];
   /** Under the screen's large title, while no filter is on. */
@@ -169,7 +166,6 @@ export function AccountList({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteId | "all">("all");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-  if (!shown && selected.size > 0) setSelected(new Set());
   // What a menu shows stays while it closes; only `open` changes.
   const [picking, setPicking] = useState<{ what: "status" | "site"; open: boolean } | null>(null);
 
@@ -412,7 +408,7 @@ export function AccountList({
         ListEmptyComponent={cards.length > 0 ? <Text style={[type.body, styles.none, { color: colors.ink2 }]}>No accounts match these filters.</Text> : empty}
       />
 
-      {focused && shown && choosing ? (
+      {focused && choosing ? (
         <ChosenBar
           count={chosen.length}
           busy={busy}

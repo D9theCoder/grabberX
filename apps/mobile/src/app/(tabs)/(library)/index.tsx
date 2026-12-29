@@ -1,14 +1,12 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useIsFocused } from "expo-router";
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
-import { whenIdle } from "../../../core/idle";
 import { driveWaitWords } from "../../../core/drive-access";
 import { tileSize } from "../../../core/grid-geometry";
 import { counted } from "../../../core/look";
@@ -20,7 +18,6 @@ import { updatedAllMessage, updatedHereMessage } from "../../../core/runs";
 import { updateOnPhone } from "../../../state/phone";
 import { useUpdatesHere } from "../../../state/use-updates-here";
 import type { UpdateAnswer } from "../../../state/phone";
-import { useBarScroll } from "../../../ui/bar-title";
 import { AccountList, COVER_RADIUS, rowCovers } from "../../../gallery/account-list";
 import { useAccountMenu } from "../../../gallery/account-menu";
 import { AlbumCardView, PRESSED } from "../../../gallery/album-card";
@@ -36,7 +33,7 @@ import { useCardZoom } from "../../../gallery/use-card-zoom";
 import { useDrive } from "../../../state/drive";
 import { useLibrary } from "../../../state/library-context";
 import { useNewKeys } from "../../../state/new-posts";
-import { InSight, useAct } from "../../../state/use-pc";
+import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
 import { SecondaryButton, TextButton } from "../../../ui/controls";
@@ -44,7 +41,6 @@ import { mayOpen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
-import { Kept } from "../../../ui/kept-screens";
 import { useLook } from "../../../ui/look";
 import { GridIcon, ListIcon, MoreIcon } from "../../../ui/icons";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
@@ -57,8 +53,6 @@ import { Loading } from "../../../ui/loading";
 
 const cardKey = (card: AlbumCard) => card.folder;
 const NONE_MOVING: ReadonlySet<string> = new Set();
-/** The Library is on screen this long before its other view is built. */
-const OTHER_VIEW_MS = 2500;
 // An album that moves to the front must not take the scroll position with it.
 const STAY_PUT = { disabled: true };
 /** The PC's "View as" switch. */
@@ -69,23 +63,7 @@ const VIEWS = [
 
 export default function LibraryScreen() {
   const { access, listing, offline, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
-  const [view, setShownView] = useState(prefs.view);
-  const list = view === "list";
-  // Both views are kept, so that a switch only shows the other one. That one is built once the first has long been there.
-  const [both, setBoth] = useState(false);
-  const chooseView = useCallback(
-    (next: typeof view) => {
-      setShownView(next);
-      setBoth(true);
-      // Written down apart from the switch itself, as everything that reads the preferences draws again for it.
-      startTransition(() => setView(next));
-    },
-    [setView],
-  );
-  useEffect(() => {
-    if (both) return;
-    return whenIdle(OTHER_VIEW_MS, () => startTransition(() => setBoth(true)));
-  }, [both]);
+  const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
   const shape = useShape();
@@ -117,11 +95,10 @@ export default function LibraryScreen() {
 
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
   // Covers don't order by file count.
-  const gridSort = prefs.sort === "files" ? "opened" : prefs.sort;
+  const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   // Opening an album moves its card to the front. That reaches this screen once the album has faded in over the cards,
   // as `HeldLibrary` keeps it still until then.
-  const sorted = useMemo(() => sortCards(cards, gridSort, prefs.openedAt, prefs.views), [cards, gridSort, prefs.openedAt, prefs.views]);
-  const listed = useMemo(() => (gridSort === prefs.sort ? sorted : sortCards(cards, prefs.sort, prefs.openedAt, prefs.views)), [sorted, cards, gridSort, prefs.sort, prefs.openedAt, prefs.views]);
+  const sorted = useMemo(() => sortCards(cards, sort, prefs.openedAt, prefs.views), [cards, sort, prefs.openedAt, prefs.views]);
   const focused = useIsFocused();
   // Albums with files that came in since they were last opened.
   const unseen = useNewKeys();
@@ -252,17 +229,6 @@ export default function LibraryScreen() {
     },
     [onScroll],
   );
-  const listOffset = useRef(0);
-  const listScrolled = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      listOffset.current = event.nativeEvent.contentOffset.y;
-      onScroll(event);
-    },
-    [onScroll],
-  );
-  // Material's bar has the title or not by the view that is now in front.
-  const nameBar = useBarScroll();
-  useEffect(() => nameBar?.(list ? listOffset.current : geometry.current.offset), [list, nameBar]);
   const copies = useRef(new Map<string, ViewInstance>());
   const drawMoving = useCallback(
     (card: AlbumCard) => (
@@ -271,7 +237,7 @@ export default function LibraryScreen() {
     [layout, fresh, paused],
   );
 
-  const views = <Segmented label="View as" value={view} options={VIEWS} onChange={chooseView} dense={material} />;
+  const views = <Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} dense={material} />;
   // Material's bar keeps its start for the name, once the title has scrolled away.
   const aside = material ? views : undefined;
   const titleOf = (measured: boolean) => (
@@ -320,78 +286,58 @@ export default function LibraryScreen() {
       floating={<ProblemNotice message={pc.message} />}
     >
       <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
-        {list || both ? (
-          <LibraryView shown={list}>
-            <AccountList
-              shown={list}
-              cards={listed}
-              summary={summary}
-              aside={aside}
-              top={top}
-              empty={nothing}
-              pc={pc}
-              onOpen={fly}
-              onPressIn={ready}
-              onScroll={listScrolled}
-              refreshControl={pullToRefresh}
-            />
-          </LibraryView>
-        ) : null}
-        {!list || both ? (
-          <LibraryView shown={!list}>
-            <GestureDetector gesture={zoom.pinch}>
-              <View style={styles.fill} collapsable={false}>
-                <Animated.View style={[styles.fill, zoom.listStyle]}>
-                  <CardsMoving value={moving}>
-                    <FlashList
-                      key={zoom.listKey}
-                      ref={zoom.list}
-                      onLoad={zoom.onListLoad}
-                      {...zoom.startAt}
-                      data={sorted}
-                      numColumns={layout.columns}
-                      keyExtractor={cardKey}
-                      renderItem={renderCard}
-                      extraData={drawn}
-                      maintainVisibleContentPosition={STAY_PUT}
-                      scrollEnabled={!zoom.pinching}
-                      onTouchStart={interruptLandings}
-                      onScrollBeginDrag={interruptLandings}
-                      onScroll={scrolled}
-                      scrollEventThrottle={16}
-                      contentContainerStyle={{ paddingHorizontal: layout.listInset, paddingBottom: bottomSpace }}
-                      refreshControl={pullToRefresh}
-                      ListHeaderComponent={title}
-                      ListEmptyComponent={nothing}
-                    />
-                  </CardsMoving>
-                </Animated.View>
-                {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} paused={paused} /> : null}
-                <CardReflow reflow={flip.reflow} width={layout.cardWidth} onDone={flip.done} renderCard={drawMoving} />
-              </View>
-            </GestureDetector>
-          </LibraryView>
-        ) : null}
+        {list ? (
+          <AccountList
+            cards={sorted}
+            summary={summary}
+            aside={aside}
+            top={top}
+            empty={nothing}
+            pc={pc}
+            onOpen={fly}
+            onPressIn={ready}
+            onScroll={onScroll}
+            refreshControl={pullToRefresh}
+          />
+        ) : (
+          <GestureDetector gesture={zoom.pinch}>
+            <View style={styles.fill} collapsable={false}>
+              <Animated.View style={[styles.fill, zoom.listStyle]}>
+                <CardsMoving value={moving}>
+                  <FlashList
+                    key={zoom.listKey}
+                    ref={zoom.list}
+                    onLoad={zoom.onListLoad}
+                    {...zoom.startAt}
+                    data={sorted}
+                    numColumns={layout.columns}
+                    keyExtractor={cardKey}
+                    renderItem={renderCard}
+                    extraData={drawn}
+                    maintainVisibleContentPosition={STAY_PUT}
+                    scrollEnabled={!zoom.pinching}
+                    onTouchStart={interruptLandings}
+                    onScrollBeginDrag={interruptLandings}
+                    onScroll={scrolled}
+                    scrollEventThrottle={16}
+                    contentContainerStyle={{ paddingHorizontal: layout.listInset, paddingBottom: bottomSpace }}
+                    refreshControl={pullToRefresh}
+                    ListHeaderComponent={title}
+                    ListEmptyComponent={nothing}
+                  />
+                </CardsMoving>
+              </Animated.View>
+              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} paused={paused} /> : null}
+              <CardReflow reflow={flip.reflow} width={layout.cardWidth} onDone={flip.done} renderCard={drawMoving} />
+            </View>
+          </GestureDetector>
+        )}
       </View>
       <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onNewFolder={() => askNewFolder(pc.say)} />
       {list ? null : accountMenu.sheets}
     </Screen>
   );
 }
-
-/** One of the Library's two views. Out of sight it keeps its rows, its place and its pictures. */
-function LibraryView({ shown, children }: { shown: boolean; children: ReactNode }) {
-  return (
-    <InSight value={shown}>
-      <Kept style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]} importantForAccessibility={shown ? "auto" : "no-hide-descendants"}>
-        <View style={StyleSheet.absoluteFill} pointerEvents={shown ? "auto" : "none"}>
-          {children}
-        </View>
-      </Kept>
-    </InSight>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
