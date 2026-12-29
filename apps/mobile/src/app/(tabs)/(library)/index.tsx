@@ -43,6 +43,7 @@ import { mayOpen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
+import { Kept } from "../../../ui/kept-screens";
 import { useLook } from "../../../ui/look";
 import { GridIcon, ListIcon, MoreIcon } from "../../../ui/icons";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
@@ -324,7 +325,7 @@ export default function LibraryScreen() {
     >
       <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
         {list || both ? (
-          <Kept shown={list}>
+          <LibraryView shown={list}>
             <AccountList
               shown={list}
               cards={listed}
@@ -338,10 +339,10 @@ export default function LibraryScreen() {
               onScroll={listScrolled}
               refreshControl={pullToRefresh}
             />
-          </Kept>
+          </LibraryView>
         ) : null}
         {!list || both ? (
-          <Kept shown={!list}>
+          <LibraryView shown={!list}>
             <GestureDetector gesture={zoom.pinch}>
               <View style={styles.fill} collapsable={false}>
                 <Animated.View style={[styles.fill, zoom.listStyle]}>
@@ -373,7 +374,7 @@ export default function LibraryScreen() {
                 <CardReflow reflow={flip.reflow} width={layout.cardWidth} onDone={flip.done} renderCard={drawMoving} />
               </View>
             </GestureDetector>
-          </Kept>
+          </LibraryView>
         ) : null}
       </View>
       <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onNewFolder={() => askNewFolder(pc.say)} />
@@ -383,19 +384,20 @@ export default function LibraryScreen() {
 }
 
 /** One of the Library's two views. Out of sight it keeps its rows, its place and its pictures. */
-function Kept({ shown, children }: { shown: boolean; children: ReactNode }) {
+function LibraryView({ shown, children }: { shown: boolean; children: ReactNode }) {
   return (
     <InSight value={shown}>
-      <View style={[StyleSheet.absoluteFill, !shown && styles.unseen]} pointerEvents={shown ? "auto" : "none"} importantForAccessibility={shown ? "auto" : "no-hide-descendants"}>
-        {children}
-      </View>
+      <Kept style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]} importantForAccessibility={shown ? "auto" : "no-hide-descendants"}>
+        <View style={StyleSheet.absoluteFill} pointerEvents={shown ? "auto" : "none"}>
+          {children}
+        </View>
+      </Kept>
     </InSight>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  unseen: { opacity: 0 },
   titleBlock: { paddingHorizontal: 7 },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },

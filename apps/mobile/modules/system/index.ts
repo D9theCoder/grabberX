@@ -37,6 +37,9 @@ export const LoadingShapeView = native ? requireNativeView<ViewProps & { tone: n
 /** Its wavy progress line, `fraction` from 0 to 1. */
 export const WaveProgressView = native ? requireNativeView<ViewProps & { tone: number; track: number; fraction: number }>("GrabberxSystem", "WaveProgressView") : null;
 
+/** A screen that stays in the view tree while another covers it (KeptScreenView.kt): at opacity 0 nothing in it runs or draws. */
+export const KeptScreenView = native ? requireNativeView<ViewProps>("GrabberxSystem", "KeptScreenView") : null;
+
 /** The names in a folder, read natively and fast; null where the app's native code isn't there to do it. */
 export function fileNames(uri: string): string[] | null {
   return native?.fileNames(uri) ?? null;

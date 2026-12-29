@@ -41,6 +41,8 @@ class GrabberxSystemModule : Module() {
       Prop("tone") { view: LoadingShapeView, value: Int? -> view.color = value ?: 0 }
     }
 
+    View(KeptScreenView::class) {}
+
     View(WaveProgressView::class) {
       Prop("tone") { view: WaveProgressView, value: Int? -> view.color = value ?: 0 }
       Prop("track") { view: WaveProgressView, value: Int? -> view.track = value ?: 0 }
