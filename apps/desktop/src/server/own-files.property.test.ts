@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { expect, it } from "vitest";
@@ -38,6 +38,18 @@ async function send(account: string, name: string, data: Buffer, { modified = Da
     offset = answer.have;
   }
   throw new Error("the last part did not end the file");
+}
+
+/** Runs one property case in its own empty media root so earlier cases' folders don't make every scan O(N²) on CI. */
+async function inFreshLibrary<T>(run: (media: string) => Promise<T>): Promise<T> {
+  const media = join(box.root, `lib-${(made += 1)}`);
+  await mkdir(media, { recursive: true });
+  await saveSettings({ mediaRoot: media });
+  try {
+    return await run(media);
+  } finally {
+    await saveSettings({ mediaRoot: box.media });
+  }
 }
 
 async function filesIn(account: string) {
@@ -150,39 +162,43 @@ holds("a new folder never takes the name of anything in the library, in whatever
 }, { runs: 30 });
 
 holds("an account is linked to one folder only, however it is written", [fc.constantFrom(...WAYS), fc.constantFrom(...WAYS), fc.boolean()], async (first, second, renamed) => {
-  const account = newName();
-  const folder = renamed ? newName() : account;
-  if (renamed) {
-    // An account grabberX downloaded into a folder of another name.
-    await putArchive(box.media, folder, ["twitter2120165612320411776_0_1"]);
-    const way = first(account);
-    await rememberSources([{ folder, source: way.site === "url" ? way : { site: "x", account } }]);
-  } else expect(await createOwnFolder({ folder, linked: first(account) })).toMatchObject({ ok: true });
-  const refused = await createOwnFolder({ folder: newName(), linked: second(account) });
-  expect(refused).toMatchObject({ ok: false });
-  expect(!refused.ok && refused.error).toContain(`"${folder}"`);
-  // The same name on another site is someone else.
-  expect(await createOwnFolder({ folder: newName(), linked: { site: "instagram", account } })).toMatchObject({ ok: true });
+  await inFreshLibrary(async (media) => {
+    const account = newName();
+    const folder = renamed ? newName() : account;
+    if (renamed) {
+      // An account grabberX downloaded into a folder of another name.
+      await putArchive(media, folder, ["twitter2120165612320411776_0_1"]);
+      const way = first(account);
+      await rememberSources([{ folder, source: way.site === "url" ? way : { site: "x", account } }]);
+    } else expect(await createOwnFolder({ folder, linked: first(account) })).toMatchObject({ ok: true });
+    const refused = await createOwnFolder({ folder: newName(), linked: second(account) });
+    expect(refused).toMatchObject({ ok: false });
+    expect(!refused.ok && refused.error).toContain(`"${folder}"`);
+    // The same name on another site is someone else.
+    expect(await createOwnFolder({ folder: newName(), linked: { site: "instagram", account } })).toMatchObject({ ok: true });
+  });
 }, { runs: 20 });
 
 holds("a folder of the user's own is never updated, and a linked one reads its whole account first", [fc.boolean(), fc.boolean(), fc.boolean()], async (linked, ghost, withFile) => {
-  const folder = newName();
-  const account = `acct_${folder}`;
-  // An account of that name was here once, and its history says that it was up to date.
-  if (ghost) await saveRun({ ...runOf(`2026-01-01T00-00-00_${folder}`, jobSpec({ account: folder, folder }), { status: "done" }), startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:01:00Z" });
-  expect(await createOwnFolder({ folder, ...(linked ? { linked: { site: "x", account } } : {}) })).toMatchObject({ ok: true });
-  if (withFile) await send(folder, "2120165612320411776_1.jpg", Buffer.from(folder));
-  const runs = await listRuns(1000);
-  const from = (await settleFolderSources(box.media, [folder], runs)).get(folderKey(folder));
-  const built = buildUpdateSpec(folder, { folder, layout: "byType" } as LibraryEntry, runs, await getSettings(), { from, archiveTip: undefined });
-  if (!linked) {
-    expect(built).toEqual({ ok: false, error: `${folder} holds only your own files, so there is nothing to update.` });
-    return;
-  }
-  if (!built.ok) throw new Error(built.error);
-  const { site, account: whose, folder: where, advanced } = built.data.spec;
-  expect({ site, whose, where }).toEqual({ site: "x", whose: account, where: folder });
-  expect([advanced.abortAfterSkipped, advanced.sincePostId, advanced.sinceTime]).toEqual([undefined, undefined, undefined]);
+  await inFreshLibrary(async (media) => {
+    const folder = newName();
+    const account = `acct_${folder}`;
+    // An account of that name was here once, and its history says that it was up to date.
+    if (ghost) await saveRun({ ...runOf(`2026-01-01T00-00-00_${folder}`, jobSpec({ account: folder, folder }), { status: "done" }), startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:01:00Z" });
+    expect(await createOwnFolder({ folder, ...(linked ? { linked: { site: "x", account } } : {}) })).toMatchObject({ ok: true });
+    if (withFile) await send(folder, "2120165612320411776_1.jpg", Buffer.from(folder));
+    const runs = await listRuns(1000);
+    const from = (await settleFolderSources(media, [folder], runs)).get(folderKey(folder));
+    const built = buildUpdateSpec(folder, { folder, layout: "byType" } as LibraryEntry, runs, await getSettings(), { from, archiveTip: undefined });
+    if (!linked) {
+      expect(built).toEqual({ ok: false, error: `${folder} holds only your own files, so there is nothing to update.` });
+      return;
+    }
+    if (!built.ok) throw new Error(built.error);
+    const { site, account: whose, folder: where, advanced } = built.data.spec;
+    expect({ site, whose, where }).toEqual({ site: "x", whose: account, where: folder });
+    expect([advanced.abortAfterSkipped, advanced.sincePostId, advanced.sinceTime]).toEqual([undefined, undefined, undefined]);
+  });
 }, { runs: 16 });
 
 it("Update all passes over the user's own folders without a word", async () => {
