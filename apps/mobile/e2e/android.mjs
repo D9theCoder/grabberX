@@ -8,7 +8,7 @@ import "./load-app.mjs";
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { matching, sleep } from "./lib/device.mjs";
+import { matching, PACKAGE, sleep } from "./lib/device.mjs";
 import { ACCOUNTS } from "./lib/pc.mjs";
 import { ARTIFACTS as artifacts, card, cleanUp, enterText, openSession, pair, startUnpaired, TILE } from "./lib/session.mjs";
 
@@ -756,6 +756,44 @@ async function frameTiming() {
   return `${frameResults.length} scenarios; viewer starts ${latency["tap to first frame ms"]} ms after the tap${canPinch ? columns : "; pinch skipped (no root)"}`;
 }
 
+/**
+ * Where the time of a change of tabs goes, in the slowest frame after each press: `mount` is React Native taking the new views in,
+ * with the screens Android attaches and detaches, `layout` measures them and `record` walks them for drawing. No graphics card is in it.
+ */
+async function tabTiming() {
+  const nodes = await device.nodes();
+  const spots = TABS.slice(0, 2).map((name) => matching(nodes, name).sort((a, b) => b.y - a.y)[0]);
+  for (const spot of [...spots].reverse()) {
+    await device.tap(spot.x, spot.y);
+    await sleep(3000);
+  }
+  const rows = [];
+  for (let turn = 0; turn < 24; turn++) {
+    const spot = spots[(turn + 1) % 2];
+    await device.shell(`dumpsys gfxinfo ${PACKAGE} reset`);
+    const before = Number((await device.shell(`cat /proc/uptime; input tap ${Math.round(spot.x)} ${Math.round(spot.y)}`)).split(/\s/)[0]) * 1000;
+    await sleep(1000);
+    const dump = await device.shell(`dumpsys gfxinfo ${PACKAGE} framestats`);
+    let columns = null;
+    const frames = [];
+    for (const line of dump.split(/\r?\n/)) {
+      if (line.startsWith("Flags,")) columns = line.split(",");
+      else if (columns && /^\d+,[-\d,]+$/.test(line)) {
+        const values = line.split(",").map(Number);
+        const at = (name) => values[columns.indexOf(name)] / 1e6;
+        const spent = { mount: at("PerformTraversalsStart") - at("HandleInputStart"), layout: at("DrawStart") - at("PerformTraversalsStart"), record: at("SyncQueued") - at("DrawStart") };
+        frames.push({ to: TABS[(turn + 1) % 2], after: at("HandleInputStart") - before, ...spent, all: spent.mount + spent.layout + spent.record });
+      }
+    }
+    const slowest = frames.sort((a, b) => b.all - a.all)[0];
+    if (slowest) rows.push(Object.fromEntries(Object.entries(slowest).map(([key, value]) => [key, typeof value === "number" ? Math.round(value * 10) / 10 : value])));
+  }
+  console.table(rows);
+  assert(rows.length >= 12, "The change of tabs couldn't be timed.");
+  const median = (key) => rows.map((row) => row[key]).sort((a, b) => a - b)[rows.length >> 1];
+  return ["after", "mount", "layout", "record", "all"].map((key) => `${key} ${median(key)} ms`).join(", ");
+}
+
 async function noCrashes() {
   const { faults, log: everything } = await device.faults();
   await writeFile(join(artifacts, "logcat.txt"), everything);
@@ -773,6 +811,7 @@ try {
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
   await test("No swipe back; Android's Back and the header's button slide back (Classic)", () => noSwipeBack("classic"));
+  await test("Timing of the tabs", tabTiming);
   await test("Library list (Classic)", () => libraryList("classic"));
   await test("Library list (Liquid Glass)", async () => {
     await chooseLook("Liquid Glass");
