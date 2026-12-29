@@ -118,7 +118,6 @@ jobs:
           build() {
             ./android/gradlew -p android assembleRelease \
               -PreactNativeArchitectures=x86_64 \
-              -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false \
               -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease \
               "-Dorg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
               "-Pkotlin.daemon.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m" \
