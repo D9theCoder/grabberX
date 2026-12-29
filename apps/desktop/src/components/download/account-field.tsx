@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
 import { SearchIcon } from "@/components/icons";
 import { CoverPicture } from "@/components/library-cover";
+import { usePane } from "@/components/ui/glass";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
@@ -29,6 +30,7 @@ interface AccountFieldProps {
 
 /** The one large field of the Download page: the account or link, its site, and matches from the library. */
 export function AccountField({ site, value, accounts, hint, error, onSite, onInput, onPick }: AccountFieldProps) {
+  const pane = usePane();
   const definition = siteDef(site);
   const isUrl = site === "url";
   const needle = value.trim().toLowerCase();
@@ -85,8 +87,8 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
           />
         </Autocomplete.InputGroup>
         {matches.length > 0 ? (
-          <Autocomplete.Portal>
-            <Autocomplete.Positioner sideOffset={8} className="z-50 outline-none">
+          <Autocomplete.Portal container={pane}>
+            <Autocomplete.Positioner sideOffset={8} className="z-[60] outline-none">
               <Autocomplete.Popup data-glass="menu" className="w-(--anchor-width) rounded-lg bg-surface p-1.25 text-ink shadow-float outline-none">
                 <Autocomplete.List>
                   {(account: LibraryAccount) => (

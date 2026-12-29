@@ -4,7 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import type { ReactNode } from "react";
 import { InfoIcon } from "@/components/icons";
 import { useShadcn } from "@/components/look-provider";
-import { FloatingPanel } from "@/components/ui/glass";
+import { FloatingPanel, usePane } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 
 /**
@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
  */
 export function InfoTip({ about, children }: { about: string; children: ReactNode }) {
   const shadcn = useShadcn();
+  const pane = usePane();
   return (
     <Popover.Root>
       <Popover.Trigger
@@ -29,8 +30,8 @@ export function InfoTip({ about, children }: { about: string; children: ReactNod
       >
         <InfoIcon className="size-4" />
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner side="top" align="start" alignOffset={-10} sideOffset={6} collisionPadding={12} className="z-50 outline-none">
+      <Popover.Portal container={pane}>
+        <Popover.Positioner side="top" align="start" alignOffset={-10} sideOffset={6} collisionPadding={12} className="z-[60] outline-none">
           <Popover.Popup
             data-info
             render={shadcn ? undefined : <FloatingPanel plain="rounded-lg bg-surface text-ink shadow-float" />}

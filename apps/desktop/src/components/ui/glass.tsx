@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { CrossIcon } from "@/components/icons";
 import { useClearTint, useGlass } from "@/components/look-provider";
@@ -40,6 +40,14 @@ export function GlassBar({ children }: { children: ReactNode }) {
 }
 
 export const useInBar = () => useContext(PlaceContext) === "bar";
+
+const PaneContext = createContext<HTMLElement | null>(null);
+
+/**
+ * Where a list or a tip has to be put to be seen. The kit shows a dialog in the browser's top layer, above everything else
+ * whatever its z-index, so what opens in one goes inside it. Undefined outside a dialog: the page's body.
+ */
+export const usePane = () => useContext(PaneContext) ?? undefined;
 
 /** The kit's shape and sizes for a button, without its glass. */
 export const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
@@ -218,6 +226,9 @@ export function PaintedField({ start, clearable = false, clearLabel = "Clear", c
 /** What stands in for a bar's glass until it is drawn, which can take seconds: the kit's own ground for its tabs. */
 export const BAR_GROUND = "bg-white/70 backdrop-blur-md dark:bg-neutral-800/70";
 
+/** The chosen tab of such a bar in Liquid. The kit takes the moving lens's colour from it and leaves out its alpha, so it has to be solid. */
+export const LIQUID_CHOSEN = "bg-[#e9e9eb] dark:bg-neutral-600";
+
 /** As in the kit's tabs: the lens takes the light of a press, not the bar under it. */
 const BAR_OPTICS = { pointerLight: false };
 
@@ -250,8 +261,9 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
       size={bar ? "md" : "sm"}
       // The track of Hybrid and Frosted is glass. On a page every type has Liquid's, a flat fill, and its lens, drawn only while held, is the same one.
       surface={bar ? undefined : "liquid"}
-      className={under ? "w-full bg-transparent [&_[role=radio]]:text-ink" : width}
-      highlightClassName={under ? "bg-black/[0.075] dark:bg-white/[0.12]" : undefined}
+      // The lens keeps the colour a label has the moment it is chosen, so that colour must not fade in.
+      className={cn("[&_[role=radio]]:transition-none", under ? "w-full bg-transparent [&_[role=radio]]:text-ink" : width)}
+      highlightClassName={under ? LIQUID_CHOSEN : undefined}
       options={options.map((option) => ({
         value: option.value,
         icon: option.icon ? <span title={option.label}>{option.icon}</span> : undefined,
@@ -323,6 +335,7 @@ export function GlassSwitch({ label, checked, onChange, disabled }: { label: str
  * or with `listScrolls` only the list in it, which then gives way in a low window.
  */
 export function PaneDialog({ open, onClose, width = "form", listScrolls = false, children }: { open: boolean; onClose: () => void; width?: "alert" | "form" | "wide"; listScrolls?: boolean; children: ReactNode }) {
+  const [pane, setPane] = useState<HTMLElement | null>(null);
   return (
     <GlassDialog
       alert={width === "alert"}
@@ -340,8 +353,12 @@ export function PaneDialog({ open, onClose, width = "form", listScrolls = false,
       >
         <span data-pane-ground aria-hidden className="pointer-events-none absolute inset-px -z-1 rounded-[inherit] bg-surface" />
         <div data-pane-scroll className={cn("relative -mx-[22px] flex min-h-0 flex-col gap-4 px-[22px]", listScrolls ? "-my-1.5 py-1.5" : "-my-3.5", listScrolls ? "" : "overflow-x-hidden overflow-y-auto")}>
-          {listScrolls ? children : <div className="-mx-[22px] flex flex-none flex-col gap-4 overflow-clip px-[22px] py-3.5">{children}</div>}
+          <PaneContext.Provider value={pane}>
+            {listScrolls ? children : <div className="-mx-[22px] flex flex-none flex-col gap-4 overflow-clip px-[22px] py-3.5">{children}</div>}
+          </PaneContext.Provider>
         </div>
+        {/* Outside the part that scrolls, which would cut a list off. */}
+        <div ref={setPane} data-pane-lists className="absolute top-0 left-0" />
       </GlassDialogContent>
     </GlassDialog>
   );

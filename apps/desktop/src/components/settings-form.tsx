@@ -16,7 +16,7 @@ import { SettingsTabContext } from "@/components/settings-tab-link";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
-import { BAR_GROUND, BarGlass } from "@/components/ui/glass";
+import { BAR_GROUND, BarGlass, LIQUID_CHOSEN } from "@/components/ui/glass";
 import { useClearTint, useGlass, useShadcn } from "@/components/look-provider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
@@ -309,7 +309,7 @@ export function SettingsForm({
                 )}
               >
                 {glass && tab === id ? (
-                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", faced ? "bg-black/[0.075] dark:bg-black/[0.34]" : "bg-black/[0.075] dark:bg-white/[0.12]")} />
+                  <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", faced ? "bg-black/[0.075] dark:bg-black/[0.34]" : LIQUID_CHOSEN)} />
                 ) : null}
                 <span className="relative z-20 flex flex-col items-center gap-1">
                   <Icon className="size-5" />
