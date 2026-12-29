@@ -8,6 +8,7 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
+import { whenIdle } from "../../../core/idle";
 import { driveWaitWords } from "../../../core/drive-access";
 import { tileSize } from "../../../core/grid-geometry";
 import { counted } from "../../../core/look";
@@ -83,12 +84,7 @@ export default function LibraryScreen() {
   );
   useEffect(() => {
     if (both) return;
-    let idle = 0;
-    const timer = setTimeout(() => (idle = requestIdleCallback(() => startTransition(() => setBoth(true)))), OTHER_VIEW_MS);
-    return () => {
-      clearTimeout(timer);
-      cancelIdleCallback(idle);
-    };
+    return whenIdle(OTHER_VIEW_MS, () => startTransition(() => setBoth(true)));
   }, [both]);
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();

@@ -188,6 +188,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
 | The glass over a photo or video on the phone can see it: the file is in the backdrop, and the glass is not | The code is read | `glass-place` |
 | A covered screen of the phone stays in Android's view tree, also after an update of the router | The files it replaces are looked up | `kept-screens` |
+| Work the phone leaves for a quiet moment can be called off at any time, and is then never done | Any times | `idle.property` |
+| What holds a covered screen is a view the phone's glass looks into, so only the rows behind the glass are drawn for it | The Kotlin is read | `glass-layers` |
 | A tab of the phone is marked as chosen before its screen is drawn | The code is read | `glass-place` |
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
 | Glass follows Windows' Transparency effects only when told to, and then is nearly solid while they are off. A saved "on" from before it started off counts as never chosen | Tried, and the real page | `look.property`, `look.spec` |
