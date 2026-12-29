@@ -367,7 +367,7 @@ test("on a page a button has no line round it and a field has one, and the light
   await chooseLook(page, "glass");
   await page.emulateMedia({ colorScheme: "light" });
   await visit(page, "/settings?tab=downloads");
-  await expect(html(page)).toHaveCSS("background-color", "rgb(251, 251, 252)");
+  await expect(html(page)).toHaveCSS("background-color", "rgb(247, 247, 249)");
   const clear = /, 0\)$|\/ 0\)$|transparent/;
   const line = (part: Locator) => part.evaluate((element) => getComputedStyle(element).borderTopColor);
   const picker = page.getByRole("combobox", { name: "Stories in updates" });

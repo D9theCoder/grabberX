@@ -9,25 +9,25 @@
 
 @theme {
   /* Not white: white glass and white fields need a page they can stand out from. */
-  --color-paper: #fbfbfc;
+  --color-paper: #f7f7f9;
   --color-surface: #ffffff;
-  --color-sunken: #f2f2f5;
+  --color-sunken: #eeeef2;
   --color-line: rgb(0 0 0 / 0.09);
   --color-line-strong: rgb(0 0 0 / 0.15);
   --color-control: #8e8e93;
   --color-ink: #1d1d1f;
   --color-ink-hover: #333336;
-  --color-ink-2: #6e6e73;
+  --color-ink-2: #6a6a6f;
   --color-ink-3: #aeaeb2;
   --color-on-ink: #ffffff;
   --color-danger: #d70015;
   --color-warn: #9a5b00;
 
-  --color-link: #0071e3;
+  --color-link: #006ad4;
   /* The one filled action of a view, and anything switched on. */
   --color-primary: #0071e3;
   --color-on-primary: #ffffff;
-  --color-side: #f2f2f5;
+  --color-side: #eeeef2;
   /* Quiet fills for controls that sit on the page or inside a group. */
   --color-fill: rgb(118 118 128 / 0.1);
   --color-fill-2: rgb(118 118 128 / 0.17);

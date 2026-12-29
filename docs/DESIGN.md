@@ -36,10 +36,10 @@ Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Componen
 
 | Group | Light | Dark |
 |---|---|---|
-| Grounds | `paper` #FBFBFC (white glass and white fields need a page to stand out from) · `sunken` and `side` #F2F2F5 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
+| Grounds | `paper` #F7F7F9 (white glass and white fields need a page to stand out from) · `sunken` and `side` #EEEEF2 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
 | Edges | `line` 9% black · `line-strong` 15% black · `control` #8E8E93 | 10% and 18% white · #7C7C80 |
-| Text | `ink` #1D1D1F · `ink-2` #6E6E73 · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
-| Accent | `link` and `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
+| Text | `ink` #1D1D1F · `ink-2` #6A6A6F · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
+| Accent | `link` #006AD4 · `primary` #0071E3 · `on-primary` white (`accent` is shadcn's own name, a grey) | #0A84FF |
 | Meaning | `danger` #D70015 · `warn` #9A5B00 | #FF453A · #FF9F0A |
 | Fills | `fill` and `fill-2`, a grey at 10% and 17%, for quiet buttons, tracks and hover | 24% and 36% |
 

@@ -7,14 +7,14 @@ import { useLook, useMaterialSchemes } from "./look";
 
 // The PC app's colors (`src/app/globals.css`), light and dark.
 const light = {
-  paper: "#fbfbfc",
+  paper: "#f7f7f9",
   surface: "#ffffff",
-  sunken: "#f2f2f5",
+  sunken: "#eeeef2",
   line: "rgba(0,0,0,0.09)",
   ink: "#1d1d1f",
-  ink2: "#6e6e73",
+  ink2: "#6a6a6f",
   ink3: "#aeaeb2",
-  accent: "#0071e3",
+  accent: "#006ad4",
   onAccent: "#ffffff",
   danger: "#d70015",
   warn: "#9a5b00",
