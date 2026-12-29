@@ -1,0 +1,64 @@
+(node:3359) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-bvHaH7
+  Starting grabberX on 127.0.0.1:32905 with 204 files (a dev server: its first pages take a while)
+(node:3359) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+
+▶ Pairs with the PC
+  screenshot 01-library.png
+  ✓ Paired; 4 accounts with covers
+
+▶ No swipe back; Android's Back and the header's button slide back (Classic)
+  screenshot 24-no-swipe-classic-settings.png
+  screenshot 26-settings-leaving-by-back-classic.png
+  screenshot 25-after-back-classic-settings.png
+  screenshot 24-no-swipe-classic-settings.png
+  screenshot 25-after-back-classic-settings.png
+  screenshot 24-no-swipe-classic-run.png
+  screenshot 26-run-leaving-by-back-classic.png
+  screenshot 24-no-swipe-classic-run.png
+  screenshot 28-album-opening-classic.png
+  screenshot 24-no-swipe-classic-album.png
+  screenshot 26-album-leaving-by-back-classic.png
+  screenshot 25-after-back-classic-album.png
+  screenshot 28-album-opening-classic.png
+  screenshot 24-no-swipe-classic-album.png
+  screenshot 25-after-back-classic-album.png
+  ✓ settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them
+
+▶ Library list (Liquid Glass)
+  screenshot list-glass.png
+  screenshot list-glass-sort.png
+  screenshot list-glass-selected.png
+  ✓ glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it
+
+▶ No swipe back; Android's Back and the header's button slide back (Liquid Glass)
+  ✗ Scrolled 14 times without finding Liquid Glass.
+
+▶ No swipe back; Android's Back and the header's button slide back (Liquid Glass) (again)
+  screenshot 24-no-swipe-glass-settings.png
+  screenshot 26-settings-leaving-by-back-glass.png
+  ✗ settings: Android's Back left the stack on unknown, not library.
+
+▶ No crashes or ANRs
+  ✓ No crash, ANR or JavaScript error in logcat for the whole run
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+End to end
+┌─────────┬───────────────────────────────────────────────────────────────────────────────────┬────────┬─────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ (index) │ test                                                                              │ result │ seconds │ detail                                                                                                             │
+├─────────┼───────────────────────────────────────────────────────────────────────────────────┼────────┼─────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 0       │ 'Pairs with the PC'                                                               │ 'PASS' │ 55      │ 'Paired; 4 accounts with covers'                                                                                   │
+│ 1       │ "No swipe back; Android's Back and the header's button slide back (Classic)"      │ 'PASS' │ 192     │ "settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them" │
+│ 2       │ 'Library list (Liquid Glass)'                                                     │ 'PASS' │ 178     │ 'glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it'                  │
+│ 3       │ "No swipe back; Android's Back and the header's button slide back (Liquid Glass)" │ 'FAIL' │ 249     │ "settings: Android's Back left the stack on unknown, not library."                                                 │
+│ 4       │ 'No crashes or ANRs'                                                              │ 'PASS' │ 0       │ 'No crash, ANR or JavaScript error in logcat for the whole run'                                                    │
+└─────────┴───────────────────────────────────────────────────────────────────────────────────┴────────┴─────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+1 of 5 tests failed.
+Screenshots and logs: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/

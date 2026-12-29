@@ -1,0 +1,11 @@
+               total        used        free      shared  buff/cache   available
+Mem:           15983        1019        6874          50        8499       14963
+Swap:           3071           0        3071
+  RSS     ELAPSED COMMAND
+145140      13:45 /home/runner/actions-runner/extracted/bin/Runner.Worker spawnclient 142 145
+117972      14:04 /tmp/provjobd2293882387
+111364      13:46 /home/runner/actions-runner/extracted/bin/Runner.Listener run
+82300       14:05 /usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock
+55212       14:06 php-fpm: master process (/etc/php/8.5/fpm/php-fpm.conf)
+45448       14:05 /usr/bin/python3 -u bin/WALinuxAgent-2.16.0.2-py3.12.egg -run-exthandlers
+43668       14:05 /usr/bin/containerd

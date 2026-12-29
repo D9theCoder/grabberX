@@ -1,0 +1,36 @@
+{
+  "asked": "test library list (liquid glass), no swipe back",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 55,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "No swipe back; Android's Back and the header's button slide back (Classic)",
+      "result": "PASS",
+      "seconds": 192,
+      "detail": "settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"
+    },
+    {
+      "test": "Library list (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 178,
+      "detail": "glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "No swipe back; Android's Back and the header's button slide back (Liquid Glass)",
+      "result": "FAIL",
+      "seconds": 249,
+      "detail": "settings: Android's Back left the stack on unknown, not library."
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": "No crash, ANR or JavaScript error in logcat for the whole run"
+    }
+  ],
+  "frames": []
+}
