@@ -1,0 +1,42 @@
+{
+  "asked": "test taps after, going round, cost of a scroll",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 45,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "Taps after a change of view and of tab",
+      "result": "PASS",
+      "seconds": 60,
+      "detail": "The list, the grid, History and the Library again answered"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Classic)",
+      "result": "PASS",
+      "seconds": 108,
+      "detail": "0 idle frames, 421 views, record 0.1, sync 0.3 → 0 idle frames, 421 views, record 0.1, sync 0.3 → 0 idle frames, 421 views, record 0.1, sync 0.3"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 262,
+      "detail": "16 idle frames, 544 views, record 0.2, sync 0.5 → 13 idle frames, 544 views, record 0.2, sync 0.6 → 13 idle frames, 544 views, record 0.2, sync 0.7"
+    },
+    {
+      "test": "Cost of a scroll through the Library (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 191,
+      "detail": "Grid: record 0.1 ms, sync 1.4 ms of 49 frames; List: record 0.2 ms, sync 0.8 ms of 89 frames"
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "PASS",
+      "seconds": 0,
+      "detail": "No crash, ANR or JavaScript error in logcat for the whole run"
+    }
+  ],
+  "frames": []
+}

@@ -1,0 +1,199 @@
+▲ Next.js 16.5.1 (Turbopack)
+- Local:         http://127.0.0.1:33805
+- Network:       http://127.0.0.1:33805
+✓ Ready in 611ms
+✓ Running next.config.ts took 99ms
+- Experiments (use with caution):
+  ⨯ preloadEntriesOnStart
+  ⨯ turbopackFileSystemCacheForDev
+
+(node:3806) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+○ Compiling /settings ...
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ GET /settings 200 in 16.9s (next.js: 15.7s, proxy.ts: 66ms, application-code: 1111ms)
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ GET /settings?tab=phones 200 in 343ms (next.js: 20ms, proxy.ts: 71ms, application-code: 252ms)
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 203ms (next.js: 113ms, proxy.ts: 8ms, application-code: 81ms)
+  └─ ƒ updateCheckState() in 18ms src/app/library/actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 61ms (next.js: 31ms, proxy.ts: 3ms, application-code: 27ms)
+  └─ ƒ pausedAccountList() in 1ms src/app/actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 350ms (next.js: 261ms, proxy.ts: 16ms, application-code: 72ms)
+  └─ ƒ captionFillAction() in 51ms src/app/library/caption-actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 70ms (next.js: 38ms, proxy.ts: 8ms, application-code: 24ms)
+  └─ ƒ updateCheckState() in 6ms src/app/library/actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 84ms (next.js: 62ms, proxy.ts: 4ms, application-code: 18ms)
+  └─ ƒ pausedAccountList() in 1ms src/app/actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 57ms (next.js: 19ms, proxy.ts: 5ms, application-code: 32ms)
+  └─ ƒ captionFillAction() in 15ms src/app/library/caption-actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ POST /settings?tab=phones 200 in 215ms (next.js: 118ms, proxy.ts: 6ms, application-code: 91ms)
+  └─ ƒ createPairingOfferAction("10.1.1.21") in 46ms src/app/settings/mobile-actions.ts
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+⚠ ./apps/desktop/src/instrumentation.ts:43:33
+Warning: A Node.js API is used (process.uptime at line: 43) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m41 |[0m   setTimeout(() => {
+  [90m42 |[0m     [90m// Captions a download had noted down when the app was closed in the middle of it.[0m
+[33m[1m>[0m [90m43 |[0m     [36mconst[0m before = [33mDate[0m.now() - process.uptime() * [35m1000[0m;
+  [90m   |[0m                                 [33m[1m^^^^^^^^^^^^^^[0m
+  [90m44 |[0m     [36mvoid[0m [33mPromise[0m.all([[36mimport[0m([32m"@/server/caption-index"[0m), [36mimport[0m([32m"@/server/store"[0m)]).then([36mas...[0m
+  [90m45 |[0m   }, [33mLATER_DELAY_MS[0m).unref();
+  [90m46 |[0m   setTimeout(() => {
+
+Ecmascript file had an error
+
+
+ GET /api/runs 200 in 1901ms (next.js: 1877ms, proxy.ts: 6ms, application-code: 18ms)
+ GET /api/runs 200 in 1902ms (next.js: 1752ms, proxy.ts: 6ms, application-code: 144ms)
+[?25h

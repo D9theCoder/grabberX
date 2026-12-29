@@ -1,0 +1,67 @@
+(node:3356) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Starting the gx emulator
+  Device emulator-5554, 1080×2400
+  Installing /home/runner/work/grabberX/grabberX/apps/mobile/dist/grabberX-x86_64.apk
+  Making a throwaway library in /tmp/grabberx-mobile-e2e-1RO9Hj
+  Starting grabberX on 127.0.0.1:33805 with 204 files (a dev server: its first pages take a while)
+(node:3356) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/runner/work/grabberX/grabberX/apps/desktop/src/server/mobile/tls.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/runner/work/grabberX/grabberX/apps/desktop/package.json.
+
+▶ Pairs with the PC
+  screenshot 01-library.png
+  ✓ Paired; 4 accounts with covers
+
+▶ Taps after a change of view and of tab
+  ✓ The list, the grid, History and the Library again answered
+
+▶ Going round the tabs leaves nothing behind (Classic)
+┌─────────┬───────────────────────┬────────────┬───────┬──────────┬────────┬──────┬──────────────────────────────────────────────────────────────────────┐
+│ (index) │ after                 │ idleFrames │ views │ memoryMB │ record │ sync │ threads                                                              │
+├─────────┼───────────────────────┼────────────┼───────┼──────────┼────────┼──────┼──────────────────────────────────────────────────────────────────────┤
+│ 0       │ '2 rounds'            │ 0          │ 421   │ 129      │ 0.1    │ 0.3  │ 'mqt_v_js 3, grabberx.mobile 2, Signal Catcher 0, perfetto_hprof_ 0' │
+│ 1       │ '5 quick rounds more' │ 0          │ 421   │ 145      │ 0.1    │ 0.3  │ 'grabberx.mobile 4, mqt_v_js 2, Signal Catcher 0, perfetto_hprof_ 0' │
+│ 2       │ '5 quick rounds more' │ 0          │ 421   │ 138      │ 0.1    │ 0.3  │ 'grabberx.mobile 3, mqt_v_js 2, HeapTaskDaemon 1, Signal Catcher 0'  │
+└─────────┴───────────────────────┴────────────┴───────┴──────────┴────────┴──────┴──────────────────────────────────────────────────────────────────────┘
+  ✓ 0 idle frames, 421 views, record 0.1, sync 0.3 → 0 idle frames, 421 views, record 0.1, sync 0.3 → 0 idle frames, 421 views, record 0.1, sync 0.3
+
+▶ Going round the tabs leaves nothing behind (Liquid Glass)
+┌─────────┬───────────────────────┬────────────┬───────┬──────────┬────────┬──────┬──────────────────────────────────────────────────────────────────────┐
+│ (index) │ after                 │ idleFrames │ views │ memoryMB │ record │ sync │ threads                                                              │
+├─────────┼───────────────────────┼────────────┼───────┼──────────┼────────┼──────┼──────────────────────────────────────────────────────────────────────┤
+│ 0       │ '2 rounds'            │ 16         │ 544   │ 143      │ 0.2    │ 0.5  │ 'RenderThread 317, mqt_v_js 6, Jit thread pool 3, grabberx.mobile 1' │
+│ 1       │ '5 quick rounds more' │ 13         │ 544   │ 148      │ 0.2    │ 0.6  │ 'RenderThread 353, mqt_v_js 5, grabberx.mobile 1, Profile Saver 1'   │
+│ 2       │ '5 quick rounds more' │ 13         │ 544   │ 149      │ 0.2    │ 0.7  │ 'RenderThread 402, mqt_v_js 5, grabberx.mobile 1, Jit thread pool 1' │
+└─────────┴───────────────────────┴────────────┴───────┴──────────┴────────┴──────┴──────────────────────────────────────────────────────────────────────┘
+  ✓ 16 idle frames, 544 views, record 0.2, sync 0.5 → 13 idle frames, 544 views, record 0.2, sync 0.6 → 13 idle frames, 544 views, record 0.2, sync 0.7
+
+▶ Cost of a scroll through the Library (Liquid Glass)
+  screenshot scroll-cost-grid.png
+  screenshot scroll-cost-list.png
+┌─────────┬────────┬────────┬─────────────────────┬───────────────────┐
+│ (index) │ view   │ frames │ record              │ sync              │
+├─────────┼────────┼────────┼─────────────────────┼───────────────────┤
+│ 0       │ 'Grid' │ 49     │ 0.07902800000738353 │ 1.396584999980405 │
+│ 1       │ 'List' │ 89     │ 0.21589400002267212 │ 0.818394000059925 │
+└─────────┴────────┴────────┴─────────────────────┴───────────────────┘
+  ✓ Grid: record 0.1 ms, sync 1.4 ms of 49 frames; List: record 0.2 ms, sync 0.8 ms of 89 frames
+
+▶ No crashes or ANRs
+  ✓ No crash, ANR or JavaScript error in logcat for the whole run
+  Stopping the throwaway PC
+  Shutting the emulator down
+
+End to end
+┌─────────┬─────────────────────────────────────────────────────────────┬────────┬─────────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ (index) │ test                                                        │ result │ seconds │ detail                                                                                                                                                │
+├─────────┼─────────────────────────────────────────────────────────────┼────────┼─────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 0       │ 'Pairs with the PC'                                         │ 'PASS' │ 45      │ 'Paired; 4 accounts with covers'                                                                                                                      │
+│ 1       │ 'Taps after a change of view and of tab'                    │ 'PASS' │ 60      │ 'The list, the grid, History and the Library again answered'                                                                                          │
+│ 2       │ 'Going round the tabs leaves nothing behind (Classic)'      │ 'PASS' │ 108     │ '0 idle frames, 421 views, record 0.1, sync 0.3 → 0 idle frames, 421 views, record 0.1, sync 0.3 → 0 idle frames, 421 views, record 0.1, sync 0.3'    │
+│ 3       │ 'Going round the tabs leaves nothing behind (Liquid Glass)' │ 'PASS' │ 262     │ '16 idle frames, 544 views, record 0.2, sync 0.5 → 13 idle frames, 544 views, record 0.2, sync 0.6 → 13 idle frames, 544 views, record 0.2, sync 0.7' │
+│ 4       │ 'Cost of a scroll through the Library (Liquid Glass)'       │ 'PASS' │ 191     │ 'Grid: record 0.1 ms, sync 1.4 ms of 49 frames; List: record 0.2 ms, sync 0.8 ms of 89 frames'                                                        │
+│ 5       │ 'No crashes or ANRs'                                        │ 'PASS' │ 0       │ 'No crash, ANR or JavaScript error in logcat for the whole run'                                                                                       │
+└─────────┴─────────────────────────────────────────────────────────────┴────────┴─────────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+All 6 tests passed.
+Screenshots and logs: /home/runner/work/grabberX/grabberX/apps/mobile/e2e/.artifacts/
