@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { createContext, memo, startTransition, use, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { createContext, memo, use, useCallback, useDeferredValue, useMemo, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
@@ -152,16 +152,9 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
   const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
   // The long parts are built once the slide into the screen is over.
   const settled = useSettled();
+  // Only the sections that were opened: all six built ahead also had to be taken down on the way out, in the middle of the slide.
   const [built, setBuilt] = useState<ReadonlySet<TabId>>(() => new Set([section]));
   if (!built.has(section)) setBuilt(new Set([...built, section]));
-  // The other sections are built one by one while nothing else goes on, so that opening one only has to show it.
-  useEffect(() => {
-    if (!settled) return;
-    const next = TABS.find(({ id }) => !built.has(id));
-    if (!next) return;
-    const idle = requestIdleCallback(() => startTransition(() => setBuilt((current) => new Set([...current, next.id]))));
-    return () => cancelIdleCallback(idle);
-  }, [settled, built]);
 
   const settings = shown?.settings;
   const drive = shown?.drive;

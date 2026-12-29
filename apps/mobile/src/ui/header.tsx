@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { MenuAnchor, useAnchorBody } from "./anchor";
-import { InToolbar, TextButton, useCapsuleFill } from "./controls";
+import { InToolbar, TextButton } from "./controls";
 import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "./detached";
 import { Glass, GlassRow } from "./glass";
 import { openSettings } from "./go";
@@ -215,22 +215,16 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
 
 /**
  * One body for buttons that belong together: a circle round a single icon, longer for more. A menu one of them opens
- * swells out of the whole of it. `flat` is for one that lies on a page and scrolls with it, instead of floating over it:
- * that one is painted.
+ * swells out of the whole of it.
  */
-export function Capsule({ flat, children }: { flat?: boolean; children: ReactNode }) {
+export function Capsule({ children }: { children: ReactNode }) {
   const body = useAnchorBody();
-  const painted = useCapsuleFill();
   const buttons = <InToolbar value>{children}</InToolbar>;
   return (
-    <MenuAnchor body={body} painted={flat}>
-      {flat ? (
-        <View style={[styles.capsule, painted]}>{buttons}</View>
-      ) : (
-        <Glass control radius={TOUCH / 2} style={styles.capsule}>
-          {buttons}
-        </Glass>
-      )}
+    <MenuAnchor body={body}>
+      <Glass control radius={TOUCH / 2} style={styles.capsule}>
+        {buttons}
+      </Glass>
     </MenuAnchor>
   );
 }

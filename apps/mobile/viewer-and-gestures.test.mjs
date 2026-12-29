@@ -112,6 +112,22 @@ describe("viewer overlay stacking and Android RNGH touch catching", () => {
   });
 });
 
+describe("a file's details", () => {
+  const viewer = read("./src/gallery/viewer.tsx");
+
+  it("leave by the screen's own edge, under the toolbar, and not in front of it", () => {
+    expect(viewer).toMatch(/details: \{ position: "absolute", left: 0, right: 0, bottom: 0 \}/);
+    expect(viewer.indexOf("<Sheet inline onStage")).toBeLessThan(viewer.indexOf("styles.bottomOverlay,"));
+    expect(viewer).toContain("foot={toolbarHeight}");
+  });
+
+  it("neither draw the viewer again as they measure themselves nor build the player's controls anew as they go", () => {
+    expect(viewer).not.toContain("setSheetHeight");
+    expect(viewer).toContain("onHeight={liftOver}");
+    expect(viewer).not.toMatch(/\(videoSource \|\| pc\) && !details/);
+  });
+});
+
 describe("mobile smooth motion and native haptics safety guards", () => {
   it("viewer keys its active VideoPlayer clip by smoothKey so effects never touch a released SharedObject", () => {
     const viewer = read("./src/gallery/viewer.tsx");

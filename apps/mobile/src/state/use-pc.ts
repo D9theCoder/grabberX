@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { createContext, use, useCallback, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { ApiError } from "../core/api";
 import type { Session } from "../core/api";
@@ -10,12 +10,19 @@ import { useLibrary } from "./library-context";
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "That didn't work on the PC. Try again.");
 
+/** False around a part of a screen that is kept but out of sight, such as the Library's other view: it asks the PC nothing. */
+export const InSight = createContext(true);
+
+/** Longer than any way back to a screen. What is already on it is asked for again only then, and not in the middle of the movement. */
+const BACK_MS = 450;
+
 /**
- * Something read from the PC while its screen is in front: at once, then again after as long as `every` says (not at
+ * Something read from the PC while its screen is in front: at once, or after the way back to it when there is an answer to show already, then again after as long as `every` says (not at
  * all for null), and when the app comes back. A new `key` throws away what was read for the old one.
  */
 export function usePc<T>(key: string, read: (session: Session) => Promise<T>, every: (data: T | undefined) => number | null) {
   const { session, connection, problem, refresh } = useLibrary();
+  const inSight = use(InSight);
   const [state, setState] = useState<{ key: string; data?: T; error: string | null; at: number }>({ key, error: null, at: 0 });
   const latest = useRef({ read, every, data: undefined as T | undefined, away: false });
   const now = state.key === key ? state : { key, error: null, at: 0 };
@@ -25,7 +32,7 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
 
   useFocusEffect(
     useCallback(() => {
-      if (!session) return;
+      if (!session || !inSight) return;
       let alive = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
       // Only the newest read may answer, so one started before a change can't undo what it shows.
@@ -48,7 +55,8 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
         if (wait !== null && AppState.currentState === "active") timer = setTimeout(() => void tick(), wait);
       };
       poke.current = tick;
-      void tick();
+      if (latest.current.data === undefined) void tick();
+      else timer = setTimeout(() => void tick(), BACK_MS);
       const subscription = AppState.addEventListener("change", (next) => {
         if (next === "active") void tick();
       });
@@ -59,7 +67,7 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
         poke.current = async () => {};
       };
       // `connection` reads again as soon as a lost PC answers.
-    }, [session, key, connection, refresh]),
+    }, [session, key, connection, refresh, inSight]),
   );
 
   const reload = useCallback(() => poke.current(), []);

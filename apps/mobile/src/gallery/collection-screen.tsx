@@ -218,16 +218,7 @@ export function CollectionScreen({
             </PressScale>
           )}
           {ids ? (
-            <PressScale
-              accessibilityRole="button"
-              accessibilityLabel={`${all ? "Deselect" : "Select"} all of ${row.title}`}
-              to={1}
-              dim={0.5}
-              onPress={() => toggle.current(ids)}
-              style={styles.choose}
-            >
-              <Text style={[type.label, { color: colors.accent }]}>{all ? "Deselect" : "Select"}</Text>
-            </PressScale>
+            <TextButton label={all ? "Deselect" : "Select"} accessibilityLabel={`${all ? "Deselect" : "Select"} all of ${row.title}`} onPress={() => toggle.current(ids)} />
           ) : (
             <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>{counted(row.posts, "post")}</Text>
           )}
@@ -421,6 +412,5 @@ const styles = StyleSheet.create({
   section: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: space.screen, height: MONTH_HEIGHT },
   name: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.tight, minHeight: TOUCH },
   title: { flexShrink: 1 },
-  choose: { minHeight: TOUCH, justifyContent: "center" },
   numbers: { fontVariant: ["tabular-nums"] },
 });

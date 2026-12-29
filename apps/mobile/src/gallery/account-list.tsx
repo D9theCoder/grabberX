@@ -31,7 +31,7 @@ import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
 import { TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
-import { Glass, GlassRow } from "../ui/glass";
+import { Glass, GlassOnPage, GlassRow } from "../ui/glass";
 import { openScreen } from "../ui/go";
 import { SelectPill } from "../ui/group";
 import { Capsule, LargeTitle } from "../ui/header";
@@ -122,6 +122,7 @@ interface RowSkin {
 }
 
 export function AccountList({
+  shown,
   cards,
   summary,
   aside,
@@ -133,6 +134,8 @@ export function AccountList({
   onScroll,
   refreshControl,
 }: {
+  /** Off while the Library shows its grid: the list stays as it is, out of sight. */
+  shown: boolean;
   /** In the order chosen. */
   cards: readonly AlbumCard[];
   /** Under the screen's large title, while no filter is on. */
@@ -166,6 +169,7 @@ export function AccountList({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteId | "all">("all");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  if (!shown && selected.size > 0) setSelected(new Set());
   // What a menu shows stays while it closes; only `open` changes.
   const [picking, setPicking] = useState<{ what: "status" | "site"; open: boolean } | null>(null);
 
@@ -360,10 +364,14 @@ export function AccountList({
             {showSite ? <FilterChip label={site ? siteLabel : "Site"} accessibilityLabel={`Site: ${siteLabel}`} on={site} onPress={pickFrom("site")} /> : null}
           </ScrollView>
         ) : glass ? (
-          <View style={styles.pickers}>
-            <SelectPill value={statusLabel} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
-            {showSite ? <SelectPill value={siteLabel} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
-          </View>
+          <GlassOnPage ground={colors.paper}>
+            <GlassRow>
+              <View style={styles.pickers}>
+                <SelectPill value={statusLabel} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
+                {showSite ? <SelectPill value={siteLabel} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
+              </View>
+            </GlassRow>
+          </GlassOnPage>
         ) : (
           <View style={styles.tools}>
             <Tool menu icon={FilterIcon} label={statusLabel} on={status} accessibilityLabel={statusSpoken} disabled={!known} onPress={pickFrom("status")} />
@@ -404,7 +412,7 @@ export function AccountList({
         ListEmptyComponent={cards.length > 0 ? <Text style={[type.body, styles.none, { color: colors.ink2 }]}>No accounts match these filters.</Text> : empty}
       />
 
-      {focused && choosing ? (
+      {focused && shown && choosing ? (
         <ChosenBar
           count={chosen.length}
           busy={busy}

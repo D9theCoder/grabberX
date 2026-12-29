@@ -13,9 +13,9 @@ export const THEMES = ["light", "dark"];
 export const SCREENS = {
   library: ["library", "library-menu", "library-list", "library-selected", "set-account"],
   album: ["album", "album-scrolled", "album-filter", "album-menu", "album-select", "album-stories", "album-stories-menu", "update-limits"],
-  photo: ["photo", "photo-menu"],
+  photo: ["photo", "photo-menu", "photo-details"],
   video: ["video", "video-speed", "video-fullscreen"],
-  favorites: ["favorites", "favorites-scrolled"],
+  favorites: ["favorites", "favorites-scrolled", "favorites-selected"],
   download: ["download", "download-options", "download-stories"],
   history: ["history", "run"],
   search: ["search"],

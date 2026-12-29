@@ -8,7 +8,8 @@ import type { GalleryFilter, GallerySort, StoryView } from "@grabberx/shared/lib
 import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { SORTS } from "../core/library";
 import { rememberAnchor } from "../ui/anchor";
-import { TextButton } from "../ui/controls";
+import { InToolbar, TextButton } from "../ui/controls";
+import { GlassOnPage, GlassRow } from "../ui/glass";
 import { Segmented, SelectPill } from "../ui/group";
 import type { SegmentOption } from "../ui/group";
 import { Capsule } from "../ui/header";
@@ -73,7 +74,7 @@ function StoryPicker({ view, onView }: NonNullable<Props<GalleryFilter>["stories
   return (
     <>
       {glass ? (
-        <SelectPill tall value={storyName(view)} accessibilityLabel={spoken} onPress={() => setOpen(true)} />
+        <SelectPill value={storyName(view)} accessibilityLabel={spoken} onPress={() => setOpen(true)} />
       ) : material ? (
         <FilterChip label={storyName(view)} accessibilityLabel={spoken} on={view !== "all"} onPress={() => setOpen(true)} />
       ) : (
@@ -201,7 +202,7 @@ function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onF
   // Beside Posts and stories the words never fit, and Liquid Glass has icons always.
   const icons = glass || stories !== undefined || (fit.row > 0 && fit.words > 0 && fit.words + space.small + fit.sort > fit.row);
   const options: readonly SegmentOption<T>[] = icons ? filters.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] })) : filters;
-  return (
+  const line = (
     <View style={[styles.row, styles.inset]} onLayout={measure("row")}>
       <View style={styles.show}>
         {stories ? <View style={styles.shrink}><StoryPicker {...stories} /></View> : null}
@@ -212,7 +213,7 @@ function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onF
       </View>
       <View onLayout={measure("sort")}>
         {glass ? (
-          <Capsule flat>
+          <Capsule>
             <TextButton accessibilityLabel={`${sortName(sort)} first`} icon={sortIcon(sort, colors.ink)} onPress={() => onSort(other(sort))} />
           </Capsule>
         ) : stories ? (
@@ -222,6 +223,14 @@ function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onF
         )}
       </View>
     </View>
+  );
+  if (!glass) return line;
+  return (
+    <GlassOnPage ground={colors.paper}>
+      <GlassRow>
+        <InToolbar value>{line}</InToolbar>
+      </GlassRow>
+    </GlassOnPage>
   );
 }
 
