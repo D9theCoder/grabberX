@@ -176,7 +176,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | After any sequence of touches, 3-finger screenshot cancels, and late animation frames, the gallery grid always returns visible (`listShown = 1`) | Tried | `viewer-and-gestures` |
 | Portal layers never flatten across sibling portals, viewer overlays never use `zIndex`, and floating chrome over the full-bleed stage catches Android RNGH touches | Code checks | `viewer-and-gestures` |
 | Concurrent settings saves or media cache invalidations never allow an in-flight read to repopulate the cache with stale data | Tried | `cache-invalidation.property` |
-| Marks on a tile or a cover never touch or leave it, and a favorite always has its star | Tried | `badges.property` |
+| Marks on a tile or a cover never touch or leave it, and a favorite always has its star. One in a round corner lies close to it, and a count on an icon is never cut short | Tried | `badges.property` |
 | A post seen on the phone or the PC never comes back as new, and one nobody saw is never lost, whatever goes wrong between | Tried | `new-posts.property` (the phone) |
 | A day, month or year finds exactly the posts made in it, without the PC | Tried | `post-search.property` |
 

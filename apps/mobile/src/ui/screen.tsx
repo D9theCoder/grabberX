@@ -13,17 +13,20 @@ import { bars, space, useColors } from "./theme";
  * A screen's frame. Classic stacks the header over the content. Liquid Glass lets the content fill the screen and
  * scroll under the header, which floats over a fade of the paper colour.
  *
- * `floating` is what lies over the content, and `keyboard` keeps the content clear of the keyboard.
+ * `floating` is what lies over the content, and `keyboard` keeps the content clear of the keyboard. On a `still` screen
+ * nothing scrolls under a bar, so nothing fades out there: its own buttons lie at the bottom.
  */
 export function Screen({
   header,
   floating,
   keyboard,
+  still,
   children,
 }: {
   header?: ReactNode;
   floating?: ReactNode;
   keyboard?: boolean;
+  still?: boolean;
   children: ReactNode;
 }) {
   const { glass, solid } = useLook();
@@ -50,8 +53,12 @@ export function Screen({
       </Backdrop>
       {glass ? (
         <>
-          <TopEdge status={insets.top} height={insets.top + bars.header} />
-          <BottomEdge height={tabSpace} />
+          {still ? null : (
+            <>
+              <TopEdge status={insets.top} height={insets.top + bars.header} />
+              <BottomEdge height={tabSpace} />
+            </>
+          )}
           {header ? (
             <View style={[styles.header, { top: insets.top }]} pointerEvents="box-none">
               {header}

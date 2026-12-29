@@ -1,7 +1,7 @@
 /** The Library's ways to its New and Updates screens, at the top of the screen, with how much is in each. */
 import type { ComponentType } from "react";
 import { StyleSheet, View } from "react-native";
-import { formatCount } from "@grabberx/shared/lib/format";
+import { countMark, countWord } from "../core/badges";
 import { counted } from "../core/look";
 import { TextButton } from "../ui/controls";
 import { openScreen } from "../ui/go";
@@ -18,8 +18,8 @@ function CountedIcon({ color, size = 22, count, of: Icon }: IconProps & { count:
     <View style={{ width: size, height: size }}>
       <Icon color={color} size={size} />
       {count > 0 ? (
-        <View style={[styles.badge, { backgroundColor: colors.accent, borderColor: colors.paper }]}>
-          <BadgeWord style={[styles.count, { color: colors.onAccent }]}>{count > 99 ? "99+" : formatCount(count)}</BadgeWord>
+        <View style={[styles.badge, countMark(count), { backgroundColor: colors.accent, borderColor: colors.paper }]}>
+          <BadgeWord style={[styles.count, { color: colors.onAccent }]}>{countWord(count)}</BadgeWord>
         </View>
       ) : null}
     </View>
@@ -47,12 +47,9 @@ const styles = StyleSheet.create({
   badge: {
     position: "absolute",
     top: -6,
-    right: -9,
-    minWidth: 17,
     height: 17,
     borderRadius: 9,
     borderWidth: 1.5,
-    paddingHorizontal: 3,
     alignItems: "center",
     justifyContent: "center",
   },
