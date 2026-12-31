@@ -1,0 +1,294 @@
+{
+  "asked": "classic glass material light dark pair",
+  "results": [
+    {
+      "test": "pc classic dark: empty",
+      "result": "PASS",
+      "seconds": 16,
+      "detail": ""
+    },
+    {
+      "test": "pc classic dark: pages",
+      "result": "PASS",
+      "seconds": 34,
+      "detail": ""
+    },
+    {
+      "test": "pc classic dark: library things",
+      "result": "PASS",
+      "seconds": 27,
+      "detail": ""
+    },
+    {
+      "test": "pc classic dark: updates",
+      "result": "FAIL",
+      "seconds": 16,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('menuitem', { name: 'Delete folder…' }) | "
+    },
+    {
+      "test": "pc classic dark: album things",
+      "result": "PASS",
+      "seconds": 21,
+      "detail": ""
+    },
+    {
+      "test": "pc classic dark: viewer",
+      "result": "PASS",
+      "seconds": 19,
+      "detail": ""
+    },
+    {
+      "test": "pc classic dark: download",
+      "result": "PASS",
+      "seconds": 33,
+      "detail": ""
+    },
+    {
+      "test": "pc classic dark: reduced motion",
+      "result": "PASS",
+      "seconds": 4,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: empty",
+      "result": "PASS",
+      "seconds": 15,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: pages",
+      "result": "PASS",
+      "seconds": 32,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: library things",
+      "result": "PASS",
+      "seconds": 25,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: updates",
+      "result": "FAIL",
+      "seconds": 16,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('menuitem', { name: 'Delete folder…' }) | "
+    },
+    {
+      "test": "pc classic light: album things",
+      "result": "PASS",
+      "seconds": 19,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: viewer",
+      "result": "PASS",
+      "seconds": 18,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: download",
+      "result": "PASS",
+      "seconds": 31,
+      "detail": ""
+    },
+    {
+      "test": "pc classic light: reduced motion",
+      "result": "PASS",
+      "seconds": 4,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: empty",
+      "result": "PASS",
+      "seconds": 29,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: pages",
+      "result": "PASS",
+      "seconds": 71,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: library things",
+      "result": "PASS",
+      "seconds": 38,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: updates",
+      "result": "FAIL",
+      "seconds": 18,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('menuitem', { name: 'Delete folder…' }) | "
+    },
+    {
+      "test": "pc glass dark: album things",
+      "result": "PASS",
+      "seconds": 37,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: viewer",
+      "result": "PASS",
+      "seconds": 24,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: download",
+      "result": "PASS",
+      "seconds": 45,
+      "detail": ""
+    },
+    {
+      "test": "pc glass dark: reduced motion",
+      "result": "PASS",
+      "seconds": 5,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: empty",
+      "result": "PASS",
+      "seconds": 29,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: pages",
+      "result": "PASS",
+      "seconds": 70,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: library things",
+      "result": "PASS",
+      "seconds": 37,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: updates",
+      "result": "FAIL",
+      "seconds": 18,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('menuitem', { name: 'Delete folder…' }) | "
+    },
+    {
+      "test": "pc glass light: album things",
+      "result": "PASS",
+      "seconds": 36,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: viewer",
+      "result": "PASS",
+      "seconds": 24,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: download",
+      "result": "PASS",
+      "seconds": 44,
+      "detail": ""
+    },
+    {
+      "test": "pc glass light: reduced motion",
+      "result": "PASS",
+      "seconds": 5,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn dark: empty",
+      "result": "PASS",
+      "seconds": 16,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn dark: pages",
+      "result": "PASS",
+      "seconds": 35,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn dark: library things",
+      "result": "FAIL",
+      "seconds": 21,
+      "detail": "page.screenshot: Timeout 9000ms exceeded. | Call log: |   - taking page screenshot |   - waiting for fonts to load..."
+    },
+    {
+      "test": "pc shadcn dark: updates",
+      "result": "PASS",
+      "seconds": 8,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn dark: album things",
+      "result": "PASS",
+      "seconds": 30,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn dark: viewer",
+      "result": "PASS",
+      "seconds": 19,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn dark: download",
+      "result": "FAIL",
+      "seconds": 44,
+      "detail": "page.screenshot: Timeout 9000ms exceeded. | Call log: |   - taking page screenshot |   - waiting for fonts to load..."
+    },
+    {
+      "test": "pc shadcn dark: reduced motion",
+      "result": "PASS",
+      "seconds": 238,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn light: empty",
+      "result": "PASS",
+      "seconds": 15,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn light: pages",
+      "result": "PASS",
+      "seconds": 34,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn light: library things",
+      "result": "FAIL",
+      "seconds": 75,
+      "detail": "page.screenshot: Timeout 9000ms exceeded. | Call log: |   - taking page screenshot |   - waiting for fonts to load..."
+    },
+    {
+      "test": "pc shadcn light: updates",
+      "result": "PASS",
+      "seconds": 18,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn light: album things",
+      "result": "PASS",
+      "seconds": 75,
+      "detail": ""
+    },
+    {
+      "test": "pc shadcn light: viewer",
+      "result": "FAIL",
+      "seconds": 26,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('button', { name: /^Playback speed/ }).first() |     - locator resolved to <button tabindex=\"0\" type=\"button\" id=\"base-ui-_r_25_\" aria-pressed=\"false\" data-slot=\"tooltip-trigger\" aria-label=\"Playback speed\" data-base-ui-tooltip-trigger=\"\" class=\"focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup…>…</button>"
+    },
+    {
+      "test": "pc shadcn light: download",
+      "result": "FAIL",
+      "seconds": 64,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('button', { name: /^(Updates|Checking)/ }).first() | "
+    },
+    {
+      "test": "pc shadcn light: reduced motion",
+      "result": "FAIL",
+      "seconds": 11,
+      "detail": "locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for locator('[data-album-id=\"aurora\"]') |     - locator resolved to <li data-album-id=\"aurora\" class=\"group/item relative min-w-0\">…</li>"
+    }
+  ],
+  "frames": []
+}

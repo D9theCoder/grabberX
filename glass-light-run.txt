@@ -1,0 +1,340 @@
+(node:3646) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▲ Next.js 16.5.1
+- Local:         http://127.0.0.1:34125
+- Network:       http://127.0.0.1:34125
+✓ Ready in 110ms
+✓ Running next.config.ts took 33ms
+⚠ "next start" does not work with "output: standalone" configuration. Use "node .next/standalone/server.js" instead.
+(node:3866) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▲ Next.js 16.5.1
+- Local:         http://127.0.0.1:40621
+- Network:       http://127.0.0.1:40621
+✓ Ready in 109ms
+✓ Running next.config.ts took 39ms
+⚠ "next start" does not work with "output: standalone" configuration. Use "node .next/standalone/server.js" instead.
+(node:3884) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  00-welcome
+  01-empty-download
+  02-empty-library
+  03-empty-new
+  04-empty-favorites
+  05-empty-history
+  06-empty-duplicates
+  07-empty-search
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  10-download
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  11-library
+  12-album
+  13-album-stories
+grabberX: could not list posts of Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:3462
+    at async Promise.all (index 0)
+    at async H (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:3205)
+    at async F (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2815)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:5258 {
+  status: 400
+}
+  14-new
+grabberX: could not list posts of Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:3462
+    at async Promise.all (index 0)
+    at async H (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:3205)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_0t-n_e9yn8ld4._.js:1:245 {
+  status: 400
+}
+  15-favorites
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  16-history
+  17-duplicates
+  18-storage
+  18-storage-b
+⨯ Error: "Kyoto trip, spring 2026 (film scans, second roll)" is not a valid folder name.
+    at /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/_1a-vv-ieyn91m._.js:1:1683
+    at /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_1phvgxl77593j._.js:6:1992
+    at async Promise.all (index 0)
+    at async n (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_1phvgxl77593j._.js:6:1858)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_1phvgxl77593j._.js:6:2961
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_1vv8v2unpqonr._.js:1:2803 {
+  digest: '2735084493'
+}
+  19-search
+  20-settings-general
+  20-settings-general-b
+  20-settings-general-c
+  21-settings-downloads
+  21-settings-downloads-b
+  22-settings-motion
+  22-settings-motion-b
+  23-settings-phones
+  24-settings-storage
+  24-settings-storage-b
+  25-settings-drive
+  26-album-long-name
+  27-album-missing
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  30-cover-hover
+  31-context-menu
+  32-rename
+  33-update-settings
+  34-delete-folder
+  35-set-account
+  36-add-files
+  37-library-selected
+  38-library-list
+  39-picker
+  40-go-to
+  41-go-to-typed
+  42-new-folder
+  43-tidy
+  44-library-no-match
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  50-updates
+✗ updates: locator.click: Timeout 9000ms exceeded. | Call log: |   - waiting for getByRole('menuitem', { name: 'Delete folder…' }) | 
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  60-album-from-card
+  61-album-scrolled
+  62-tile-hover
+  63-tile-menu
+  64-album-selected
+  65-delete-question
+  66-videos
+  67-album-720
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  68-library-720
+  69-settings-720
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  70-library-1920
+  71-settings-1920
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  72-download-1920
+  80-viewer
+  81-viewer-details
+  82-video
+  83-video-speed
+  84-video-motion
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  90-suggestions
+  91-invalid
+  92-options
+  93-options-b
+  94-command
+  95-running
+  96-running-later
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  97-tasks
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  98-updates-running
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+  99-history-running
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
+grabberX: could not read Kyoto trip, spring 2026 (film scans, second roll). m [Error]: That account isn't valid.
+    at g (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1634)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_media_ts_0o4a9b5_72_ej._.js:1:1706)
+    at u (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:519)
+    at async v (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:673)
+    at async D (/home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:2418)
+    at async Promise.all (index 0)
+    at async /home/runner/work/grabberX/grabberX/apps/desktop/.next/server/chunks/ssr/apps_desktop_src_server_gallery-media_ts_1r7p1mar4rlif._.js:1:4598 {
+  status: 400
+}
