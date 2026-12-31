@@ -23,7 +23,7 @@ import { isPhoneRun, mergeRuns, phoneRuns } from "../../../core/phone-runs";
 import { RunRow } from "../../../runs/run-parts";
 import { clearPhoneRuns, usePhone } from "../../../state/phone";
 import { useLibrary } from "../../../state/library-context";
-import { useAct, usePc } from "../../../state/use-pc";
+import { useAct, useKeptPc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
@@ -53,7 +53,7 @@ export default function HistoryScreen() {
   const heading = useHeadingCase();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
-  const history = usePc("history", fetchHistory, (data) => (data?.runs.some((run) => isActiveStatus(run.status)) ? 3000 : 15_000));
+  const history = useKeptPc("history", fetchHistory, (data) => (data?.runs.some((run) => isActiveStatus(run.status)) ? 3000 : 15_000));
 
   const pullToRefresh = usePullRefresh(history.reload);
 

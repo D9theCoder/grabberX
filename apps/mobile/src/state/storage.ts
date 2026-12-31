@@ -33,6 +33,8 @@ import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
 import { parseNewPosts } from "../core/new-posts";
 import type { NewPosts } from "../core/new-posts";
+import { ANSWER_NAMES } from "../core/kept-answers";
+import type { AnswerName } from "../core/kept-answers";
 import { isWholeHere, wholeSource } from "./keep";
 
 const SESSION_KEY = "grabberx.session";
@@ -42,6 +44,8 @@ const listingChangesFile = () => new File(Paths.document, "listing-changes.json"
 const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
 const newPostsFile = () => new File(Paths.document, "new-posts.json");
+/** What the PC answered last, by what was asked. */
+export const answerFile = (name: AnswerName) => new File(Paths.document, `pc-${name}.json`);
 
 export interface Prefs {
   /** Covers or a list of accounts, as the PC's Library. */
@@ -363,7 +367,7 @@ export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
   wholeListing = null;
-  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile()]) deleteKept(file);
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.
@@ -396,6 +400,11 @@ export function savePendingFavorites(pending: PendingFavorites): void {
     writeNow(pendingFavoritesFile(), JSON.stringify(NO_PENDING));
   }
 }
+
+/** The newest whole version of a file kept on the phone; null when there is none. */
+export const readFileNow = (file: File): string | null => readNow(file, (text) => text);
+/** Written off the thread that draws the app, and not at all once the phone is unpaired. */
+export const writeFileSoon = (file: File, text: string): Promise<void> => write(file, text);
 
 export const loadNewPosts = (): NewPosts => readNow(newPostsFile(), parseNewPosts);
 export const saveNewPosts = (state: NewPosts): void => writeNow(newPostsFile(), JSON.stringify(state));

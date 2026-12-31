@@ -42,6 +42,7 @@ import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
+import { keptAccountState } from "../../../../state/kept-answers";
 import { useAct, usePc } from "../../../../state/use-pc";
 import { updateOnPhone } from "../../../../state/phone";
 import { useUpdatesHere } from "../../../../state/use-updates-here";
@@ -88,6 +89,8 @@ export default function AccountScreen() {
     (session) => fetchAccountFacts(session, name),
     () => null,
   );
+  /** What the PC says of the account, or said last. */
+  const about = facts.data ?? keptAccountState(name);
   const [renaming, setRenaming] = useState(false);
   const colors = useColors();
   const { glass, material } = useLook();
@@ -228,13 +231,13 @@ export default function AccountScreen() {
         : null;
   const all = (listing && filesByAccount(listing).get(name)) ?? [];
   const onlyHere = all.length > 0 && all.every((file) => isPhoneOnly(file.id));
-  const mixed = facts.data?.mixedSites;
+  const mixed = about?.mixedSites;
   const subtitle = [
     singles ? "Single files from different websites" : mixed ? mixedSiteNames(mixed) : account?.site && account.site !== "url" ? siteDef(account.site).label : null,
     counted(total.files, "file"),
     formatBytes(total.bytes),
-    facts.data?.needsAccount ? "Account not set" : null,
-    facts.data?.paused ? "Automatic updates paused" : null,
+    about?.needsAccount ? "Account not set" : null,
+    about?.paused ? "Automatic updates paused" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -249,7 +252,7 @@ export default function AccountScreen() {
   const setAccount = () => askSetAccount({ folder: name, say: pc.say, onSet: () => void facts.reload() });
   async function update() {
     // Nothing says whose posts these are, so that comes first.
-    if (facts.data?.needsAccount && !pc.away) {
+    if (about?.needsAccount && !pc.away) {
       setAccount();
       return;
     }
@@ -311,11 +314,11 @@ export default function AccountScreen() {
             <>
               <SheetRow label="Update settings…" icon={CalendarIcon} disabled={running !== undefined || updateBlocked !== null} hint={updateBlocked} onPress={choose(goBack.openLimits)} />
               <SheetRow
-                label={facts.data?.paused ? "Resume automatic updates" : "Pause automatic updates"}
-                icon={facts.data?.paused ? ResumeIcon : PauseBarsIcon}
-                disabled={pc.away || facts.data?.paused === undefined || !access.canChangeSettings}
+                label={about?.paused ? "Resume automatic updates" : "Pause automatic updates"}
+                icon={about?.paused ? ResumeIcon : PauseBarsIcon}
+                disabled={pc.away || about?.paused === undefined || !access.canChangeSettings}
                 hint={whyNot(pc.away, access, "canChangeSettings")}
-                onPress={choose(() => void setPaused(!facts.data?.paused))}
+                onPress={choose(() => void setPaused(!about?.paused))}
               />
             </>
           )}
@@ -472,7 +475,7 @@ export default function AccountScreen() {
         access={access}
         away={pc.away}
         busy={pc.busy !== null}
-        paused={facts.data?.paused ?? null}
+        paused={about?.paused ?? null}
         mixed={mixed}
         onlyHere={onlyHere}
         ownCopies={allHere(all)}

@@ -374,6 +374,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 13de1cb6 | In-flight settings/media reads could re-populate caches after save/invalidation | Rule: `cache-invalidation.property` |
 | 0243e9c3 | Smoothed video stood still while the sound went on, when the video's measured rate changed | Rule: `FrameClockTest.kt` |
 | 1e1e8bd5 | Badges ran into each other, sat off centre and crossed rounded corners | Rule: `badges.property`; their look: none |
+| after 1.2.41 | Away from the PC an account stayed busy with a run nobody could ask about, a run named a missing permission, and a shared link lost its form offline | Rule: `detached.property`; example: `connectivity` |
 
 ### The desktop's screens
 

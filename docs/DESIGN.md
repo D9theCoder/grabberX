@@ -1086,11 +1086,15 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   again after it answered; nothing stays on screen that has to be closed.
 - **When the phone has no connection.** The label says **Offline**, there is no notice, and **Offline** takes the place of
   **Download** in the tab bar. The app opens that tab by itself, once nothing covers the tabs (a video, or Settings), and goes back to the
-  Library when the connection returns, if Offline is still in front. Offline lists only what opens without a connection:
+  Library when the connection returns, if Offline is still in front. A link shared from another app opens Download all the same, which
+  then keeps its place in the bar until it is left; the download waits for the connection. Offline lists only what opens without a connection:
   files the phone downloaded or keeps, and videos with a cached smoothed copy. Nothing tries Google Drive.
 - **While detached.** The library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
   albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
+  What the PC said last stays, also after a restart: History, each account's status, and which are paused (`core/kept-answers.ts`).
+  A run it was on then is shown standing still, with `When your PC last answered`, and keeps no account busy (`runsGoingOn`).
+  What can't be done for want of the PC says so, and never names a permission instead.
   **Settings** leaves out what is only the PC's: the **Downloads** section, **Sign-in on the PC**, what the phone may do,
   Storage's **PC** side and the PC's **Google Drive** group. None of it is shown empty, with old values or with a spinner,
   and it comes back, with the section last chosen, once the PC answers (`sectionsNow` in `core/settings.ts`).

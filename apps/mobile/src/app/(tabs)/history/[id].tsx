@@ -13,6 +13,7 @@ import { canReadPageOnPhone, readPhoneLog, stopPhoneJob } from "../../../../modu
 import { clearPhoneRun, downloadFromPage, downloadOnPhone, usePhone } from "../../../state/phone";
 import { ACTIVE_POLL_MS, AWAY, elapsedOf, IDLE_POLL_MS, LAST_SEEN, needs, runLine, runsAsLastSeen, stopLabel, stopMethod } from "../../../core/runs";
 import { Progress, Status } from "../../../runs/run-parts";
+import { keptAnswer } from "../../../state/kept-answers";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
@@ -98,11 +99,13 @@ const LOG_LINES = 200;
 function PcRun({ id }: { id: string }) {
   const { access } = useLibrary();
   const pc = useAct();
-  const detail = usePc(
+  const asked = usePc(
     `run:${id}`,
     (session) => fetchRun(session, id),
     (data) => (data === undefined ? IDLE_POLL_MS : data && isActiveStatus(data.run.status) ? ACTIVE_POLL_MS : null),
   );
+  // Its log and settings are on the PC. What History keeps of the run is shown without them.
+  const detail = { ...asked, data: asked.data === undefined && pc.away ? keptDetail(id) : asked.data };
   const run = detail.data?.run;
   const method = run ? stopMethod(run, access) : null;
 
@@ -132,6 +135,12 @@ function PcRun({ id }: { id: string }) {
       }}
     />
   );
+}
+
+function keptDetail(id: string): RunDetail | undefined {
+  const run = keptAnswer("history")?.runs.find((entry) => entry.id === id);
+  if (!run) return undefined;
+  return { run, outcome: run.errorMessage ? { tone: run.status === "failed" ? "danger" : "info", text: run.errorMessage } : null, settings: [], log: null };
 }
 
 interface RunViewProps {
@@ -187,7 +196,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
           <TextButton menu accessibilityLabel="Run options" disabled={!run} icon={<MoreIcon color={run ? colors.accent : colors.ink3} />} onPress={() => setMenu(true)} />
         </Header>
       }
-      floating={<ProblemNotice message={pc.message ?? (run && detail.error ? { text: detail.error, danger: true } : null)} />}
+      floating={<ProblemNotice message={pc.message ?? (run && detail.error && !away ? { text: detail.error, danger: true } : null)} />}
     >
       {!run ? (
         <View style={[styles.page, { paddingTop: top }]}>

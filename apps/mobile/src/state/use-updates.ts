@@ -6,7 +6,7 @@ import { checkToShow, phoneCheckState, withoutUpdated } from "../core/phone-chec
 import { ACTIVE_POLL_MS } from "../core/runs";
 import { usePhone } from "./phone";
 import { useAccountRuns } from "./use-account-runs";
-import { usePc } from "./use-pc";
+import { useKeptPc } from "./use-pc";
 import { useUpdatesHere } from "./use-updates-here";
 
 /** How often the Library looks again while no check is running: often enough for its Updates badge. */
@@ -18,7 +18,7 @@ const QUIET_POLL_MS = 15_000;
  * is in reach again; what it never said is known from the phone's own list.
  */
 export function useUpdates() {
-  const updates = usePc("updates", fetchUpdates, (data) => (data?.check?.status === "checking" ? ACTIVE_POLL_MS : QUIET_POLL_MS));
+  const updates = useKeptPc("updates", fetchUpdates, (data) => (data?.check?.status === "checking" ? ACTIVE_POLL_MS : QUIET_POLL_MS));
   const { runs, reload: reloadRuns } = useAccountRuns();
   const phone = usePhone();
   const here = useUpdatesHere();

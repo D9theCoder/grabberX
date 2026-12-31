@@ -629,7 +629,7 @@ export interface AccountState {
   needsAccount?: boolean;
 }
 
-const accountStatesSchema = z.array(
+export const accountStatesSchema = z.array(
   z.object({
     folder: z.string(),
     upToDate: z.boolean(),
@@ -665,6 +665,9 @@ export interface UpdatesState {
   /** The PC's Check for updates. Null from a PC too old to share it. */
   check: UpdateCheckState | null;
 }
+
+/** `UpdatesState` as it is kept on the phone. */
+export const updatesStateSchema: z.ZodType<UpdatesState> = z.object({ accounts: accountStatesSchema.nullable().catch(null), check: updateCheckStateSchema.nullable().catch(null) });
 
 /** What the Updates screen shows: each account's state and the PC's last or running check, in one read. */
 export async function fetchUpdates(session: Session, fetchImpl: Fetch = fetch): Promise<UpdatesState> {

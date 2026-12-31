@@ -49,6 +49,7 @@ import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
+import { forgetAnswers } from "./kept-answers";
 import { answerRemovals } from "./removals";
 import { followSplit, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
@@ -1264,6 +1265,7 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
 /** Everything a pairing saved on this phone, for unpairing or pairing with another PC. */
 async function wipeEverything(keepDrivePair = false): Promise<void> {
   forgetNewPosts();
+  forgetAnswers();
   await Promise.allSettled([
     forgetEverything(),
     Image.clearDiskCache(),

@@ -23,7 +23,7 @@ import { updateOnPhone } from "../state/phone";
 import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
-import { usePc } from "../state/use-pc";
+import { useKeptPc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
 import { rememberAnchor } from "../ui/anchor";
 import { tick } from "../ui/menu-finger";
@@ -159,7 +159,7 @@ export function AccountList({
   const { still, glass, material } = useLook();
   const focused = useIsFocused();
   const tabSpace = useTabSpace();
-  const states = usePc("account-states", fetchAccountStates, () => null);
+  const states = useKeptPc("account-states", fetchAccountStates, () => null);
   const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
   const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, mixedOf: (folder) => known?.get(folder)?.mixedSites, needsAccountOf: (folder) => known?.get(folder)?.needsAccount === true, onChanged: () => void states.reload() });
   const { runs, reloadRuns } = menu;
