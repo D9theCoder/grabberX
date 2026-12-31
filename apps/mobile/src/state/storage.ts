@@ -47,6 +47,8 @@ const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
 const queueFile = () => new File(Paths.document, "pc-queue.json");
 const newPostsFile = () => new File(Paths.document, "new-posts.json");
+/** Copies of photos and videos that wait for the PC. */
+export const outboxDir = () => new Directory(Paths.document, "outbox");
 const captionsDir = () => new Directory(Paths.document, "captions");
 /** What posts say, by account. */
 export const captionFile = (name: string) => new File(captionsDir(), `${name}.json`);
@@ -385,8 +387,8 @@ export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
   wholeListing = null;
-  if (captionsDir().exists) captionsDir().delete();
-  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
+  for (const dir of [captionsDir(), outboxDir()]) if (dir.exists) dir.delete();
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), new File(Paths.document, "outbox.json"), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.

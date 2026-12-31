@@ -52,7 +52,7 @@ import { captionsRenamed, forgetCaptions, syncCaptions } from "./captions";
 import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
 import { forgetAnswers } from "./kept-answers";
 import { answerRemovals } from "./removals";
-import { deletePhoneFiles } from "../../modules/phone-downloads";
+import { deleteOwnFiles, forgetOutbox, outboxRenamed, sendOutbox, useOutboxFiles } from "./outbox";
 import { filesStamp } from "@grabberx/shared/lib/queued-changes";
 import type { QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
 import { withQueue } from "../core/pc-queue";
@@ -264,6 +264,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const { mayFavorite } = prefs;
   const lastAccess = useMemo(() => (mayFavorite === null ? null : { canFavorite: mayFavorite }), [mayFavorite]);
   const phone = usePhone();
+  /** Those it downloaded, and those that wait here to be added to the PC. */
+  const outbox = useOutboxFiles();
+  const ownFiles = useMemo(() => (outbox.length > 0 ? [...phone.files, ...outbox] : phone.files), [phone.files, outbox]);
   const drive = useDrive();
   const online = useOnline();
   const reach = { online, unreachable: problem?.kind === "unreachable", driveProblem: drive.problem };
@@ -276,7 +279,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const driveFiles = away && drive.held ? drive.files : null;
   /** The PC's list with what this phone downloaded itself, and what only Drive has. */
   const merged = useMemo(() => {
-    const base = mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority, onDrive);
+    const base = mergeDriveFiles(mergePhoneFiles(listing, ownFiles), driveFiles, driveAuthority, onDrive);
     if (!base || Object.keys(learnedDurations).length === 0) return base;
     let patched: OfflineIndexFile[] | null = null;
     for (let i = 0; i < base.files.length; i++) {
@@ -288,7 +291,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       patched[i] = { ...file, duration: learned };
     }
     return patched ? { ...base, files: patched } : base;
-  }, [listing, phone.files, driveFiles, onDrive, learnedDurations]);
+  }, [listing, ownFiles, driveFiles, onDrive, learnedDurations]);
   /** The same with the favorites still to be sent, and without what waits to be deleted on the PC: what every screen shows. */
   const queue = useQueue();
   const shown = useMemo(() => withQueue(withPendingFavorites(merged, pendingFavorites), queue), [merged, pendingFavorites, queue]);
@@ -555,7 +558,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         // Not waited for: the list is already here. What was sent is read back, as after any other change.
         void sendPending(current)
           .then(async (took) => (await sendQueue(current, () => sessionRef.current === current, mayGo, (entry, outcome) => doneWaiting.current(entry, outcome))) || took)
-          .then((took) => (took || overtaken ? refresh() : undefined));
+          .then((took) => (took || overtaken ? refresh() : undefined))
+          // Last, as it can take long: a folder that was renamed or deleted here is so by now.
+          .then(async () => (allowed.canAddFiles && (await sendOutbox(current, () => sessionRef.current === current)) ? refresh() : undefined));
       } catch (error) {
         if (sessionRef.current !== current) return;
         if (error instanceof ApiError && error.kind === "unauthorized") {
@@ -881,6 +886,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       keepRef.current?.rekey(moved);
       newPostsRenamed(from, to);
       followRename(from, to);
+      outboxRenamed(from, to);
       captionsRenamed(from, to);
       changePrefs((current) => {
         const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
@@ -923,7 +929,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     changeListing((listing) => withoutFiles(listing, new Set(files.map((file) => file.id))));
     // Its own copies, as they were when it was deleted here, and only now that the PC's are in the Recycle Bin.
     const here = own.filter((path) => isGone(`${change.account}/${path}`)).map((path): [string, string] => [change.account, path]);
-    if (here.length > 0) void deletePhoneFiles(here).catch((error: unknown) => console.warn("Couldn't delete the phone's copies.", error));
+    if (here.length > 0) void deleteOwnFiles(here).catch((error: unknown) => console.warn("Couldn't delete the phone's copies.", error));
   };
   // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
   // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
@@ -1344,6 +1350,7 @@ async function wipeEverything(keepDrivePair = false): Promise<void> {
   forgetAnswers();
   forgetCaptions();
   forgetQueue();
+  forgetOutbox();
   await Promise.allSettled([
     forgetEverything(),
     Image.clearDiskCache(),

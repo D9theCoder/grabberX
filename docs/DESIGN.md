@@ -1100,6 +1100,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Waiting changes (ADR-60).** Pausing automatic updates, setting an account and changing the PC's settings work away from the PC. The phone shows
   the change at once and says `Your PC is told when it's back.` **Waiting changes** (Settings, Phone, and the Library's menu while there are any) lists
   them with **Cancel**.   Renaming, splitting and deleting wait in the same way, with **Undo** in the message. A delete says that the files go to the Recycle Bin on the PC as soon as it's back.
+  **New folder…** and **Add files…** keep a copy of the files on the phone, show them in the library at once and list them there with **Cancel** (ADR-61).
   Where the PC's own state changed meanwhile nothing is done until the person has chosen: the Library says
   `Your PC asks about 1 change`, and the list offers **Use mine** (**Delete anyway** for a delete) and **Keep the PC's**. What the PC can't do stays there with its reason, **Try again** and **Drop**.
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`

@@ -4,6 +4,7 @@ import { whyNotAdd } from "../core/own-files";
 import { whyNotSet } from "../core/set-account";
 import { counted } from "../core/look";
 import { whyNot } from "../core/runs";
+import { useOutbox } from "../state/outbox";
 import { useQueue } from "../state/pc-queue";
 import { useLibrary } from "../state/library-context";
 import { whyHere } from "../core/update-with";
@@ -50,8 +51,8 @@ export function KeepRows({ kept, empty, onKeep, onLetGo }: { kept: boolean; empt
 
 /** Adding photos and videos of the phone's own to an account's folder on the PC. */
 export function AddFilesRow({ busy, updating, onPress }: { busy: boolean; updating: boolean; onPress: () => void }) {
-  const { access, problem } = useLibrary();
-  const why = whyNotAdd(problem?.kind === "unreachable", access) ?? (updating ? "It has to wait for the download in this folder." : null);
+  const { access, prefs, problem } = useLibrary();
+  const why = whyNotAdd(problem?.kind === "unreachable", access, prefs.mayDo) ?? (updating ? "It has to wait for the download in this folder." : null);
   return <SheetRow label="Add files…" icon={AddFilesIcon} disabled={busy || why !== null} hint={why} onPress={onPress} />;
 }
 
@@ -203,9 +204,9 @@ export function LibraryMenu({
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   const away = problem?.kind === "unreachable";
   const here = useUpdatesHere();
-  const waiting = useQueue().length;
+  const waiting = useQueue().length + useOutbox().length;
   const blocked = whyNot(away, access, "canDownload");
-  const noFolder = whyNotAdd(away, access);
+  const noFolder = whyNotAdd(away, access, prefs.mayDo);
   const choose = afterClosing(onClose);
 
   return (

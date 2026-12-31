@@ -2124,3 +2124,14 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Settings of the PC** show away from it as it told them last (`pc-settings.json`). They were hidden before, as nothing could be changed.
 - **Waiting changes** (Settings, Phone, and the Library's menu) lists them with a way to cancel each. What the PC asks about is said on the Library too.
 - **Not seen** on a real phone.
+
+### ADR-61: Photos and videos added away from the PC wait in the app
+
+- **Context:** New folder and Add files (ADR-45) read what was picked where it is, and Android's leave to read it ends with the app.
+- **Decision:** away from the PC the files are copied into the app (`documents/outbox/`, `core/outbox.ts`) and listed in `outbox.json`. They stand in the library at once, as this phone's own files do. After the queued changes (ADR-60) went to the PC,
+  a new folder is made with `own.create` and the files go through `POST /m/api/own/file`, one after another.
+- **Cut off:** each file has its transfer's id from the start. The PC says how much of it there is, so a big one goes on where it was, also after a restart of the phone. A half file is kept on the PC for a day; after that it starts again.
+- **Room:** 500 MB stay free on the phone. With less the sheet says to add them while the PC is there.
+- **Clashes:** a folder that came to the PC by the same name meanwhile is asked about before anything goes into it. The same photo is never added twice, as the PC compares the bytes. A folder that was renamed gets the files under its new name (`nameNow`).
+- **Only while the app runs** or goes on in the background: with it closed, they wait for the next time it is opened.
+- **Not seen** on a real phone.

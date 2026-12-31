@@ -5,7 +5,7 @@ import { act } from "../core/api";
 import { filesByAccount } from "../core/library";
 import { counted } from "../core/look";
 import { allHere, deletePlan, deleteWords, isPhoneOnly, phoneCopyOf } from "../core/phone-files";
-import { deletePhoneFiles } from "../../modules/phone-downloads";
+import { deleteOwnFiles } from "../state/outbox";
 import { useLibrary } from "../state/library-context";
 import { useChange } from "../state/use-change";
 import type { useAct } from "../state/use-pc";
@@ -75,7 +75,7 @@ export function useDeleteFolder(pc: Pc, { leave, onDeleted }: { leave?: () => vo
     const bytes = files.reduce((sum, file) => sum + file.size, 0);
     const own = files.filter((file) => phoneCopyOf(file.id));
     const unsent = own.filter((file) => isPhoneOnly(file.id)).length;
-    const deleteOwn = () => deletePhoneFiles(own.map((file) => [folder, file.id.slice(folder.length + 1)]));
+    const deleteOwn = () => deleteOwnFiles(own.map((file) => [folder, file.id.slice(folder.length + 1)]));
     // Nothing of it is on the PC, or the PC is away and every file has a copy here: then only this phone's copies go.
     const nowhereElse = files.length > 0 && unsent === files.length;
     const later = pc.away && !nowhereElse && whyNotChange("canManageFiles") === null && files.some((file) => isOnPc(file.id));
