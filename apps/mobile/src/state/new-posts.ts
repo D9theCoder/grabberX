@@ -2,8 +2,8 @@
 import { useSyncExternalStore } from "react";
 import { act, ACT_BODY_BYTES, ApiError, fetchNewPosts } from "../core/api";
 import type { Session } from "../core/api";
-import { newKeys, NOTHING_NEW, renamedNewPosts, seenBatches, seenHere, unseenAgain, withAnswer, withTold } from "../core/new-posts";
-import type { NewPosts } from "../core/new-posts";
+import { newKeys, NOTHING_NEW, renamedNewPosts, seenBatches, seenHere, unseenAgain, withAllSeen, withAnswer, withDownloads, withTold } from "../core/new-posts";
+import type { NewAccount, NewPosts } from "../core/new-posts";
 import { loadNewPosts, saveNewPosts } from "./storage";
 
 /** Posts seen one after another go to the PC together. */
@@ -11,6 +11,8 @@ const TELL_AFTER_MS = 2000;
 
 let state: NewPosts | null = null;
 let keys: ReturnType<typeof newKeys> = null;
+/** The posts this phone downloaded and still has to send. Null until its files are read. */
+let unsent: readonly NewAccount[] | null = null;
 /** Who to tell. Null while the PC is away or doesn't let this phone. */
 let pc: Session | null = null;
 let job: Promise<void> | null = null;
@@ -71,8 +73,14 @@ export function syncNewPosts(session: Session, mayTell: boolean): Promise<void> 
     const started = generation;
     if (mayTell) await tell(session);
     const known = await fetchNewPosts(session);
-    if (known && generation === started) change(withAnswer(now(), known));
+    if (known && generation === started) change(withAnswer(now(), known, unsent ?? now().mine, Date.now()));
   });
+}
+
+/** What this phone downloaded itself, whenever that changes: what waits for the PC, and what it has by now. */
+export function downloadedHere(waits: readonly NewAccount[], onPc: readonly NewAccount[]): void {
+  unsent = waits;
+  change(withDownloads(now(), waits, onPc));
 }
 
 /** The PC can't be reached: what is seen waits here. */
@@ -108,7 +116,7 @@ export async function seeEverything(): Promise<() => Promise<void>> {
       await queue(() => tell(session));
       const before = now();
       const { at } = await act(session, { action: "posts.allSeen" });
-      change({ known: [], waiting: [] });
+      change(withAllSeen(now(), Date.now()));
       return async () => {
         if (at !== undefined) await act(session, { action: "posts.undoAllSeen", at });
         change(before);
@@ -135,6 +143,7 @@ export function forgetNewPosts(): void {
   clearTimeout(timer);
   timer = undefined;
   state = NOTHING_NEW;
+  unsent = null;
   keys = null;
   for (const listener of listeners) listener();
 }

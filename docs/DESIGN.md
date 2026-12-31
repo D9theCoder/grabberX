@@ -645,7 +645,7 @@ favorite, or the user marked it. Scrolling never does, and neither does taking a
 A post that was seen leaves the count at once and stays where it is until the page is opened again: nothing leaves under the user's
 eyes. Opening an account's own page marks that account, as before.
 
-On the phone, **New** is a button at the top of the Library with a count on it. **Mark all seen** is in the line of the grid's filter and sort,
+On the phone, **New** is a button at the top of the Library with a count on it. What the phone downloaded itself is in it at once, before the PC has it. **Mark all seen** is in the line of the grid's filter and sort,
 as an icon where its words don't fit, and as glass in Liquid Glass. The PC says what is new, so a post seen on one side is seen on the other;
 what is seen while away is told later.
 
@@ -1054,7 +1054,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
   full screen; **Stop**, **Remove** and **Delete** need **Can change settings**. The group is left out
   when the PC has none to tell of or runs an older version. **Phone**: the sites
-  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **Notifications**, **App lock** and **Home screen widget** (below), **By account** (§6.3.3), what this
+  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **Automatic updates while your PC is away** (off, on Wi-Fi, on any network; ADR-62), **Notifications**, **App lock** and **Home screen widget** (below), **By account** (§6.3.3), what this
   phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-40). **Each account** is a screen of its own: tapping an account opens a sheet with
   what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`), with a quality
   for photos and for videos. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
@@ -1068,13 +1068,13 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
 - **Notifications.** **Tell me about downloads** (off, or what kind) and **Tell me about new posts**, which comes after a check on the PC and has **Update
-  all** in the notification. The phone asks the PC about every 15 minutes, and about every minute while a download runs. When Android doesn't allow
+  all** in the notification. With the PC away the phone looks itself, and its notification has no button (ADR-62). The phone asks the PC about every 15 minutes, and about every minute while a download runs. When Android doesn't allow
   notifications, a line says so with **Open settings**.
 - **App lock.** **Lock grabberX** asks for the fingerprint, face or screen lock when the app opens, and **Lock again** says how long it may be away
   first. Turning it on or off asks too. The cover has the paper color, "grabberX is locked" and **Unlock**, and hides what is under it from the screen
   reader and from Android's recent apps.
 - **Home screen widget.** **Shows** a random photo or the latest downloads, **From** every account or one; **Add** places it. Pictures saved on the phone
-  show anywhere, the rest while the PC can be reached.
+  show anywhere, the rest while the PC or Google Drive can be reached.
 - **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself) in Classic and Liquid Glass; on the
   phone the cap is drawn, not refracted. Material has its own (§8.3).
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in

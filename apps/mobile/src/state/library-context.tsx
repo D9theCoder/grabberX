@@ -26,6 +26,7 @@ import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { canAskDrive, isAppOffline } from "../core/connectivity";
+import type { AwayUpdates } from "../core/away-schedule";
 import type { UpdateWith } from "../core/update-with";
 import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
@@ -49,7 +50,8 @@ import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { captionsRenamed, forgetCaptions, syncCaptions } from "./captions";
-import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
+import { downloadedPosts } from "../core/new-posts";
+import { downloadedHere, forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
 import { forgetAnswers } from "./kept-answers";
 import { answerRemovals } from "./removals";
 import { deleteOwnFiles, forgetOutbox, outboxRenamed, sendOutbox, useOutboxFiles } from "./outbox";
@@ -57,6 +59,7 @@ import { filesStamp } from "@grabberx/shared/lib/queued-changes";
 import type { QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
 import { withQueue } from "../core/pc-queue";
 import type { QueueEntry } from "../core/pc-queue";
+import { readSchedule } from "./away-schedule";
 import { forgetQueue, queueChange, sendQueue, useQueue, useQueueTooOld } from "./pc-queue";
 import { followRename, followSplit, hasUnsent, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
@@ -123,6 +126,7 @@ interface Library {
   setGroupPosts: (on: boolean) => void;
   setPhoneBadge: (on: boolean) => void;
   setUpdateWith: (choice: UpdateWith) => void;
+  setAwayUpdates: (choice: AwayUpdates) => void;
   /** Keeps whole files on this phone by itself; null until the phone is paired. */
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
@@ -295,6 +299,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   /** The same with the favorites still to be sent, and without what waits to be deleted on the PC: what every screen shows. */
   const queue = useQueue();
   const shown = useMemo(() => withQueue(withPendingFavorites(merged, pendingFavorites), queue), [merged, pendingFavorites, queue]);
+  // Once the downloads are read: an empty list from before that would say that nothing waits.
+  const downloads = phone.state && merged ? phone.files : null;
+  useEffect(() => {
+    if (!downloads) return;
+    const sites = new Map(shownRef.current?.accounts.map(({ folder, site }) => [folder, site]));
+    const siteOf = (folder: string) => sites.get(folder);
+    downloadedHere(downloadedPosts(downloads, siteOf, false), downloadedPosts(downloads, siteOf, true));
+  }, [downloads]);
   const driveReady = driveFiles !== null && onDrive;
   const shownRef = useRef(shown);
   shownRef.current = shown;
@@ -530,6 +542,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (allowed.canDownload) void answerRemovals(current);
         void syncNewPosts(current, allowed.canFavorite);
         void syncCaptions(current, allowed.canDownload);
+        void readSchedule(current, () => sessionRef.current === current);
         const result = await (stop.signal.aborted ? fetchListing(current, base) : listingJob);
         if (sessionRef.current !== current) return;
         if (listingRef.current === base) {
@@ -992,6 +1005,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setGroupPosts = useCallback((groupPosts: boolean) => changePrefs((current) => ({ ...current, groupPosts })), [changePrefs]);
   const setPhoneBadge = useCallback((phoneBadge: boolean) => changePrefs((current) => ({ ...current, phoneBadge })), [changePrefs]);
   const setUpdateWith = useCallback((updateWith: UpdateWith) => changePrefs((current) => ({ ...current, updateWith })), [changePrefs]);
+  const setAwayUpdates = useCallback((awayUpdates: AwayUpdates) => changePrefs((current) => ({ ...current, awayUpdates })), [changePrefs]);
   const setKeep = useCallback(
     (change: (current: KeepPrefs) => KeepPrefs) => {
       changePrefs((current) => {
@@ -1210,6 +1224,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setGroupPosts,
       setPhoneBadge,
       setUpdateWith,
+      setAwayUpdates,
       keep,
       setKeep,
       keptBy: keptByNow,
@@ -1277,6 +1292,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setGroupPosts,
       setPhoneBadge,
       setUpdateWith,
+      setAwayUpdates,
       keep,
       setKeep,
       keptByNow,

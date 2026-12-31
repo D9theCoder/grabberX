@@ -70,6 +70,9 @@ class GrabberxDownloadsModule : Module() {
       }
     }
 
+    /** When this phone does the PC's schedule by itself, in Unix milliseconds; 0 for never. */
+    AsyncFunction("planAway") { dueAt: Double, unmetered: Boolean -> AwayWork.plan(context, dueAt.toLong(), unmetered) }
+
     AsyncFunction("dropMissing") { Store.of(context).dropMissing() }
 
     AsyncFunction("updateEngine") { Engine.install(context, true) }

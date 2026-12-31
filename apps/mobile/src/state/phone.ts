@@ -18,6 +18,8 @@ import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { choiceOf, contentOf } from "@grabberx/shared/lib/stories";
 import type { CheckResult } from "@grabberx/shared/lib/update-check";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
+import { AUTO_RUN } from "../core/away-schedule";
+import type { Looked } from "../core/away-schedule";
 import { accountsHere, whyNotChecked } from "../core/phone-check";
 import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
 import { keptAnswer } from "./kept-answers";
@@ -257,9 +259,9 @@ async function knownOf(spec: JobSpec, folder: string): Promise<PhoneKnown> {
 
 /**
  * `downloadOnPhone`, answering the ids of the jobs it queued. `id` is for a single one, when it had to be known before.
- * `update`: they take what is new since the last ones.
+ * `update`: they take what is new since the last ones. `unasked`: nobody is there to sign in or to allow anything.
  */
-async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: { id?: string; update?: boolean } = {}): Promise<string[]> {
+async function queueOnPhone(specs: readonly JobSpec[], { id, update = false, unasked = false }: { id?: string; update?: boolean; unasked?: boolean } = {}): Promise<string[]> {
   await startPhone();
   const dirs = phone.state;
   if (!dirs) throw new Error("This phone can't download by itself.");
@@ -267,7 +269,7 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
   for (const asked of specs) {
     let next = await openForPhone(asked);
     const missing = missingSignIn(next.spec);
-    if (missing && !(await signInOnPhone(missing.site))) throw new Error(`Sign in to ${missing.label} on this phone to download from it.`);
+    if (missing && (unasked || !(await signInOnPhone(missing.site)))) throw new Error(`Sign in to ${missing.label} on this phone to download from it.`);
     if (missing) {
       await read([]);
       // Signed in, the site may say whose post it is.
@@ -275,7 +277,7 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
     }
     opened.push(next);
   }
-  await mayShowNotification();
+  if (!unasked) await mayShowNotification();
   const busy = new Set((phone.state ?? dirs).jobs.filter((job) => active.has(job.status)).map((job) => job.folder.toLowerCase()));
   const jobs: NewPhoneJob[] = [];
   for (const { spec: asOf, whose } of opened) {
@@ -286,7 +288,7 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
     if (busy.has(folder.toLowerCase())) continue;
     busy.add(folder.toLowerCase());
     const { spec, steps, walk, walkKey } = phoneJob(target, dirs, await knownOf(target, folder), update);
-    const run = id ?? newId();
+    const run = id ?? (unasked ? newId().replace(/^phone-/, AUTO_RUN) : newId());
     // Noted down for this phone and for the PC, whose own setting says whether captions are kept.
     const noting = !spec.simulate && dirs.captions !== undefined && keptAnswer("settings")?.settings.saveCaptions !== false;
     const noted = noting ? steps.map((argv) => captionStep({ label: "all", argv }, dirs.captions!, run).argv) : steps;
@@ -429,17 +431,23 @@ export async function updateOnPhone(folders?: readonly string[], asked: { limit?
  */
 export async function checkOnPhone(last?: readonly CheckResult[]): Promise<void> {
   await startPhone();
-  const dirs = phone.state;
-  if (!dirs) throw new Error("This phone can't check for new posts by itself.");
+  if (!phone.state) throw new Error("This phone can't check for new posts by itself.");
   const again = last?.filter(({ state }) => state === "unknown").map(({ folder }) => folder);
   const wanted = again ?? accountsHere(phone.accounts, phone.files);
   if (wanted.length === 0) throw new Error("This phone doesn't know your accounts yet. It learns them from the PC the next time it is in reach.");
   await mayShowNotification();
-  const stampOf = (folder: string) => onPc(folder)?.stamp ?? "";
   const rows: PhoneCheckPlan["rows"] = [];
+  for (const { folder, ...outcome } of last ?? []) rows.push({ folder, stamp: stampOf(folder), outcome });
+  await beginCheck(wanted, rows);
+}
+
+const stampOf = (folder: string) => onPc(folder)?.stamp ?? "";
+
+/** `rows`: what stands already. */
+async function beginCheck(wanted: readonly string[], rows: PhoneCheckPlan["rows"]): Promise<void> {
+  const dirs = phone.state!;
   const items: PhoneCheckPlan["items"] = [];
   let checked = 0;
-  for (const { folder, ...outcome } of last ?? []) rows.push({ folder, stamp: stampOf(folder), outcome });
   for (const folder of wanted) {
     const spec = updateSpecOf(folder);
     const outcome = whyNotChecked(spec, spec && missingSignIn(spec));
@@ -454,6 +462,39 @@ export async function checkOnPhone(last?: readonly CheckResult[]): Promise<void>
   }
   if (!(await startPhoneCheck({ items, rows, checked }))) throw new Error("Android didn't let the check start. Keep grabberX open and try again.");
   await read(["check"]);
+}
+
+/** The accounts this phone can ask about with nobody there, and when it last did. */
+function askable(): Looked[] {
+  return accountsHere(phone.accounts, phone.files).flatMap((folder) => {
+    const spec = updateSpecOf(folder);
+    if (whyNotChecked(spec, spec && missingSignIn(spec))) return [];
+    const at = (phone.state?.jobs ?? []).filter((job) => job.folder === folder && !job.spec.simulate).map((job) => job.createdAt);
+    return [{ folder, at: Math.max(0, ...at) }];
+  });
+}
+
+/** Updates the accounts `pick` takes, with nobody there. Answers those that are in line. */
+export async function updateByItself(pick: (accounts: readonly Looked[]) => string[]): Promise<string[]> {
+  await startPhone();
+  const started: string[] = [];
+  for (const folder of pick(askable())) {
+    try {
+      if ((await queueOnPhone([updateSpecOf(folder)!], { update: true, unasked: true })).length > 0) started.push(folder);
+    } catch (error) {
+      console.warn("A scheduled update couldn't be put in line.", error instanceof Error ? error.message : "");
+    }
+  }
+  return started;
+}
+
+/** Looks for new posts of the accounts `pick` takes, with nobody there. What is known of the others stays. */
+export async function checkByItself(pick: (accounts: readonly Looked[]) => string[]): Promise<string[]> {
+  await startPhone();
+  const wanted = pick(askable());
+  if (!phone.state || wanted.length === 0 || phone.check?.status === "checking") return [];
+  await beginCheck(wanted, (phone.check?.rows ?? []).filter(({ folder }) => !wanted.includes(folder)));
+  return wanted;
 }
 
 export async function stopCheckOnPhone(): Promise<void> {

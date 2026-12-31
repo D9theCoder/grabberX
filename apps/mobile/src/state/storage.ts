@@ -31,6 +31,8 @@ import type { ThumbPrefs, ThumbStore } from "../core/thumb-engine";
 import { driveCopyOf } from "../core/drive-files";
 import { parseUpdateWith } from "../core/update-with";
 import type { UpdateWith } from "../core/update-with";
+import { AWAY_UPDATES } from "../core/away-schedule";
+import type { AwayUpdates } from "../core/away-schedule";
 import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
 import { parseNewPosts } from "../core/new-posts";
@@ -108,6 +110,8 @@ export interface Prefs {
   mayDo: readonly PhonePermission[] | null;
   /** Which of the two updates accounts when asked on this phone (Settings → Phone). */
   updateWith: UpdateWith;
+  /** Whether this phone keeps the PC's schedule while the PC is away, and over which network. */
+  awayUpdates: AwayUpdates;
   /** The person removed Google Drive from this phone (Settings → Storage), so it isn't fetched again though the PC allows it. */
   driveOff: boolean;
 }
@@ -136,6 +140,7 @@ export const DEFAULT_PREFS: Prefs = {
   mayFavorite: null,
   mayDo: null,
   updateWith: "auto",
+  awayUpdates: "off",
   driveOff: false,
 };
 
@@ -359,6 +364,7 @@ export function parsePrefs(text: string): Prefs {
     mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
     mayDo: Array.isArray(value.mayDo) ? DEVICE_PERMISSION_ORDER.filter((permission) => (value.mayDo as unknown[]).includes(permission)) : null,
     updateWith: parseUpdateWith(value.updateWith),
+    awayUpdates: AWAY_UPDATES.find((choice) => choice.value === value.awayUpdates)?.value ?? DEFAULT_PREFS.awayUpdates,
     driveOff: value.driveOff === true,
   };
 }
@@ -388,7 +394,7 @@ export function forgetSavedFiles(): void {
   generation += 1;
   wholeListing = null;
   for (const dir of [captionsDir(), outboxDir()]) if (dir.exists) dir.delete();
-  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), new File(Paths.document, "outbox.json"), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), new File(Paths.document, "outbox.json"), new File(Paths.document, "away-schedule.json"), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.

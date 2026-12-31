@@ -88,12 +88,12 @@ export function PhoneServicesSettings() {
     <>
       <Group
         title="Notifications"
-        footer="The phone asks the PC about every 15 minutes, and about every minute while a download runs. Android may wait longer while the phone sleeps, and nothing comes while the phone can't reach the PC."
+        footer="The phone asks the PC about every 15 minutes, and about every minute while a download runs. Android may wait longer while the phone sleeps, and what happens on the PC comes only while the phone can reach it."
       >
         <SelectRow label="Tell me about downloads" value={choices.notify} options={NOTIFY_OPTIONS} onChange={(value) => void changeNotify("notify", value)} />
         <SwitchRow
           label="Tell me about new posts"
-          hint="After Check for updates on the PC, with Update all in the notification."
+          hint="After Check for updates on the PC, with Update all in the notification. With your PC away, this phone looks itself when the PC's schedule would, or once a day."
           value={choices.notifyNew === "on"}
           onChange={(on) => void changeNotify("notifyNew", on ? "on" : "off")}
         />
@@ -112,7 +112,7 @@ export function PhoneServicesSettings() {
           />
         ) : null}
       </Group>
-      <Group title="Home screen widget" footer="Pictures saved on this phone show anywhere; the rest only while the phone can reach the PC.">
+      <Group title="Home screen widget" footer="Pictures saved on this phone show anywhere; the rest only while the phone can reach the PC or Google Drive.">
         <SelectRow label="Shows" value={choices.widgetMode} options={WIDGET_MODES} onChange={(value) => changeWidget("widgetMode", value)} />
         <SelectRow label="From" value={account} options={accountOptions} onChange={(value) => changeWidget("widgetAccount", value)} />
         <Row label="Add to home screen">
