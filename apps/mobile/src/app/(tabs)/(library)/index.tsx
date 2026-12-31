@@ -37,6 +37,7 @@ import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
 import { SecondaryButton, TextButton } from "../../../ui/controls";
+import { useOutbox } from "../../../state/outbox";
 import { useQueue } from "../../../state/pc-queue";
 import { mayOpen, openScreen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
@@ -75,7 +76,7 @@ export default function LibraryScreen() {
   const onScroll = useTabScroll();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
-  const asked = useQueue().filter((entry) => entry.state !== "waiting").length;
+  const asked = [...useQueue(), ...useOutbox()].filter((entry) => entry.state !== "waiting").length;
   const pullToRefresh = usePullRefresh(refresh);
   // The Updates button's count, and which covers say Paused.
   const { count: updatesCount, check, paused, accounts, updates } = useUpdates();
@@ -268,7 +269,7 @@ export default function LibraryScreen() {
         <SecondaryButton
           label="New folder"
           onPress={() => {
-            const why = whyNotAdd(false, access);
+            const why = whyNotAdd(false, access, prefs.mayDo);
             if (why) pc.say(why, true);
             else askNewFolder(pc.say);
           }}

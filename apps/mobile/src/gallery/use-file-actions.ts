@@ -7,7 +7,8 @@ import { driveCopyOf } from "../core/drive-files";
 import { blockedActions } from "../core/file-permissions";
 import { counted } from "../core/look";
 import { deletePlan, deleteWords, isPhoneOnly } from "../core/phone-files";
-import { deletePhoneFiles } from "../../modules/phone-downloads";
+import { whyNotQueued } from "../core/runs";
+import { deleteOwnFiles } from "../state/outbox";
 import { isWholeHere } from "../state/keep";
 import { saveSmoothedToGallery, saveToGallery, shareFile } from "../state/storage";
 import { useLibrary, useMedia } from "../state/library-context";
@@ -19,13 +20,13 @@ const count = (n: number) => counted(n, "file");
 
 /** Save, share, favorite and delete, for the grid's selection and the viewer, with one place that says how it went. */
 export function useFileActions() {
-  const { session, access, lastAccess, problem, setFavorite, removeFiles, changed } = useLibrary();
+  const { session, access, lastAccess, prefs, problem, setFavorite, removeFiles, isOnPc, deleteFilesLater, changed } = useLibrary();
   const [busy, setBusy] = useState(false);
   const { message, say, clear } = useMessage(busy);
 
   const away = problem?.kind === "unreachable";
   const { away: byItself } = useMedia();
-  const blockedFor = (files: readonly OfflineIndexFile[]) => blockedActions(files, { unreachable: away, away: byItself, access, lastAccess, isWholeHere });
+  const blockedFor = (files: readonly OfflineIndexFile[]) => blockedActions(files, { unreachable: away, away: byItself, access, lastAccess, mayDo: prefs.mayDo, isOnPc, isWholeHere });
 
   const save = useCallback(
     async (files: readonly OfflineIndexFile[]) => {
@@ -190,10 +191,11 @@ export function useFileActions() {
   const removeAll = useCallback(
     (files: readonly OfflineIndexFile[], onDeleted: (ids: Set<string>) => void) => {
       if (!session || files.length === 0) return;
-      const plan = deletePlan(files, away);
+      const reachesPc = !away || whyNotQueued(true, access, prefs.mayDo, "canManageFiles") === null;
+      const plan = deletePlan(files, reachesPc);
       const pathOf = (file: OfflineIndexFile) => file.id.slice(file.account.length + 1);
       /** This phone's own originals. Those the PC has too go only once the PC's are gone. */
-      const removeHere = (from: readonly OfflineIndexFile[]) => deletePhoneFiles(from.map((file) => [file.account, pathOf(file)]));
+      const removeHere = (from: readonly OfflineIndexFile[]) => deleteOwnFiles(from.map((file) => [file.account, pathOf(file)]));
       const runHere = async () => {
         setBusy(true);
         try {
@@ -256,15 +258,23 @@ export function useFileActions() {
           });
         }
       };
+      /** The PC's go once it is back, and this phone's copies of them then too. Only what it alone has goes now. */
+      const runLater = async () => {
+        const undo = deleteFilesLater(plan.onPc);
+        const onlyHere = plan.onPhone.filter((file) => isPhoneOnly(file.id));
+        if (onlyHere.length > 0) await removeHere(onlyHere).catch((problem) => console.warn("Couldn't delete the phone's files.", problem));
+        onDeleted(new Set(files.map((file) => file.id)));
+        say(`Deleted ${count(files.length)} here. Your PC moves ${files.length === 1 ? "it" : "them"} to its Recycle Bin when it's back.`, false, { label: "Undo", onPress: undo });
+      };
       const one = files.length === 1;
       confirm({
         title: one ? "Delete this file?" : `Delete ${count(files.length)}?`,
-        body: deleteWords(plan, away),
+        body: deleteWords(plan, { reachesPc, later: away }),
         action: "Delete",
-        onConfirm: () => void (plan.onPc.length > 0 ? run() : runHere()),
+        onConfirm: () => void (plan.onPc.length === 0 ? runHere() : away ? runLater() : run()),
       });
     },
-    [session, away, say, removeFiles, undo, undoUnsure, changed],
+    [session, access, prefs.mayDo, away, say, removeFiles, deleteFilesLater, undo, undoUnsure, changed],
   );
 
   /** The files of one account, as the grid and the viewer delete them. */

@@ -1,5 +1,11 @@
 import { View, StyleSheet } from "react-native";
 import { describeChange, YES_WORDS } from "../../core/pc-queue";
+import { bytesOf } from "../../core/outbox";
+import type { OutboxJob } from "../../core/outbox";
+import { counted } from "../../core/look";
+import { formatBytes } from "@grabberx/shared/lib/format";
+import { allowJob, dropJob, useOutbox } from "../../state/outbox";
+import { confirm } from "../../ui/overlays";
 import { SettingsPage } from "../../settings/page";
 import { useMedia } from "../../state/library-context";
 import { allowChange, dropChange, useQueue, useQueueTooOld } from "../../state/pc-queue";
@@ -12,6 +18,10 @@ import { useLibrary } from "../../state/library-context";
 /** Changes made while the PC was away: what waits, what the PC asks about, and what it couldn't do. */
 export default function WaitingScreen() {
   const queue = useQueue();
+  const outbox = useOutbox();
+  const files = (job: OutboxJob) => `Add ${counted(job.files.length, "file")} (${formatBytes(bytesOf(job.files))}) to ${job.make ? "the new folder " : ""}${job.folder}`;
+  const takeBack = (job: OutboxJob) =>
+    confirm({ title: "Don't add these files?", body: "grabberX's copies of them go. Your originals stay where they are.", action: "Don't add", onConfirm: () => dropJob(job.id) });
   const tooOld = useQueueTooOld();
   const { away } = useMedia();
   const { refresh } = useLibrary();
@@ -21,7 +31,7 @@ export default function WaitingScreen() {
   return (
     <SettingsPage title="Waiting changes">
       {tooOld && waiting.length > 0 ? <Notice text="Your PC's grabberX is too old to take these. They wait until you update it there." /> : null}
-      {queue.length === 0 ? <Text style={[type.body, { color: colors.ink2 }]}>Nothing waits. Changes you make while your PC is away are listed here until it has them.</Text> : null}
+      {queue.length + outbox.length === 0 ? <Text style={[type.body, { color: colors.ink2 }]}>Nothing waits. Changes you make while your PC is away are listed here until it has them.</Text> : null}
       {asked.length > 0 ? (
         <Group title="Your PC asks">
           {asked.map((entry) => (
@@ -35,6 +45,26 @@ export default function WaitingScreen() {
                   }}
                 />
                 <TextButton label={entry.state === "no" ? "Drop" : "Keep the PC's"} accessibilityLabel={`Drop: ${describeChange(entry.change)}`} onPress={() => dropChange(entry.id)} />
+              </View>
+            </Row>
+          ))}
+        </Group>
+      ) : null}
+      {outbox.length > 0 ? (
+        <Group title="Photos and videos" footer="Copies of them wait in grabberX. A big file that is cut off goes on where it was.">
+          {outbox.map((job) => (
+            <Row key={job.id} label={files(job)} hint={job.why} tone={job.state === "no" ? "danger" : undefined}>
+              <View style={styles.choices}>
+                {job.state === "waiting" ? null : (
+                  <TextButton
+                    label={job.state === "ask" ? "Add to it" : "Try again"}
+                    onPress={() => {
+                      allowJob(job.id);
+                      void refresh();
+                    }}
+                  />
+                )}
+                <TextButton label="Cancel" accessibilityLabel={`Cancel: ${files(job)}`} onPress={() => takeBack(job)} />
               </View>
             </Row>
           ))}

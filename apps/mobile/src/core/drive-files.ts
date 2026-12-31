@@ -187,6 +187,18 @@ function copyOf(file: DriveFile, authority: string): DriveCopy {
   return { uri: at("file"), thumb: sealed?.thumb === 0 ? null : at("thumb"), wholeAsThumb: !sealed || sealed.thumb === 0 };
 }
 
+/** Where the small pictures of these few files are on Google Drive, whether the PC is in reach or not. */
+export function driveThumbsOf(files: readonly OfflineIndexFile[], held: readonly DriveFile[], authority: string): ReadonlyMap<string, string> {
+  const wanted = new Map(files.map((file) => [file.id.toLowerCase(), file]));
+  const found = new Map<string, string>();
+  for (const each of held) {
+    const file = wanted.get(`${each.account}/${each.path}`.toLowerCase());
+    const thumb = file?.size === each.size ? copyOf(each, authority).thumb : null;
+    if (file && thumb) found.set(file.id, thumb);
+  }
+  return found;
+}
+
 /**
  * Whether the phone goes by what is on Google Drive: while the PC can't be reached, and from the start of the app until
  * the PC first answers when it couldn't be reached last time. That spares the wait for the PC's address to time out.

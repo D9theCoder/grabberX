@@ -6,6 +6,7 @@ import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { CONTENT_LABELS, storiesOf, takesPosts } from "@grabberx/shared/lib/stories";
 import type { PhoneJob, PhoneState } from "../../modules/phone-downloads";
+import { AUTO_RUN } from "./away-schedule";
 import { counted } from "./look";
 
 const PHONE_RUN = "phone-";
@@ -86,6 +87,7 @@ export function phoneRuns({ jobs: all, hold }: Pick<PhoneState, "jobs" | "hold">
       hold: hold && ((job.status === "queued" && position === 0 && !running) || job.status === "running") ? hold : undefined,
       remote: false,
       simulate: job.spec.simulate || undefined,
+      scheduled: job.id.startsWith(AUTO_RUN) || undefined,
       startedAt: iso(job.startedAt),
       endedAt: iso(job.endedAt),
       errorMessage: outcomeOf(job)?.text,

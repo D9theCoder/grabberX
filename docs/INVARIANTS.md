@@ -376,6 +376,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 1e1e8bd5 | Badges ran into each other, sat off centre and crossed rounded corners | Rule: `badges.property`; their look: none |
 | after 1.2.41 | Away from the PC an account stayed busy with a run nobody could ask about, a run named a missing permission, and a shared link lost its form offline | Rule: `detached.property`; example: `connectivity` |
 | after 1.2.41 | A change made away from the PC was not possible. Now none is lost, done twice, or done over a newer one of the PC's | Rule: `pc-queue.property`; example: `queued` |
+| after 1.2.41 | A delete made away from the PC takes no file that came or changed on the PC since, and a rename brings no folder back under its old name | Example: `queued` |
 
 ### The desktop's screens
 

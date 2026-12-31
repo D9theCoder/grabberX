@@ -10,7 +10,9 @@ import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
-import { changeOrQueue, useChange } from "../state/use-change";
+import { nameShown } from "../core/pc-queue";
+import { supersede, useQueue } from "../state/pc-queue";
+import { changeOrQueue, queueRename, useChange } from "../state/use-change";
 import type { useAct } from "../state/use-pc";
 import { openScreen } from "../ui/go";
 import { SettingsIcon } from "../ui/icons";
@@ -44,6 +46,7 @@ export function useAccountMenu(
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const { whyNotChange } = useChange();
+  const queue = useQueue();
   const here = useUpdatesHere();
   const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
 
@@ -77,12 +80,17 @@ export function useAccountMenu(
   }
 
   async function rename(folder: string, to: string, undoing = false) {
+    if (pc.away) {
+      queueRename(pc, folder, to, listing?.accounts.map((account) => account.folder) ?? []);
+      return;
+    }
     const done = await pc.perform(
       "rename",
       (session) => act(session, { action: "account.rename", account: folder, to }),
       (answer) => (answer.folder && !undoing ? { text: `Renamed ${folder} to ${answer.folder}.`, action: { label: "Undo", onPress: () => void rename(answer.folder!, folder, true) } } : `${to} has its old name again.`),
     );
     if (!done?.folder) return;
+    supersede((change) => change.action === "account.rename" && change.account.toLowerCase() === folder.toLowerCase());
     albumRenamed(folder, done.folder);
     await changed();
     onChanged?.();
@@ -93,8 +101,9 @@ export function useAccountMenu(
   /** An album only this phone has needs no PC to go, and neither do this phone's own copies of one while the PC is away. */
   const whyNotDelete = (folder: string) => {
     const files = filesOf(folder);
-    return (files.length > 0 && files.every((file) => isPhoneOnly(file.id))) || (pc.away && allHere(files)) ? null : whyNot(pc.away, access, "canManageFiles");
+    return (files.length > 0 && files.every((file) => isPhoneOnly(file.id))) || (pc.away && allHere(files)) ? null : whyNotChange("canManageFiles");
   };
+  const noRename = (folder: string) => whyNotChange("canManageFiles") ?? (pc.away && filesOf(folder).length > 0 && filesOf(folder).every((file) => isPhoneOnly(file.id)) ? "Your PC doesn't have this folder yet." : null);
   const deleteFolder = useDeleteFolder(pc, { onDeleted: () => onChanged?.() });
 
   const splitting = useSplitFolder(pc, () => onChanged?.());
@@ -120,7 +129,7 @@ export function useAccountMenu(
       <Menu open={acting?.open ?? false} onClose={close}>
         {acting ? (
           <>
-            <SheetHeading exact>{acting.folder}</SheetHeading>
+            <SheetHeading exact>{nameShown(queue, acting.folder)}</SheetHeading>
             <SheetRow
               label="Open"
               icon={AlbumIcon}
@@ -160,12 +169,12 @@ export function useAccountMenu(
               onPress={choose(() => void setPaused(acting.folder, !paused))}
             />
             <AddFilesRow busy={pc.busy !== null} updating={runs.has(acting.folder)} onPress={choose(() => askAddFiles(acting.folder, pc.say))} />
-            <SplitRow sites={mixedOf(acting.folder)} busy={pc.busy !== null || runs.has(acting.folder)} onPress={choose(() => splitting.ask(acting.folder))} />
+            <SplitRow sites={mixedOf(acting.folder)} busy={pc.busy !== null || runs.has(acting.folder)} onPress={choose(() => splitting.ask(acting.folder, mixedOf(acting.folder)))} />
             <SheetRow
               label="Rename…"
               icon={RenameIcon}
-              disabled={pc.busy !== null || pc.away || !access.canManageFiles}
-              hint={whyNot(pc.away, access, "canManageFiles")}
+              disabled={pc.busy !== null || noRename(acting.folder) !== null}
+              hint={noRename(acting.folder)}
               onPress={choose(() => setRenaming(acting.folder))}
             />
             {asks ? null : setAccountRow}
@@ -194,7 +203,7 @@ export function useAccountMenu(
       {splitting.sheet}
       <RenameFolderSheet
         open={renaming !== null}
-        folder={renaming ?? ""}
+        folder={nameShown(queue, renaming ?? "")}
         onClose={() => setRenaming(null)}
         onRename={(to) => renaming && void rename(renaming, to)}
       />

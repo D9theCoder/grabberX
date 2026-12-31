@@ -111,6 +111,17 @@ internal class CheckBook(private val file: File) {
     save()
   }
 
+  /** What a check that is over found, as accounts with new posts and all the accounts it has an answer for. Once for each check. */
+  @Synchronized
+  fun takeFound(): Pair<List<String>, List<String>>? {
+    val own = book?.takeIf { !isGoing && !it.optBoolean("told") } ?: return null
+    own.put("told", true)
+    save()
+    val rows = own.getJSONArray("rows").objects().filter { it.has("facts") }
+    val found = rows.filter { it.getJSONObject("facts").optInt("found") > 0 }
+    return found.map { it.getString("folder") } to rows.map { it.getString("folder") }
+  }
+
   /** Whether there is something left to ask. A check cut off too long ago is over: what it found would mix with older news. */
   @Synchronized
   fun hasWork(now: Long): Boolean {

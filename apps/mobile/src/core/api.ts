@@ -735,7 +735,7 @@ const duplicateFileSchema = z.object({
   height: z.number().optional(),
 });
 
-const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
+export const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
   z.object({ state: z.literal("idle") }),
   z.object({ state: z.literal("running"), done: z.number(), total: z.number(), startedAt: z.number() }),
   z.object({
@@ -784,6 +784,15 @@ export async function sendCaptions(session: Session, account: string, posts: rea
     throw error;
   }
 }
+
+/** Which accounts' pictures the PC compared, each with a mark that changes when that does. Null from a PC too old to give them. */
+export async function fetchLookStamps(session: Session, fetchImpl: Fetch = fetch): Promise<[string, string][] | null> {
+  const { status, body } = await readRecords(session, "/m/api/phone/looks", fetchImpl);
+  return (status === 200 && captionStampsSchema.shape.accounts.safeParse(body?.accounts).data) || null;
+}
+
+/** Where an account's looks are, for a file to be made of them. */
+export const looksSource = (session: Session, account: string) => ({ uri: `${session.baseUrl}/m/api/phone/looks?account=${encodeURIComponent(account)}`, headers: authHeaders(session) });
 
 /** What looks like this file, by the PC's own look at every picture. Null from a PC too old to compare them. */
 export async function fetchSimilar(session: Session, account: string, path: string, fetchImpl: Fetch = fetch): Promise<SimilarAnswer | null> {

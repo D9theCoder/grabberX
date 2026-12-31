@@ -41,6 +41,8 @@ const READ_HOOKS = {
   "/m/api/phone/archive": ["phone-archive", "onPhoneArchive"],
   // The captions of every post, for a phone to search and show away from this PC: which accounts changed, then one at a time.
   "/m/api/phone/captions": ["phone-captions", "onPhoneCaptions"],
+  // What every picture looks like, for More like this away from this PC: which accounts changed, then one at a time.
+  "/m/api/phone/looks": ["phone-looks", "onPhoneLooks"],
   "/m/api/smooth": ["smooth", "onSmooth"],
   "/m/api/smooth/file": ["smooth-file", "onSmoothFile"],
   "/m/api/smooth/info": ["smooth-info", "onSmoothInfo"],

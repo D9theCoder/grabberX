@@ -46,6 +46,9 @@ object Checks {
     Changes.tell("check")
   }
 
+  /** The accounts the last check found new posts for, and all it asked, once; null when there is nothing new to say. */
+  internal fun takeFound(context: Context): Pair<List<String>, List<String>>? = book(context).takeFound()
+
   /** The account that is being asked keeps its place, and whatever waits looks again what comes next. */
   fun makeWay() {
     asking?.end(AccountCheck.Cut.PUT_OFF)

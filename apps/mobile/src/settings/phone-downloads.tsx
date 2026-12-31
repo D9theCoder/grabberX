@@ -2,14 +2,16 @@ import { useState } from "react";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { PHONE_SIGN_IN, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
-import { freeSyncedPhoneFiles, phoneDownloadsAvailable, setPhoneFilesOpen, signInOnPhone, signOutOnPhone, updatePhoneEngine } from "../../modules/phone-downloads";
+import { awayWorkAvailable, freeSyncedPhoneFiles, phoneDownloadsAvailable, setPhoneFilesOpen, signInOnPhone, signOutOnPhone, updatePhoneEngine } from "../../modules/phone-downloads";
+import { AWAY_UPDATES } from "../core/away-schedule";
 import { counted } from "../core/look";
 import { syncLine } from "../core/phone-runs";
 import { UPDATE_WITH, UPDATE_WITH_HINTS } from "../core/update-with";
+import { scheduleKnown } from "../state/away-schedule";
 import { useLibrary, useMedia } from "../state/library-context";
 import { usePhone, wakePhone } from "../state/phone";
 import { TextButton } from "../ui/controls";
-import { Group, Row, Segmented, StackedRow, SwitchRow } from "../ui/group";
+import { Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../ui/group";
 import { confirm } from "../ui/overlays";
 
 type Where = "open" | "engine" | "free" | keyof typeof PHONE_SIGN_IN;
@@ -17,12 +19,14 @@ type Where = "open" | "engine" | "free" | keyof typeof PHONE_SIGN_IN;
 /** Downloads this phone does itself: its sign-ins, where files go, and what the PC has of them. */
 export function PhoneDownloadsSettings() {
   const { away } = useMedia();
-  const { prefs, setUpdateWith } = useLibrary();
+  const { prefs, setUpdateWith, setAwayUpdates } = useLibrary();
   const { state } = usePhone();
   const [busy, setBusy] = useState<Where | null>(null);
   const [failed, setFailed] = useState<{ where: Where; text: string } | null>(null);
   if (!phoneDownloadsAvailable || !state) return null;
 
+  const schedule = scheduleKnown();
+  const scheduled = schedule?.enabled === true;
   const working = state.jobs.some((job) => isActiveStatus(job.status));
   const line = syncLine(state, Date.now());
   const unsent = state.sync.waiting;
@@ -44,10 +48,23 @@ export function PhoneDownloadsSettings() {
 
   return (
     <>
-      <Group title="Updates" footer="For updates you start on this phone. Your PC's automatic updates go on either way.">
+      <Group
+        title="Updates"
+        footer="Update accounts with is for updates you start on this phone. With your PC away, this phone can keep its schedule: Android picks the exact moment and gives it about 10 minutes at a time, so many accounts take a few rounds."
+      >
         <StackedRow label="Update accounts with" hint={UPDATE_WITH_HINTS[prefs.updateWith]}>
           <Segmented label="Update accounts with" value={prefs.updateWith} options={UPDATE_WITH} onChange={setUpdateWith} stretch />
         </StackedRow>
+        {awayWorkAvailable ? (
+          <SelectRow
+            label="Automatic updates while your PC is away"
+            hint={scheduled ? undefined : schedule ? "Automatic updates are off on your PC. Turn them on in Settings → Downloads first." : "This phone learns the schedule from your PC the next time it is in reach."}
+            value={prefs.awayUpdates}
+            options={AWAY_UPDATES}
+            disabled={!scheduled && prefs.awayUpdates === "off"}
+            onChange={setAwayUpdates}
+          />
+        ) : null}
       </Group>
       <Group
         title="Sign in on this phone"

@@ -197,6 +197,13 @@ export function ensureDriveGrant(): Promise<DriveGrantState | null> {
   return grantJob;
 }
 
+/** What is on Drive, as far as this phone knows. Null while it may not read there. */
+export async function heldDriveFiles(): Promise<readonly DriveFile[] | null> {
+  loadSavedFilesIfNeeded();
+  await filesJob;
+  return state.held ? state.files : null;
+}
+
 /** Loads the cached Drive file list when needed (e.g. after switching away from the PC). */
 function loadSavedFilesIfNeeded(): void {
   if (!driveViewerAvailable || state.files !== null || filesJob) return;

@@ -21,7 +21,7 @@ export async function pickMedia() {
 }
 
 /** One file is open at a time. */
-function reader() {
+export function reader() {
   let open: { uri: string; handle: FileHandle } | null = null;
   const close = () => {
     try {
@@ -54,8 +54,8 @@ function reader() {
 }
 
 // The app's own `fetch` turns bytes into text on their way to Android; this one hands them over as they are.
-const sendBytes = nativeFetch as unknown as Fetch;
-const newId = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+export const sendBytes = nativeFetch as unknown as Fetch;
+export const newId = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 
 /** `session` is asked for each part, as the phone can be paired again meanwhile. */
 export async function withPc<T>(session: () => Session | null, stop: AbortSignal, onProgress: (progress: AddProgress) => void, job: (pc: OwnFilesPc) => Promise<T>): Promise<T> {

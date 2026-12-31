@@ -1,11 +1,12 @@
-import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNotAdd } from "../core/own-files";
 import { whyNotSet } from "../core/set-account";
 import { counted } from "../core/look";
 import { whyNot } from "../core/runs";
+import { useOutbox } from "../state/outbox";
 import { useQueue } from "../state/pc-queue";
+import { keptAnswer } from "../state/kept-answers";
 import { useLibrary } from "../state/library-context";
 import { whyHere } from "../core/update-with";
 import { useChange } from "../state/use-change";
@@ -51,8 +52,8 @@ export function KeepRows({ kept, empty, onKeep, onLetGo }: { kept: boolean; empt
 
 /** Adding photos and videos of the phone's own to an account's folder on the PC. */
 export function AddFilesRow({ busy, updating, onPress }: { busy: boolean; updating: boolean; onPress: () => void }) {
-  const { access, problem } = useLibrary();
-  const why = whyNotAdd(problem?.kind === "unreachable", access) ?? (updating ? "It has to wait for the download in this folder." : null);
+  const { access, prefs, problem } = useLibrary();
+  const why = whyNotAdd(problem?.kind === "unreachable", access, prefs.mayDo) ?? (updating ? "It has to wait for the download in this folder." : null);
   return <SheetRow label="Add files…" icon={AddFilesIcon} disabled={busy || why !== null} hint={why} onPress={onPress} />;
 }
 
@@ -67,7 +68,6 @@ export function SetAccountRow({ busy, updating, onlyHere, onPress }: { busy: boo
 export function AccountMenu({
   open,
   onClose,
-  access,
   away,
   busy,
   paused,
@@ -91,7 +91,6 @@ export function AccountMenu({
 }: {
   open: boolean;
   onClose: () => void;
-  access: PhoneAccess;
   away: boolean;
   busy: boolean;
   /** Null until the PC has said. */
@@ -126,7 +125,8 @@ export function AccountMenu({
   const choose = afterClosing(onClose);
   const { whyNotChange } = useChange();
   const noPause = whyNotChange("canChangeSettings");
-  const noDelete = onlyHere || (away && ownCopies) ? null : whyNot(away, access, "canManageFiles");
+  const noManage = whyNotChange("canManageFiles") ?? (away && onlyHere ? "Your PC doesn't have this folder yet." : null);
+  const noDelete = onlyHere || (away && ownCopies) ? null : whyNotChange("canManageFiles");
 
   return (
     <Menu open={open} onClose={onClose}>
@@ -150,8 +150,8 @@ export function AccountMenu({
       <SheetRow
         label="Rename folder"
         icon={RenameIcon}
-        disabled={busy || away || !access.canManageFiles}
-        hint={whyNot(away, access, "canManageFiles")}
+        disabled={busy || noManage !== null}
+        hint={noManage}
         onPress={choose(onRename)}
       />
       {onSetAccount ? <SetAccountRow busy={busy} updating={updating} onlyHere={onlyHere} onPress={choose(onSetAccount)} /> : null}
@@ -205,9 +205,9 @@ export function LibraryMenu({
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   const away = problem?.kind === "unreachable";
   const here = useUpdatesHere();
-  const waiting = useQueue().length;
+  const waiting = useQueue().length + useOutbox().length;
   const blocked = whyNot(away, access, "canDownload");
-  const noFolder = whyNotAdd(away, access);
+  const noFolder = whyNotAdd(away, access, prefs.mayDo);
   const choose = afterClosing(onClose);
 
   return (
@@ -234,8 +234,8 @@ export function LibraryMenu({
       <SheetRow
         label="Duplicates"
         icon={CopiesIcon}
-        disabled={away}
-        hint={away ? "Needs your PC, and it can't be reached right now." : null}
+        disabled={away && !keptAnswer("duplicates")}
+        hint={!away ? null : keptAnswer("duplicates") ? "As your PC found them last." : "Look for them once while your PC can be reached."}
         onPress={choose(() => openScreen("/duplicates"))}
       />
       {waiting > 0 ? <SheetRow label="Waiting changes…" icon={RecentIcon} hint={`${counted(waiting, "change")} for your PC.`} onPress={choose(() => openScreen("/waiting"))} /> : null}
