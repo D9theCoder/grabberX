@@ -1,6 +1,7 @@
 /** The phone's own downloads: what runs, what it has, and asking for more (ADR-36). */
 import { useSyncExternalStore } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
+import { captionStep } from "@grabberx/shared/lib/caption-step";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import { needsArchive, PHONE_SIGN_IN, phoneCheckSteps, phoneJob, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount, PhoneKnown } from "@grabberx/shared/lib/phone-downloads";
@@ -18,6 +19,7 @@ import type { CheckResult } from "@grabberx/shared/lib/update-check";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
 import { accountsHere, whyNotChecked } from "../core/phone-check";
 import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
+import { keptAnswer } from "./kept-answers";
 import { openForPhone } from "./open-link";
 import { readDocNow, writeDocNow } from "./storage";
 import {
@@ -262,7 +264,11 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
     if (busy.has(folder.toLowerCase())) continue;
     busy.add(folder.toLowerCase());
     const { spec, steps, walk, walkKey } = phoneJob(target, dirs, await knownOf(target, folder), update);
-    jobs.push({ id: id ?? newId(), folder, site: siteKey(spec), spec, steps, simulate: spec.simulate, ...(walk ? { walk, walkKey } : {}) });
+    const run = id ?? newId();
+    // Noted down for this phone and for the PC, whose own setting says whether captions are kept.
+    const noting = !spec.simulate && dirs.captions !== undefined && keptAnswer("settings")?.settings.saveCaptions !== false;
+    const noted = noting ? steps.map((argv) => captionStep({ label: "all", argv }, dirs.captions!, run).argv) : steps;
+    jobs.push({ id: run, folder, site: siteKey(spec), spec, steps: noted, simulate: spec.simulate, ...(walk ? { walk, walkKey } : {}) });
   }
   if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
   await read([]);

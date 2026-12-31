@@ -48,6 +48,7 @@ import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriv
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
+import { captionsRenamed, forgetCaptions, syncCaptions } from "./captions";
 import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
 import { forgetAnswers } from "./kept-answers";
 import { answerRemovals } from "./removals";
@@ -508,6 +509,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         void syncDriveAccess(current, allowed.canUseDrive && !driveOff.current);
         if (allowed.canDownload) void answerRemovals(current);
         void syncNewPosts(current, allowed.canFavorite);
+        void syncCaptions(current, allowed.canDownload);
         const result = await (stop.signal.aborted ? fetchListing(current, base) : listingJob);
         if (sessionRef.current !== current) return;
         if (listingRef.current === base) {
@@ -856,6 +858,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       });
       keepRef.current?.rekey(moved);
       newPostsRenamed(from, to);
+      captionsRenamed(from, to);
       changePrefs((current) => {
         const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
         const openedAt = renamedEntry(current.openedAt, from, to);
@@ -1266,6 +1269,7 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
 async function wipeEverything(keepDrivePair = false): Promise<void> {
   forgetNewPosts();
   forgetAnswers();
+  forgetCaptions();
   await Promise.allSettled([
     forgetEverything(),
     Image.clearDiskCache(),

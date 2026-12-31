@@ -176,6 +176,7 @@ class GrabberxDownloadsModule : Module() {
       .put("root", store.root().path)
       .put("archives", store.archives.path)
       .put("parts", store.parts.path)
+      .put("captions", store.captions.path)
   }
 
   private fun moveToFolder(from: String, to: String, paths: List<String>): Int {

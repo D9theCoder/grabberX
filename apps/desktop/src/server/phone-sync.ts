@@ -217,7 +217,7 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   }
   await saveRun(run);
   if (status !== "arriving") await arrivedAfterAll(runId);
-  // A phone sends files and no captions.
+  // A phone may have had no captions to note down, and one from before it did sends none.
   if (status === "arriving") await markWhole(folder, false);
   // The posts TikTok didn't give the phone. The run counts as whole here too, so the PC's updates stop above them.
   if (status !== "arriving" && !spec.simulate && siteKey(spec) === "tiktok") await noteMissedPosts(settings.mediaRoot, folder, missedPostsInLog(log ?? ""), Date.parse(endedAt));

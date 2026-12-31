@@ -3,17 +3,18 @@
  * PC said and never what the phone worked out, and the next answer takes its place whole. Pure.
  */
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
-import { accountStatesSchema, updatesStateSchema } from "./api";
-import type { AccountState, History, UpdatesState } from "./api";
+import { accountStatesSchema, settingsSchema, updatesStateSchema } from "./api";
+import type { AccountState, History, PcSettings, UpdatesState } from "./api";
 import { STATUS_WORD } from "./runs";
 
 export interface Answers {
   history: History;
   "account-states": AccountState[] | null;
   updates: UpdatesState;
+  settings: PcSettings;
 }
 export type AnswerName = keyof Answers;
-export const ANSWER_NAMES: readonly AnswerName[] = ["history", "account-states", "updates"];
+export const ANSWER_NAMES: readonly AnswerName[] = ["history", "account-states", "updates", "settings"];
 
 const isRun = (value: unknown): value is MobileRunSummary => {
   const run = value as Partial<MobileRunSummary> | null;
@@ -32,6 +33,7 @@ const parsers: { [Name in AnswerName]: (value: unknown) => Answers[Name] | undef
   },
   "account-states": (value) => accountStatesSchema.safeParse(value).data,
   updates: (value) => updatesStateSchema.safeParse(value).data,
+  settings: (value) => settingsSchema.safeParse(value).data as PcSettings | undefined,
 };
 
 /** Undefined for a file that is missing, damaged or from a version that wrote something else. */

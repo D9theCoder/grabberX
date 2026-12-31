@@ -2009,7 +2009,7 @@ which on many made-up inputs, with the bug each one would have caught.
   - `told` is the only copy of these captions. Storage doesn't clear it, and it moves with a renamed, split or joined account. Lines are
     taken in before files move, or they would name files that aren't there.
   - gallery-dl can correct a wrong file extension after the line was written, so names are matched to what is on the disk (`nameFinder`).
-  - Phones search through `GET /m/api/search`; a phone's own downloads bring no captions, so its uploads make an account unread again.
+  - Phones search through `GET /m/api/search`; a phone's own downloads brought no captions before ADR-59, so its uploads make an account unread again.
 - **Not tried** against the real sites; the tests use the real gallery-dl with a small site of their own.
 - **Revisit if:** gallery-dl changes when it runs the events `prepare-after` and `skip`.
 
@@ -2087,4 +2087,16 @@ which on many made-up inputs, with the bug each one would have caught.
 - **What the answers mean** is decided in `core/phone-check.ts`, in the words of the PC. Pixiv, a site without a sign-in and an account nobody knows are said without asking.
 - **Two checks never mix:** `checkToShow` shows the one that goes on, and otherwise the later one. An account's result goes as soon as an update of it is queued on the phone, or its archive on the PC changed (`stamp`).
 - **Consequences:** a check on the phone keeps no pace over days as ADR-32 does on the PC, and pauses no account that is gone.
+- **Not seen** on a real phone.
+
+### ADR-59: The phone keeps a copy of every caption
+
+- **Context:** search by caption and Details asked the PC, so both were empty away from it. The phone's own downloads noted nothing down, and their captions were lost for good.
+- **Decision:** the phone keeps one file an account (`documents/captions/`). `GET /m/api/phone/captions` lists the accounts with a mark that changes when their captions do, and with `?account=` gives all of one. At most every
+  five minutes the phone reads the accounts whose mark changed.
+- **Its own downloads** run with the PC's `captionStep` and note into `captions/<job>.jsonl` in the app's private folder. Once a run is over the lines go into the account's `own-` file, and `POST /m/api/phone/captions` tells the PC,
+  which says no until the account's folder is there. The PC takes them in as if a run of its own had noted them.
+- **Search** goes by the PC's rules on this copy (`core/captions.ts`), and only when the PC can't answer. The two know the same, so an answer changes nothing the person saw.
+- **An older PC** answers 404: the phone keeps what it noted down and tells it after an update.
+- **Consequences:** the first copy of a big library is some tens of MB. It is read only when a caption is asked for. Unpairing deletes it.
 - **Not seen** on a real phone.

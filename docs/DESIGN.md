@@ -633,7 +633,7 @@ The line under the field counts them, and says when captions are still being rea
 empty page has **Captions of older posts** with **Get captions** (§8).
 
 On the phone the Search screen finds posts too: its field reads **Accounts, words, dates**, and the row **Posts with “…”**, or
-Search on the keyboard, opens them in a grid. The phone answers a date by itself; words need the PC, which has the captions.
+Search on the keyboard, opens them in a grid. The phone answers a date by itself; words go to the PC while it answers, and to the phone's own copy of the captions away from it.
 
 ### 6.3.5 New (`/new`, and the phone's New)
 

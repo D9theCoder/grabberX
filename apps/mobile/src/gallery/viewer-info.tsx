@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { MONTH_NAMES } from "@grabberx/shared/gallery/sections";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
@@ -7,7 +7,9 @@ import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import { fetchPostInfo } from "../core/api";
 import type { Session } from "../core/api";
+import type { Listing } from "../core/listing";
 import { counted } from "../core/look";
+import { keptCaption } from "../state/captions";
 import { useLibrary } from "../state/library-context";
 import { ExternalIcon } from "../ui/icons";
 import { PressScale } from "../ui/motion";
@@ -33,8 +35,18 @@ export function viewerTitle(file: ViewerFile): { day: string; sub: string } {
 const savedPosts = new Map<string, PostMetadata | null>();
 const SAVED_POSTS_MAX = 64;
 
-function read(session: Session, file: ViewerFile): Promise<PostMetadata | null> {
-  return fetchPostInfo(session, file.account, file.item.path).then((post) => {
+/** The PC's word, or what this phone has kept of it when there is none: away from the PC, or for a download the PC doesn't have yet. */
+async function read(session: Session, file: ViewerFile, listing: Listing | null, away: boolean): Promise<PostMetadata | null> {
+  const slash = file.item.path.lastIndexOf("/");
+  const kept = () => keptCaption({ account: file.account, folder: slash < 0 ? "" : file.item.path.slice(0, slash), filename: file.item.path.slice(slash + 1) }, listing);
+  if (away) {
+    const post = await kept();
+    // Not kept in here: the PC may know more once it answers.
+    if (!post) throw new Error("Not known on this phone.");
+    return post;
+  }
+  return fetchPostInfo(session, file.account, file.item.path).then(async (answer) => {
+    const post = answer ?? (await kept());
     if (savedPosts.size >= SAVED_POSTS_MAX) savedPosts.delete(savedPosts.keys().next().value!);
     savedPosts.set(file.id, post);
     return post;
@@ -45,23 +57,29 @@ const READ_AHEAD_MS = 600;
 
 /** Has the caption of the file someone stays on before its details are opened, or the sheet would grow in the middle of its way up. */
 export function useReadAhead(file: ViewerFile, on: boolean) {
-  const { session } = useLibrary();
+  const { session, listing, problem } = useLibrary();
+  const away = problem?.kind === "unreachable";
+  const list = useRef(listing);
+  list.current = listing;
   useEffect(() => {
     if (!on || !session || savedPosts.has(file.id)) return;
-    const timer = setTimeout(() => void read(session, file).catch(() => {}), READ_AHEAD_MS);
+    const timer = setTimeout(() => void read(session, file, list.current, away).catch(() => {}), READ_AHEAD_MS);
     return () => clearTimeout(timer);
-  }, [on, session, file]);
+  }, [on, session, file, away]);
 }
 
 /** The post's own metadata from the PC while `open`, or null until it comes or where gallery-dl saved none. */
 function usePostMetadata(file: ViewerFile, open: boolean): PostMetadata | null {
-  const { session } = useLibrary();
+  const { session, listing, problem } = useLibrary();
+  const away = problem?.kind === "unreachable";
+  const list = useRef(listing);
+  list.current = listing;
   const [answer, setAnswer] = useState<{ id: string; post: PostMetadata | null } | null>(null);
   const known = savedPosts.has(file.id);
   useEffect(() => {
     if (!open || !session || known) return;
     let cancelled = false;
-    read(session, file)
+    read(session, file, list.current, away)
       .then((post) => {
         if (!cancelled) setAnswer({ id: file.id, post });
       })
@@ -70,7 +88,7 @@ function usePostMetadata(file: ViewerFile, open: boolean): PostMetadata | null {
     return () => {
       cancelled = true;
     };
-  }, [open, session, known, file.id, file.account, file.item.path]);
+  }, [open, session, known, away, file.id, file.account, file.item.path]);
   return savedPosts.get(file.id) ?? (answer?.id === file.id ? answer.post : null);
 }
 

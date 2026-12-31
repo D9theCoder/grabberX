@@ -47,7 +47,7 @@ import { RunRow } from "../../runs/run-parts";
 import { useLibrary } from "../../state/library-context";
 import { openLinkOnce } from "../../state/open-link";
 import { shareTaken, useShare } from "../../state/share";
-import { useAct, usePc } from "../../state/use-pc";
+import { useAct, useKeptPc, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { PrimaryButton, SecondaryButton, TextButton, useFieldFill } from "../../ui/controls";
 import { openScreen } from "../../ui/go";
@@ -90,7 +90,7 @@ export default function DownloadScreen() {
   const [unread, setUnread] = useState(false);
   const shared = useShare();
 
-  const settings = usePc("settings", fetchSettings, (data) => (data ? null : IDLE_POLL_MS));
+  const settings = useKeptPc("settings", fetchSettings, (data) => (data ? null : IDLE_POLL_MS));
   const downloads = usePc("downloads", fetchDownloads, (data) =>
     data?.runs.some((run) => isActiveStatus(run.status)) ? ACTIVE_POLL_MS : IDLE_POLL_MS,
   );

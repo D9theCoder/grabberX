@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { CaptionFiller, everyPost } from "@/server/caption-fill";
-import { captionNotesDir, closeCaptions, findCaptions, moveCaptions, refreshCaptions, renameCaptions, takeCaptionNotes, wholeAccounts } from "@/server/caption-index";
+import { captionNotesDir, captionRows, captionStamps, closeCaptions, findCaptions, moveCaptions, refreshCaptions, renameCaptions, takeCaptionNotes, tellCaptions, wholeAccounts } from "@/server/caption-index";
 import { forgetTrees } from "@/server/media-tree";
 import { postMetadataFor } from "@/server/post-metadata";
 import { RequestBudget } from "@/server/request-budget";
@@ -94,6 +94,18 @@ describe("captions", () => {
       const wanted = NAMES.flatMap((name) => POSTS.filter((id) => (told.get(`${name}/${id}`) ?? (files.has(`${name}/${id}`) ? "cherry" : null)) === word).map((id) => `${name}/${keyOf(id)}`)).sort();
       expect(found).toEqual(wanted);
     }
+    // A phone's copy says the same, and is read again exactly when something in it changed.
+    const stamps = await captionStamps();
+    for (const name of NAMES) {
+      const rows = new Map((await captionRows(name)).map(([id, text]) => [id, text]));
+      for (const id of POSTS) expect(rows.get(keyOf(id)) ?? null).toBe(told.get(`${name}/${id}`) ?? (files.has(`${name}/${id}`) ? "cherry" : null));
+      expect(stamps.has(name)).toBe(rows.size > 0);
+    }
+    await tellCaptions("ann", [{ post: "from-a-phone", said: { caption: "date", url: null, postedAt: null } }]);
+    expect([...((await findCaptions(["date"])).get("ann") ?? [])]).toEqual(["from-a-phone"]);
+    const after1 = await captionStamps();
+    expect(after1.get("ann")).not.toBe(stamps.get("ann"));
+    expect(after1.get("ben")).toBe(stamps.get("ben"));
     const after = new DatabaseSync(join(box.home, "captions.sqlite3"));
     try {
       const twice = after.prepare("SELECT account, post FROM captions GROUP BY account, post HAVING COUNT(*) > 1").all();

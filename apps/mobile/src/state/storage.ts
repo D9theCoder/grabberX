@@ -44,6 +44,16 @@ const listingChangesFile = () => new File(Paths.document, "listing-changes.json"
 const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
 const newPostsFile = () => new File(Paths.document, "new-posts.json");
+const captionsDir = () => new Directory(Paths.document, "captions");
+/** What posts say, by account. */
+export const captionFile = (name: string) => new File(captionsDir(), `${name}.json`);
+export const captionStampsFile = () => captionFile("stamps");
+export const deleteCaptionFile = (name: string) => deleteKept(captionFile(name));
+/** The files in `dir`, which downloads write into, or in the app's own folder of captions for null. */
+export function captionNoteFiles(dir: string | null): File[] {
+  const folder = dir === null ? captionsDir() : new Directory(`file://${dir}`);
+  return folder.exists ? folder.list().filter((entry) => entry instanceof File) : [];
+}
 /** What the PC answered last, by what was asked. */
 export const answerFile = (name: AnswerName) => new File(Paths.document, `pc-${name}.json`);
 
@@ -202,7 +212,7 @@ function write(file: File, text: string): Promise<void> {
     .then(async () => {
       if (started !== generation) return;
       const [, next] = besides(file);
-      if (!next.exists) next.create();
+      if (!next.exists) next.create({ intermediates: true });
       await next.write(text);
       if (started === generation) swapIn(file);
       else if (next.exists) next.delete();
@@ -214,7 +224,7 @@ function write(file: File, text: string): Promise<void> {
 /** Written at once, the same way as `write`. */
 function writeSyncKept(file: File, text: string): void {
   const [, next] = besides(file);
-  if (!next.exists) next.create();
+  if (!next.exists) next.create({ intermediates: true });
   next.writeSync(text);
   swapIn(file);
 }
@@ -367,6 +377,7 @@ export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
   wholeListing = null;
+  if (captionsDir().exists) captionsDir().delete();
   for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 

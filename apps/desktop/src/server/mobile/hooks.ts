@@ -14,6 +14,7 @@ import { gzip } from "node:zlib";
 
 const gzipAsync = promisify(gzip);
 import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
+import { CAPTIONS_BODY_BYTES, phoneCaptionsSchema, readCaptionRow } from "@grabberx/shared/lib/phone-captions";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { LSFG_VERSIONS, lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
@@ -41,7 +42,8 @@ import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { settleFolderSources } from "@/server/folder-site";
 import { captionFiller } from "@/server/caption-fill";
 import { similarProgress, similarTo } from "@/server/similar";
-import { searchPosts } from "@/server/post-search";
+import { readCaptions, searchPosts } from "@/server/post-search";
+import { captionRows, captionStamps, tellCaptions } from "@/server/caption-index";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
@@ -860,6 +862,37 @@ const onPhoneArchive = paired(async (req, res) => {
   res.end(isHead(req) ? undefined : body);
 });
 
+/** A long answer, made smaller for a phone that takes it so. */
+async function sendLong(req: IncomingMessage, res: ServerResponse, body: object): Promise<void> {
+  if (!acceptsGzip(req) || isHead(req)) return sendJson(res, 200, body, {}, isHead(req));
+  const zipped = await gzipAsync(JSON.stringify(body));
+  if (res.headersSent) return void res.destroy();
+  res.writeHead(200, { ...securityHeaders(), "content-type": "application/json; charset=utf-8", "content-encoding": "gzip", "cache-control": "no-store", vary: "accept-encoding", "content-length": String(zipped.length) });
+  res.end(zipped);
+}
+
+const onPhoneCaptions = paired(async (req, res) => {
+  const account = urlOf(req).searchParams.get("account");
+  if (account !== null) return sendLong(req, res, { ok: true, posts: isGalleryAccount(account) ? await captionRows(account) : [] });
+  const reading = !(await readCaptions());
+  await sendLong(req, res, { ok: true, reading, accounts: [...(await captionStamps())] });
+});
+
+async function onPhoneCaptionsAdd(res: ServerResponse, body: unknown) {
+  const parsed = phoneCaptionsSchema.safeParse(body);
+  if (!parsed.success || !isGalleryAccount(parsed.data.account)) return fail(res, 400, INVALID);
+  const { account, posts } = parsed.data;
+  try {
+    // Before the account's files are here nothing would take these along to where it ends up.
+    await resolveMediaPath((await getSettings()).mediaRoot, account, "");
+  } catch (error) {
+    if (error instanceof MediaPathError) return fail(res, 409, NO_SUCH_ACCOUNT);
+    throw error;
+  }
+  await tellCaptions(account, posts.flatMap((row) => readCaptionRow(row) ?? []));
+  sendJson(res, 200, { ok: true });
+}
+
 /** The body is the file's own bytes, not JSON, so it has checks of its own. */
 const onPhoneFile: Handler = async (req, res) => {
   if (!isSameOriginPost(req.headers)) return fail(res, 403, WRONG_ORIGIN);
@@ -1211,6 +1244,8 @@ export function createMobileHooks(): GatewayHooks {
       }, canDeviceDownload, DOWNLOAD_FORBIDDEN),
     ),
     onPhoneFile: guard("That file couldn't be saved.", onPhoneFile),
+    onPhoneCaptions: guard("The captions couldn't be read.", onPhoneCaptions),
+    onPhoneCaptionsAdd: guard("The captions couldn't be saved.", write(CAPTIONS_BODY_BYTES, onPhoneCaptionsAdd, canDeviceDownload, DOWNLOAD_FORBIDDEN)),
     onOwnFile: guard("The file couldn't be saved. Try again.", onOwnFile),
     onPair: guard("Pairing failed. Try again.", onPair),
     onLogout: guard("This phone couldn't be signed out.", onLogout),

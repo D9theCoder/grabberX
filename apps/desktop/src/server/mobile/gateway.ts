@@ -39,6 +39,8 @@ const READ_HOOKS = {
   // What the updates of an account get: posts, stories, highlights, photos, videos.
   "/m/api/takes": ["takes", "onTakes"],
   "/m/api/phone/archive": ["phone-archive", "onPhoneArchive"],
+  // The captions of every post, for a phone to search and show away from this PC: which accounts changed, then one at a time.
+  "/m/api/phone/captions": ["phone-captions", "onPhoneCaptions"],
   "/m/api/smooth": ["smooth", "onSmooth"],
   "/m/api/smooth/file": ["smooth-file", "onSmoothFile"],
   "/m/api/smooth/info": ["smooth-info", "onSmoothInfo"],
@@ -68,6 +70,8 @@ const WRITE_HOOKS = {
   "/m/api/phone/lease": ["phone-lease", "onPhoneLease"],
   "/m/api/phone/run": ["phone-run", "onPhoneRun"],
   "/m/api/phone/file": ["phone-file", "onPhoneFile"],
+  // What its downloads noted down of their posts.
+  "/m/api/phone/captions": ["phone-captions-add", "onPhoneCaptionsAdd"],
   // One part of a photo or video of the phone's own (ADR-45), with a switch of its own. `/api/library/files` stays the PC's.
   "/m/api/own/file": ["own-file", "onOwnFile"],
   // What the phone needs to read Google Drive without this PC, sealed to its own key. The body is that key.

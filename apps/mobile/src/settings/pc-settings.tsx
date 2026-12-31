@@ -8,7 +8,7 @@ import { IDLE_POLL_MS } from "../core/runs";
 import { applyChange, changeAction, wholeNumber } from "../core/settings";
 import type { SettingsChange } from "../core/settings";
 import { useLibrary, useMedia } from "../state/library-context";
-import { usePc } from "../state/use-pc";
+import { useKeptPc } from "../state/use-pc";
 import { Notice } from "../ui/controls";
 import { type, useColors } from "../ui/theme";
 import { Text } from "../ui/text";
@@ -45,7 +45,7 @@ export function usePcSettings(): PcSettingsForm {
   // Also from the start of the app, where the PC didn't answer the last time and hasn't yet.
   const { away } = useMedia();
   const colors = useColors();
-  const pc = usePc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
+  const pc = useKeptPc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
   /** What the screen shows while changes are on their way. */
   const [pending, setPending] = useState<PcSettings | null>(null);
   const [status, setStatus] = useState<Status | null>(null);

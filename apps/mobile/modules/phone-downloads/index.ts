@@ -53,6 +53,8 @@ export interface PhoneState {
   root: string;
   archives: string;
   parts: string;
+  /** Where a download notes down what its posts say. Absent in an app built before that. */
+  captions?: string;
 }
 
 /** A file this phone downloaded itself. */

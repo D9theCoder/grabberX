@@ -1,4 +1,5 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
+import type { CaptionRow } from "@grabberx/shared/lib/phone-captions";
 import type { KnownAccount } from "@grabberx/shared/lib/set-account";
 import { z } from "zod";
 import { parsePcLimits } from "@grabberx/shared/lib/at-once";
@@ -32,6 +33,8 @@ import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import { MEDIA } from "@grabberx/shared/lib/update-take";
 import type { AccountTake } from "@grabberx/shared/lib/update-take";
 import { driveCopyOf } from "./drive-files";
+import { bookOf, captionParts } from "./captions";
+import type { CaptionBook } from "./captions";
 import type { CopyProbe } from "./keep-engine";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
@@ -489,7 +492,8 @@ export async function fetchRun(session: Session, id: string, fetchImpl: Fetch = 
   return { run, outcome: run.errorMessage ? { tone, text: run.errorMessage } : null, settings: [], log: null };
 }
 
-const settingsSchema = z.object({
+/** Also for the copy that stays on the phone. */
+export const settingsSchema = z.object({
   settings: z.object({
     cookies: z.object({ browser: z.enum(["firefox", "chrome", "edge", "none"]), profile: z.string().optional() }),
     defaultMedia: z.enum(["images", "videos", "all"]),
@@ -738,6 +742,31 @@ export async function fetchFoundPosts(session: Session, query: string, fetchImpl
   const { status, body } = await readRecords(session, `/m/api/search?q=${encodeURIComponent(query)}`, fetchImpl);
   const accounts = status === 200 ? parseNewAccounts(body?.accounts) : null;
   return accounts && { accounts, cut: body?.cut === true, reading: body?.reading === true, noCaptions: body?.noCaptions === true };
+}
+
+const captionStampsSchema = z.object({ reading: z.boolean(), accounts: z.array(z.tuple([z.string(), z.string()])) });
+
+/** Which accounts have captions, each with a mark that changes when they do. Null from a PC too old to give them. */
+export async function fetchCaptionStamps(session: Session, fetchImpl: Fetch = fetch): Promise<z.infer<typeof captionStampsSchema> | null> {
+  const { status, body } = await readRecords(session, "/m/api/phone/captions", fetchImpl);
+  return (status === 200 && captionStampsSchema.safeParse(body).data) || null;
+}
+
+/** All the PC knows of an account's posts. Null when it couldn't say. */
+export async function fetchCaptions(session: Session, account: string, fetchImpl: Fetch = fetch): Promise<CaptionBook | null> {
+  const body = await get<{ posts?: unknown }>(session, `/m/api/phone/captions?account=${encodeURIComponent(account)}`, LONG_TIMEOUT_MS, fetchImpl);
+  return Array.isArray(body.posts) ? bookOf(body.posts) : null;
+}
+
+/** Tells the PC what this phone noted down of an account's posts. False when it won't have it: too old, or without that account. */
+export async function sendCaptions(session: Session, account: string, posts: readonly CaptionRow[], fetchImpl: Fetch = fetch): Promise<boolean> {
+  try {
+    for (const some of captionParts(posts)) await post(session, "/m/api/phone/captions", { account, posts: some }, LONG_TIMEOUT_MS, fetchImpl);
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === "refused") return false;
+    throw error;
+  }
 }
 
 /** What looks like this file, by the PC's own look at every picture. Null from a PC too old to compare them. */
