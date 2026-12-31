@@ -30,7 +30,7 @@ copies or stores them. The phone app signs in by itself and keeps that session o
 - **Library**: every account you have downloaded, as a photo and video gallery, with favorites and an **Update**
   button that fetches only what is new. Folders can be renamed or moved to the Recycle Bin from here, and **Find posts** searches captions and dates.
   **Duplicates** finds photos and videos that were saved twice, and **More like this**, in a file's menu, finds what looks like it. The comparing happens on your PC.
-- **New**: posts you haven't seen yet, from every account. **Quick sort** shows them one by one to keep, favorite or delete.
+- **New**: posts you haven't seen yet, from every account. A post leaves the list once you opened it, made it a favorite, or marked it as seen.
 - **History**: past runs with their full logs.
 - **Settings**: library folder, cookie browser, defaults, the Classic, Liquid Glass or shadcn look, gallery-dl updates,
   starting with Windows, and experimental Google Drive sync (off by default). Uploads are encrypted on your PC with a

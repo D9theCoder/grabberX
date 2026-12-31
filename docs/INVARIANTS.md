@@ -65,6 +65,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A check for updates downloads nothing and writes only to its copy of the archive | Tried | `command.property`, `update-check.property` |
 | It says of every account what is true or that it could not tell, and leaves a site alone that asked for a rest | Tried | `update-check.property` |
 | Its answer names no account that left the library, deleted in the app or in Explorer, and loses none while the library can't be read | Tried | `update-check.property` |
+| The phone's own check brings no file and changes no archive, and says exactly how many files the next update brings, on every site it can update | Example, in the real gallery-dl | `phone-walk.test`, `CheckTest.kt` |
+| It asks each account the phone knows once, never a paused one, and goes on where it was after the app was closed | Tried; example for the second | `phone-check.property`, `CheckTest.kt` |
+| Of the PC's check and the phone's one is shown and never a mixture, and an account that was updated since isn't on it | Tried | `phone-check.property` |
 | Every account a check couldn't look at is in exactly one group, with the reason it was given | Tried | `run.property` |
 | What the last check found is still there after a restart, without the accounts that got a download since | Tried | `update-check.property` |
 | The downloads a user started make one notice, after the last of them, and the taskbar's bar is gone then | Tried | `queue-notice.property` |
@@ -126,8 +129,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A word finds exactly the posts whose newest known caption has it, wherever it came from and wherever the files went | Tried | `captions.property` |
 | Videos of one group are all as long as each other and look alike; one video in two encodings is found | Tried | `look.property` |
 | Only half-written files of grabberX's own that nothing can still be writing are deleted | Tried | `stale-temps.property` |
-| New shows exactly the posts with a file that came after they were seen, and Undo brings back exactly what was marked | Tried | `new-posts.property` (both), `triage.property` |
-| Quick sort marks a post once all its files are decided, and never one that Undo can still reach | Tried | `triage.property` |
+| New shows exactly the posts with a file that came after they were seen, and Undo brings back exactly what was marked | Tried | `new-posts.property` (both) |
+| Only opening, favoriting or marking a post makes it seen; scrolling and taking a favorite away never do | Example | `new.spec`, `new-screen.test` |
 | The files most alike are the best of all, best first, and none was skipped | Tried | `similar.property` |
 
 ### Smooth motion
@@ -137,11 +140,21 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A copy made with LSFG 3.1 before there was a choice is still found, and LSFG 4 never gets it | Tried | `request.property` |
 | Settings from before LSFG 4 stay with 3.1 and lose nothing; 4 never runs in performance mode | Tried | `lsfg.property` |
 | The shaders of LSFG 3.1 and 4 lie side by side, and a new file replaces only its own version's | Tried | `lsfg.property` |
-| The phone never takes one version's shaders for the other's, whatever the PC's age, and has none after unpairing | Tried | `lsfg.property` (the phone) |
+| The phone never takes one version's shaders for the other's, whatever the PC's age, puts those it made itself first, and has none of the PC's after unpairing | Tried | `lsfg.property` (the phone) |
 | A phone app and a PC of different ages never make one version under the other's name | Tried | `lsfg.property` (the phone) |
 | A Lossless.dll without the version chosen is refused by name; a phone that names no version gets 3.1's shaders | One example of each version, with the real programs | `lsfg.test`, `hooks.smooth.test` |
 | On the phone frames missed right after a seek never make smooth motion lighter or stop it, an engine that stays too slow is still noticed, and smoothing that stopped always tries again | Tried: waits up to 10 s, bursts of 1 to 60 frames | `PacingTest.kt` (Gradle) |
+| RIFE's copies are named after its network and the detail chosen, and nothing chosen for another engine makes a second one | Tried | `request.property` |
+| The phone smooths with the engine chosen wherever it can run it, with open-svpflow everywhere else, and names a copy after the one that did | Tried | `smooth.property` (the phone) |
+| RIFE asked of a PC from before it says that the PC needs an update | Tried | `lsfg.property` (the phone) |
+| Each step RIFE goes down on the phone is lighter than the one before | All details | `RifeTierTest.kt` (Gradle) |
+| A frame RIFE made and gave back unshown never comes out in place of another | One example of each order of events | `line.rs` (`cargo test`) |
 | No pass of LSFG binds one texture to two outputs or reads what it writes, and every shader is used | Tried on 10 sizes at 5 flow scales | `plan.rs` (`cargo test`) |
+| Passes of LSFG that run at the same time never need each other, and each picture whose use changes gets a barrier | Tried on the plans' sizes and flow scales | `schedule.rs` (`cargo test`) |
+| A change of tier on the phone never draws from a frame that tier hasn't seen, and never gives back a picture still being read | Tried | `frames.rs` (`cargo test`) |
+| A damaged Lossless.dll, shader or file of shaders is refused, never read past its end; one wrong shader leaves out only its version; a failed import changes nothing | Tried with files made up for it | `pe.rs`, `spirv.rs`, `bundle.rs`, `import.rs` (`cargo test`) |
+| The Lossless.dll chosen on the phone never stays there, whatever becomes of the import | Tried | `LsfgImportsTest.kt` (Gradle) |
+| A hot or slow phone does less, never less than its heat asks for, comes back one step at a time, and steps up that fail come ever less often | Tried with made-up phones, for each engine's tiers | `ThermalGovernorTest.kt` (Gradle) |
 | On the phone smoothed frames keep coming whatever the measured frame rate does, and never go back | Tried | `FrameClockTest.kt` (Gradle) |
 
 ### Google Drive

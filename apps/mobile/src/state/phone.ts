@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
 import { siteKey } from "@grabberx/shared/lib/request-site";
-import { needsArchive, PHONE_SIGN_IN, phoneJob, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
+import { needsArchive, PHONE_SIGN_IN, phoneCheckSteps, phoneJob, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount, PhoneKnown } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
@@ -14,7 +14,9 @@ import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { limitOf, mediaChoiceOf, NOTHING_TAKEN, patchedTake, withoutLimit, withTake } from "@grabberx/shared/lib/update-take";
 import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { choiceOf, contentOf } from "@grabberx/shared/lib/stories";
+import type { CheckResult } from "@grabberx/shared/lib/update-check";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
+import { accountsHere, whyNotChecked } from "../core/phone-check";
 import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
 import { openForPhone } from "./open-link";
 import { readDocNow, writeDocNow } from "./storage";
@@ -28,13 +30,16 @@ import {
   readPageOnPhone,
   readPhoneAccounts,
   readPhoneArchive,
+  readPhoneCheck,
   readPhoneFiles,
   readPhoneState,
   readPhoneWalks,
   resumePhoneWork,
   signInOnPhone,
+  startPhoneCheck,
+  stopPhoneCheck,
 } from "../../modules/phone-downloads";
-import type { NewPhoneJob, PhoneFile, PhoneState } from "../../modules/phone-downloads";
+import type { NewPhoneJob, PhoneCheck, PhoneCheckPlan, PhoneFile, PhoneState } from "../../modules/phone-downloads";
 
 interface Phone {
   /** Null until it has been read, and in an app that can't download by itself. */
@@ -44,9 +49,11 @@ interface Phone {
   accounts: readonly PhoneAccount[];
   /** Runs that were cleared from History before the PC had all their files. */
   cleared: readonly string[];
+  /** Its own Check for updates: the one that goes on, or else the last. */
+  check: PhoneCheck | null;
 }
 
-let phone: Phone = { state: null, files: [], accounts: [], cleared: [] };
+let phone: Phone = { state: null, files: [], accounts: [], cleared: [], check: null };
 const listeners = new Set<() => void>();
 let filesStarted: Promise<void> | null = null;
 let restStarted: Promise<void> | null = null;
@@ -68,12 +75,13 @@ async function readAccounts(): Promise<PhoneAccount[]> {
 
 async function read(what: readonly string[]) {
   try {
-    const [state, files, accounts] = await Promise.all([
+    const [state, files, accounts, check] = await Promise.all([
       readState(),
       what.includes("files") ? readPhoneFiles() : phone.files,
       what.includes("accounts") ? readAccounts() : phone.accounts,
+      what.includes("check") ? readPhoneCheck() : phone.check,
     ]);
-    set({ state, files, accounts });
+    set({ state, files, accounts, check });
     dropCleared();
   } catch (error) {
     console.warn("Couldn't read the phone's downloads.", error);
@@ -113,8 +121,8 @@ export function startPhoneRest(): Promise<void> {
   restStarted ??= (async () => {
     listen();
     try {
-      const [state, accounts] = await Promise.all([readState(), readAccounts()]);
-      set({ state, accounts, cleared: readDocNow(CLEARED, parseCleared) });
+      const [state, accounts, check] = await Promise.all([readState(), readAccounts(), readPhoneCheck()]);
+      set({ state, accounts, check, cleared: readDocNow(CLEARED, parseCleared) });
       dropCleared();
       // The phone's gallery can delete what it was shown; run in the background so startup never waits for external storage.
       if (state.open) void dropMissingPhoneFiles().catch(() => {});
@@ -340,8 +348,7 @@ function askedOf(spec: JobSpec, { limit, take }: { limit?: UpdateLimit; take?: T
 /** Updates of these accounts on the phone, or of all it knows but the paused ones, with what was `asked` of each. */
 export async function updateOnPhone(folders?: readonly string[], asked: { limit?: UpdateLimit; take?: TakePatch } = {}): Promise<{ started: number; skipped: number; ids: string[] }> {
   await startPhone();
-  const all = new Set([...phone.accounts.filter((account) => !account.paused).map((account) => account.folder), ...phone.files.map((file) => file.folder)]);
-  const wanted = folders ?? [...all];
+  const wanted = folders ?? accountsHere(phone.accounts, phone.files);
   const specs = wanted.flatMap((folder) => {
     const spec = updateSpecOf(folder);
     return spec && spec.site !== "pixiv" ? [askedOf(spec, asked)] : [];
@@ -356,4 +363,54 @@ export async function updateOnPhone(folders?: readonly string[], asked: { limit?
   // Posts between dates asked for this once are read from the first to the last, whatever is here already.
   const ids = await queueOnPhone(specs, { update: !asked.limit || asked.limit.kind === "newest" });
   return { started: ids.length, skipped: wanted.length - ids.length, ids };
+}
+
+/**
+ * Looks for new posts on this phone, downloading nothing. Asks about every account it knows but the paused ones, or, with the
+ * results of the last check, only about those it couldn't check. The others' results stay.
+ */
+export async function checkOnPhone(last?: readonly CheckResult[]): Promise<void> {
+  await startPhone();
+  const dirs = phone.state;
+  if (!dirs) throw new Error("This phone can't check for new posts by itself.");
+  const again = last?.filter(({ state }) => state === "unknown").map(({ folder }) => folder);
+  const wanted = again ?? accountsHere(phone.accounts, phone.files);
+  if (wanted.length === 0) throw new Error("This phone doesn't know your accounts yet. It learns them from the PC the next time it is in reach.");
+  await mayShowNotification();
+  const stampOf = (folder: string) => onPc(folder)?.stamp ?? "";
+  const rows: PhoneCheckPlan["rows"] = [];
+  const items: PhoneCheckPlan["items"] = [];
+  let checked = 0;
+  for (const { folder, ...outcome } of last ?? []) rows.push({ folder, stamp: stampOf(folder), outcome });
+  for (const folder of wanted) {
+    const spec = updateSpecOf(folder);
+    const outcome = whyNotChecked(spec, spec && missingSignIn(spec));
+    if (outcome || !spec) {
+      const at = rows.findIndex((row) => row.folder === folder);
+      rows.splice(at < 0 ? rows.length : at, at < 0 ? 0 : 1, { folder, stamp: stampOf(folder), outcome: outcome! });
+      checked += 1;
+      continue;
+    }
+    const target = { ...spec, folder };
+    items.push({ folder, site: siteKey(spec), stamp: stampOf(folder), spec: target, ...phoneCheckSteps(target, dirs, await knownOf(target, folder)) });
+  }
+  if (!(await startPhoneCheck({ items, rows, checked }))) throw new Error("Android didn't let the check start. Keep grabberX open and try again.");
+  await read(["check"]);
+}
+
+export async function stopCheckOnPhone(): Promise<void> {
+  await stopPhoneCheck();
+  await read(["check"]);
+}
+
+/** Opens the sign-in of the account's site. True once the phone has a session, or needs none. */
+export async function signInFor(folder: string): Promise<boolean> {
+  const spec = updateSpecOf(folder);
+  const missing = spec && missingSignIn(spec);
+  // One that has a session was refused all the same, so it is made anew.
+  const site = missing?.site ?? (spec && PHONE_SIGN_IN[siteKey(spec) as SiteId] ? (siteKey(spec) as SiteId) : null);
+  if (!site) return true;
+  const done = await signInOnPhone(site);
+  await read([]);
+  return done;
 }

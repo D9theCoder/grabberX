@@ -47,7 +47,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   fails or notes the post down in the archive (ADR-51). After a change there run `npm test -- tiktok-updates` with a gallery-dl and `scripts/proofs/tiktok.py`.
 - Giving up a request doesn't close its connection. Everything on the phone that talks to the PC uses `PcConnections.kt`, or it stays detached
   after the PC slept.
-- Whether an update runs on the phone is asked of `useUpdatesHere` (`apps/mobile/src/state/use-updates-here.ts`), never of whether the PC is away.
+- Whether an update or a check for updates runs on the phone is asked of `useUpdatesHere` (`apps/mobile/src/state/use-updates-here.ts`), never of whether the PC is away.
+- The phone's own check (ADR-58) gets gallery-dl's arguments only through `checkArgv` (`AccountCheck.kt`): on the account's own archive it would mark files as downloaded that aren't here.
 - Whatever is kept by an account's name goes into "all that is kept of an account follows its folder" (`state.property.test.ts`).
 - When CI fails, first compare the time of each test with the last green run. A glass test must not need WebGL: CI has no graphics card. After changing words on
   the screen, search `apps/desktop/e2e` for the old ones.
@@ -327,16 +328,22 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   algorithm, frame rate and speed matching (`packages/shared/src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
   kept at 1× whatever the PC's own `keep` says, and never at another speed. `apps/mobile/src/core/pc-smooth.ts` decides
   what plays. `apps/desktop/src/server/mobile/hooks.smooth.test.ts` runs the PC's side through the real library.
-- Saved copies are made on the PC (the phone lists, plays and deletes them). RIFE and EMA-VFI are gone (ADR-24): keep reading
-  settings, phone requests and saved copies that name them.
+- Saved copies are made on the PC (the phone lists, plays and deletes them). The first RIFE and EMA-VFI are gone (ADR-24): keep reading
+  settings, phone requests and saved copies that name them, and never call today's RIFE `rife` in a setting or a request.
 - Don't download with `fetch` in the server: Next's copy of it holds the whole response in memory.
 - **LSFG** (ADR-25) runs the shaders in the user's own `Lossless.dll`. Never commit, package or log the DLL, its DXBC,
   the translated SPIR-V or anything taken from them. `npm run build:lsfg` builds the PC helper and the shader translator
   into `build/lsfg/bin` (needs Rust, git and Visual Studio's C++ tools; packaged as `resources\lsfg`, `GATHER_LSFG`);
   `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). The pass graph of 3.1
   in `scripts/lsfg/src/plan.rs` follows lsfg-vk **1.0.0** (MIT); don't copy later lsfg-vk code, which has another licence.
-  `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names; change both together. A phone gets the shaders
-  from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair.
+  `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names (`INPUTS` is in `FrameMaker`, for RIFE too); change both together. A phone gets the shaders
+  from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair, or makes them itself from a `Lossless.dll` the user picks (`LsfgImports.kt`, `import.rs`), which stay.
+  Tests use made-up DLLs and shaders only. The phone's library needs `--features vulkan,translate`; `cargo test --features vulkan,translate` runs all of it that a PC can.
+- **What smooth motion does on a hot or slow phone** is decided by `ThermalGovernor.kt` for every engine, and by `Pacing` once frames came late. Never when a file is made (`offline`). LSFG and RIFE hold
+  all their tiers: change tier with `select`, never by opening another. Both run in `VulkanShaderProgram.kt`; what differs is behind `FrameMaker`.
+- **RIFE** (ADR-57, `rife4`) is in `scripts/neural`, with its weights inside. `npm run build:rife` builds the PC helper into `build/neural/bin` (needs Rust, git, CMake and Visual Studio's C++ tools; packaged as `resources\rife`,
+  `GATHER_RIFE`); `node scripts/neural/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). `scripts/neural/src/android.rs` and `RifeNative.kt` share the JNI names; change both together. With the
+  environment `node scripts/neural/build.mjs --prepare` prints, `cargo test --features ncnn` runs its tests, and `neural-bench` the phone's way of drawing on the PC's card. Other weights need another `RIFE_MODEL` (`rife.ts`).
 - **LSFG has two versions, 3.1 and 4** (ADR-50, `scripts/lsfg/src/plan4.rs`), both supported and chosen by the user (`lsfgVersion`, 3.1 unless set). Never run or name one as the
   other: without a version `/m/api/smooth/lsfg` is 3.1's, and between phone and PC 4 is the method `lsfg4`. 4 has no performance mode. Ask `lsfgQuality`, never the raw settings.
   The cache key of 3.1 must stay as it is (`request.property.test.ts`). `grabberx-lsfg --dll PATH --versions` says which versions a DLL has.

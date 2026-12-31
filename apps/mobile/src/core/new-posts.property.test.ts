@@ -1,9 +1,8 @@
 import { describe, expect } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { phoneActionSchema, PHONE_SEEN_BATCH } from "@grabberx/shared/lib/mobile-actions";
-import { mergedKeys, newKeys, NOTHING_NEW, parseNewPosts, renamedNewPosts, seenBatches, seenHere, swipeVerdict, unseenAgain, withAnswer, withTold } from "./new-posts";
+import { mergedKeys, newKeys, NOTHING_NEW, parseNewPosts, renamedNewPosts, seenBatches, seenHere, unseenAgain, withAnswer, withTold } from "./new-posts";
 import type { NewPosts } from "./new-posts";
-import { rowsAbove } from "./selection";
 
 const ACCOUNTS = ["alice", "bob", "constructor"] as const;
 const post = fc.record({ account: fc.constantFrom(...ACCOUNTS), key: fc.constantFrom("1", "2", "3", "__proto__") });
@@ -73,19 +72,5 @@ describe("what is new on the phone", () => {
     const merged = mergedKeys(before!, after!)!;
     expect(new Set([...merged].flatMap(([account, keys]) => [...keys].map((key) => idOf({ account, key }))))).toEqual(new Set([...had, ...now].map(idOf)));
     if (now.every((each) => had.some((other) => idOf(other) === idOf(each)))) expect(merged).toBe(before);
-  });
-
-  holds("only rows wholly over the top count as passed", [fc.array(fc.integer({ min: 1, max: 50 }), { maxLength: 20 }), fc.integer({ min: -50, max: 1200 })], (heights, y) => {
-    const tops = heights.map((_, index) => heights.slice(0, index).reduce((sum, height) => sum + height, 0));
-    const passed = rowsAbove(tops, y);
-    for (let row = 0; row < heights.length - 1; row++) expect(row < passed).toBe(tops[row + 1]! <= y);
-  });
-
-  holds("a swipe decides only in the direction the file went", [fc.integer({ min: -400, max: 400 }), fc.integer({ min: -800, max: 0 }), fc.integer({ min: -3000, max: 3000 }), fc.integer({ min: -3000, max: 3000 })], (x, y, vx, vy) => {
-    const verdict = swipeVerdict({ x, y, vx, vy }, 400);
-    if (verdict === "keep") expect(x).toBeGreaterThan(24);
-    if (verdict === "delete") expect(x).toBeLessThan(-24);
-    if (verdict === "favorite") expect(-y).toBeGreaterThan(Math.abs(x));
-    if (Math.max(Math.abs(x), -y) <= 24) expect(verdict).toBe(null);
   });
 });

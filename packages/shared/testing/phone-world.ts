@@ -15,7 +15,7 @@ import type { JobSpec, Media } from "../src/lib/spec";
 export type WorldSite = "x" | "instagram" | "tiktok" | "bluesky" | "reddit" | "fapello";
 export type FileKind = "image" | "video";
 const HOUR = 3_600_000;
-const DIRS = { root: "/m", archives: "/a", parts: "/p" };
+export const DIRS = { root: "/m", archives: "/a", parts: "/p" };
 export const PAGE = 5;
 
 interface Post extends Listed {

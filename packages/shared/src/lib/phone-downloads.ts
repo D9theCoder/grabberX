@@ -199,6 +199,19 @@ export function phoneJob(asked: JobSpec, dirs: PhoneDirs, known: PhoneKnown, upd
   return { spec, steps: argvs, walk, walkKey: walkKey(walk) };
 }
 
+/** Whether a step reads stories or highlights alone, by their own mark in the archive (`storyArchivePrefix`). As `isStory` in Downloads.kt. */
+const isStoryStep = (argv: readonly string[]): boolean => argv.some((arg) => arg.includes(".archive-prefix=") && arg.endsWith("story_"));
+
+/**
+ * The steps of an update that say whether there is anything new, for a check that downloads nothing. A post whose files
+ * failed before is left out: the update tries it again, but it is no news.
+ */
+export function phoneCheckSteps(asked: JobSpec, dirs: PhoneDirs, known: PhoneKnown, now = Date.now()): { steps: string[][]; stories: boolean[] } {
+  const { steps, walk } = phoneJob(asked, dirs, known, true, now);
+  const own = steps.filter((_, at) => walk?.orders[at]?.role !== "post");
+  return { steps: own, stories: own.map(isStoryStep) };
+}
+
 /** The PC's plan with what was chosen on the phone since, of which the PC hasn't heard yet. */
 function withNews(plan: JobSpec, runs: readonly PhoneRunBefore[]): JobSpec {
   const usual = { content: choiceOf(plan), media: mediaChoiceOf(plan) };

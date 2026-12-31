@@ -467,10 +467,11 @@ def main():
             base = sqlite3.connect(archive)
             held = [entry for (entry,) in base.execute("SELECT entry FROM archive")]
             base.close()
+            written = sum(len(names) for _folder, _folders, names in os.walk(home) if _folder.startswith(os.path.join(home, "m")))
         finally:
             time.time = real_time
             shutil.rmtree(home, ignore_errors=True)
-        print(json.dumps({"code": code, "events": events, "archive": held, "pages": site.pages, "left": site.left, "lines": lines[-40:]}), file=say, flush=True)
+        print(json.dumps({"code": code, "events": events, "archive": held, "pages": site.pages, "left": site.left, "written": written, "lines": lines[-40:]}), file=say, flush=True)
 
 
 if __name__ == "__main__":

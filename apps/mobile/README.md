@@ -1,7 +1,7 @@
 # grabberX for Android (React Native)
 
 The phone gallery as a native app, with these tabs: **Library** (browse, view, keep files,
-select, save, share, delete, rename, see what is **New**, and swipe through it with **Quick sort**), **Favorites** across accounts, **Download** (the whole form, and run status;
+select, save, share, delete, rename, and see what is **New**), **Favorites** across accounts, **Download** (the whole form, and run status;
 without a connection **Offline** takes its place, with what is saved on the phone), **History** (every run, its log and its actions), and the PC's **Settings**. It talks to the gateway in grabberX on the
 PC. Run logs and the PC's settings need a grabberX that has the `/m/api/history` and `/m/api/settings` routes, so
 update the PC together with the app. See ADR-18 in `docs/ARCHITECTURE.md`.
@@ -86,8 +86,8 @@ what they are made from is the same. `pwsh apps/mobile/scripts/build-apk.ps1 -Cl
 Copy `apps\mobile\dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks.
 A newer build installs over the old one and keeps the pairing and what is saved.
 
-It builds smooth motion's and LSFG's libraries first (`scripts/svpflow/build.mjs` and `scripts/lsfg/build.mjs`), which
-needs Rust, git and the Android NDK.
+It builds the libraries of smooth motion, LSFG and RIFE first (`build.mjs` in `scripts/svpflow`, `scripts/lsfg` and `scripts/neural`), which
+needs Rust, git, CMake and the Android NDK.
 
 It needs the Android SDK (`ANDROID_HOME`, by default `%LOCALAPPDATA%\Android\Sdk`) and Java 17 (taken from
 `%LOCALAPPDATA%\Android\jdk-17` if it is there). Gradle downloads what else it needs on the first run. The build runs in
@@ -254,6 +254,8 @@ With the PC out of reach the phone downloads by itself, at full quality, and sen
 
 - **Settings → Phone → Update accounts with** chooses who updates accounts when you ask for it on the phone: **Automatic** (the PC, or
   the phone while the PC is away), **PC** or **This phone**.
+- **Check for updates** (Library → Updates) runs where the updates do. On the phone it downloads nothing (ADR-58). Its tests run in the folder the APK is built in:
+  `.\gradlew.bat :grabberx-phone-downloads:testDebugUnitTest`.
 - The phone signs in to X and Instagram itself, under Settings → Phone. Bluesky, Reddit and other links need no sign-in.
   Pixiv only downloads on the PC.
 - Files are kept in the app, or in `Pictures/grabberX` with **Show in the phone's gallery** (Android 11 and later).

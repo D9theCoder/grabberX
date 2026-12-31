@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { CheckIcon, ClockIcon, FolderIcon, PlusIcon } from "@/components/icons";
+import { ClockIcon, FolderIcon, PlusIcon } from "@/components/icons";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { AddFilesDialog } from "@/components/library/own-files-dialogs";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
@@ -74,11 +74,6 @@ export function HeaderActions({
           )}
           {hasLocalFolder || updates ? (
             <BarGroup label="This account">
-            {hasLocalFolder && size.files > 0 && !removed ? (
-              <Button icon={<CheckIcon />} onClick={() => router.push(`/new?view=sort&account=${encodeURIComponent(account)}`)}>
-                Quick sort
-              </Button>
-            ) : null}
             {hasLocalFolder ? (
               <>
                 <Button icon={<FolderIcon />} onClick={openFolder}>

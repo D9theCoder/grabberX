@@ -12,6 +12,8 @@ const native = {
   readWalks: vi.fn(),
   readArchive: vi.fn(),
   enqueue: vi.fn(),
+  readCheck: vi.fn(),
+  startCheck: vi.fn(),
   onChange: vi.fn((_listener: (what: readonly string[]) => void) => () => {}),
 };
 
@@ -31,6 +33,9 @@ vi.mock("../../modules/phone-downloads", () => ({
   readPhoneArchive: (folder: string) => native.readArchive(folder),
   enqueuePhoneJobs: (jobs: unknown[]) => native.enqueue(jobs),
   forgetPhoneJob: vi.fn(),
+  readPhoneCheck: async () => (await native.readCheck()) ?? null,
+  startPhoneCheck: (plan: unknown) => native.startCheck(plan),
+  stopPhoneCheck: vi.fn(),
   resumePhoneWork: vi.fn(),
   signInOnPhone: vi.fn(),
 }));
@@ -77,6 +82,69 @@ describe("where an update of the phone's stops", () => {
     await phone.updateOnPhone(["alice"], { limit: { kind: "since", from: "2026-01-01" } });
     expect(queued().walk).toBeUndefined();
     expect(queued().steps.flat()).not.toContain("--grabberx");
+  });
+});
+
+describe("Check for updates on the phone", () => {
+  const base = { ...createDefaultSpec({ defaultMedia: "all", cookies: { browser: "none" } }), site: "x" as const };
+  const account = (folder: string, more: object = {}) => ({ folder, stamp: `${folder}-1`, paused: false, spec: { ...base, account: folder }, ...more });
+  interface Plan {
+    items: { folder: string; stamp: string; steps: string[][]; stories: boolean[] }[];
+    rows: { folder: string; outcome: { state: string; kind?: string } }[];
+    checked: number;
+  }
+  const plan = () => native.startCheck.mock.calls.at(-1)![0] as Plan;
+
+  beforeEach(() => {
+    vi.resetModules();
+    native.readState.mockReset().mockResolvedValue(state());
+    native.readFiles.mockReset().mockResolvedValue([{ folder: "Paused", path: "Image/1.jpg", site: "x", size: 1, mtime: 1, uri: "", sent: 0 }]);
+    native.readAccounts.mockReset().mockResolvedValue([
+      account("alice"),
+      account("paused", { paused: true }),
+      account("folder", { spec: null }),
+      account("insta", { spec: { ...base, site: "instagram", account: "insta" } }),
+      account("pix", { spec: { ...base, site: "pixiv", account: "1" } }),
+    ]);
+    native.readWalks.mockReset().mockResolvedValue([]);
+    native.enqueue.mockReset().mockResolvedValue(true);
+    native.startCheck.mockReset().mockResolvedValue(true);
+  });
+
+  it("asks whom it can, says of the others why not, and queues no download", async () => {
+    const phone = await import("./phone");
+    await phone.checkOnPhone();
+    expect(plan().items.map(({ folder, stamp }) => [folder, stamp])).toEqual([["alice", "alice-1"]]);
+    expect(plan().items[0]!.steps.length).toBe(plan().items[0]!.stories.length);
+    expect(Object.fromEntries(plan().rows.map(({ folder, outcome }) => [folder, outcome.kind]))).toEqual({ folder: "noSite", insta: "auth", pix: "other" });
+    expect(plan().checked).toBe(3);
+    expect(native.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("asks again only about those it couldn't check, and keeps every other result", async () => {
+    const phone = await import("./phone");
+    await phone.checkOnPhone([
+      { folder: "bob", state: "stale", newFiles: 4, more: false },
+      { folder: "alice", state: "unknown", reason: "?", kind: "timeout" },
+      { folder: "pix", state: "unknown", reason: "?", kind: "other" },
+    ]);
+    expect(plan().items.map(({ folder }) => folder)).toEqual(["alice"]);
+    expect(plan().rows.map(({ folder, outcome }) => [folder, outcome.state])).toEqual([["bob", "stale"], ["alice", "unknown"], ["pix", "unknown"]]);
+    expect(plan().checked).toBe(1);
+  });
+
+  it("leaves paused accounts out of an update of all, also when this phone has files of them", async () => {
+    native.readAccounts.mockResolvedValue([account("alice"), account("paused", { paused: true })]);
+    const phone = await import("./phone");
+    await phone.updateOnPhone();
+    const queued = native.enqueue.mock.calls[0]![0] as { folder: string }[];
+    expect(queued.map(({ folder }) => folder)).toEqual(["alice"]);
+  });
+
+  it("says so when Android doesn't let it start", async () => {
+    native.startCheck.mockResolvedValue(false);
+    const phone = await import("./phone");
+    await expect(phone.checkOnPhone()).rejects.toThrow("Android didn't let the check start");
   });
 });
 

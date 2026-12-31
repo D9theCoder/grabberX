@@ -2,9 +2,7 @@
  * The posts nobody has looked at yet, as the PC counts them, less what was looked at on this phone since. What this phone
  * has seen waits here until the PC took it, so nothing seen away from home comes back as new. Pure.
  */
-import { timeSections, viewerFiles } from "@grabberx/shared/gallery/sections";
-import type { GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
-import { postKeyOf, toPosts } from "@grabberx/shared/lib/gallery";
+import { postKeyOf } from "@grabberx/shared/lib/gallery";
 import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import { PHONE_SEEN_BATCH } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
@@ -152,19 +150,6 @@ export function newPostsOf(listing: Listing, keys: ReadonlyMap<string, ReadonlyS
   return { accounts, posts: accounts.reduce((sum, account) => sum + account.posts, 0), source };
 }
 
-/** Every post of one album, for sorting all of it. */
-export function allPostsOf(listing: Listing, folder: string): Favorites {
-  const site = listing.accounts.find((account) => account.folder === folder)?.site;
-  const keys = new Set((filesByAccount(listing).get(folder) ?? []).map((file) => postKeyOf(galleryItem(file), site)));
-  return newPostsOf(listing, new Map([[folder, keys]]));
-}
-
-/** The files one after another, newest post first, a post's own files together. */
-export function filesInOrder({ accounts }: Favorites, now: number): ViewerFile[] {
-  const tiles: GridTile[] = accounts.flatMap(({ account, site, items }) => toPosts(items, site).map((post) => ({ account, site, post })));
-  return viewerFiles(timeSections(tiles, now));
-}
-
 export function parseNewPosts(text: string | null): NewPosts {
   const value = JSON.parse(text ?? "null") as Partial<NewPosts> | null;
   const known = parseNewAccounts(value?.known);
@@ -194,19 +179,4 @@ export function mergedKeys(held: ReadonlyMap<string, ReadonlySet<string>> | null
     next.set(account, new Set([...(had ?? []), ...keys]));
   }
   return next ?? held;
-}
-
-/** Past this part of the screen's width, letting go decides. */
-const SWIPE_PART = 0.28;
-/** So does a flick, dp a second, that went at least this far. */
-const FLICK = 800;
-const FLICK_FROM = 24;
-
-/** What letting go of quick sort's file means there: right keeps, left deletes, up is a favorite. Null puts it back. */
-export function swipeVerdict({ x, y, vx, vy }: { x: number; y: number; vx: number; vy: number }, width: number): "keep" | "delete" | "favorite" | null {
-  "worklet";
-  const far = width * SWIPE_PART;
-  if (-y > Math.abs(x)) return -y > far || (-y > FLICK_FROM && -vy > FLICK) ? "favorite" : null;
-  if (Math.abs(x) <= far && !(Math.abs(x) > FLICK_FROM && Math.abs(vx) > FLICK && Math.sign(vx) === Math.sign(x))) return null;
-  return x > 0 ? "keep" : "delete";
 }

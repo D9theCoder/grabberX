@@ -37,17 +37,31 @@ class GrabberxDownloadsModule : Module() {
     AsyncFunction("enqueue") { jobs: String ->
       val store = Store.of(context)
       val list = JSONArray(jobs)
-      for (index in 0 until list.length()) store.addJob(list.getJSONObject(index))
+      for (index in 0 until list.length()) {
+        val job = list.getJSONObject(index)
+        store.addJob(job)
+        if (!job.optBoolean("simulate")) Checks.drop(context, job.getString("folder"))
+      }
       WorkService.start(context)
     }
 
     AsyncFunction("stop") { id: String -> Downloads.stop(context, id) }
     AsyncFunction("forget") { id: String -> Store.of(context).forgetJob(id) }
 
+    AsyncFunction("check") { Checks.json(context) }
+    /** False when Android didn't let it start; nothing is left of it then. */
+    AsyncFunction("startCheck") { plan: String ->
+      Checks.begin(context, JSONObject(plan))
+      val started = !Checks.hasWork(context) || WorkService.start(context)
+      if (!started) Checks.stop(context)
+      started
+    }
+    AsyncFunction("stopCheck") { Checks.stop(context) }
+
     /** When the app opens or the PC comes back: goes on with what was cut off, and syncs. */
     AsyncFunction("resume") { pcThere: Boolean ->
       val store = Store.of(context)
-      if (store.nextJob() != null || (pcThere && store.unsyncedJobs().isNotEmpty())) {
+      if (store.nextJob() != null || Checks.hasWork(context) || (pcThere && store.unsyncedJobs().isNotEmpty())) {
         WorkService.start(context)
       } else {
         // Only reading what the PC has: done with the app open, so it needs no notification.

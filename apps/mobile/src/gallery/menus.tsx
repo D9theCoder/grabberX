@@ -17,7 +17,6 @@ import {
   CalendarIcon,
   CopiesIcon,
   EraseIcon,
-  QuickSortIcon,
   KeepIcon,
   NewFolderIcon,
   PauseBarsIcon,
@@ -83,7 +82,6 @@ export function AccountMenu({
   onSettings,
   onAddFiles,
   onSetAccount,
-  onQuickSort,
   updateBlocked,
   updating,
 }: {
@@ -114,8 +112,6 @@ export function AccountMenu({
   onAddFiles: () => void;
   /** Null in Singles, which holds files of many. */
   onSetAccount: (() => void) | null;
-  /** Null in a tab that has no quick sort of its own. */
-  onQuickSort: (() => void) | null;
   /** Why this phone can't update the account now, if it can't. */
   updateBlocked: string | null;
   /** The account is updating already. */
@@ -126,7 +122,6 @@ export function AccountMenu({
 
   return (
     <Menu open={open} onClose={onClose}>
-      {onQuickSort ? <SheetRow label="Quick sort" icon={QuickSortIcon} disabled={empty} onPress={choose(onQuickSort)} /> : null}
       <KeepRows kept={kept} empty={empty} onKeep={choose(onKeep)} onLetGo={choose(onLetGo)} />
       <SheetRow
         label="Update settings…"

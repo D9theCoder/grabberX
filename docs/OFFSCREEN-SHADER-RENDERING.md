@@ -25,7 +25,7 @@ What each one shows, and what it can't:
 | Movement: springs, scrolling, frame drops | No, only moments of it | `motion` films it and lays the film out frame by frame; an emulator's speed says nothing about a phone |
 | The light that follows a tilted phone | Yes, the scene `tilt` | `motion-tilt`, whose emulator is leaned to each side |
 | Android 12 and older (blur without the bend) | No | No, it runs Android 15 |
-| Smooth motion, LSFG | No | No, their libraries are for real phones |
+| Smooth motion, LSFG, RIFE | No | No, their libraries are for real phones |
 | Code that R8 takes out of a release | No | No on GitHub: it builds without R8 (`docs/postmortems/2026-12-21-phone-pairing-https.md`) |
 
 Speed is measured on a real phone only: `npm run frames -w apps/mobile`.

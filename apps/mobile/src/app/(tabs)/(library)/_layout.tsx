@@ -22,7 +22,6 @@ export default function LibraryStack() {
         }}
       />
       <Stack.Screen name="new" />
-      <Stack.Screen name="quick-sort" />
       <Stack.Screen name="updates" />
       <Stack.Screen name="update-limits" />
       <Stack.Screen name="duplicates" />

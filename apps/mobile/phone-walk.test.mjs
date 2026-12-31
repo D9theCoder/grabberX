@@ -4,7 +4,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
-import { PAGE, PhoneWorld } from "@grabberx/shared/testing/phone-world";
+import { phoneCheckSteps } from "@grabberx/shared/lib/phone-downloads";
+import { DIRS, PAGE, PhoneWorld } from "@grabberx/shared/testing/phone-world";
 
 const from = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const galleryDl = [process.env.GALLERY_DL, from("build/phone-gallery-dl")].find((folder) => folder && existsSync(folder));
@@ -234,6 +235,47 @@ describe.skipIf(!python)("the phone's own downloader", { timeout: 30_000 }, () =
     for (let count = 0; count < 2; count++) world.post(["image"]);
     expect((await world.update()).status).toBe("done");
     expect(lines.findLast((line) => line.startsWith("[grabberX][info]"))).toBe(clockLine(-30));
+  });
+
+  /** Check for updates, with the arguments as `checkArgv` in AccountCheck.kt changes them. */
+  async function check(world) {
+    // As a download does: the newest post is as old as that by the time it is asked for.
+    world.now += 2 * 3_600_000;
+    const spec = world.updateSpec();
+    let found = 0;
+    let written = 0;
+    // The copy stays for the whole check, so a file two steps come by counts once.
+    let archive = [...world.archive];
+    lines = [];
+    for (const argv of phoneCheckSteps(spec, DIRS, world.known(spec), world.now + world.skew).steps) {
+      const own = [...argv.slice(0, -1), "--no-download", argv.at(-1)];
+      const ask = { site: world.site, argv: own, before: null, posts: world.posts, page: PAGE, archive, broken: [...world.broken], gone: [], now: world.now + world.skew, siteNow: world.now, places: "good", left: null, isStop: true, count: world.posts.length };
+      engine.stdin.write(`${JSON.stringify(ask)}\n`);
+      const said = JSON.parse((await answers.next()).value);
+      expect([0, -4], said.lines.join("\n")).toContain(said.code);
+      found += said.lines.filter((line) => line && !/^[#[]/.test(line)).length;
+      written += said.written;
+      archive = said.archive;
+      lines.push(own.join(" "), ...said.lines);
+    }
+    return { found, written };
+  }
+
+  it.each(["x", "instagram", "bluesky", "reddit", "tiktok", "fapello"])("says on %s how many files an update would bring, and downloads none", async (site) => {
+    const world = new PhoneWorld(site, walker);
+    for (let count = 0; count < 4; count++) world.post(["image"]);
+    await world.run(world.queue(world.spec(), false));
+    expect(world.missing("all"), lines.join("\n")).toEqual([]);
+    expect(await check(world)).toEqual({ found: 0, written: 0 });
+    for (let count = 0; count < 3; count++) world.post(["image"]);
+    const held = new Set(world.archive);
+    const news = await check(world);
+    expect(news, lines.join("\n")).toEqual({ found: 3, written: 0 });
+    expect(world.archive).toEqual(held);
+    const job = await world.update();
+    expect(job.saved, lines.join("\n")).toBe(3);
+    expect(world.missing("all")).toEqual([]);
+    expect((await check(world)).found).toBe(0);
   });
 
   /** Pages of the list that an update some days later asks for, and how it ends. */

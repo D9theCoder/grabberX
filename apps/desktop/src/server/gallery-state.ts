@@ -414,8 +414,8 @@ export interface SeenPosts {
 }
 
 /**
- * Marks single posts as seen. An open page isn't told: it keeps what it shows, and reading everything again for each few
- * posts scrolled past would never end.
+ * Marks single posts as seen. An open page isn't told: it keeps what it shows, and need not read everything again for each
+ * post that is looked at.
  */
 export function markPostsSeen(seen: readonly SeenPosts[]): Promise<void> {
   return update(

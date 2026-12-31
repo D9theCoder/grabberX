@@ -50,9 +50,8 @@ export const EraseIcon = icon(
 );
 export const AllRunsIcon = icon("M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13");
 export const FailedIcon = icon(circle(12, 12, 10), "M15 9l-6 6M9 9l6 6");
-/** Lucide's arrows both ways: Quick sort is swiped left and right. */
-export const QuickSortIcon = icon("M8 3L4 7l4 4M4 7h16", "M16 21l4-4-4-4M20 17H4");
-/** Lucide's two ticks, for a whole list at once. */
+/** Lucide's tick, for the chosen posts, and its two ticks, for a whole list at once. */
+export const SeenIcon = icon("M20 6L9 17l-5-5");
 export const AllSeenIcon = icon("M18 6L7 17l-5-5", "M22 10l-7.5 7.5L13 16");
 export const FinishedIcon = icon(circle(12, 12, 10), "M9 12l2 2 4-4");
 export const RunningIcon = icon(circle(12, 12, 10), "M12 6v6l4 2");

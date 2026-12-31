@@ -50,7 +50,7 @@ import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
-import { openScreen, openSettings } from "../../../../ui/go";
+import { openSettings } from "../../../../ui/go";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
@@ -487,7 +487,6 @@ export default function AccountScreen() {
         onSettings={glass || material ? () => openSettings(navigation, true) : null}
         onAddFiles={() => askAddFiles(name, actions.say)}
         onSetAccount={singles ? null : setAccount}
-        onQuickSort={goBack.inLibrary ? () => openScreen({ pathname: "/quick-sort", params: { name } }) : null}
         updateBlocked={updateBlocked}
         updating={running !== undefined}
       />

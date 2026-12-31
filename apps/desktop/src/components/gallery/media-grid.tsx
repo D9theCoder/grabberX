@@ -48,7 +48,7 @@ import { SelectionBar } from "@/components/gallery/selection-bar";
 import { AddToAlbumDialog } from "@/components/gallery/album-dialogs";
 import type { AlbumPost } from "@grabberx/shared/lib/albums";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
-import { CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PictureIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
+import { CheckIcon, CopyIcon, DownloadIcon, FolderIcon, MinusIcon, OpenIcon, PictureIcon, PlusIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
@@ -100,8 +100,10 @@ export interface MediaGridProps {
   onFavorite: (refs: PostRef[], on: boolean) => void;
   onResume: (account: string, path: string, position: number, duration: number) => void;
   onViewingChange: (viewing: boolean) => void;
-  /** Posts the user scrolled past, came to the end with, or opened. A post is told of once. Must not change between renders. */
-  onSeen?: (tiles: GridTile[]) => void;
+  /** Each post that comes on screen in the viewer. Must not change between renders. */
+  onViewed?: (post: PostRef) => void;
+  /** Where posts wait to be seen: marks these as seen. `isSeen` says which are already. */
+  seen?: { isSeen: (post: PostRef) => boolean; onMark: (posts: PostRef[]) => void };
   /** The end of the grid is near. */
   onNearEnd?: () => void;
   /** The sticky bar above the grid. */
@@ -177,7 +179,8 @@ export function MediaGrid({
   onFavorite,
   onResume,
   onViewingChange,
-  onSeen,
+  onViewed,
+  seen,
   onNearEnd,
   toolbar,
   inset = false,
@@ -304,26 +307,6 @@ export function MediaGrid({
     setCurrentMonth(monthAt(blocks, -top + coveredTop() + HEADER_HEIGHT));
   }, [rows, blocks]);
 
-  const seen = useRef(new Set<string>());
-  const seePassed = useCallback(() => {
-    const element = container.current;
-    if (!element || !onSeen) return;
-    const top = -element.getBoundingClientRect().top + coveredTop();
-    // The last screenful never leaves the top of the window.
-    const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-    const passed: GridTile[] = [];
-    for (const row of rows) {
-      if (!atEnd && row.top + row.height > top) break;
-      for (const tile of tiles.slice(row.start, row.end)) {
-        const id = fileIdOf(tile.account, tile.post.key);
-        if (seen.current.has(id)) continue;
-        seen.current.add(id);
-        passed.push(tile);
-      }
-    }
-    if (passed.length > 0) onSeen(passed);
-  }, [rows, tiles, onSeen]);
-
   const nearEnd = rows.length > 0 && range.to >= layout.height;
   useEffect(() => {
     if (nearEnd) onNearEnd?.();
@@ -333,10 +316,7 @@ export function MediaGrid({
     let frame = 0;
     function onScroll() {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        updateRange();
-        seePassed();
-      });
+      frame = requestAnimationFrame(updateRange);
     }
     updateRange();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -346,7 +326,7 @@ export function MediaGrid({
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [updateRange, seePassed]);
+  }, [updateRange]);
 
   // Files that arrive or leave above what is on screen, and sizes that load late, must not move what is being looked
   // at. At the top of the grid they are meant to be seen, so nothing is held there. Runs before useFlip.
@@ -408,12 +388,8 @@ export function MediaGrid({
 
   const openTile = viewing ? tiles[files[openIndex]!.tile] : undefined;
   useEffect(() => {
-    if (!openTile || !onSeen) return;
-    const id = fileIdOf(openTile.account, openTile.post.key);
-    if (seen.current.has(id)) return;
-    seen.current.add(id);
-    onSeen([openTile]);
-  }, [openTile, onSeen]);
+    if (openTile) onViewed?.({ account: openTile.account, key: openTile.post.key });
+  }, [openTile, onViewed]);
 
   useEffect(() => {
     if (!wantFocus.current) return;
@@ -622,6 +598,15 @@ export function MediaGrid({
     return [...new Map(filesOf(ids).map((file) => [fileIdOf(file.account, file.postKey), { account: file.account, key: file.postKey }])).values()];
   }
 
+  function markSeen(ids: readonly string[]) {
+    if (!seen) return;
+    const posts = postsOf(ids).filter((post) => !seen.isSeen(post));
+    if (posts.length === 0) return;
+    seen.onMark(posts);
+    setMessage(posts.length === 1 ? "Marked 1 post as seen." : `Marked ${formatCount(posts.length)} posts as seen.`);
+  }
+  const allSeen = (ids: readonly string[]) => seen === undefined || postsOf(ids).every(seen.isSeen);
+
   function removeFromAlbum(ids: readonly string[]) {
     if (!onRemoveFromAlbum) return;
     onRemoveFromAlbum(postsOf(ids));
@@ -672,6 +657,8 @@ export function MediaGrid({
         },
         { label: "Add to album…", icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
       );
+      // What the viewer shows was seen by opening it.
+      if (seen && !inViewer) entries.push({ label: "Mark as seen", icon: <CheckIcon />, disabled: allSeen(ids), onSelect: () => markSeen(ids) });
       if (!item.remote) {
         entries.push({
           label: "More like this",
@@ -738,6 +725,7 @@ export function MediaGrid({
       const entries: MenuEntry[] = [
         { label: `Add ${count} to favorites`, icon: <StarIcon />, onSelect: () => favoriteAll(ids, true) },
         { label: `Add ${count} to an album…`, icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
+        ...(seen ? [{ label: `Mark ${count} as seen`, icon: <CheckIcon />, disabled: allSeen(ids), onSelect: () => markSeen(ids) }] : []),
         ...(onRemoveFromAlbum ? [{ label: `Remove ${count} from album`, icon: <StackIcon />, onSelect: () => removeFromAlbum(ids) }] : []),
         { label: `Download ${count} files`, icon: <DownloadIcon />, onSelect: () => download(ids) },
       ];
@@ -1068,6 +1056,8 @@ export function MediaGrid({
               onClear={() => setSelected(new Set())}
               onFavorite={() => favoriteAll([...selected], true)}
               onAddToAlbum={() => setAlbumPick(postsOf([...selected]))}
+              onMarkSeen={seen ? () => markSeen([...selected]) : undefined}
+              allSeen={allSeen([...selected])}
               onRemoveFromAlbum={onRemoveFromAlbum ? () => removeFromAlbum([...selected]) : undefined}
               onDownload={() => download([...selected])}
               onDelete={() => requestDelete([...selected])}

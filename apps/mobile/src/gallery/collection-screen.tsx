@@ -1,6 +1,6 @@
 /** A grid of posts from any accounts, by account or by date: what Favorites and New are. */
 import { FlashList } from "@shopify/flash-list";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
@@ -16,7 +16,6 @@ import type { Favorites, FavoritesFilter, FavoritesOrder } from "../core/favorit
 import { fileOfTile } from "../core/library";
 import type { GridRow } from "../core/library";
 import { counted } from "../core/look";
-import { rowsAbove } from "../core/selection";
 import { useLibrary } from "../state/library-context";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../ui/bars";
 import { TextButton } from "../ui/controls";
@@ -78,7 +77,7 @@ export function CollectionScreen({
   back,
   tools: extra,
   gridActions,
-  onSeen,
+  onViewed,
 }: {
   title: string;
   collection: Favorites | null;
@@ -92,8 +91,8 @@ export function CollectionScreen({
   onOpenAccount?: (name: string) => void;
   /** What the selection's bar says besides why a transfer can't be done. */
   noteFor?: (blocked: ReturnType<FileActions["blockedFor"]>) => string | null;
-  /** The bar's last action, after Save and Share. */
-  action?: (chosen: { tiles: GridTile[]; blocked: ReturnType<FileActions["blockedFor"]>; actions: FileActions; done: () => void }) => BarAction;
+  /** The bar's last actions, after Save and Share. */
+  action?: (chosen: { tiles: GridTile[]; blocked: ReturnType<FileActions["blockedFor"]>; actions: FileActions; done: () => void }) => BarAction | BarAction[];
   /** The title says what the header's connection label would. */
   ownTab?: boolean;
   /** For one that isn't the first screen of its tab. */
@@ -102,8 +101,8 @@ export function CollectionScreen({
   tools?: (actions: FileActions) => ReactNode;
   /** In the line of the grid's own tools, while there is something in it. */
   gridActions?: (actions: FileActions) => readonly GridAction[];
-  /** Posts that were scrolled past, came to the end with, or were opened. A post may be told of again. */
-  onSeen?: (tiles: readonly GridTile[]) => void;
+  /** The post of each file that comes on screen in the viewer. A post may be told of again. */
+  onViewed?: (tile: GridTile) => void;
 }) {
   const { listing, refresh, refreshing, prefs, setColumns, keptBy, pinFiles } = useLibrary();
   const colors = useColors();
@@ -145,40 +144,21 @@ export function CollectionScreen({
     followMonth();
     followFilter();
   }, [followMonth, followFilter]);
-  const { rows, tops, scroll } = grid;
-  // How many rows from the top were told of. Another order or filter begins anew.
-  const passed = useRef(0);
-  useEffect(() => {
-    passed.current = 0;
-  }, [rows]);
-  const seePassed = useCallback(
-    ({ contentOffset, contentSize, layoutMeasurement }: NativeScrollEvent) => {
-      if (!onSeen || contentOffset.y <= 0) return;
-      // The last screenful never leaves the top of the screen.
-      const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 4;
-      const until = atEnd ? rows.length : rowsAbove(tops, scroll.current.offset + top - scroll.current.header);
-      const seen = rows.slice(passed.current, until).flatMap((row) => (row.type === "tiles" ? row.tiles.map(({ tile }) => tile) : []));
-      passed.current = Math.max(passed.current, until);
-      if (seen.length > 0) onSeen(seen);
-    },
-    [onSeen, rows, tops, scroll, top],
-  );
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       tabScrolled(event, gridScrolled(event));
       follow();
-      seePassed(event.nativeEvent);
     },
-    [gridScrolled, tabScrolled, follow, seePassed],
+    [gridScrolled, tabScrolled, follow],
   );
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const looked = viewer.open?.view;
   const look = useCallback(
     (file: ViewerFile) => {
       const tile = looked?.sections.flatMap((part) => part.tiles)[file.tile];
-      if (tile) onSeen?.([tile]);
+      if (tile) onViewed?.(tile);
     },
-    [looked, onSeen],
+    [looked, onViewed],
   );
 
   // Tiles are memoized, so what they call must not change from one render to the next.
@@ -340,7 +320,7 @@ export function CollectionScreen({
                         stopSelecting();
                       },
                     },
-                    ...(action ? [action({ tiles: chosenTiles, blocked, actions, done: stopSelecting })] : []),
+                    ...(action ? [action({ tiles: chosenTiles, blocked, actions, done: stopSelecting })].flat() : []),
                   ]}
                 />
               </SelectionBar>

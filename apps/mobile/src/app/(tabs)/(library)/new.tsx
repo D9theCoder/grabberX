@@ -10,9 +10,8 @@ import type { CollectionOrder } from "../../../gallery/collection-screen";
 import type { FileActions } from "../../../gallery/use-file-actions";
 import { useLibrary } from "../../../state/library-context";
 import { seeEverything, seePosts, useNewKeys } from "../../../state/new-posts";
-import { openScreen } from "../../../ui/go";
 import { StarIcon } from "../../../ui/icons";
-import { AllSeenIcon, ByNameIcon, CalendarIcon, QuickSortIcon } from "../../../ui/menu-icons";
+import { AllSeenIcon, ByNameIcon, CalendarIcon, SeenIcon } from "../../../ui/menu-icons";
 import { Text } from "../../../ui/text";
 import { type, useColors } from "../../../ui/theme";
 
@@ -21,9 +20,14 @@ const ORDERS: CollectionOrder[] = [
   { value: "name", label: "Account name", icon: ByNameIcon },
 ];
 
+/** Counts these as seen, and tells the PC. */
 const see = (tiles: readonly GridTile[]) => seePosts([...postKeysByAccount(tiles)].map(([account, keys]) => ({ account, keys })));
+const seeOne = (tile: GridTile) => see([tile]);
 
-/** What came in and nobody looked at yet, from every account. What is seen stays until the screen is opened again. */
+/**
+ * What came in and nobody saw yet, from every account. A post is seen once it was opened in the viewer, became a favorite or
+ * was marked as seen; scrolling past it says nothing. It stays until the screen is opened again.
+ */
 export default function NewScreen() {
   const { listing, problem } = useLibrary();
   const colors = useColors();
@@ -61,21 +65,38 @@ export default function NewScreen() {
       back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }}
       starred={starredOf}
       onOpenAccount={(name) => openAlbumFrom("new", name)}
-      onSeen={see}
+      onViewed={seeOne}
       gridActions={(actions) => [
-        { label: "Quick sort", icon: (color) => <QuickSortIcon color={color} size={20} />, onPress: () => openScreen("/quick-sort") },
         { label: "Mark all seen", icon: (color) => <AllSeenIcon color={color} size={20} />, disabled: busy || left === 0, onPress: () => void markAll(actions) },
       ]}
-      action={({ tiles, blocked, actions, done }) => ({
-        label: "Favorite",
-        icon: (color) => <StarIcon color={color} />,
-        disabled: tiles.length === 0,
-        blocked: blocked.favorite,
-        onPress: () => {
-          for (const [account, own] of postKeysByAccount(tiles)) void actions.favorite(account, own, true);
-          done();
-        },
-      })}
+      action={({ tiles, blocked, actions, done }) => {
+        const waiting = tiles.filter(({ account, post }) => unseen?.get(account)?.has(post.key));
+        const count = new Set(waiting.map(({ account, post }) => `${account}/${post.key}`)).size;
+        return [
+          {
+            label: "Favorite",
+            icon: (color) => <StarIcon color={color} />,
+            disabled: tiles.length === 0,
+            blocked: blocked.favorite,
+            onPress: () => {
+              for (const [account, own] of postKeysByAccount(tiles)) void actions.favorite(account, own, true);
+              see(tiles);
+              done();
+            },
+          },
+          {
+            label: "Mark as seen",
+            short: "Seen",
+            icon: (color) => <SeenIcon color={color} />,
+            disabled: count === 0,
+            onPress: () => {
+              see(waiting);
+              actions.say(`Marked ${counted(count, "post")} as seen.`);
+              done();
+            },
+          },
+        ];
+      }}
       empty={({ filter, query, total }) => (
         <Text style={[type.body, { color: colors.ink2 }]}>
           {!unseen

@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markAllSeenAction, markPostsSeenAction, newPostsAction, undoAllSeenAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useResume, useThumbSize } from "@/components/gallery/gallery-state";
+import type { PostRef } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
 import { PageBar } from "@/components/page-bar";
-import { Button, LinkButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { favoriteSections, fileIdOf, tilesOfGroups, timeSections } from "@grabberx/shared/gallery/sections";
-import type { GridTile } from "@grabberx/shared/gallery/sections";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
+import { ROW_HEIGHT, toPosts } from "@grabberx/shared/lib/gallery";
 import type { FavoriteGroup } from "@grabberx/shared/lib/gallery";
 import type { NewPosts } from "@/server/gallery-media";
 
@@ -38,7 +38,7 @@ export function joinGroups(before: readonly FavoriteGroup[], more: readonly Favo
 }
 
 /** Saves which posts were seen, some at a time, and what is left when the page goes. */
-export function useSeenPosts() {
+function useSeenPosts() {
   const waiting = useRef(new Map<string, Set<string>>());
   const timer = useRef<number | undefined>(undefined);
   const send = useCallback(() => {
@@ -72,30 +72,47 @@ export function useSeenPosts() {
   return { see, send };
 }
 
+interface NewFeedProps {
+  first: NewPosts;
+  grouped?: boolean;
+  now: number;
+}
+
 /**
- * What came in since it was last seen, from every account in one stream. A post counts as seen once it was scrolled past or
- * opened. It stays where it is until the page is opened again, which then begins with the first post not seen yet.
+ * What came in and nobody saw yet, from every account in one stream. A post counts as seen once it was opened in the viewer,
+ * became a favorite or was marked as seen; scrolling past it says nothing. It stays where it is until the page is opened
+ * again, which then lists only what is still new.
  */
-export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: boolean; now: number }) {
-  // Kept from the first render on: what the server lists later leaves out what was just seen.
+export function NewFeed({ first, ...rest }: NewFeedProps) {
+  // Kept from the first render on: what the server lists later leaves out what was just seen. An empty page has nothing to keep.
+  const [kept, setKept] = useState(first);
+  if (kept.total === 0 && first.total > 0) setKept(first);
+  return <Feed key={kept.total === 0 ? "empty" : "posts"} first={kept} {...rest} />;
+}
+
+function Feed({ first, grouped, now }: NewFeedProps) {
   const [groups, setGroups] = useState(first.groups);
   const [starred, setStarred] = useState(first.favorites);
   const [next, setNext] = useState(first.next);
   const [arranged, setArranged] = useState<"date" | "account">("date");
   const [size, , stepSize] = useThumbSize();
-  const [seenCount, setSeenCount] = useState(0);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [cleared, setCleared] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const loading = useRef(false);
   const { see, send } = useSeenPosts();
 
-  const onSeen = useCallback(
-    (tiles: GridTile[]) => {
-      setSeenCount((count) => count + tiles.length);
-      see(tiles.map(({ account, post }) => ({ account, keys: [post.key] })));
+  const markSeen = useCallback(
+    (posts: readonly PostRef[]) => {
+      setSeen((before) => {
+        const ids = posts.map(({ account, key }) => fileIdOf(account, key)).filter((id) => !before.has(id));
+        return ids.length === 0 ? before : new Set([...before, ...ids]);
+      });
+      see(posts.map(({ account, key }) => ({ account, keys: [key] })));
     },
     [see],
   );
+  const onViewed = useCallback((post: PostRef) => markSeen([post]), [markSeen]);
 
   const more = useCallback(() => {
     if (next === null || loading.current) return;
@@ -128,6 +145,10 @@ export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: bo
   }
 
   const { favorites, setFavorite, problem: favoriteProblem } = useFavorites(useMemo(() => new Set(starred), [starred]));
+  function onFavorite(posts: PostRef[], on: boolean) {
+    setFavorite(posts, on);
+    if (on) markSeen(posts);
+  }
   const resumeBase = useMemo(
     () => Object.fromEntries(groups.flatMap(({ account, resume }) => Object.entries(resume).map(([path, point]) => [fileIdOf(account, path), point]))),
     [groups],
@@ -139,7 +160,9 @@ export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: bo
     return arranged === "date" ? timeSections(tiles, now, grouped) : favoriteSections(groups, new Set(tiles.map(({ account, post }) => fileIdOf(account, post.key))), grouped);
   }, [groups, arranged, now, grouped]);
 
-  const left = Math.max(0, first.total - seenCount);
+  const left = Math.max(0, first.total - seen.size);
+  // Before the last page is here, nobody knows which accounts have more to come.
+  const accounts = next === null ? groups.filter(({ account, site, items }) => toPosts(items, site).some(({ key }) => !seen.has(fileIdOf(account, key)))).length : first.accounts;
   return (
     <>
       {first.total > 0 ? (
@@ -154,10 +177,9 @@ export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: bo
               { value: "account", label: "Account" },
             ]}
           />
-          <Button disabled={cleared !== null} onClick={() => void markAll()}>
+          <Button disabled={cleared !== null || left === 0} onClick={() => void markAll()}>
             Mark all seen
           </Button>
-          <LinkButton href="/new?view=sort">Quick sort</LinkButton>
         </PageBar>
       ) : null}
       <div>
@@ -170,10 +192,10 @@ export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: bo
                 Undo
               </button>
             </>
-          ) : first.total === 0 ? (
+          ) : left === 0 ? (
             "You have seen everything."
           ) : (
-            `${formatCount(left)} new ${left === 1 ? "post" : "posts"} from ${formatCount(first.accounts)} ${first.accounts === 1 ? "account" : "accounts"}`
+            `${formatCount(left)} new ${left === 1 ? "post" : "posts"} from ${formatCount(accounts)} ${accounts === 1 ? "account" : "accounts"}`
           )}
         </p>
       </div>
@@ -186,10 +208,11 @@ export function NewFeed({ first, grouped, now }: { first: NewPosts; grouped?: bo
         favorites={favorites}
         rowHeight={ROW_HEIGHT[size]}
         onStepSize={stepSize}
-        onFavorite={setFavorite}
+        onFavorite={onFavorite}
         onResume={saveResume}
         onViewingChange={ignore}
-        onSeen={onSeen}
+        onViewed={onViewed}
+        seen={{ isSeen: ({ account, key }) => cleared !== null || seen.has(fileIdOf(account, key)), onMark: markSeen }}
         onNearEnd={more}
         named={arranged === "date"}
         notice={problem || favoriteProblem}

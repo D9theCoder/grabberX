@@ -391,18 +391,3 @@ export async function listPostGroups(
   );
   return groups.filter((group) => group !== null);
 }
-
-/** Every post of one account in the same form, for sorting through it. */
-export async function listAccountPosts(account: string): Promise<NewPosts> {
-  const favorites: string[] = [];
-  let total = 0;
-  const groups = await listPostGroups(
-    (posts, marks, folder) => {
-      total += posts.length;
-      favorites.push(...marks.favorites.map((key) => fileIdOf(folder, key)));
-      return posts;
-    },
-    { skip: (folder) => folderKey(folder) !== folderKey(account) },
-  );
-  return { groups, favorites, total, accounts: groups.length, next: null };
-}

@@ -168,7 +168,7 @@ The phone's are in `apps/mobile/src/ui`.
 /            Download     the form, then the run it started (90% of use)
 /library     Library      every account on disk, as albums or a list; `?view=` album, duplicates, storage, search, similar (§6.3)
 /library/[account]        one account's media as a gallery
-/new         New          posts nobody has seen yet, from every account; `?view=sort` is Quick sort (§6.3.5)
+/new         New          posts nobody has seen yet, from every account (§6.3.5)
 /favorites   Favorites    favorite posts from every account; the old address, `/library?view=favorites`, leads here
 /history     History      past runs beside the chosen one
 /history/[id]             one run: counts, settings used, command, log
@@ -635,22 +635,19 @@ empty page has **Captions of older posts** with **Get captions** (§8).
 On the phone the Search screen finds posts too: its field reads **Accounts, words, dates**, and the row **Posts with “…”**, or
 Search on the keyboard, opens them in a grid. The phone answers a date by itself; words need the PC, which has the captions.
 
-### 6.3.5 New and Quick sort (`/new`, and the phone's New)
+### 6.3.5 New (`/new`, and the phone's New)
 
 **New** shows every post with a file that came after it was last seen, from all accounts, newest first. The line under the
-title counts posts and accounts. **Arrange by** Date or Account. A post counts as seen once its row has gone over the top of the page
-or it was opened in the viewer, and it stays where it is until the page is opened again: nothing leaves under the user's
-eyes. **Mark all seen** has an **Undo** in the same line. Opening an account's own page marks that account, as before.
+title counts posts and accounts. **Arrange by** Date or Account. Three things make a post seen: it came on screen in the viewer, it became a
+favorite, or the user marked it. Scrolling never does, and neither does taking a favorite away.
 
-**Quick sort** (from New, or an account's menu) shows one file at a time over the row **Undo, Delete, Album, Favorite, Keep**.
-The keys are `Z`, `D`, `A`, `F` and `K`; the arrows work too (right keeps, up is a favorite, left goes back). A line says what was
-done ("12 kept, 3 favorites, 4 deleted"). Delete moves the file to the Recycle Bin and Undo brings it back. A post is marked as seen
-once all its files are decided and Undo is five decisions away.
+**Mark as seen** is in the bar of the selected posts, and on the PC in a tile's menu too. **Mark all seen** has an **Undo**.
+A post that was seen leaves the count at once and stays where it is until the page is opened again: nothing leaves under the user's
+eyes. Opening an account's own page marks that account, as before.
 
-On the phone, **New** is a button at the top of the Library with a count on it. **Quick sort** and **Mark all seen** are in the line of the grid's filter and sort,
-as icons where their words don't fit, and as glass in Liquid Glass. Quick sort is swiped: right keeps, up is a favorite, left deletes; the
-buttons under the picture do the same. A file that only this phone has a copy of asks first. There is no Album, as the phone has no albums. The PC
-says what is new, so a post seen on one side is seen on the other; what is seen while away is told later.
+On the phone, **New** is a button at the top of the Library with a count on it. **Mark all seen** is in the line of the grid's filter and sort,
+as an icon where its words don't fit, and as glass in Liquid Glass. The PC says what is new, so a post seen on one side is seen on the other;
+what is seen while away is told later.
 
 ### 6.3.6 More like this (`/library?view=similar&account=…&path=…`)
 
@@ -805,7 +802,7 @@ Content is one narrow column of groups.
 |---|---|
 | General | Appearance (System, Light, Dark), Look, Library folder, Group a post's files and Remove empty accounts · **Glass**, in Liquid Glass only (§2.1) · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Favorites and albums** (below) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Stories** (Stories in updates: As downloaded, Always, Never) · **Captions** (save captions, on by default; **Captions of older posts** with **Get captions**, which asks the sites for posts saved before, one account at a time, and downloads no file) · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
-| Motion | Smooth motion: `Engine` (open-svpflow, LSFG), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` and the engine's own rows (LSFG: `LSFG version`, 3.1 or 4, right under the engine, whose line says what the version is good at, or in red that this copy of Lossless Scaling hasn't got it; `Motion detail`; `Performance mode` with 3.1 only; `Lossless.dll`) · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Smoothed video cache** (save smoothed videos to cache, finish skipped videos in the background, cache videos at other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
+| Motion | Smooth motion: `Engine` (open-svpflow, LSFG, RIFE), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` and the engine's own rows (LSFG: `LSFG version`, 3.1 or 4, right under the engine, whose line says what the version is good at, or in red that this copy of Lossless Scaling hasn't got it; `Motion detail`; `Performance mode` with 3.1 only; `Lossless.dll`. RIFE: `Motion detail`, Auto or the largest picture motion is looked for in) · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Smoothed video cache** (save smoothed videos to cache, finish skipped videos in the background, cache videos at other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Storage | What grabberX stores besides the library, its limits and **Clear** (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
 | Drive | **Google Drive (Experimental)** (below) |
@@ -959,11 +956,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   its bottom app bar. A menu sorts the accounts, updates all of them, makes a **New folder…** and opens Duplicates; a button shows
   offline progress. **Open folder** is the PC's alone.
 - **Updates.** The update arrows at the top of the Library open the Updates screen; a count on them says how many
-  accounts have new posts or are updating. The screen is the PC's Updates menu: `Check` (asks the PC to look, the
-  phone follows the check's line and bar; `Stop` while it runs), **Updating now** with each run's progress (a tap opens
+  accounts have new posts or are updating. The screen is the PC's Updates menu: `Check` (the PC looks, or this phone
+  where it does the updates, ADR-58, with the check's line and bar; `Stop` while it runs), **Updating now** with each run's progress (a tap opens
   it in History), **New posts found** with `Open` and `Update` per account and `Update all`, **Paused** with the mark and
-  `Resume`, a folded `Not checked` by reason with `Check again` ("Can start downloads"), and `Update every account`. Away from the PC the phone updates accounts itself and
-  the check waits for the PC. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
+  `Resume`, a folded `Not checked` by reason with `Check again` ("Can start downloads" on the PC) and, for a check of this phone's own, `Sign in`, and `Update every account`.
+  Away from the PC all of it works but `Resume`, which says that it needs the PC. While the phone checks, its notification says how far it is and has
+  **Stop**. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **New folder and Add files** (§6.2.2). New folder is in the Library's ⋯ menu and on the empty Library, Add files… in every account's menu, Singles
   too. Both are a painted sheet over the whole app: **Folder name**, **Linked to an account** (off; on, the site and the account under it),
@@ -1109,13 +1107,14 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   240, 360, 480 (as it comes) or 600. It holds for both **Made on** choices. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
   bottom sheet with a several-line field that says what's wrong before Save. **Start over** resets them all after asking.
   The phone keeps its own settings and has no NVIDIA Optical Flow. **Half-size motion search** is on unless switched off.
-  With LSFG as the engine, **LSFG version** (3.1 or 4) comes first, then whether its shaders are here, or what to do on the PC to get them; **Performance mode** is
-  there with 3.1 only. The viewer's **Method** lists LSFG 3.1 and LSFG 4 after open-svpflow's methods.
-  A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
-  then as it is. The first second after a seek is not judged. A video played as it is gets another try after 10 seconds, then after
+  With LSFG as the engine, **LSFG version** (3.1 or 4) comes first, then whether its shaders are here, or what to do to get them, then **Lossless.dll** (**Choose**, then **Remove**) to do without the PC; **Performance mode** is
+  there with 3.1 only. The viewer's **Method** lists LSFG 3.1, LSFG 4 and RIFE after open-svpflow's methods.
+  With RIFE there is only **Motion detail**. A build without RIFE's library, as for an emulator, doesn't offer it.
+  A video the phone can't keep up with, or one that plays while the phone gets hot, is drawn with lighter settings than the ones chosen, then with fewer new frames,
+  then as it is. Nothing says so. The settings chosen come back step by step once there is room for them. The first second after a seek is not judged. A video played as it is gets another try after 10 seconds, then after
   twice as long each time up to 5 minutes, and at once after a seek.
   **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
-  Optical Flow, LSFG 3.1, LSFG 4), **Frame rate** and **Match playback speed** with its limit, and the
+  Optical Flow, LSFG 3.1, LSFG 4, RIFE), **Frame rate** and **Match playback speed** with its limit, and the
   viewer's menu has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
   NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds.
   Anything that stops the PC doing it is said the same way, and the original plays.
@@ -1334,10 +1333,10 @@ Drive link to the tab that looks after them, and the app's own data has no butto
   stay in the app's own folder, so Android doesn't wipe them, and **Clear** takes only them, never a file also kept on
   purpose), Opened Drive files and Drive thumbnails, each with a limit, and Pictures looked at, whose 250 MB can't be
   changed.
-- **App data:** five rows, never one button. **Library list** is read again from the PC at once, so it can't be cleared while
+- **App data:** six rows, never one button. **Library list** is read again from the PC at once, so it can't be cleared while
   the PC is out of reach. **App settings** (**Reset**) covers the look, sorting, playback, smooth motion and when to save, not
   what is kept or any limit. **Google Drive access** (**Remove**, then **Get again**), **gallery-dl on this phone**
-  (**Remove**), and **Pairing** (**Unpair**), which warns when favorites still wait to be sent.
+  (**Remove**), **LSFG from Lossless.dll** (**Remove**), and **Pairing** (**Unpair**), which warns when favorites still wait to be sent.
 - **PC:** the PC's rows, changed only with "Can change settings". A PC from before this shows what it can, and a line asks to
   update it.
 

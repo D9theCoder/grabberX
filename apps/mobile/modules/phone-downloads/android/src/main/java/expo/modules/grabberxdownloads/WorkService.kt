@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import expo.modules.grabberxservices.R as ServicesR
 import expo.modules.grabberxservices.ServicePrefs
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 /** Keeps the phone's downloads and its sync going with the app closed, behind a notification, and ends with them. */
 class WorkService : Service() {
@@ -48,7 +49,7 @@ class WorkService : Service() {
       return START_NOT_STICKY
     }
     current = this
-    intent?.getStringExtra(STOP)?.let { id -> thread { Downloads.stop(this, id) } }
+    intent?.getStringExtra(STOP)?.let { id -> thread { if (id == CHECK) Checks.stop(this) else Downloads.stop(this, id) } }
     if (wakeLock == null) {
       wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "grabberx:downloads").apply {
         setReferenceCounted(false)
@@ -62,12 +63,18 @@ class WorkService : Service() {
   @Synchronized
   private fun ensure() {
     if (over) return
-    if (downloading?.isAlive != true && Store.of(this).nextJob() != null) {
+    val hasJob = Store.of(this).nextJob() != null
+    // A download never waits for a check.
+    if (hasJob) Checks.makeWay()
+    if (downloading?.isAlive != true && (hasJob || Checks.hasWork(this))) {
       downloading = thread(name = "grabberx.downloads") {
         val store = Store.of(this)
         while (!over) {
-          val job = store.nextJob() ?: break
-          if (Downloads.run(this, job)) {
+          val job = store.nextJob()
+          if (job == null) {
+            if (!Checks.hasWork(this)) break
+            Checks.step(this) { over }
+          } else if (Downloads.run(this, job)) {
             tellEnd(this, job.id)
             sync()
           }
@@ -103,7 +110,7 @@ class WorkService : Service() {
       if (syncAgain) return sync()
     }
     if (downloading?.isAlive == true || syncing?.isAlive == true) return
-    if (!over && Store.of(this).nextJob() != null) return ensure()
+    if (!over && (Store.of(this).nextJob() != null || Checks.hasWork(this))) return ensure()
     // False when a new start is on its way, which then finds everything idle and begins again.
     if (stopSelfResult(latest)) over = true
     SyncJobService.schedule(this)
@@ -112,12 +119,16 @@ class WorkService : Service() {
   /** Android's limit for this kind of work. It must be gone within seconds. */
   override fun onTimeout(startId: Int, fgsType: Int) {
     over = true
-    thread { Downloads.later(this) }
+    thread {
+      Downloads.later(this)
+      Checks.makeWay()
+    }
     stopSelf()
   }
 
   override fun onDestroy() {
     over = true
+    Checks.makeWay()
     if (current === this) current = null
     wakeLock?.release()
     wakeLock = null
@@ -129,6 +140,8 @@ class WorkService : Service() {
     private const val ENDED = "grabberx.phone-ended"
     private const val NOTIFICATION = 0x67780010
     private const val STOP = "stop"
+    /** In place of a download's id. */
+    private const val CHECK = "check"
     @Volatile private var current: WorkService? = null
 
     /** Begins whatever is in line. Only while the app is open: Android refuses it from the background. */
@@ -149,7 +162,7 @@ class WorkService : Service() {
       val manager = context.getSystemService(NotificationManager::class.java)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL) == null) {
         val channel = NotificationChannel(CHANNEL, "Downloads on this phone", NotificationManager.IMPORTANCE_LOW)
-        channel.description = "Shown while this phone downloads, or sends files to the PC."
+        channel.description = "Shown while this phone downloads, checks for new posts, or sends files to the PC."
         manager.createNotificationChannel(channel)
       }
       val store = Store.of(context)
@@ -161,24 +174,34 @@ class WorkService : Service() {
         .setSilent(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         .setContentIntent(open(context, if (job == null) "grabberx://" else "grabberx://history"))
+      if (job == null && Checks.hasWork(context)) {
+        val check = JSONObject(Checks.json(context))
+        val (checked, total) = check.optInt("checked") to check.optInt("total")
+        return builder.setContentTitle("Checking for new posts")
+          .setContentText(check.optString("hold").ifEmpty { "$checked of $total accounts" })
+          .setProgress(total, checked, false)
+          .addAction(0, "Stop", stopping(context, CHECK))
+          .build()
+      }
       if (job == null) {
         val (count, _) = store.waiting()
         return builder.setContentTitle("Syncing with your PC")
           .setContentText(if (count == 0) "Checking what's new" else if (count == 1) "1 file to send" else "$count files to send")
           .build()
       }
-      val stop = PendingIntent.getService(
-        context,
-        job.id.hashCode(),
-        Intent(context, WorkService::class.java).putExtra(STOP, job.id).setData(Uri.parse("grabberx://stop/${Uri.encode(job.id)}")),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-      )
       val files = if (job.saved == 1) "1 new file" else "${job.saved} new files"
       return builder.setContentTitle("Downloading ${job.folder}")
         .setContentText(Downloads.hold ?: files)
-        .addAction(0, "Stop", stop)
+        .addAction(0, "Stop", stopping(context, job.id))
         .build()
     }
+
+    private fun stopping(context: Context, id: String): PendingIntent = PendingIntent.getService(
+      context,
+      id.hashCode(),
+      Intent(context, WorkService::class.java).putExtra(STOP, id).setData(Uri.parse("grabberx://stop/${Uri.encode(id)}")),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     /** Says how a download ended, as the person chose for the PC's downloads. */
     private fun tellEnd(context: Context, id: String) {

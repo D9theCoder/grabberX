@@ -1093,12 +1093,19 @@ which on many made-up inputs, with the bug each one would have caught.
   once, and a frame that is still not ready is skipped instead of waited for, so the video never plays slower than
   without smooth motion. The motion search runs at half size unless switched off. When frames keep missing, the next
   engine is opened beside the video with lighter settings; after that half the frames are made, and at last the video
-  plays as it is. The lighter level is remembered until the app restarts.
+  plays as it is. The lighter level is remembered for five minutes.
+- **Before frames come late (phone):** one `ThermalGovernor` for each player, the same for every engine, looks once a source frame at the phone's heat and at the share of
+  the time until the next source frame that smoothing takes, averaged: the graphics card's own clock for LSFG, the time its thread works for RIFE, the workers' time for open-svpflow.
+  - Down: at a thermal status of moderate, or when Android expects to slow the phone down within 10 seconds, to the middle level; at severe to the lightest; one level a second. At
+    critical the video plays as it is. Also when less than 5% of the time is left over, and, on a phone that doesn't say how hot it is, when the same work takes a quarter longer than before.
+  - Up: one level at a time, after 5 seconds of a cool phone with room for it. A step up that doesn't last 10 seconds doubles that wait, up to a minute. A level where frames came late is left alone for one minute, then two, up to five.
+  - `Pacing` still judges the frames that did come late. A file being made (`offline`) has no governor: it is made at the settings asked for.
+  - The heat is asked for on a thread of its own, once a second for all players: Android answers a forecast no more often. Tried with made-up phones only (`ThermalGovernorTest`), not on a hot one yet.
 - **Playback speed (`matchSpeed`, on by default):** when open-svpflow (block search or NVIDIA Optical Flow) runs, the
   frame rate in video time scales as `target / speed` (capped at 600 fps on the PC, and on the phone at its **Slow
   motion limit**, 480 unless changed) so slow motion stays smooth on screen and sped-up playback skips unneeded work.
   Speed changes are debounced (~400 ms); on the PC, the current smoothed stream keeps playing until its replacement is
-  ready. RIFE and EMA-VFI ignore playback speed.
+  ready. LSFG and RIFE do the same.
 - **Memory in slow motion (phone):** at 480 a 30 fps video at 0.25× has 15 new frames to each of its own. open-svpflow
   holds each in the app's heap (about 3 MB at 1080p), so it holds back fewer source frames as playback slows, within a
   third of the heap. LSFG's frames are shared pictures on the graphics card (about 8 MB), so it asks for as many places
@@ -1138,7 +1145,7 @@ which on many made-up inputs, with the bug each one would have caught.
   - open-svpflow's live stream is written to the cache as it is read, then given an index. A stream left after 5 s is
     made again in the background once nothing plays. Streams made for a playback speed other than 1× are not kept by
     default (`keepSpeeds: false` in `smooth-cache.json`).
-- **RIFE and EMA-VFI are gone.** They processed a whole video before it played, for minutes to hours, needed an NVIDIA card and a 5.6 GB
+- **The first RIFE and EMA-VFI are gone.** The RIFE of ADR-57 is another program with another name in the settings (`rife4`). These two processed a whole video before it played, for minutes to hours, needed an NVIDIA card and a 5.6 GB
   download, and LSFG gives a better picture while the video plays. What is left of them: settings saved with either read as
   open-svpflow; `phoneSmoothSchema` still takes `rife` and `ema` from an older phone app and answers with the block search
   (`ai: null` in `/m/api/smooth/info`, and `/m/api/smooth/make` still answers); copies made with them stay in the cache, play and
@@ -1148,7 +1155,7 @@ which on many made-up inputs, with the bug each one would have caught.
   is told apart), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
   `smooth.clear` on `/m/api/act`).
 - **For a phone:** with **Made on: Your PC** the phone plays what the PC makes. It names the algorithm (block search,
-  NVIDIA optical flow, LSFG), the frame rate and speed matching, capped at its screen and at its slow motion
+  NVIDIA optical flow, LSFG, RIFE), the frame rate and speed matching, capped at its screen and at its slow motion
   limit (`limit`, in frames a second of video; 240 from a phone app that sends none); the rest is the PC's Motion
   settings, so the two share copies. `GET /m/api/smooth/info` says what to play: a
   saved copy, else a stream (`/m/api/smooth/stream`). A stream is the PC player's fragmented MP4, so the phone cannot move
@@ -1179,13 +1186,24 @@ which on many made-up inputs, with the bug each one would have caught.
   - PC: `grabberx-lsfg` takes the same ffmpeg pipes as `grabberx-smooth` and runs the DXBC as it is in Direct3D 11.
   - Phone: the PC translates the shaders to SPIR-V (dxbc-spirv, MIT) and sends them once per DLL version. The player
     shares hardware buffers between OpenGL and Vulkan, so no frame passes through the processor. Source frames go out
-    one frame late; a frame not drawn in time is left out; a card that keeps missing steps down to lighter settings.
+    one frame late; a frame not drawn in time is left out; a card that keeps missing, or a hot phone, steps down to lighter settings (ADR-23).
+  - Or the phone translates them itself, from a `Lossless.dll` the user picks (**Settings → Motion → Lossless.dll**): the same dxbc-spirv commit is linked into the phone's library (`translate` feature).
+    `scripts/lsfg/src/import.rs` reads the DLL's resources with every bound checked, writes the thread group size out (Adreno needs it), and refuses a shader that binds what the plan doesn't know. The
+    shaders lie in `noBackupFilesDir/lsfg` (0700, files 0600) with a SHA-256 that is checked each time they are read; the DLL is deleted at once. They come before the PC's, and unpairing leaves them.
+    The PC's files keep their format and names.
+- **How it runs on Vulkan (`vulkan.rs`, `phone.rs`):**
+  - Passes that don't need each other run at the same time (`schedule.rs`), and only a picture whose use changes gets a barrier. For each source frame 3.1 has 10 waves for 34 passes, and 4 has 66 to 81 for 267 to 332.
+  - The shaders read and write the shared pictures themselves. Only a driver that doesn't let a shader write into one gets a copy.
+  - One engine holds every tier (`lsfgTiers`): one device, one set of shaders, the same pictures. A change of tier opens nothing; the frame before is taken in again so the new tier has a history (`frames.rs`).
+  - Only the features the shaders need are turned on, and formats and the queue are asked for, not assumed (`probe.rs`).
+  - Card time on the RTX 4060 Laptop at 720p, for a source frame and a frame drawn, before and after: 3.1 at half detail 0.22 + 0.46 to 0.09 + 0.25 ms; 4 at full detail 2.07 + 0.13 to 0.89 + 0.11 ms. The pictures are
+    the same to the byte. All tiers together take about 76 MB at 1080p for 4, where one took 54 MB. Not measured on a phone yet.
   - The order of 3.1's passes follows lsfg-vk 1.0.0 (MIT). Versions from 2.0 are CC BY-NC-ND: none of their code is used.
 - **Measured** (animation clips, VMAF): level with open-svpflow Best at double the rate, slightly ahead from 4x.
   RTX 4060 Laptop, 1080p: 30 to 240 fps runs just over real time. iQOO 12, 1080p, 30 to 120: 11 ms of 33 at the
   phone's default (three quarters, performance), 23 ms at three quarters quality, 34 ms at full quality.
 - **Consequences:** needs Lossless Scaling installed on the PC, and of the versions in it only 3.1 and 4 (ADR-50) are
-  supported: no MIT source describes the older ones. The phone needs the PC once. Nothing taken from the DLL may be committed or packaged.
+  supported: no MIT source describes the older ones. The phone needs the PC once, or the DLL itself. Nothing taken from the DLL may be committed or packaged.
 - **Revisit if:** a Lossless Scaling update changes the shaders' numbers or bindings; the helper then says so.
 
 ### ADR-26: One npm workspace with the apps in `apps/` and their shared code in a package
@@ -1405,6 +1423,7 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Who updates** is the user's choice (Settings → Phone → **Update accounts with**, `core/update-with.ts`): **Automatic** is the PC, and the phone
   while the PC is away; **PC** and **This phone** hold always. It is about updates started on the phone, each update button there asks
   `useUpdatesHere`. The PC's own buttons and its automatic updates run on the PC whatever is chosen, because the PC can't reach a phone (ADR-11).
+- **Check for updates** runs on the phone too (ADR-58).
 - **Not done:** scheduled updates on the phone, and Pixiv, whose login gallery-dl makes on a PC.
 
 ### ADR-37: A phone may read Google Drive by itself
@@ -1860,7 +1879,7 @@ which on many made-up inputs, with the bug each one would have caught.
   - `GET /m/api/smooth/lsfg` without `?version=` is 3.1's, for phones from before. Its answer names the version. An older PC's doesn't, so the phone asks for an update of the PC.
   - Until a phone has the shaders of the version chosen, open-svpflow smooths, as it did for 3.1, and the setting says so.
 - **What is kept is kept apart:** the key of a saved copy names the version for 4 only, so 3.1's keys are what they were. Shader files are one for each version
-  (`lsfg.ts` in `packages/shared`): a new one replaces only its own, on the PC and on the phone, and unpairing deletes all.
+  (`lsfg.ts` in `packages/shared`): a new one replaces only its own, on the PC and on the phone, and unpairing deletes all the PC sent.
 - **The order of the passes** (`scripts/lsfg/src/plan4.rs`, used by Direct3D, Vulkan and the phone): read from the shaders' slots, coordinates and constants, then
   tried on frames held out of real videos. Swapping the two directions of time costs 7 dB, the motions of one direction 1 to 2, the inputs of the mask for still parts 4.
   Four things the shaders don't tell were taken as facts from lsfg-vk 2.1.0 (CC BY-NC-ND, https://git.lsfg-vk.dev/lsfg-vk), without its code: at most 10
@@ -2013,6 +2032,7 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Context:** only the time an account was last opened was kept, so a page with the news of all accounts could not let go of single posts.
 - **Decision:** `gallery.json` holds, beside `seenAt`, the time each post was seen (`seenPosts`), only for posts with a file added after `seenAt`. A post is new while
   a file of it came after both. Marking an account clears its single marks.
+- **Seen** is what the user opened, made a favorite or marked. Scrolling past a post says nothing: people scroll to look for something, and lost what they hadn't looked at.
 - **Phones** read `GET /m/api/new` and send `posts.seen`, `posts.allSeen` and `posts.undoAllSeen` (with "Can change favorites"). What was seen while away waits on the phone.
 - **Consequences:** a time is kept and not a yes, so a post that gets another file is new again.
 - **Not seen** on a real phone.
@@ -2028,3 +2048,43 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Consequences:** corners, opacity and transforms are all that is animated, so no width squeezes a neighbour as in Google's standard button groups. The shapes of the loader come from
   formulas close to Google's, not from its library.
 - **Revisit if:** Google's loading indicator leaves its experimental state with other shapes.
+
+### ADR-57: RIFE, a neural network that draws while a video plays
+
+- **Context:** open-svpflow moves blocks, and breaks up where things move far. LSFG needs the user's own Lossless Scaling. A free third engine had to work on the PC and the phone, at any frame
+  rate, with nothing made beforehand. The first RIFE (ADR-24) made a whole video before it played, on NVIDIA cards only, after a download of 5.6 GB.
+- **Decision:** RIFE 4.22 lite (MIT, weights too) on ncnn (BSD-3) and Vulkan, beside the other two (`rife4` in the settings, **RIFE** on screen). Network and weights are inside the program and the
+  library, about 15 MB each. Nothing is fetched while the app runs. `scripts/neural` has it: C++ for the network, Rust for the pipes and the phone.
+- **Why not IFRNet-S,** the other one tried (RTX 4060 Laptop, 1080p): 55 ms a frame against about 34. Its weights are for the halfway point or eighths, where RIFE takes any moment. It ends in a correction drawn
+  at full size, so it can't look for motion in a small picture and still draw a sharp frame.
+- **Motion is looked for in a small picture, the frame is drawn in full** (`warp.cpp`, `card.rs`): the network gets both frames scaled down, and the motion it finds moves the pixels of the whole frames. So a
+  lighter setting costs no sharpness, and a change of it opens nothing: the programs and weights are the same.
+  - **PC:** a video being watched starts at the largest size that keeps up, measured on the spot, and goes down when it falls behind (`--live`, `pace.rs`). A file nobody waits for is made at the full detail.
+  - **Phone:** 432, 360, 288 and 224 pixels, moved between by the `ThermalGovernor` and `Pacing` of ADR-23. A file is made at the first of them.
+  - **Motion detail** sets the largest. A copy kept while it played can have been made with less than its name allows; asking for the same settings plays that copy.
+- **On the phone** it shares pictures with OpenGL as LSFG does, through the same `VulkanShaderProgram.kt` (`FrameMaker` is what the two engines have in common). A thread of the library does the work (`line.rs`), so the
+  player's thread never waits for the network. Engines aren't kept for the next player: that crashed (post-mortem of 2026-12-27). The driver's compiled programs are kept in the cache folder instead.
+- **ncnn's `MemoryData` is replaced** (`constant.cpp`): it copied the same constants again for every frame, into memory another frame could still be reading. Vulkan's validation showed it.
+- **Measured** on the PC (RTX 4060 Laptop). Time to draw a frame of 1080p, by detail: 1080 34 ms, 720 14, 540 9, 360 4, 288 3. Live, 24 fps to 60: 1080p at detail 540, 720p at 720; to 120 both at 432.
+  - Every other frame left out and drawn again, brightness PSNR: two frames mixed / open-svpflow Balanced / RIFE at 1080, 720, 540.
+    A crowd: 24.3 / 28.5 / 28.5, 27.0, 25.5 dB. A camera moving past trees: 21.0 / 25.2 / 27.6, 26.7, 25.7 dB. Two of three left out of a talking head at 720p: 37.4 / 43.0 / 43.6 at 720, 43.5 at 540, 42.0 at 288.
+  - So it is better where much moves far, the same or worse on fine detail that moves a little, and at the detail a weak card can afford it can be worse than open-svpflow. That is why open-svpflow stays the standard.
+- **Not measured:** speed and heat on a phone. The phone's drawing ran on the PC's card only, with ordinary pictures in place of shared ones, and gave the PC's frames within 0.05 dB.
+- **Consequences:** building needs CMake too. ncnn has every layer but the network's left out; a network with others needs them in `LAYERS` (`build.mjs`). Another network or other weights need another `RIFE_MODEL`, or old
+  copies pass for new ones. A cut inside one scene isn't noticed and is drawn over, as with LSFG.
+- **Revisit if:** a phone can't hold even the smallest size at 60 fps, or a lighter network with an MIT licence takes any moment.
+
+### ADR-58: The phone checks for updates by itself
+
+- **Context:** away from the PC the phone could update accounts (ADR-36), but only the PC could say which had something new.
+- **Decision:** Check for updates runs where updates run (`useUpdatesHere`). On the phone it asks every account it knows but the paused ones, one after another, with the update's own
+  steps (`phoneCheckSteps`), and leaves out posts whose files failed before.
+- **It downloads nothing and changes nothing:** `checkArgv` (`AccountCheck.kt`) adds `--no-download` and points the archive and the folder to a scratch place, as gallery-dl notes each file down as if it had
+  been saved. It refuses arguments it can't change so. How far the walk got (ADR-52) is thrown away. A check is no job: nothing of it is in History, and no notice says that it failed.
+- **In line with the downloads:** it goes in the same service and on the same thread. A download that is queued goes first; the account that was being asked keeps its place. The book (`CheckBook.kt`, `check.json`) goes on
+  after Android closed the app, for up to 12 hours.
+- **Limits** are the PC's: 100 files or three minutes an account. A site that says "later" is left alone while other sites are asked, and given up after three times. The PC's lease on a site holds here too.
+- **What the answers mean** is decided in `core/phone-check.ts`, in the words of the PC. Pixiv, a site without a sign-in and an account nobody knows are said without asking.
+- **Two checks never mix:** `checkToShow` shows the one that goes on, and otherwise the later one. An account's result goes as soon as an update of it is queued on the phone, or its archive on the PC changed (`stamp`).
+- **Consequences:** a check on the phone keeps no pace over days as ADR-32 does on the PC, and pauses no account that is gone.
+- **Not seen** on a real phone.

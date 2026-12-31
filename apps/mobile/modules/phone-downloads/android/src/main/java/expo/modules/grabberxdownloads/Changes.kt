@@ -3,7 +3,7 @@ package expo.modules.grabberxdownloads
 import java.util.Timer
 import java.util.TimerTask
 
-/** Tells the open app what changed: "jobs", "files", "accounts" or "sync". Many changes at once make one message. */
+/** Tells the open app what changed: "jobs", "files", "accounts", "sync" or "check". Many changes at once make one message. */
 object Changes {
   private const val GATHER_MS = 400L
   private val timer = Timer("grabberx.changes", true)

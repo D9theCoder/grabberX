@@ -1,7 +1,8 @@
 /**
- * Updates: everything about keeping accounts current in one place, as the PC's Updates menu in its sidebar. The PC's
- * Check for updates, what is downloading now with its progress, the accounts it found new posts for, and the paused
- * ones, which automatic updates and Update all skip. The Library's own rows keep Update in their menus only.
+ * Updates: everything about keeping accounts current in one place, as the PC's Updates menu in its sidebar. Check for
+ * updates, which the PC does or this phone itself (`useUpdatesHere`), what is downloading now with its progress, the
+ * accounts that have new posts, and the paused ones, which automatic updates and Update all skip. The Library's own rows
+ * keep Update in their menus only.
  */
 import { whyNotSet } from "../../../core/set-account";
 import { askSetAccount } from "../../../gallery/set-account-sheet";
@@ -18,11 +19,12 @@ import { whyHere } from "../../../core/update-with";
 import { PausedBadge } from "../../../gallery/paused-badge";
 import { RunRow } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
-import { updateOnPhone, usePhone } from "../../../state/phone";
+import { checkOnPhone, signInFor, stopCheckOnPhone, updateOnPhone, usePhone } from "../../../state/phone";
 import type { UpdateAnswer } from "../../../state/phone";
 import { useUpdates } from "../../../state/use-updates";
 import { useUpdatesHere } from "../../../state/use-updates-here";
 import { useAct, usePc } from "../../../state/use-pc";
+import { phoneChecksAvailable } from "../../../../modules/phone-downloads";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
 import { openScreen } from "../../../ui/go";
@@ -44,20 +46,23 @@ export default function UpdatesScreen() {
   const onScroll = useTabScroll();
   const pc = useAct();
   const { access, prefs } = useLibrary();
-  const { updates, check, accounts, paused, overview, reloadRuns } = useUpdates();
+  const { updates, check, checkedBy, isKnown, paused, overview, reloadRuns } = useUpdates();
   const downloads = usePc("downloads", fetchDownloads, (data) => (data && recentRuns(data.runs).active ? ACTIVE_POLL_MS : IDLE_POLL_MS));
-  const { state: phone } = usePhone();
+  const { state: phone, check: phoneCheck } = usePhone();
   const active = mergeRuns(downloads.data?.runs, phone ? phoneRuns(phone) : [], phone?.jobs ?? []).filter((run) => isActiveStatus(run.status));
 
-  // Only the PC can look for new posts, whichever of the two updates.
   const here = useUpdatesHere();
   const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
-  const checkBlocked = whyNot(pc.away, access, "canDownload");
+  const checksHere = here && phoneChecksAvailable;
+  const checkBlocked = checksHere ? null : whyNot(pc.away, access, "canDownload");
+  // What this phone listed isn't what the PC would ask about again.
+  const asksAgainHere = checksHere || checkedBy === "phone";
+  const againBlocked = asksAgainHere ? null : checkBlocked;
   const resumeBlocked = whyNot(pc.away, access, "canChangeSettings");
   const busy = pc.busy !== null;
   const checking = check?.status === "checking";
   // A PC that answered without a check is older than this phone.
-  const oldPc = updates.data !== undefined && check === null && !pc.away;
+  const oldPc = !checksHere && updates.data !== undefined && updates.data.check === null && !pc.away;
   const now = downloads.at || Date.now();
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -69,19 +74,24 @@ export default function UpdatesScreen() {
 
   async function startCheck() {
     if (checkBlocked) return pc.say(checkBlocked, true);
-    await pc.perform("check", (session) => act(session, { action: "updates.check" }));
+    await pc.perform<unknown>("check", (session) => (checksHere ? checkOnPhone() : act(session, { action: "updates.check" })));
     void updates.reload();
   }
 
   async function checkAgain() {
-    if (checkBlocked) return pc.say(checkBlocked, true);
-    await pc.perform("check", (session) => act(session, { action: "updates.recheck" }));
+    if (againBlocked) return pc.say(againBlocked, true);
+    const results = check && check.status !== "idle" ? check.results : [];
+    await pc.perform<unknown>("check", (session) => (asksAgainHere ? checkOnPhone(results) : act(session, { action: "updates.recheck" })));
     void updates.reload();
   }
 
   async function stopCheck() {
-    await pc.perform("check", (session) => act(session, { action: "updates.stopCheck" }));
+    await pc.perform<unknown>("check", (session) => (checkedBy === "phone" ? stopCheckOnPhone() : act(session, { action: "updates.stopCheck" })));
     void updates.reload();
+  }
+
+  async function signIn(folder: string) {
+    await pc.perform("signIn", () => signInFor(folder), (done) => (done ? "Signed in. Check again to look at these accounts." : null));
   }
 
   async function update(folders: string[] | undefined) {
@@ -116,12 +126,14 @@ export default function UpdatesScreen() {
     waiting.length > 0 ? `${formatCount(waiting.length)} with new posts` : null,
     pausedList.length > 0 ? `${formatCount(pausedList.length)} paused` : null,
   ].filter(Boolean);
-  const subtitle = parts.length > 0 ? parts.join(", ") : accounts ? "Nothing waiting" : null;
+  const subtitle = parts.length > 0 ? parts.join(", ") : isKnown ? "Nothing waiting" : null;
 
   const checkHint = oldPc
     ? OLD_PC
     : check && check.status !== "idle"
-      ? checkSummary(check, now)
+      ? checking && checkedBy === "phone" && phoneCheck?.hold
+        ? `Checked ${check.checked} of ${check.total}. ${phoneCheck.hold}.`.replace("..", ".")
+        : checkSummary(check, now)
       : (checkBlocked ?? "Looks for new posts without downloading anything.");
   const fraction = check && check.status !== "idle" && check.total > 0 ? Math.min(1, check.checked / check.total) : null;
 
@@ -196,13 +208,13 @@ export default function UpdatesScreen() {
         ) : null}
 
         {pausedList.length > 0 ? (
-          <Group title="Paused" footer="Automatic updates and Update all skip these until you resume them.">
+          <Group title="Paused" footer={`Automatic updates and Update all skip these until you resume them.${resumeBlocked ? ` Only your PC can resume them. ${resumeBlocked}` : ""}`}>
             {pausedList.map((folder) => {
               const found = newFor.get(folder.toLowerCase());
               return (
                 <Row key={folder} label={folder} hint={found ? newFilesLabel(found) : null}>
                   <PausedBadge />
-                  <TextButton label="Resume" accessibilityLabel={`Resume updates for ${folder}`} disabled={busy} onPress={() => void resume(folder)} />
+                  <TextButton label="Resume" accessibilityLabel={`Resume updates for ${folder}`} disabled={busy || resumeBlocked !== null} onPress={() => void resume(folder)} />
                 </Row>
               );
             })}
@@ -226,14 +238,16 @@ export default function UpdatesScreen() {
                           else askSetAccount({ folder: result.folder, say: pc.say, onSet: () => void updates.reload() });
                         }}
                       />
+                    ) : group.kind === "auth" && checkedBy === "phone" ? (
+                      <TextButton label="Sign in" accessibilityLabel={`Sign in to check ${result.folder}`} disabled={busy || checking} onPress={() => void signIn(result.folder)} />
                     ) : null}
                   </Row>
                 )),
               )}
               {/* A PC from before the reasons had kinds can't check only some accounts. */}
               {unknown.some((result) => result.kind !== undefined) ? (
-                <Row label="Only these accounts" hint={checkBlocked}>
-                  <SecondaryButton label="Check again" accessibilityLabel="Check these accounts again" busy={pc.busy === "check"} disabled={busy || checking || checkBlocked !== null} onPress={() => void checkAgain()} />
+                <Row label="Only these accounts" hint={againBlocked}>
+                  <SecondaryButton label="Check again" accessibilityLabel="Check these accounts again" busy={pc.busy === "check"} disabled={busy || checking || againBlocked !== null} onPress={() => void checkAgain()} />
                 </Row>
               ) : null}
             </Disclosure>
@@ -246,8 +260,8 @@ export default function UpdatesScreen() {
           </Row>
         </Group>
 
-        {updates.data === undefined && !updates.error ? <Loading /> : null}
-        {updates.error && !updates.data ? <Notice text={updates.error} action="Try again" onAction={() => void updates.reload()} /> : null}
+        {updates.data === undefined && !updates.error && !(here && isKnown) ? <Loading /> : null}
+        {updates.error && !updates.data && !(here && isKnown) ? <Notice text={updates.error} action="Try again" onAction={() => void updates.reload()} /> : null}
       </ScrollView>
     </Screen>
   );

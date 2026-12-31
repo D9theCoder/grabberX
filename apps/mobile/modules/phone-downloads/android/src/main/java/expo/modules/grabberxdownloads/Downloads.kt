@@ -19,16 +19,10 @@ object Downloads {
   private const val BEAT_MS = 25_000L
   private const val MIN_FREE_BYTES = 500L * 1024 * 1024
   private const val ERRORS_KEPT = 6
-  private val ERROR_LINE = Regex("^\\[[^\\]]+]\\[error]")
-  /** One try at a file. gallery-dl then takes its other address, and says "Failed to download" when none worked (`isFailedTry` in parse-line.ts). */
-  private val FAILED_TRY = Regex("^\\[downloader\\.[^\\]]+]\\[error]")
   /** Whose posts gallery-dl lists, and a username that someone else has by now (`identityStep` in account-id.ts). */
   private val ACCOUNT_LINE = Regex("^\\[grabberX]\\[info] Account (\\S+) is @(\\S+)$")
-  private const val TAKEN = "is another account now: this album is of number"
-  private val NOT_FOUND = Regex("\\bnot ?found|could not be found|does not exist|no longer exists", RegexOption.IGNORE_CASE)
   /** `MISSING_FILES` in phone-runs.ts knows it by its words. */
   const val MISSING_FILES = "[grabberX][error] Everything else is here, but some files couldn't be downloaded. Later updates try them again."
-  private const val UNSUPPORTED_LINE = "[gallery-dl][error] Unsupported URL "
 
   /** Why a run ended before gallery-dl did. */
   private enum class Cut { USER, LATER, DISK }
@@ -37,7 +31,7 @@ object Downloads {
   @Volatile private var cut: Cut? = null
   private val waiter = Object()
   /** A run Android cut short may still be ending when the next service begins. */
-  private val turn = Any()
+  internal val turn = Any()
 
   /** Why the run that is next doesn't start or go on yet, for the app to show. */
   @Volatile var hold: String? = null
@@ -153,13 +147,13 @@ object Downloads {
               synchronized(this) { log?.write("grabberX: gallery-dl doesn't know this site, so its page is read instead.\n") }
               code = Engine.run(context, Engine.pageStep(steps[index], job.spec), cookies, sink = this)
             }
-            if (code != 0 && code != Engine.STOPPED && code != Engine.FILES && cut == null && canAskById()) {
+            if (code != 0 && code != Engine.STOPPED && code != Engine.FILES && cut == null && saved.get() == 0 && skipped.get() == 0 && canAskById(spec, username, storyErrors ?: errors)) {
               // The account has a new username: its number still finds it, as on the PC.
               synchronized(this) { log?.write("grabberX: @$username isn't this account's username any more, so it is asked for by its number.\n") }
               errors.clear()
               storyErrors?.clear()
               failed.set(0)
-              steps = steps.map(::stepById)
+              steps = steps.map { stepById(it, spec, username) }
               code = Engine.run(context, steps[index], cookies, walkedSoFar(index), this)
             }
             if (code == Engine.STOPPED) break
@@ -227,24 +221,6 @@ object Downloads {
       store.setWalk(job, walk.toString())
     }
 
-    private fun canAskById(): Boolean {
-      val id = spec.optString("accountId")
-      if (id.isEmpty() || id == username || spec.has("postId") || spec.optString("site") !in setOf("x", "instagram", "bluesky")) return false
-      if (saved.get() > 0 || skipped.get() > 0) return false
-      return (storyErrors ?: errors).any { it.contains(TAKEN) || NOT_FOUND.containsMatchIn(it) }
-    }
-
-    /** The step with the account's number in its address in place of the username (`stepById` in account-id.ts). */
-    private fun stepById(argv: List<String>): List<String> {
-      val id = spec.getString("accountId")
-      val own = if (spec.optString("site") == "bluesky") id else "id:$id"
-      val parts = argv.last().split('/').toMutableList()
-      // A username can be a word of the address too, as "stories" is.
-      val at = if (parts.getOrNull(3) == username) 3 else parts.lastIndexOf(username)
-      if (at >= 0) parts[at] = own
-      return argv.dropLast(1) + parts.joinToString("/")
-    }
-
     /** Keeps the account's number for later downloads, and its new username (`learnAccount` in account-id.ts). */
     private fun noteAccount(id: String, name: String) {
       val now = spec.optString("account")
@@ -288,23 +264,7 @@ object Downloads {
       }
     }
 
-    /**
-     * Keeps the site for the phone while the PC can be reached: both use one sign-in, and the site counts their
-     * requests together. Returns why the phone has to wait, or null to go on. A PC out of reach isn't asking anything.
-     */
-    private fun lease(state: String): String? {
-      val count = requests.getAndSet(0)
-      val limited = (limitedUntil - System.currentTimeMillis()) / 1000
-      val body = JSONObject().put("site", job.site).put("state", state).put("requests", count)
-      if (limited > 0) body.put("limitedFor", limited.coerceAtMost(86_400))
-      return try {
-        val answer = PcLink.of(context)?.post("/m/api/phone/lease", body) ?: return null
-        if (answer.ok && !answer.body.optBoolean("go", true)) answer.body.optString("reason").ifEmpty { "The PC is downloading." } else null
-      } catch (error: IOException) {
-        requests.addAndGet(count)
-        null
-      }
-    }
+    private fun lease(state: String): String? = leaseSite(context, job.site, state, requests, limitedUntil)
 
     override fun onLine(kind: String, text: String) {
       when (kind) {
@@ -320,10 +280,9 @@ object Downloads {
           }
           tries.clear()
         }
-        // Not a failed file: the page is read next, and says so itself if it has nothing.
-        "stderr" -> if (ERROR_LINE.containsMatchIn(text) && !text.startsWith(UNSUPPORTED_LINE)) {
+        "stderr" -> if (isErrorLine(text)) {
           val apart = storyErrors
-          if (FAILED_TRY.containsMatchIn(text)) {
+          if (isFailedTry(text)) {
             if (tries.size < ERRORS_KEPT) tries.add(text.take(400))
           } else {
             if (apart == null) failed.incrementAndGet()

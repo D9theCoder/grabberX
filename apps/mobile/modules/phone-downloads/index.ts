@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo";
 import type { JobSpec, Step } from "@grabberx/shared/lib/spec";
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+import type { CheckOutcome } from "@grabberx/shared/lib/update-check";
 import type { Walk } from "@grabberx/shared/lib/phone-walk";
 
 export type PhoneJobStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped";
@@ -85,7 +86,51 @@ export interface NewPhoneJob {
   walkKey?: string;
 }
 
-type What = "jobs" | "files" | "accounts" | "sync";
+/** What gallery-dl said when it was asked what an update of an account would download (`AccountCheck.kt`). */
+export interface PhoneCheckFacts {
+  found?: number;
+  /** It stopped counting there. */
+  full?: boolean;
+  limited?: boolean;
+  timedOut?: boolean;
+  failed?: boolean;
+  errors?: string[];
+  /** Why the phone couldn't ask at all. */
+  problem?: string;
+}
+
+/** One account of a check, with what was known without asking or what the answer was. */
+export interface PhoneCheckRow {
+  folder: string;
+  /** The account's `stamp` at the time; empty for one only this phone has. */
+  stamp: string;
+  outcome?: CheckOutcome;
+  facts?: PhoneCheckFacts;
+}
+
+/** The phone's own Check for updates. Times are Unix milliseconds. */
+export interface PhoneCheck {
+  status: "checking" | "done";
+  startedAt: number;
+  at?: number;
+  cancelled?: boolean;
+  total: number;
+  checked: number;
+  current?: string;
+  waiting?: { site: string; until: number };
+  /** What else keeps it from going on. */
+  hold?: string;
+  rows: PhoneCheckRow[];
+}
+
+export interface PhoneCheckPlan {
+  items: { folder: string; site: string; stamp: string; spec: JobSpec; steps: Step["argv"][]; stories: boolean[] }[];
+  rows: PhoneCheckRow[];
+  /** How many of the rows are answers of this check already. */
+  checked: number;
+}
+
+type What = "jobs" | "files" | "accounts" | "sync" | "check";
 
 interface Native {
   state(): Promise<string>;
@@ -99,6 +144,10 @@ interface Native {
   stop(id: string): Promise<void>;
   forget(id: string): Promise<boolean>;
   resume(pcThere: boolean): Promise<boolean>;
+  /** Absent in an app built before the phone could check by itself. */
+  check?(): Promise<string>;
+  startCheck?(plan: string): Promise<boolean>;
+  stopCheck?(): Promise<void>;
   dropMissing(): Promise<void>;
   updateEngine(): Promise<string>;
   /** Absent in a build from before them. */
@@ -137,6 +186,12 @@ export const readPhoneArchive = async (folder: string) => (await need().archive(
 export const readPhoneLog = (id: string) => need().log(id);
 /** False when Android didn't let them start now; they then start the next time the app opens. */
 export const enqueuePhoneJobs = (jobs: NewPhoneJob[]) => need().enqueue(JSON.stringify(jobs));
+/** Whether this app can look for new posts by itself. */
+export const phoneChecksAvailable = native?.startCheck !== undefined;
+export const readPhoneCheck = async () => JSON.parse((await native?.check?.()) ?? "null") as PhoneCheck | null;
+/** False when Android didn't let it start. */
+export const startPhoneCheck = async (plan: PhoneCheckPlan) => (await need().startCheck?.(JSON.stringify(plan))) ?? false;
+export const stopPhoneCheck = async () => void (await need().stopCheck?.());
 export const stopPhoneJob = (id: string) => need().stop(id);
 export const forgetPhoneJob = (id: string) => need().forget(id);
 /** Goes on with what was cut off, and syncs with the PC when it is there. */

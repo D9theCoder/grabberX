@@ -64,4 +64,7 @@ dependencies {
   implementation "androidx.core:core-ktx:1.15.0"
   // Lets PageActivity ask the frames of a page, where most video players are.
   implementation "androidx.webkit:webkit:1.14.0"
+  testImplementation 'junit:junit:4.13.2'
+  // Android's own JSON is a stub outside a phone.
+  testImplementation 'org.json:json:20250517'
 }
