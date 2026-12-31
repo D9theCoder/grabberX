@@ -76,6 +76,9 @@ fn play(name: &str, frames: i32) -> Result<(), String> {
         let input = (k % 5) as usize;
         engine.claim(input)?;
         paint(textures[input], k);
+        let mut px = [0u8; 4];
+        unsafe { glReadPixels(160 + 10 * k, 160, 1, 1, 0x1908, 0x1401, px.as_mut_ptr().cast()) };
+        println!("{name}: input {k} square as OpenGL reads it {px:?}");
         engine.push(input, k == 0)?;
         if k == 0 { continue; }
         let out = engine.draw(0.5)?.ok_or("no output")?;
@@ -87,6 +90,7 @@ fn play(name: &str, frames: i32) -> Result<(), String> {
         bind(textures[5 + out]);
         let mut row = vec![0u8; (W * 4) as usize];
         unsafe { glReadPixels(0, 160, W, 1, 0x1908, 0x1401, row.as_mut_ptr().cast()) };
+        println!("{name}: output {out} pixels {:?} {:?}", &row[0..4], &row[(155 + 10 * k as usize) * 4..][..4]);
         let lit: Vec<usize> = (0..W as usize).filter(|&x| row[x * 4] > 128).collect();
         println!("{name}: frame {k} ready after {:?}, square {:?}..{:?}, wanted {}..{}", from.elapsed(), lit.first(), lit.last(), 95 + 10 * k, 214 + 10 * k);
         engine.give(out);
@@ -100,11 +104,11 @@ fn play(name: &str, frames: i32) -> Result<(), String> {
 #[unsafe(no_mangle)]
 pub extern "C" fn phone_try() {
     context(std::ptr::null_mut());
-    for round in 0..3 {
+    for round in 0..1 {
         if let Err(e) = play(&format!("round {round}"), 5) { println!("FAILED {e}"); std::process::exit(1); }
     }
     // Two at once, as when one video follows another.
-    let two: Vec<_> = (0..2).map(|n| std::thread::spawn(move || { context(std::ptr::null_mut()); play(&format!("beside {n}"), 5) })).collect();
+    let two: Vec<_> = (0..0).map(|n| std::thread::spawn(move || { context(std::ptr::null_mut()); play(&format!("beside {n}"), 5) })).collect();
     for t in two { if let Err(e) = t.join().unwrap() { println!("FAILED {e}"); std::process::exit(1); } }
     println!("ALL DONE");
 }

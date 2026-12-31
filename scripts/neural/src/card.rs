@@ -200,6 +200,7 @@ impl Card {
             self.descriptors =
                 device.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(3).pool_sizes(&sizes), None).map_err(fail("descriptors"))?;
             let (read, numbers) = (vk::DescriptorType::COMBINED_IMAGE_SAMPLER, vk::DescriptorType::STORAGE_BUFFER);
+            println!("written {written} family {}", self.network.handles.family);
             self.add_kernel(Program::Shrink, &[read, numbers], 5)?;
             self.add_kernel(Program::Thumb, &[read, numbers], 2)?;
             self.add_kernel(Program::Blend, &[read, read, numbers, numbers, vk::DescriptorType::STORAGE_IMAGE], 6)?;
@@ -441,6 +442,7 @@ impl Card {
         // SAFETY: the buffer is mapped, that long, and written.
         let thumb = unsafe { std::slice::from_raw_parts(self.thumb.at, (THUMB.0 * THUMB.1) as usize) };
         self.seen[slot] = thumb.iter().map(|&value| value as u8).collect();
+        println!("vulkan sees input {input}: darkest {:?} brightest {:?}", self.seen[slot].iter().min(), self.seen[slot].iter().max());
         let now = Taken { input, slot, shorter };
         self.pair = Some((before.unwrap_or(now), now));
         Ok(before.is_some() && is_cut(self.seen[1 - slot].iter().copied().zip(self.seen[slot].iter().copied())))
