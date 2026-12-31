@@ -8,6 +8,7 @@ import type { PhoneAccount, PhoneKnown } from "@grabberx/shared/lib/phone-downlo
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
@@ -20,6 +21,8 @@ import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs
 import { accountsHere, whyNotChecked } from "../core/phone-check";
 import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
 import { keptAnswer } from "./kept-answers";
+import { linkedNow, pausedNow } from "../core/pc-queue";
+import { onQueueChange, queueNow, supersede } from "./pc-queue";
 import { openForPhone } from "./open-link";
 import { readDocNow, writeDocNow } from "./storage";
 import {
@@ -72,7 +75,25 @@ async function readState(): Promise<PhoneState> {
   return { ...state, jobs: state.jobs.map((job) => ({ ...job, spec: modernSpec(job.spec) })) };
 }
 async function readAccounts(): Promise<PhoneAccount[]> {
-  return (await readPhoneAccounts()).map((account) => (account.spec ? { ...account, spec: modernSpec(account.spec) } : account));
+  pcAccounts = (await readPhoneAccounts()).map((account) => (account.spec ? { ...account, spec: modernSpec(account.spec) } : account));
+  return withWaiting(pcAccounts);
+}
+
+/** As the PC told them. What this phone goes by has the changes that still wait for the PC. */
+let pcAccounts: readonly PhoneAccount[] = [];
+function withWaiting(accounts: readonly PhoneAccount[]): PhoneAccount[] {
+  const queue = queueNow();
+  return accounts.map((account) => {
+    const linked = linkedNow(queue, account.folder);
+    const base = () => account.spec ?? createDefaultSpec(keptAnswer("settings")?.settings ?? { defaultMedia: "all", cookies: { browser: "none" } });
+    return { ...account, paused: pausedNow(queue, account.folder, account.paused), spec: linked ? { ...base(), ...linked, folder: account.folder } : account.spec };
+  });
+}
+
+/** Which account the PC said an album has; null when it doesn't know, or never told. */
+export function keptAccountOf(folder: string): { site: SiteId; account: string } | null {
+  const spec = accountOnPc(pcAccounts, folder)?.spec;
+  return spec ? { site: spec.site, account: spec.account } : null;
 }
 
 async function read(what: readonly string[]) {
@@ -93,6 +114,7 @@ async function read(what: readonly string[]) {
 function listen() {
   if (listening) return;
   listening = true;
+  onQueueChange(() => set({ accounts: withWaiting(pcAccounts) }));
   onPhoneChange((what) => {
     void read(what);
     if (what.includes("sync") || what.includes("jobs")) moveFollowing();
@@ -270,22 +292,38 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
     const noted = noting ? steps.map((argv) => captionStep({ label: "all", argv }, dirs.captions!, run).argv) : steps;
     jobs.push({ id: run, folder, site: siteKey(spec), spec, steps: noted, simulate: spec.simulate, ...(walk ? { walk, walkKey } : {}) });
   }
+  // Downloaded again, a folder isn't to go any more.
+  for (const { folder, simulate } of jobs) if (!simulate) supersede((change) => change.action === "account.delete" && change.account.toLowerCase() === folder.toLowerCase());
   if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
   await read([]);
   return jobs.map((job) => job.id);
 }
 
-/** Moves of this phone's own files still to be done, as a sync or a download was using them. */
-let following: { from: string; to: string; paths: string[] }[] = [];
+interface Move {
+  from: string;
+  to: string;
+  paths: string[];
+}
+const MOVES = "phone-moves.json";
+const parseMoves = (text: string | null): Move[] => {
+  const value: unknown = JSON.parse(text ?? "[]");
+  return Array.isArray(value) ? value.filter((move: Partial<Move> | null): move is Move => typeof move?.from === "string" && typeof move.to === "string" && Array.isArray(move.paths)) : [];
+};
+/** Moves of this phone's own files still to be done, as a sync or a download was using them. On the disk, as the PC renames a folder only once. */
+let following: Move[] | null = null;
+function setFollowing(moves: Move[]): void {
+  if (moves.length > 0 || (following?.length ?? 0) > 0) writeDocNow(MOVES, JSON.stringify(moves));
+  following = moves;
+}
 let moving: Promise<void> | null = null;
 
 /** Tried at once, and again whenever a sync or a download says something changed. */
 function moveFollowing(): void {
+  following ??= readDocNow(MOVES, parseMoves);
   if (following.length === 0) return;
   moving ??= (async () => {
-    const left: typeof following = [];
-    const now = following;
-    following = [];
+    const left: Move[] = [];
+    const now = following ?? [];
     for (const move of now) {
       const done = await movePhoneFiles(move.from, move.to, move.paths).catch((error: unknown) => {
         console.warn("Couldn't move this phone's own files to their new album.", error);
@@ -293,7 +331,8 @@ function moveFollowing(): void {
       });
       if (done < 0) left.push(move);
     }
-    following = [...left, ...following];
+    // Any that came meanwhile are at the end.
+    setFollowing([...left, ...(following ?? []).slice(now.length)]);
   })().finally(() => {
     moving = null;
   });
@@ -305,7 +344,7 @@ function moveFollowing(): void {
  */
 export function followSplit(from: string, moved: readonly Pick<OfflineIndexFile, "account" | "folder" | "filename">[]): void {
   const target = new Map(moved.map((file) => [offlineRelPath(file.folder, file.filename).toLowerCase(), file.account]));
-  const moves = new Map<string, { from: string; to: string; paths: string[] }>();
+  const moves = new Map<string, Move>();
   for (const { folder, path } of phone.files) {
     const to = folder.toLowerCase() === from.toLowerCase() ? target.get(path.toLowerCase()) : undefined;
     if (to === undefined) continue;
@@ -314,7 +353,20 @@ export function followSplit(from: string, moved: readonly Pick<OfflineIndexFile,
     move.paths.push(path);
     moves.set(key, move);
   }
-  following.push(...moves.values());
+  setFollowing([...(following ?? readDocNow(MOVES, parseMoves)), ...moves.values()]);
+  moveFollowing();
+}
+
+/** A folder has another name on the PC: this phone's own files in it go along, sent or not. */
+export function followRename(from: string, to: string): void {
+  const moves = new Map<string, Move>();
+  for (const { folder, path } of phone.files) {
+    if (folder.toLowerCase() !== from.toLowerCase() || folder === to) continue;
+    const move = moves.get(folder) ?? { from: folder, to, paths: [] };
+    move.paths.push(path);
+    moves.set(folder, move);
+  }
+  setFollowing([...(following ?? readDocNow(MOVES, parseMoves)), ...moves.values()]);
   moveFollowing();
 }
 

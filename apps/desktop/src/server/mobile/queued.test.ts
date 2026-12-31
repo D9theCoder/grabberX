@@ -36,7 +36,7 @@ const asked: string[] = [];
 
 async function act(action: PhoneAction): Promise<PhoneActionResult> {
   asked.push(action.action);
-  if (action.action === "account.delete") return { ok: true, ...(await deleteAccountFolder(action.account)) } as PhoneActionResult;
+  if (action.action === "account.delete") return (await deleteAccountFolder(action.account)) as PhoneActionResult;
   if (action.action === "files.delete") return { ok: true, ...(await recycleAccountFiles(action.account, action.paths)) };
   if (action.action === "account.rename") {
     const result = await renameAccountFolder(action.account, action.to);

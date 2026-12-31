@@ -1,6 +1,8 @@
 import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import { DEVICE_PERMISSION_ORDER } from "@grabberx/shared/lib/mobile-actions";
+import type { PhonePermission } from "@grabberx/shared/lib/mobile-actions";
 import type { SizeRange } from "@grabberx/shared/lib/storage";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
@@ -43,6 +45,7 @@ const listingFile = () => new File(Paths.document, "listing.json");
 const listingChangesFile = () => new File(Paths.document, "listing-changes.json");
 const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
+const queueFile = () => new File(Paths.document, "pc-queue.json");
 const newPostsFile = () => new File(Paths.document, "new-posts.json");
 const captionsDir = () => new Directory(Paths.document, "captions");
 /** What posts say, by account. */
@@ -99,6 +102,8 @@ export interface Prefs {
   keep: KeepPrefs;
   /** Whether the PC let this phone change favorites when it last answered, for while it is away. Null before it ever did. */
   mayFavorite: boolean | null;
+  /** All it let this phone do then, for changes that wait for it. Null before it ever answered this version. */
+  mayDo: readonly PhonePermission[] | null;
   /** Which of the two updates accounts when asked on this phone (Settings → Phone). */
   updateWith: UpdateWith;
   /** The person removed Google Drive from this phone (Settings → Storage), so it isn't fetched again though the PC allows it. */
@@ -127,6 +132,7 @@ export const DEFAULT_PREFS: Prefs = {
   saveInBackground: true,
   keep: DEFAULT_KEEP,
   mayFavorite: null,
+  mayDo: null,
   updateWith: "auto",
   driveOff: false,
 };
@@ -143,6 +149,7 @@ export const resetPrefs = (prefs: Prefs): Prefs => ({
   thumbs: prefs.thumbs,
   keep: { ...prefs.keep, workers: DEFAULT_KEEP.workers },
   mayFavorite: prefs.mayFavorite,
+  mayDo: prefs.mayDo,
   driveOff: prefs.driveOff,
 });
 
@@ -348,6 +355,7 @@ export function parsePrefs(text: string): Prefs {
     saveInBackground: value.saveInBackground !== false,
     keep: parseKeep(value.keep),
     mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
+    mayDo: Array.isArray(value.mayDo) ? DEVICE_PERMISSION_ORDER.filter((permission) => (value.mayDo as unknown[]).includes(permission)) : null,
     updateWith: parseUpdateWith(value.updateWith),
     driveOff: value.driveOff === true,
   };
@@ -378,7 +386,7 @@ export function forgetSavedFiles(): void {
   generation += 1;
   wholeListing = null;
   if (captionsDir().exists) captionsDir().delete();
-  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.

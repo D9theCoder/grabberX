@@ -3,9 +3,12 @@ import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNotAdd } from "../core/own-files";
 import { whyNotSet } from "../core/set-account";
+import { counted } from "../core/look";
 import { whyNot } from "../core/runs";
+import { useQueue } from "../state/pc-queue";
 import { useLibrary } from "../state/library-context";
 import { whyHere } from "../core/update-with";
+import { useChange } from "../state/use-change";
 import { useUpdatesHere } from "../state/use-updates-here";
 import {
   AccountLinkIcon,
@@ -55,8 +58,8 @@ export function AddFilesRow({ busy, updating, onPress }: { busy: boolean; updati
 
 /** Says which account an album's updates get. */
 export function SetAccountRow({ busy, updating, onlyHere, onPress }: { busy: boolean; updating: boolean; onlyHere: boolean; onPress: () => void }) {
-  const { access, problem } = useLibrary();
-  const why = whyNotSet(problem?.kind === "unreachable", access, onlyHere) ?? (updating ? "It has to wait for the download in this folder." : null);
+  const { access, prefs, problem } = useLibrary();
+  const why = whyNotSet(problem?.kind === "unreachable", access, prefs.mayDo, onlyHere) ?? (updating ? "It has to wait for the download in this folder." : null);
   return <SheetRow label="Set account…" icon={AccountLinkIcon} disabled={busy || why !== null} hint={why} onPress={onPress} />;
 }
 
@@ -121,6 +124,8 @@ export function AccountMenu({
   updating: boolean;
 }) {
   const choose = afterClosing(onClose);
+  const { whyNotChange } = useChange();
+  const noPause = whyNotChange("canChangeSettings");
   const noDelete = onlyHere || (away && ownCopies) ? null : whyNot(away, access, "canManageFiles");
 
   return (
@@ -136,8 +141,8 @@ export function AccountMenu({
       <SheetRow
         label={paused ? "Resume automatic updates" : "Pause automatic updates"}
         icon={paused ? ResumeIcon : PauseBarsIcon}
-        disabled={busy || away || paused === null || !access.canChangeSettings}
-        hint={whyNot(away, access, "canChangeSettings")}
+        disabled={busy || paused === null || noPause !== null}
+        hint={noPause}
         onPress={choose(() => onPause(!paused))}
       />
       <AddFilesRow busy={busy} updating={updating} onPress={choose(onAddFiles)} />
@@ -200,6 +205,7 @@ export function LibraryMenu({
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   const away = problem?.kind === "unreachable";
   const here = useUpdatesHere();
+  const waiting = useQueue().length;
   const blocked = whyNot(away, access, "canDownload");
   const noFolder = whyNotAdd(away, access);
   const choose = afterClosing(onClose);
@@ -232,6 +238,7 @@ export function LibraryMenu({
         hint={away ? "Needs your PC, and it can't be reached right now." : null}
         onPress={choose(() => openScreen("/duplicates"))}
       />
+      {waiting > 0 ? <SheetRow label="Waiting changes…" icon={RecentIcon} hint={`${counted(waiting, "change")} for your PC.`} onPress={choose(() => openScreen("/waiting"))} /> : null}
     </Menu>
   );
 }

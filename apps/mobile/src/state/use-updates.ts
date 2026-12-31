@@ -4,6 +4,8 @@ import { fetchUpdates } from "../core/api";
 import type { AccountState } from "../core/api";
 import { checkToShow, phoneCheckState, withoutUpdated } from "../core/phone-check";
 import { ACTIVE_POLL_MS } from "../core/runs";
+import { withQueuedState } from "../core/pc-queue";
+import { useQueue } from "./pc-queue";
 import { usePhone } from "./phone";
 import { useAccountRuns } from "./use-account-runs";
 import { useKeptPc } from "./use-pc";
@@ -22,7 +24,10 @@ export function useUpdates() {
   const { runs, reload: reloadRuns } = useAccountRuns();
   const phone = usePhone();
   const here = useUpdatesHere();
-  const accounts = updates.data?.accounts ?? null;
+  const queue = useQueue();
+  const said = updates.data?.accounts ?? null;
+  // With what was changed here while the PC was away.
+  const accounts = useMemo(() => said && said.map((state) => withQueuedState(state, queue)), [said, queue]);
   // A finished run takes its account off the PC's list of new posts: asked again at once rather than at the next poll.
   const runsBefore = useRef(runs);
   const reloadUpdates = updates.reload;

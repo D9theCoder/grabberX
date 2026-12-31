@@ -960,7 +960,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   where it does the updates, ADR-58, with the check's line and bar; `Stop` while it runs), **Updating now** with each run's progress (a tap opens
   it in History), **New posts found** with `Open` and `Update` per account and `Update all`, **Paused** with the mark and
   `Resume`, a folded `Not checked` by reason with `Check again` ("Can start downloads" on the PC) and, for a check of this phone's own, `Sign in`, and `Update every account`.
-  Away from the PC all of it works but `Resume`, which says that it needs the PC. While the phone checks, its notification says how far it is and has
+  Away from the PC all of it works; `Resume` waits for the PC (ADR-60). While the phone checks, its notification says how far it is and has
   **Stop**. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **New folder and Add files** (§6.2.2). New folder is in the Library's ⋯ menu and on the empty Library, Add files… in every account's menu, Singles
@@ -1095,9 +1095,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   What the PC said last stays, also after a restart: History, each account's status, and which are paused (`core/kept-answers.ts`).
   A run it was on then is shown standing still, with `When your PC last answered`, and keeps no account busy (`runsGoingOn`).
   What can't be done for want of the PC says so, and never names a permission instead.
-  **Settings** leaves out what is only the PC's: the **Downloads** section, **Sign-in on the PC**, what the phone may do,
-  Storage's **PC** side and the PC's **Google Drive** group. None of it is shown empty, with old values or with a spinner,
-  and it comes back, with the section last chosen, once the PC answers (`sectionsNow` in `core/settings.ts`).
+  **Settings** shows the PC's own as it told them last, with a line that says so. What the phone may do, **Captions of older posts** and
+  Storage's **PC** side are left out until the PC answers.
+- **Waiting changes (ADR-60).** Pausing automatic updates, setting an account and changing the PC's settings work away from the PC. The phone shows
+  the change at once and says `Your PC is told when it's back.` **Waiting changes** (Settings, Phone, and the Library's menu while there are any) lists
+  them with **Cancel**. Where the PC's own state changed meanwhile nothing is done until the person has chosen: the Library says
+  `Your PC asks about 1 change`, and the list offers **Use mine** and **Keep the PC's**. What the PC can't do stays there with its reason, **Try again** and **Drop**.
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
   and fills a fresh Download form; nothing starts until **Download** is pressed. A post shows **Only this post** (on),
   and off means the whole account; a post whose link names no account has no switch and saves into `<site>_posts/`. A

@@ -40,6 +40,9 @@ import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
+import { linkedNow, pausedNow } from "../../../../core/pc-queue";
+import { useQueue } from "../../../../state/pc-queue";
+import { changeOrQueue, useChange } from "../../../../state/use-change";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { keptAccountState } from "../../../../state/kept-answers";
@@ -90,7 +93,9 @@ export default function AccountScreen() {
     () => null,
   );
   /** What the PC says of the account, or said last. */
-  const about = facts.data ?? keptAccountState(name);
+  const queue = useQueue();
+  const said = facts.data ?? keptAccountState(name);
+  const about = said && { ...said, paused: said.paused === null ? null : pausedNow(queue, name, said.paused), needsAccount: said.needsAccount && linkedNow(queue, name) === null };
   const [renaming, setRenaming] = useState(false);
   const colors = useColors();
   const { glass, material } = useLook();
@@ -249,10 +254,11 @@ export default function AccountScreen() {
     : here
       ? null
       : whyNot(pc.away, access, "canDownload");
+  const { whyNotChange } = useChange();
   const setAccount = () => askSetAccount({ folder: name, say: pc.say, onSet: () => void facts.reload() });
   async function update() {
     // Nothing says whose posts these are, so that comes first.
-    if (about?.needsAccount && !pc.away) {
+    if (about?.needsAccount) {
       setAccount();
       return;
     }
@@ -274,11 +280,13 @@ export default function AccountScreen() {
   }
 
   async function setPaused(value: boolean) {
-    await pc.perform(
-      "pause",
-      (session) => act(session, { action: "account.pause", account: name, paused: value }),
-      () => (value ? "Automatic updates skip this account now." : "Automatic updates include this account again."),
-    );
+    await changeOrQueue(pc, {
+      name: "pause",
+      now: (session) => act(session, { action: "account.pause", account: name, paused: value }),
+      later: { action: "account.pause", account: name, paused: value },
+      done: () => (value ? "Automatic updates skip this account now." : "Automatic updates include this account again."),
+      queued: value ? "Paused." : "Resumed.",
+    });
     void facts.reload();
   }
 
@@ -316,8 +324,8 @@ export default function AccountScreen() {
               <SheetRow
                 label={about?.paused ? "Resume automatic updates" : "Pause automatic updates"}
                 icon={about?.paused ? ResumeIcon : PauseBarsIcon}
-                disabled={pc.away || about?.paused === undefined || !access.canChangeSettings}
-                hint={whyNot(pc.away, access, "canChangeSettings")}
+                disabled={about?.paused === undefined || whyNotChange("canChangeSettings") !== null}
+                hint={whyNotChange("canChangeSettings")}
                 onPress={choose(() => void setPaused(!about?.paused))}
               />
             </>

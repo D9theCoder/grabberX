@@ -22,6 +22,8 @@ import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../c
 import { updateOnPhone } from "../state/phone";
 import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
+import { withQueuedState } from "../core/pc-queue";
+import { useQueue } from "../state/pc-queue";
 import { useLibrary } from "../state/library-context";
 import { useKeptPc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
@@ -159,8 +161,9 @@ export function AccountList({
   const { still, glass, material } = useLook();
   const focused = useIsFocused();
   const tabSpace = useTabSpace();
+  const queue = useQueue();
   const states = useKeptPc("account-states", fetchAccountStates, () => null);
-  const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
+  const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, withQueuedState(state, queue)])) : null), [states.data, queue]);
   const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, mixedOf: (folder) => known?.get(folder)?.mixedSites, needsAccountOf: (folder) => known?.get(folder)?.needsAccount === true, onChanged: () => void states.reload() });
   const { runs, reloadRuns } = menu;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");

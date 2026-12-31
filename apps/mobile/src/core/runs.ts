@@ -141,6 +141,12 @@ export const AWAY = "Can't reach your PC.";
 export const whyNot = (away: boolean, access: PhoneAccess, permission: PhonePermission): string | null =>
   away ? AWAY : access[permission] ? null : needs(permission);
 
+/** As `whyNot`, for what can wait on this phone until the PC is back: then it goes by what the PC allowed when it last answered. */
+export function whyNotQueued(away: boolean, access: PhoneAccess, mayDo: readonly PhonePermission[] | null, permission: PhonePermission): string | null {
+  if (!away) return access[permission] ? null : needs(permission);
+  return mayDo === null || mayDo.includes(permission) ? null : needs(permission);
+}
+
 export const retriedMessage = (started = 0, skipped = 0) =>
   started === 0
     ? "Every failed account is already queued or running."

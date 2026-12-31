@@ -10,6 +10,7 @@ import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
+import { changeOrQueue, useChange } from "../state/use-change";
 import type { useAct } from "../state/use-pc";
 import { openScreen } from "../ui/go";
 import { SettingsIcon } from "../ui/icons";
@@ -42,6 +43,7 @@ export function useAccountMenu(
   const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
 
+  const { whyNotChange } = useChange();
   const here = useUpdatesHere();
   const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
 
@@ -64,11 +66,13 @@ export function useAccountMenu(
   }
 
   async function setPaused(folder: string, paused: boolean) {
-    await pc.perform(
-      "pause",
-      (session) => act(session, { action: "account.pause", account: folder, paused }),
-      () => (paused ? `Automatic updates skip ${folder} now.` : `Automatic updates include ${folder} again.`),
-    );
+    await changeOrQueue(pc, {
+      name: "pause",
+      now: (session) => act(session, { action: "account.pause", account: folder, paused }),
+      later: { action: "account.pause", account: folder, paused },
+      done: () => (paused ? `Automatic updates skip ${folder} now.` : `Automatic updates include ${folder} again.`),
+      queued: paused ? `Paused ${folder}.` : `Resumed ${folder}.`,
+    });
     onChanged?.();
   }
 
@@ -151,8 +155,8 @@ export function useAccountMenu(
             <SheetRow
               label={paused ? "Resume updates" : "Pause updates"}
               icon={paused ? ResumeIcon : PauseBarsIcon}
-              disabled={pc.busy !== null || pc.away || paused === undefined || !access.canChangeSettings}
-              hint={whyNot(pc.away, access, "canChangeSettings")}
+              disabled={pc.busy !== null || paused === undefined || whyNotChange("canChangeSettings") !== null}
+              hint={whyNotChange("canChangeSettings")}
               onPress={choose(() => void setPaused(acting.folder, !paused))}
             />
             <AddFilesRow busy={pc.busy !== null} updating={runs.has(acting.folder)} onPress={choose(() => askAddFiles(acting.folder, pc.say))} />

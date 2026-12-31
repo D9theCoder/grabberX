@@ -2100,3 +2100,21 @@ which on many made-up inputs, with the bug each one would have caught.
 - **An older PC** answers 404: the phone keeps what it noted down and tells it after an update.
 - **Consequences:** the first copy of a big library is some tens of MB. It is read only when a caption is asked for. Unpairing deletes it.
 - **Not seen** on a real phone.
+
+### ADR-60: A phone away from its PC queues what it changes
+
+- **Context:** away from the PC everything but favorites was greyed out with "Can't reach your PC.".
+- **Decision:** a change waits on the phone (`pc-queue.json`, `core/pc-queue.ts`) and is laid over what the PC said last, so it shows at once and no list from the PC undoes it. When the PC answers, the changes go one by one to
+  `POST /m/api/phone/change`, in the order they were made. Favorites keep their own queue, where the later press counts.
+- **Clashes:** each change says what the phone last saw of what it changes. The PC (`server/mobile/queued.ts`) compares that with what it has now and answers one of four:
+  - `done`: it is so now, by this change or already.
+  - `later`: something is downloading into the folder or moving it. The phone asks again with the next refresh.
+  - `ask`: the PC changed it too. The answer holds the change made anew against what is there now, which the phone sends once the person says yes. If it changes once more, the PC asks once more.
+  - `no`: it can't be done, with the reason.
+- **What clashes:** an automatic updates switch never does, as it has two places only. A setting does when the PC's own value isn't the one the phone saw. An album's account does when the PC has another by now.
+- **Only once:** the PC keeps what became of each change by its id (`phone-changes.json`). A phone that didn't hear the answer asks again by the same id.
+- **Permissions** are checked by the PC when it takes the change in. Away, the phone goes by what it was allowed last (`prefs.mayDo`), so it doesn't offer what would be refused.
+- **An older PC** answers 404. The changes wait until it is updated, and **Waiting changes** says so.
+- **Settings of the PC** show away from it as it told them last (`pc-settings.json`). They were hidden before, as nothing could be changed.
+- **Waiting changes** (Settings, Phone, and the Library's menu) lists them with a way to cancel each. What the PC asks about is said on the Library too.
+- **Not seen** on a real phone.
