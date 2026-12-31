@@ -17,6 +17,12 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::time::{Duration, Instant};
 type P = *mut c_void;
+#[link(name = "c++_static", kind = "static")]
+unsafe extern "C" {}
+#[link(name = "c++abi", kind = "static")]
+unsafe extern "C" {}
+#[link(name = "log")]
+unsafe extern "C" {}
 #[link(name = "EGL")]
 unsafe extern "C" {
     fn eglGetDisplay(n: P) -> P;

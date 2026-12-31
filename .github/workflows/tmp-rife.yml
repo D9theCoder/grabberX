@@ -2,21 +2,6 @@ name: tmp-rife
 on: { push: { branches: [tmp/rife-emulator] } }
 permissions: { contents: read }
 jobs:
-  arm64:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - run: node scripts/neural/build.mjs --android
-      - run: |
-          grep -o -- '-march=[^ ]*' build/neural/ncnn-android/build.ninja | sort | uniq -c || echo "no -march"
-          cat > /tmp/c.mjs <<'X'
-          import {readFileSync} from "node:fs";
-          const src=readFileSync("scripts/check-apk.mjs","utf8");
-          const f=new Function(src.slice(src.indexOf("const SVE"),src.indexOf("const file ="))+";return sveIn")();
-          const n=f(readFileSync("apps/mobile/modules/smooth-motion/android/src/main/jniLibs/arm64-v8a/libgrabberx_neural.so")); console.log("SVE instructions:",n); process.exit(n?1:0);
-          X
-          node /tmp/c.mjs
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -27,6 +12,8 @@ jobs:
         run: |
           sed -i 's/aarch64-linux-android/x86_64-linux-android/g; s/AARCH64_LINUX_ANDROID/X86_64_LINUX_ANDROID/g; s/arm64-v8a/x86_64/g; s/aarch64_linux_android/x86_64_linux_android/g' scripts/neural/build.mjs scripts/native/build.mjs
           sed -i 's/"--lib"/"--bin", "phone-try"/; s/libgrabberx_neural.so/phone-try/' scripts/neural/build.mjs
+          L=$(dirname $(find $ANDROID_HOME/ndk/27*/ -path "*x86_64-linux-android/libc++_static.a")); echo $L
+          sed -i "s#-C link-arg=-Wl,-z,max-page-size=16384#-L native=$L -C link-arg=-Wl,-z,max-page-size=16384#" scripts/native/build.mjs
           node scripts/neural/build.mjs --android
       - name: Start the emulator
         run: |
