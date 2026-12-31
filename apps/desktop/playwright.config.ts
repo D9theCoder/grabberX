@@ -36,6 +36,13 @@ if (!externalBaseURL) {
   throw new Error("Set GATHER_MEDIA_ROOT to the media folder of the server at E2E_BASE_URL.");
 }
 
+/** New counts the posts of every account and marks them all as seen, so no spec that makes accounts may run beside it. */
+const ALONE = "**/new.spec.ts";
+
+// The specs assert state, not motion, so they run with reduced motion to stay fast and deterministic.
+// PW_ANIMATIONS=1 runs the same specs with animations on, to check that nothing depends on motion being off.
+const browser = { ...devices["Desktop Chrome"], reducedMotion: process.env.PW_ANIMATIONS ? "no-preference" : "reduce" } as const;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
@@ -51,13 +58,10 @@ export default defineConfig({
     // Headless Chromium hides scrollbars, and with them the most common reason for a page to move sideways.
     launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
   },
-  // The specs assert state, not motion, so they run with reduced motion to stay fast and deterministic.
   projects: [
-    {
-      name: "chromium",
-      // PW_ANIMATIONS=1 runs the same specs with animations on, to check that nothing depends on motion being off.
-      use: { ...devices["Desktop Chrome"], reducedMotion: process.env.PW_ANIMATIONS ? "no-preference" : "reduce" },
-    },
+    { name: "chromium", testIgnore: ALONE, use: browser },
+    // Runs once the others are done. To work on it alone: `npm run test:e2e -- --project=alone --no-deps`.
+    { name: "alone", testMatch: ALONE, use: browser, dependencies: ["chromium"] },
   ],
   webServer: externalBaseURL
     ? undefined
