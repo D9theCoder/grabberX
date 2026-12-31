@@ -56,6 +56,22 @@ const captionsDir = () => new Directory(Paths.document, "captions");
 export const captionFile = (name: string) => new File(captionsDir(), `${name}.json`);
 export const captionStampsFile = () => captionFile("stamps");
 export const deleteCaptionFile = (name: string) => deleteKept(captionFile(name));
+const looksDir = () => new Directory(Paths.document, "looks");
+/** What an account's pictures look like, as the PC sent it (`looks-file.ts`). */
+export const looksFile = (name: string) => new File(looksDir(), name);
+export const looksStampsFile = () => looksFile("stamps.json");
+export const deleteLooksFile = (name: string) => deleteKept(looksFile(name));
+export async function downloadLooks(name: string, { uri, headers }: { uri: string; headers: Record<string, string> }): Promise<void> {
+  const started = generation;
+  const part = new File(looksDir(), `${name}.part`);
+  if (!looksDir().exists) looksDir().create({ intermediates: true });
+  await File.downloadFileAsync(uri, part, { headers, idempotent: true });
+  if (started !== generation) return void part.delete();
+  const file = looksFile(name);
+  if (file.exists) file.delete();
+  part.move(file);
+}
+
 /** The files in `dir`, which downloads write into, or in the app's own folder of captions for null. */
 export function captionNoteFiles(dir: string | null): File[] {
   const folder = dir === null ? captionsDir() : new Directory(`file://${dir}`);
@@ -393,7 +409,7 @@ export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
   wholeListing = null;
-  for (const dir of [captionsDir(), outboxDir()]) if (dir.exists) dir.delete();
+  for (const dir of [captionsDir(), looksDir(), outboxDir()]) if (dir.exists) dir.delete();
   for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), new File(Paths.document, "outbox.json"), new File(Paths.document, "away-schedule.json"), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 
