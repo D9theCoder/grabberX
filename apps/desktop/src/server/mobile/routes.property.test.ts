@@ -96,6 +96,8 @@ const WRITES: Write[] = [
   { path: "/m/api/drive/access", body: { key: "x" }, needs: ["canUseDrive"] },
   { path: "/m/api/phone/lease", body: { site: "x", state: "going" }, needs: ["canDownload"] },
   { path: "/m/api/phone/run", body: {}, needs: ["canDownload"] },
+  { path: "/m/api/phone/change", body: { id: "a".repeat(32), change: { action: "account.pause", account: "alice", paused: true } }, needs: ["canChangeSettings"] },
+  { path: "/m/api/phone/change", body: { id: "b".repeat(32), change: { action: "account.rename", account: "alice", to: "bob" } }, needs: ["canManageFiles"] },
   { path: "/m/api/phone/captions", body: { account: "alice", posts: [["1", "sun", null, null]] }, needs: ["canDownload"] },
   { path: "/m/api/phone/file?account=alice&path=Image%2F2_1.jpg", body: {}, needs: ["canDownload"], type: "application/octet-stream" },
   { path: `/m/api/own/file?account=alice&name=a.jpg&size=2&modified=0&offset=0&upload=${"a".repeat(32)}`, body: {}, needs: ["canAddFiles"], type: "application/octet-stream" },

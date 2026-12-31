@@ -71,6 +71,8 @@ const WRITE_HOOKS = {
   "/m/api/phone/run": ["phone-run", "onPhoneRun"],
   "/m/api/phone/file": ["phone-file", "onPhoneFile"],
   // What its downloads noted down of their posts.
+  // A change the phone queued while this PC was away (ADR-60). Which switch it needs depends on the change.
+  "/m/api/phone/change": ["phone-change", "onPhoneChange"],
   "/m/api/phone/captions": ["phone-captions-add", "onPhoneCaptionsAdd"],
   // One part of a photo or video of the phone's own (ADR-45), with a switch of its own. `/api/library/files` stays the PC's.
   "/m/api/own/file": ["own-file", "onOwnFile"],
