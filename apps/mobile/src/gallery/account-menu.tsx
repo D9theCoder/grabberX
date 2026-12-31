@@ -3,7 +3,7 @@ import type { SiteId } from "@grabberx/shared/lib/spec";
 import { act } from "../core/api";
 import { keptAccountOf } from "../core/keep";
 import { filesByAccount } from "../core/library";
-import { isPhoneOnly } from "../core/phone-files";
+import { allHere, isPhoneOnly } from "../core/phone-files";
 import { whyNot } from "../core/runs";
 import { updateOnPhone } from "../state/phone";
 import { useUpdatesHere } from "../state/use-updates-here";
@@ -86,10 +86,10 @@ export function useAccountMenu(
 
   const filesOf = (folder: string) => (listing && filesByAccount(listing).get(folder)) ?? [];
 
-  /** An album only this phone has needs no PC to go. */
+  /** An album only this phone has needs no PC to go, and neither do this phone's own copies of one while the PC is away. */
   const whyNotDelete = (folder: string) => {
     const files = filesOf(folder);
-    return files.length > 0 && files.every((file) => isPhoneOnly(file.id)) ? null : whyNot(pc.away, access, "canManageFiles");
+    return (files.length > 0 && files.every((file) => isPhoneOnly(file.id))) || (pc.away && allHere(files)) ? null : whyNot(pc.away, access, "canManageFiles");
   };
   const deleteFolder = useDeleteFolder(pc, { onDeleted: () => onChanged?.() });
 

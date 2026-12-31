@@ -74,9 +74,14 @@ function usePostMetadata(file: ViewerFile, open: boolean): PostMetadata | null {
   return savedPosts.get(file.id) ?? (answer?.id === file.id ? answer.post : null);
 }
 
+const CAPTION_AWAY = "The caption and the time of the post are on your PC, and it can't be reached right now.";
+
 export function ViewerDetails({ file, size, open = true }: { file: ViewerFile; size: { width: number; height: number } | null; open?: boolean }) {
   const colors = useColors();
   const post = usePostMetadata(file, open);
+  const { problem } = useLibrary();
+  // Asked before and without one, the post has none.
+  const missing = post === null && problem?.kind === "unreachable" && !savedPosts.has(file.id);
   const [longCaption, setLongCaption] = useState<string | null>(null);
   const date = post?.postedAt != null ? new Date(post.postedAt) : dateOf(file);
   const url = post?.url ?? postInfoOf(file.item.name, file.site)?.url;
@@ -102,6 +107,8 @@ export function ViewerDetails({ file, size, open = true }: { file: ViewerFile; s
         >
           {caption}
         </Text>
+      ) : missing ? (
+        <Text style={[type.small, { color: colors.ink2 }]}>{CAPTION_AWAY}</Text>
       ) : null}
       <View style={styles.rows}>
         {rows.map(([name, value]) => (

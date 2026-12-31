@@ -69,6 +69,7 @@ export function AccountMenu({
   busy,
   paused,
   onlyHere,
+  ownCopies,
   kept,
   empty,
   mixed,
@@ -94,6 +95,8 @@ export function AccountMenu({
   paused: boolean | null;
   /** Only this phone has its files, so deleting them needs no PC. */
   onlyHere: boolean;
+  /** This phone has a copy of its own of every file, which can go while the PC is away. */
+  ownCopies: boolean;
   /** This phone keeps the account. */
   kept: boolean;
   empty: boolean;
@@ -118,7 +121,7 @@ export function AccountMenu({
   updating: boolean;
 }) {
   const choose = afterClosing(onClose);
-  const noDelete = onlyHere ? null : whyNot(away, access, "canManageFiles");
+  const noDelete = onlyHere || (away && ownCopies) ? null : whyNot(away, access, "canManageFiles");
 
   return (
     <Menu open={open} onClose={onClose}>

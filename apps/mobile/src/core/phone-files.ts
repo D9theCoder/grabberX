@@ -94,6 +94,9 @@ export function mergePhoneFiles(listing: Listing | null, files: readonly PhoneFi
   return { ...base, accounts: [...accounts.values()], files: [...baseFiles, ...extra.map(({ entry }) => entry)] };
 }
 
+/** This phone has its own copy of every one of these. */
+export const allHere = (files: readonly Pick<OfflineIndexFile, "id">[]): boolean => files.length > 0 && files.every((file) => held.has(file.id));
+
 /** Where a delete of these files reaches, and what is said first. Files on the PC need it there. */
 export interface DeletePlan {
   /** Deleted on the PC, into its Recycle Bin. */

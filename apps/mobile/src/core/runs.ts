@@ -78,6 +78,18 @@ export function progressLines(run: MobileRunSummary): ProgressLines | null {
   return { fraction, estimate, details: details.join(" · ") || null };
 }
 
+/** Said of a run the PC was on when it was last asked. */
+export const LAST_SEEN = "When your PC last answered";
+/**
+ * The PC's runs as they can be shown now. What it was on when it went away may be over by now, so nothing of that goes on
+ * here: no account is busy with it, and no progress moves.
+ */
+export const runsAsLastSeen = (runs: readonly MobileRunSummary[], away: boolean): readonly MobileRunSummary[] =>
+  away ? runs.map((run) => (isActiveStatus(run.status) ? { ...run, progress: undefined, hold: LAST_SEEN } : run)) : runs;
+/** The PC's runs that go on right now, as far as anyone can tell: none while it can't be reached. */
+export const runsGoingOn = <T extends Pick<MobileRunSummary, "status">>(runs: readonly T[] | undefined, away: boolean): readonly T[] =>
+  away ? [] : (runs ?? []).filter((run) => isActiveStatus(run.status));
+
 /** Active runs first, then the last few that ended. */
 export function recentRuns(runs: readonly MobileRunSummary[]): { runs: MobileRunSummary[]; active: boolean } {
   const active = runs.filter((run) => isActiveStatus(run.status));

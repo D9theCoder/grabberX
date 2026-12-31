@@ -17,7 +17,7 @@ import { siteDef } from "@grabberx/shared/lib/sites";
 import { accountView, albumStories, fileOfTile, filesByAccount } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { keptAccountOf } from "../../../../core/keep";
-import { isPhoneOnly } from "../../../../core/phone-files";
+import { allHere, isPhoneOnly } from "../../../../core/phone-files";
 import { act, fetchAccountFacts } from "../../../../core/api";
 import { counted } from "../../../../core/look";
 import { whyNot } from "../../../../core/runs";
@@ -475,6 +475,7 @@ export default function AccountScreen() {
         paused={facts.data?.paused ?? null}
         mixed={mixed}
         onlyHere={onlyHere}
+        ownCopies={allHere(all)}
         kept={keptAccountOf(prefs.keep, name) !== null}
         empty={all.length === 0}
         onKeep={() => askKeep({ files: all, album: name, say: actions.say })}

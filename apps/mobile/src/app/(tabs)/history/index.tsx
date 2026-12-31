@@ -14,6 +14,7 @@ import {
   historyRows,
   historySummary,
   retriedMessage,
+  runsAsLastSeen,
   stoppedMessage,
   unqueuedMessage,
   whyNot,
@@ -57,8 +58,9 @@ export default function HistoryScreen() {
   const pullToRefresh = usePullRefresh(history.reload);
 
   const { state: phone, cleared } = usePhone();
-  const runs = mergeRuns(history.data?.runs, phone ? phoneRuns(phone, cleared) : [], phone?.jobs ?? []);
-  const pcRuns = history.data?.runs ?? [];
+  const seen = history.data && runsAsLastSeen(history.data.runs, pc.away);
+  const runs = mergeRuns(seen, phone ? phoneRuns(phone, cleared) : [], phone?.jobs ?? []);
+  const pcRuns = seen ?? [];
   /** Something to show, from the PC or from this phone. */
   const known = history.data !== undefined || runs.length > 0;
   const now = history.at || Date.now();

@@ -4,7 +4,7 @@ import { formatBytes } from "@grabberx/shared/lib/format";
 import { act } from "../core/api";
 import { filesByAccount } from "../core/library";
 import { counted } from "../core/look";
-import { isPhoneOnly, phoneCopyOf } from "../core/phone-files";
+import { allHere, deletePlan, deleteWords, isPhoneOnly, phoneCopyOf } from "../core/phone-files";
 import { deletePhoneFiles } from "../../modules/phone-downloads";
 import { useLibrary } from "../state/library-context";
 import type { useAct } from "../state/use-pc";
@@ -68,17 +68,20 @@ export function useDeleteFolder(pc: Pc, { leave, onDeleted }: { leave?: () => vo
     const own = files.filter((file) => phoneCopyOf(file.id));
     const unsent = own.filter((file) => isPhoneOnly(file.id)).length;
     const deleteOwn = () => deletePhoneFiles(own.map((file) => [folder, file.id.slice(folder.length + 1)]));
-    // Nothing of it is on the PC, so there is no folder to delete there.
-    if (files.length > 0 && unsent === files.length) {
+    // Nothing of it is on the PC, or the PC is away and every file has a copy here: then only this phone's copies go.
+    const nowhereElse = files.length > 0 && unsent === files.length;
+    if (nowhereElse || (pc.away && allHere(files))) {
       confirm({
         title: `Delete ${folder}?`,
-        body: `${counted(files.length, "file")} (${formatBytes(bytes)}) ${files.length === 1 ? "is" : "are"} only on this phone, so ${files.length === 1 ? "it is" : "they are"} deleted for good.`,
+        body: nowhereElse
+          ? `${counted(files.length, "file")} (${formatBytes(bytes)}) ${files.length === 1 ? "is" : "are"} only on this phone, so ${files.length === 1 ? "it is" : "they are"} deleted for good.`
+          : deleteWords(deletePlan(files, true), true),
         action: "Delete folder",
         onConfirm: () =>
           void pc
-            .perform("delete", deleteOwn, () => (leave ? null : `Deleted ${folder} from this phone.`))
+            .perform("delete", deleteOwn, () => (leave && nowhereElse ? null : nowhereElse ? `Deleted ${folder} from this phone.` : `Deleted this phone's copies of ${folder}. Your PC keeps its own.`))
             .then((done) => {
-              if (done !== null) leave?.();
+              if (done !== null && nowhereElse) leave?.();
             }),
       });
       return;

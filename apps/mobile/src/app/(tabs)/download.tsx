@@ -41,7 +41,7 @@ import { cutoffSiteOf } from "@grabberx/shared/lib/twitter-id";
 import { phoneDownloadsAvailable } from "../../../modules/phone-downloads";
 import { downloadOnPhone, missingSignIn, usePhone } from "../../state/phone";
 import { fetchDownloads, fetchHint, fetchSettings, startRun } from "../../core/api";
-import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../../core/runs";
+import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns, runsAsLastSeen } from "../../core/runs";
 import { DownloadOptions } from "../../download/options";
 import { RunRow } from "../../runs/run-parts";
 import { useLibrary } from "../../state/library-context";
@@ -210,7 +210,7 @@ export default function DownloadScreen() {
     : signIn
       ? ({ text: `This phone isn't signed in to ${signIn.label} yet. Download opens its sign-in page first.`, tone: "quiet" } as const)
       : hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
-  const recent = recentRuns(mergeRuns(downloads.data?.runs, phone.state ? phoneRuns(phone.state, phone.cleared) : [], phone.state?.jobs ?? []));
+  const recent = recentRuns(mergeRuns(downloads.data && runsAsLastSeen(downloads.data.runs, pc.away), phone.state ? phoneRuns(phone.state, phone.cleared) : [], phone.state?.jobs ?? []));
   let notice = said && pc.message ? pc.message : loadError ? { text: loadError, danger: true } : null;
   if (unread) notice = { text: "Nothing in what was shared looks like a link.", danger: true };
   // What the form's own lines don't say while Options is closed.
