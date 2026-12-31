@@ -14,7 +14,7 @@ import { checkSummary, newFilesLabel, unknownGroups } from "@grabberx/shared/lib
 import { act, fetchDownloads } from "../../../core/api";
 import { counted } from "../../../core/look";
 import { mergeRuns, phoneRuns } from "../../../core/phone-runs";
-import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns, runsGoingOn, updatedAllMessage, updatedHereMessage, whyNot } from "../../../core/runs";
+import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns, runsGoingOn, updatedAllMessage, updatedHereMessage, whyNot, whyNotQueued } from "../../../core/runs";
 import { whyHere } from "../../../core/update-with";
 import { PausedBadge } from "../../../gallery/paused-badge";
 import { RunRow } from "../../../runs/run-parts";
@@ -23,6 +23,7 @@ import { checkOnPhone, signInFor, stopCheckOnPhone, updateOnPhone, usePhone } fr
 import type { UpdateAnswer } from "../../../state/phone";
 import { useUpdates } from "../../../state/use-updates";
 import { useUpdatesHere } from "../../../state/use-updates-here";
+import { changeOrQueue } from "../../../state/use-change";
 import { useAct, usePc } from "../../../state/use-pc";
 import { phoneChecksAvailable } from "../../../../modules/phone-downloads";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
@@ -60,7 +61,7 @@ export default function UpdatesScreen() {
   const againBlocked = asksAgainHere ? null : checkBlocked;
   // The PC's check goes on without this phone, but only the PC can end it.
   const stopBlocked = checkedBy === "phone" ? null : whyNot(pc.away, access, "canDownload");
-  const resumeBlocked = whyNot(pc.away, access, "canChangeSettings");
+  const resumeBlocked = whyNotQueued(pc.away, access, prefs.mayDo, "canChangeSettings");
   const busy = pc.busy !== null;
   const checking = check?.status === "checking";
   // A PC that answered without a check is older than this phone.
@@ -110,11 +111,13 @@ export default function UpdatesScreen() {
 
   async function resume(folder: string) {
     if (resumeBlocked) return pc.say(resumeBlocked, true);
-    await pc.perform(
-      "pause",
-      (session) => act(session, { action: "account.pause", account: folder, paused: false }),
-      () => `Automatic updates include ${folder} again.`,
-    );
+    await changeOrQueue(pc, {
+      name: "pause",
+      now: (session) => act(session, { action: "account.pause", account: folder, paused: false }),
+      later: { action: "account.pause", account: folder, paused: false },
+      done: () => `Automatic updates include ${folder} again.`,
+      queued: `Resumed ${folder}.`,
+    });
     void updates.reload();
   }
 
@@ -213,7 +216,7 @@ export default function UpdatesScreen() {
         ) : null}
 
         {pausedList.length > 0 ? (
-          <Group title="Paused" footer={`Automatic updates and Update all skip these until you resume them.${resumeBlocked ? ` Only your PC can resume them. ${resumeBlocked}` : ""}`}>
+          <Group title="Paused" footer={`Automatic updates and Update all skip these until you resume them.${resumeBlocked ? ` ${resumeBlocked}` : ""}`}>
             {pausedList.map((folder) => {
               const found = newFor.get(folder.toLowerCase());
               return (
@@ -238,7 +241,7 @@ export default function UpdatesScreen() {
                         accessibilityLabel={`Set account of ${result.folder}`}
                         disabled={busy}
                         onPress={() => {
-                          const why = whyNotSet(pc.away, access);
+                          const why = whyNotSet(pc.away, access, prefs.mayDo);
                           if (why) pc.say(why, true);
                           else askSetAccount({ folder: result.folder, say: pc.say, onSet: () => void updates.reload() });
                         }}

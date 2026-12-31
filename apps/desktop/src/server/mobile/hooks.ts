@@ -26,6 +26,7 @@ import type { KeptCopyState } from "@grabberx/shared/lib/offline";
 import { OWN_PART_BYTES } from "@grabberx/shared/lib/own-files";
 import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
+import { QUEUED_BODY_BYTES, QUEUED_PERMISSION, queuedRequestSchema } from "@grabberx/shared/lib/queued-changes";
 import { endMessage } from "@grabberx/shared/lib/run-copy";
 import { createDefaultSpec, DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import type { Run, Settings } from "@grabberx/shared/lib/spec";
@@ -41,7 +42,7 @@ import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { settleFolderSources } from "@/server/folder-site";
 import { captionFiller } from "@/server/caption-fill";
-import { similarProgress, similarTo } from "@/server/similar";
+import { lookStamps, packedLooks, similarProgress, similarTo } from "@/server/similar";
 import { readCaptions, searchPosts } from "@/server/post-search";
 import { captionRows, captionStamps, tellCaptions } from "@/server/caption-index";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
@@ -51,7 +52,7 @@ import { newPostKeys } from "@/server/gallery-media";
 import { markAllSeen, markPostsSeen, setFavorites, undoAllSeen } from "@/server/gallery-state";
 import { clearHistory, deleteFromHistory, getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint, listAccounts } from "@/server/library";
-import { isDriveEnabled } from "@/server/drive/settings";
+import { getDriveSettings, isDriveEnabled } from "@/server/drive/settings";
 import { askPhone, removeFromDriveSoon } from "@/server/drive/removals";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { accountTakes, changeTakes, renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
@@ -84,6 +85,7 @@ import {
 import type { GatewayHooks } from "@/server/mobile/gateway";
 import { forOlderPhone, isOlderPhone, newerTargets, olderVersion, plainVersion } from "@/server/mobile/older-phone";
 import { consumePairingToken } from "@/server/mobile/pairing";
+import { takeInQueued } from "@/server/mobile/queued";
 import type { CachedCopy } from "@/server/offline/cache";
 import { getCopyMaker } from "@/server/offline/copy-maker";
 import { buildOfflineIndex } from "@/server/offline/index";
@@ -432,6 +434,29 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
   }
 }
 
+/** The settings a phone may see. */
+const settingsForPhone = ({ cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates, saveCaptions }: Settings) => ({
+  cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates, saveCaptions,
+});
+
+/** What a phone's queued change is held against. */
+async function settingsView() {
+  const drive = await getDriveSettings();
+  const { enabled, cacheLimitMB, uploadConcurrency, paused, accounts } = drive;
+  return { settings: settingsForPhone(await getSettings()), drive: { enabled, cacheLimitMB, uploadConcurrency, paused, accounts } };
+}
+
+async function onPhoneChange(res: ServerResponse, body: unknown, token: string) {
+  const parsed = queuedRequestSchema.safeParse(body);
+  if (!parsed.success) return fail(res, 400, INVALID);
+  const { id, change } = parsed.data;
+  const needed = QUEUED_PERMISSION[change.action];
+  if (!deviceAccess(token)[needed]) return fail(res, 403, phoneForbiddenMessage(needed));
+  const act = async (action: PhoneAction) => (await runPhoneAction(action, token, false)).body;
+  const outcome = await takeInQueued(phoneKey(token), id, change, { act, view: settingsView });
+  sendJson(res, 200, { ok: true, outcome });
+}
+
 /** Settings refusals throw messages written for display; a file system error gets a plain line instead. */
 async function displayable(save: () => Promise<PhoneActionResult>): Promise<{ status?: number; body: PhoneActionResult }> {
   try {
@@ -537,14 +562,13 @@ const onRun = read(async (url) => {
 /** Only the settings a phone may change are sent to it, never a path on the PC. */
 const onSettings = read(async () => {
   const [settings, copiesLimitMB] = await Promise.all([getSettings(), getCopiesLimitMB()]);
-  const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates, saveCaptions } = settings;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
     console.error("grabberX: could not read Google Drive for a phone.", error);
     return undefined;
   });
   return ok({
-    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts, storyUpdates, saveCaptions },
+    settings: settingsForPhone(settings),
     // Only for a phone app from before the automatic offline copies were removed: it can't read the settings without it.
     offline: { enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: copiesLimitMB, onlyWhenPluggedIn: true },
     drive,
@@ -876,6 +900,16 @@ const onPhoneCaptions = paired(async (req, res) => {
   if (account !== null) return sendLong(req, res, { ok: true, posts: isGalleryAccount(account) ? await captionRows(account) : [] });
   const reading = !(await readCaptions());
   await sendLong(req, res, { ok: true, reading, accounts: [...(await captionStamps())] });
+});
+
+const onPhoneLooks = paired(async (req, res) => {
+  const account = urlOf(req).searchParams.get("account");
+  if (account === null) return sendLong(req, res, { ok: true, accounts: [...(await lookStamps())] });
+  if (!isGalleryAccount(account)) return fail(res, 404, NO_SUCH_ACCOUNT);
+  const looks = await packedLooks(account);
+  if (res.headersSent) return void res.destroy();
+  res.writeHead(200, { ...securityHeaders(), "content-type": "application/octet-stream", "cache-control": "no-store", "content-length": String(looks.length) });
+  res.end(isHead(req) ? undefined : looks);
 });
 
 async function onPhoneCaptionsAdd(res: ServerResponse, body: unknown) {
@@ -1244,6 +1278,8 @@ export function createMobileHooks(): GatewayHooks {
       }, canDeviceDownload, DOWNLOAD_FORBIDDEN),
     ),
     onPhoneFile: guard("That file couldn't be saved.", onPhoneFile),
+    onPhoneChange: guard("That didn't work on the PC. Try again.", write(QUEUED_BODY_BYTES, onPhoneChange)),
+    onPhoneLooks: guard("What the pictures look like couldn't be read.", onPhoneLooks),
     onPhoneCaptions: guard("The captions couldn't be read.", onPhoneCaptions),
     onPhoneCaptionsAdd: guard("The captions couldn't be saved.", write(CAPTIONS_BODY_BYTES, onPhoneCaptionsAdd, canDeviceDownload, DOWNLOAD_FORBIDDEN)),
     onOwnFile: guard("The file couldn't be saved. Try again.", onOwnFile),

@@ -150,6 +150,8 @@ interface Native {
   check?(): Promise<string>;
   startCheck?(plan: string): Promise<boolean>;
   stopCheck?(): Promise<void>;
+  /** Absent in an app built before it. */
+  planAway?(dueAt: number, unmetered: boolean): Promise<void>;
   dropMissing(): Promise<void>;
   updateEngine(): Promise<string>;
   /** Absent in a build from before them. */
@@ -194,6 +196,10 @@ export const readPhoneCheck = async () => JSON.parse((await native?.check?.()) ?
 /** False when Android didn't let it start. */
 export const startPhoneCheck = async (plan: PhoneCheckPlan) => (await need().startCheck?.(JSON.stringify(plan))) ?? false;
 export const stopPhoneCheck = async () => void (await need().stopCheck?.());
+/** Whether this app can keep the PC's schedule by itself. */
+export const awayWorkAvailable = native?.planAway !== undefined;
+/** Has Android start the app's part of it at about `dueAt` with the app closed, or never with null. */
+export const planAwayWork = async (dueAt: number | null, unmetered: boolean) => void (await native?.planAway?.(dueAt ?? 0, unmetered));
 export const stopPhoneJob = (id: string) => need().stop(id);
 export const forgetPhoneJob = (id: string) => need().forget(id);
 /** Goes on with what was cut off, and syncs with the PC when it is there. */

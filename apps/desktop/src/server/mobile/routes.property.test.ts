@@ -96,6 +96,8 @@ const WRITES: Write[] = [
   { path: "/m/api/drive/access", body: { key: "x" }, needs: ["canUseDrive"] },
   { path: "/m/api/phone/lease", body: { site: "x", state: "going" }, needs: ["canDownload"] },
   { path: "/m/api/phone/run", body: {}, needs: ["canDownload"] },
+  { path: "/m/api/phone/change", body: { id: "a".repeat(32), change: { action: "account.pause", account: "alice", paused: true } }, needs: ["canChangeSettings"] },
+  { path: "/m/api/phone/change", body: { id: "b".repeat(32), change: { action: "account.rename", account: "alice", to: "bob" } }, needs: ["canManageFiles"] },
   { path: "/m/api/phone/captions", body: { account: "alice", posts: [["1", "sun", null, null]] }, needs: ["canDownload"] },
   { path: "/m/api/phone/file?account=alice&path=Image%2F2_1.jpg", body: {}, needs: ["canDownload"], type: "application/octet-stream" },
   { path: `/m/api/own/file?account=alice&name=a.jpg&size=2&modified=0&offset=0&upload=${"a".repeat(32)}`, body: {}, needs: ["canAddFiles"], type: "application/octet-stream" },
@@ -103,7 +105,7 @@ const WRITES: Write[] = [
 const READS = [
   "/m/api/access", "/m/api/history", `/m/api/history/${runId}`, "/m/api/settings", "/m/api/storage", "/m/api/account", "/m/api/post?account=alice&path=Image%2F1_1.jpg",
   "/m/api/smooth", "/m/api/smooth/file?key=a", "/m/api/smooth/info?account=alice&path=a", "/m/api/smooth/stream?account=alice&path=a", "/m/api/smooth/lsfg", "/m/api/smooth/lsfg?version=4&bundle=1", "/m/api/duplicates", "/m/api/new", "/m/api/search?q=sun", "/m/api/captions", "/m/api/similar", "/m/api/similar?account=alice&path=Image%2F1_1.jpg",
-  "/m/api/downloads", "/m/api/downloads/hint?site=x&account=alice", "/m/api/favorites?account=alice", "/m/api/phone/accounts", "/m/api/phone/archive?account=alice", "/m/api/phone/captions", "/m/api/phone/captions?account=alice",
+  "/m/api/downloads", "/m/api/downloads/hint?site=x&account=alice", "/m/api/favorites?account=alice", "/m/api/phone/accounts", "/m/api/phone/archive?account=alice", "/m/api/phone/captions", "/m/api/phone/captions?account=alice", "/m/api/phone/looks", "/m/api/phone/looks?account=alice",
   "/m/api/offline/index", "/m/api/offline/plan", "/m/api/offline/thumb?account=alice&path=Image%2F1_1.jpg", "/m/api/offline/file?account=alice&path=Image%2F1_1.jpg",
   "/m/api/media/copy?account=alice&path=Image%2F1_1.jpg", "/api/media?account=alice&path=Image%2F1_1.jpg",
 ];

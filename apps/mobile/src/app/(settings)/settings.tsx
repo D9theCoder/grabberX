@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { createContext, memo, startTransition, use, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { createContext, memo, startTransition, use, useCallback, useDeferredValue, useEffect, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
@@ -10,7 +10,7 @@ import { canSmooth } from "../../../modules/smooth-motion";
 import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../core/library";
 import { LOOKS } from "../../core/look";
 import { needsSecurePairing } from "../../core/api";
-import { cookiesPatch, frequencyOfKind, sectionsNow } from "../../core/settings";
+import { cookiesPatch, frequencyOfKind } from "../../core/settings";
 import { BROWSERS } from "../../download/options";
 import { CaptionFillRow } from "../../settings/captions";
 import { usePcSettings } from "../../settings/pc-settings";
@@ -21,7 +21,10 @@ import { SmoothSettings } from "../../settings/smooth-settings";
 import { StorageSettings } from "../../settings/storage";
 import { SettingsTabs } from "../../settings/tabs";
 import type { SettingsTab } from "../../settings/tabs";
-import { useLibrary, useMedia } from "../../state/library-context";
+import { counted } from "../../core/look";
+import { useLibrary } from "../../state/library-context";
+import { useOutbox } from "../../state/outbox";
+import { useQueue } from "../../state/pc-queue";
 import { HAPTIC_FEELS, setHaptics, triggerHaptic, useHaptics } from "../../state/haptics";
 import { useSettled } from "../../ui/apple-stack";
 import { Notice, TextButton } from "../../ui/controls";
@@ -57,12 +60,19 @@ let lastTab: TabId = "general";
 /** Whether the panel round this is the one on screen, for what works only while it is looked at. */
 const PanelShown = createContext(true);
 
-/**
- * The PC's own settings on a page that has others too. Without the PC they are out of sight and not gone, so something
- * half typed is still there when it answers again a moment later.
- */
+/** The PC's own settings on a page that has others too. Without the PC they say that they are as it told them last. */
 function PcPart({ away, children }: { away: boolean; children: ReactNode }) {
-  return <View style={[styles.part, away && styles.hidden]}>{children}</View>;
+  return (
+    <View style={styles.part}>
+      {away ? <PcAway /> : null}
+      {children}
+    </View>
+  );
+}
+
+function PcAway() {
+  const colors = useColors();
+  return <Text style={[type.small, { color: colors.ink2 }]}>Your PC can&apos;t be reached. These are its settings as it told them last, and what you change is told to it when it&apos;s back.</Text>;
 }
 
 /**
@@ -109,10 +119,8 @@ function ProcessedPanel() {
 
 export default function SettingsScreen() {
   const [chosen, setChosen] = useState<TabId>(lastTab);
-  const { away } = useMedia();
-  const { tabs, current: tab } = useMemo(() => sectionsNow(TABS, chosen, away), [chosen, away]);
   // The lens moves with the press. The section follows as soon as it is ready, without holding the lens up.
-  const section = useDeferredValue(tab);
+  const section = useDeferredValue(chosen);
   const { message, say } = useMessage();
   const [backLabel] = useState(settingsBackLabel);
   // The sections are switched from the bottom, within a thumb's reach, where the app's tabs would be.
@@ -131,7 +139,7 @@ export default function SettingsScreen() {
       header={<Header settings={false} title="Settings" back={{ label: backLabel, onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
       floating={
         <>
-          <Sections tabs={tabs} current={tab} onChange={choose} />
+          <Sections tabs={TABS} current={chosen} onChange={choose} />
           <ProblemNotice message={message} />
         </>
       }
@@ -149,6 +157,7 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
   const colors = useColors();
   const { look, setLook } = useLook();
   const form = usePcSettings();
+  const waiting = useQueue().length + useOutbox().length;
   const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
   // The long parts are built once the slide into the screen is over.
   const settled = useSettled();
@@ -259,6 +268,7 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
     downloads: () =>
       read ? (
         <>
+          {away ? <PcAway /> : null}
           {viewOnly}
           <Group title="New downloads" status={statusOf("downloads")}>
             <Row label="Default media">
@@ -357,7 +367,7 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
                 disabled={locked}
                 onChange={(saveCaptions) => save("captions", { settings: { saveCaptions } })}
               />
-              <CaptionFillRow />
+              {away ? null : <CaptionFillRow />}
             </Group>
           )}
 
@@ -408,6 +418,11 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
             ))}
           </Group>
         )}
+        {waiting > 0 ? (
+          <Group title="Changes">
+            <Row label="Waiting changes" hint={`${counted(waiting, "change")} for your PC.`} onPress={() => openScreen("/waiting")} />
+          </Group>
+        ) : null}
         <Group
           title="Connection"
           footer={
@@ -437,7 +452,8 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
             <>
               {viewOnly}
               <DriveGroup
-                drive={drive}
+                // What it was doing then says nothing of now.
+                drive={away ? { ...drive, sync: undefined, headline: "Google Drive sync goes on when your PC runs.", detail: null } : drive}
                 locked={locked}
                 status={statusOf("drive")}
                 onSave={(patch) => save("drive", { drive: patch })}

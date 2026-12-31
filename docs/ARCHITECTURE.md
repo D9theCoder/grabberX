@@ -2100,3 +2100,65 @@ which on many made-up inputs, with the bug each one would have caught.
 - **An older PC** answers 404: the phone keeps what it noted down and tells it after an update.
 - **Consequences:** the first copy of a big library is some tens of MB. It is read only when a caption is asked for. Unpairing deletes it.
 - **Not seen** on a real phone.
+
+### ADR-60: A phone away from its PC queues what it changes
+
+- **Context:** away from the PC everything but favorites was greyed out with "Can't reach your PC.".
+- **Decision:** a change waits on the phone (`pc-queue.json`, `core/pc-queue.ts`) and is laid over what the PC said last, so it shows at once and no list from the PC undoes it. When the PC answers, the changes go one by one to
+  `POST /m/api/phone/change`, in the order they were made. Favorites keep their own queue, where the later press counts.
+- **Clashes:** each change says what the phone last saw of what it changes. The PC (`server/mobile/queued.ts`) compares that with what it has now and answers one of four:
+  - `done`: it is so now, by this change or already.
+  - `later`: something is downloading into the folder or moving it. The phone asks again with the next refresh.
+  - `ask`: the PC changed it too. The answer holds the change made anew against what is there now, which the phone sends once the person says yes. If it changes once more, the PC asks once more.
+  - `no`: it can't be done, with the reason.
+- **What clashes:** an automatic updates switch never does, as it has two places only. A setting does when the PC's own value isn't the one the phone saw. An album's account does when the PC has another by now.
+- **Only once:** the PC keeps what became of each change by its id (`phone-changes.json`). A phone that didn't hear the answer asks again by the same id.
+- **Rename:** everything on the phone goes by the old folder name until the PC has renamed it, as ids, kept files and marks hold it; only the name shown changes. Then the phone's own files move along (`followRename`), as they now do
+  after any rename. The PC remembers renames for 60 days, so a file or run that a phone still sends under the old name goes to the new folder and doesn't bring the old one back (`nameNow`).
+- **Split** goes by the PC's own names for the new folders, as the phone can't know what is free. It waits until the phone has sent its files of that folder. If the folder holds other sites by then, the PC asks.
+- **Delete:** a file goes only while its size and time are the ones the phone saw; the others stay until the person says yes to them. A folder goes only while it holds the very files the phone saw (`filesStamp`). All of it goes to the
+  PC's Recycle Bin, or not at all. The phone's own copies go only after the PC's have. What only the phone has goes at once, for good, as before.
+- **A folder to be deleted** gets none of the phone's files first, and downloading it again on the phone takes the delete back.
+- **Permissions** are checked by the PC when it takes the change in. Away, the phone goes by what it was allowed last (`prefs.mayDo`), so it doesn't offer what would be refused.
+- **An older PC** answers 404. The changes wait until it is updated, and **Waiting changes** says so.
+- **Settings of the PC** show away from it as it told them last (`pc-settings.json`). They were hidden before, as nothing could be changed.
+- **Waiting changes** (Settings, Phone, and the Library's menu) lists them with a way to cancel each. What the PC asks about is said on the Library too.
+- **Not seen** on a real phone.
+
+### ADR-61: Photos and videos added away from the PC wait in the app
+
+- **Context:** New folder and Add files (ADR-45) read what was picked where it is, and Android's leave to read it ends with the app.
+- **Decision:** away from the PC the files are copied into the app (`documents/outbox/`, `core/outbox.ts`) and listed in `outbox.json`. They stand in the library at once, as this phone's own files do. After the queued changes (ADR-60) went to the PC,
+  a new folder is made with `own.create` and the files go through `POST /m/api/own/file`, one after another.
+- **Cut off:** each file has its transfer's id from the start. The PC says how much of it there is, so a big one goes on where it was, also after a restart of the phone. A half file is kept on the PC for a day; after that it starts again.
+- **Room:** 500 MB stay free on the phone. With less the sheet says to add them while the PC is there.
+- **Clashes:** a folder that came to the PC by the same name meanwhile is asked about before anything goes into it. The same photo is never added twice, as the PC compares the bytes. A folder that was renamed gets the files under its new name (`nameNow`).
+- **Only while the app runs** or goes on in the background: with it closed, they wait for the next time it is opened.
+- **Not seen** on a real phone.
+
+### ADR-62: The phone keeps the schedule while its PC is away
+
+- **Context:** updates on a schedule, notifications of new posts and most widget pictures stopped when the PC was off or out of reach. **New** left out what the phone had downloaded itself.
+- **Decision:** the phone plans one job of Android's for the next time of the PC's own schedule, as the PC told it last (`core/away-schedule.ts`). When it starts, the phone asks the PC first. If the PC answers, the phone does nothing, as the PC keeps
+  its schedule itself. Off until the person turns it on, on Wi-Fi or on any network.
+- **In the job:** Android lets no service start with the app closed, so `AwayWork.kt` downloads in the job itself, about nine minutes at a time. What is left goes on in another one about 15 minutes later. The app's JavaScript only decides and
+  puts things in line.
+- **How many:** at most 30 accounts a pass, those that waited longest first, and none within six hours of the last time. The phone can't count what a site still allows, as the PC does.
+- **Skipped:** paused accounts, sites the phone isn't signed in to, and Pixiv.
+- **Notifications:** one for a whole pass, by the choices that are there already. With only **Tell me about new posts** on, the phone checks and downloads nothing.
+- **New:** posts the phone downloaded are new until they are seen. One seen before the PC had it is told to the PC once it does, as the PC takes a post that comes in later than it was seen for new (`core/new-posts.ts`).
+- **Widget:** each picture also has its address on Google Drive, read by the app's own provider, which opens the encrypted ones. The PC goes first. Drive gets about six of the ten seconds a widget has.
+- **Consequences:** Android decides the exact moment, and gives an app that is seldom opened less time. A big library takes several passes.
+- **Not seen** on a real phone.
+
+### ADR-63: The phone keeps what the PC compared
+
+- **Context:** Duplicates and More like this were greyed out without the PC, as only it reads every picture.
+- **Decision:** the phone keeps the PC's answers and never looks at the pictures itself.
+- **More like this:** `GET /m/api/phone/looks` lists the accounts whose pictures were compared, each with a mark that changes when they do. With `?account=` it gives the paths and the 384 numbers of each picture in one file
+  (`packages/shared/src/lib/looks-file.ts`). About every half hour, and never over mobile data, the phone reads the accounts whose mark changed (`documents/looks/`). Away from the PC it compares by the PC's own rules (`core/looks.ts`).
+- **Kept up:** asking for the marks also has the PC look at pictures that are new, but only once someone has used More like this, as before.
+- **Duplicates:** the last finished scan is kept. Files that are gone or have another size by now are left out first, as deleting the others could take the last copy. A delete is a queued change (ADR-60), so the PC compares size and time once more.
+- **An older PC** answers 404, and the phone says to use it once with the PC there.
+- **Consequences:** about 8 MB on the phone for 20,000 files. A picture that only the phone has, or that the PC hasn't looked at, can't be compared.
+- **Not seen** on a real phone.

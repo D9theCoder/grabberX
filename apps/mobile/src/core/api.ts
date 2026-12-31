@@ -18,6 +18,7 @@ import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineRelPath, offlin
 import type { OfflineIndexFile, OfflineIndexResponse, OfflineQuality } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import type { OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
+import type { QueuedAnswer, QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { SplitPlan } from "@grabberx/shared/lib/site-split";
@@ -401,6 +402,21 @@ export async function act(session: Session, action: PhoneAction, fetchImpl: Fetc
 }
 
 /**
+ * Tells the PC of a change that waited for it (ADR-60). Null from a PC too old to know of them. What this phone may not do,
+ * or the PC can't read, is an answer too: asking again wouldn't change it.
+ */
+export async function sendChange(session: Session, id: string, change: QueuedChange, fetchImpl: Fetch = fetch): Promise<QueuedOutcome | null> {
+  try {
+    return (await post<QueuedAnswer>(session, "/m/api/phone/change", { id, change }, DELETE_TIMEOUT_MS, fetchImpl)).outcome;
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.kind !== "refused") throw error;
+    if (error.status === 404 || error.status === 405) return null;
+    if (error.status === 400 || error.status === 403) return { state: "no", why: error.message };
+    throw error;
+  }
+}
+
+/**
  * Sends one part of a file of the phone's own (ADR-45). Null when the PC didn't answer, or something else did at its
  * address: whether the part arrived is what the next answer says.
  */
@@ -719,7 +735,7 @@ const duplicateFileSchema = z.object({
   height: z.number().optional(),
 });
 
-const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
+export const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
   z.object({ state: z.literal("idle") }),
   z.object({ state: z.literal("running"), done: z.number(), total: z.number(), startedAt: z.number() }),
   z.object({
@@ -768,6 +784,15 @@ export async function sendCaptions(session: Session, account: string, posts: rea
     throw error;
   }
 }
+
+/** Which accounts' pictures the PC compared, each with a mark that changes when that does. Null from a PC too old to give them. */
+export async function fetchLookStamps(session: Session, fetchImpl: Fetch = fetch): Promise<[string, string][] | null> {
+  const { status, body } = await readRecords(session, "/m/api/phone/looks", fetchImpl);
+  return (status === 200 && captionStampsSchema.shape.accounts.safeParse(body?.accounts).data) || null;
+}
+
+/** Where an account's looks are, for a file to be made of them. */
+export const looksSource = (session: Session, account: string) => ({ uri: `${session.baseUrl}/m/api/phone/looks?account=${encodeURIComponent(account)}`, headers: authHeaders(session) });
 
 /** What looks like this file, by the PC's own look at every picture. Null from a PC too old to compare them. */
 export async function fetchSimilar(session: Session, account: string, path: string, fetchImpl: Fetch = fetch): Promise<SimilarAnswer | null> {

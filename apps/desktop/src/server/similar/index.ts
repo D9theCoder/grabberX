@@ -1,10 +1,13 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import type { Hash } from "node:crypto";
 import { access, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { postKeyOf } from "@grabberx/shared/lib/gallery";
 import type { FavoriteGroup, GalleryItem } from "@grabberx/shared/lib/gallery";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
+import { packLooks } from "@grabberx/shared/lib/looks-file";
 import { mostAlike } from "@grabberx/shared/lib/similar";
 import type { SimilarAnswer, SimilarProgress } from "@grabberx/shared/lib/similar";
 import { folderKey } from "@/lib/update-spec";
@@ -204,6 +207,36 @@ export async function similarTo(account: string, path: string): Promise<SimilarA
     },
   });
   return { files: found.map(({ index }) => ({ account: names.get(rows[index]!.account)!, path: rows[index]!.path })), progress: similarProgress() };
+}
+
+/**
+ * For a phone that keeps a copy (ADR-63): each account with looks, and a mark that changes when they do. Empty until someone
+ * asked for More like this once. After that it also starts looking at what is new, so the copy keeps up.
+ */
+export async function lookStamps(): Promise<Map<string, string>> {
+  const stamps = new Map<string, string>();
+  if (!similarFolder() || !(await exists())) return stamps;
+  const db = await open();
+  const names = new Map((await listAccounts()).map((entry) => [folderKey(entry.folder), entry.folder]));
+  const marks = new Map<string, Hash>();
+  for (const { account, path, v } of db.prepare("SELECT account, path, v FROM looks WHERE length(look) = ? ORDER BY account, path").iterate(LOOK_SIZE) as Iterable<{ account: string; path: string; v: string }>) {
+    const name = names.get(account);
+    if (name === undefined) continue;
+    const mark = marks.get(name) ?? createHash("sha1");
+    marks.set(name, mark.update(`${path}\0${v}\n`));
+  }
+  for (const [name, mark] of marks) stamps.set(name, mark.digest("base64url"));
+  void readLooks();
+  return stamps;
+}
+
+/** What is known of one account's pictures, as `unpackLooks` reads it. */
+export async function packedLooks(account: string): Promise<Uint8Array> {
+  if (!(await exists())) return packLooks({ paths: [], looks: new Int8Array(0) });
+  const rows = (await open()).prepare("SELECT path, look FROM looks WHERE account = ? AND length(look) = ? ORDER BY path").all(folderKey(account), LOOK_SIZE) as { path: string; look: Uint8Array }[];
+  const looks = new Int8Array(rows.length * LOOK_SIZE);
+  rows.forEach(({ look }, index) => looks.set(new Int8Array(look.buffer, look.byteOffset, look.length), index * LOOK_SIZE));
+  return packLooks({ paths: rows.map(({ path }) => path), looks });
 }
 
 /** The same with what the grid needs to show them. */

@@ -1,17 +1,18 @@
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { duplicateWord } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateGroup, Fingerprinted } from "@grabberx/shared/lib/duplicates";
-import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
-import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
+import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { act, fetchDuplicates } from "../../../core/api";
 import { BADGE, cornerInset } from "../../../core/badges";
-import { asIndexFile, scanLine } from "../../../core/duplicates";
+import { asIndexFile, scanLine, stillThere } from "../../../core/duplicates";
 import { useFileActions } from "../../../gallery/use-file-actions";
 import { Thumb } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
+import { keepAnswer, keptAnswer } from "../../../state/kept-answers";
+import { useChange } from "../../../state/use-change";
 import { useAct, usePc } from "../../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { BadgeWord } from "../../../ui/badge";
@@ -45,7 +46,13 @@ export default function DuplicatesScreen() {
   const [keep, setKeep] = useState<Record<string, string>>({});
   const [shown, setShown] = useState(PAGE);
   const listed = useMemo(() => new Map((listing?.files ?? []).map((file) => [file.id, file])), [listing]);
-  const scan = pc.data;
+  const { whyNotChange } = useChange();
+  // Away, what the PC found last, less what isn't in the library any more.
+  const scan = useMemo(() => (away ? stillThere(keptAnswer("duplicates"), listed) : pc.data), [away, listed, pc.data]);
+  useEffect(() => {
+    if (pc.data?.state === "done") keepAnswer("duplicates", pc.data);
+  }, [pc.data]);
+  const noDelete = whyNotChange("canManageFiles");
 
   async function start() {
     setShown(PAGE);
@@ -66,8 +73,8 @@ export default function DuplicatesScreen() {
 
   const back = { label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) };
   let body;
-  if (away) {
-    body = <Notice text="Duplicates are found on your PC, and it can't be reached right now." />;
+  if (away && !scan) {
+    body = <Notice text="Your PC finds the duplicates, and it can't be reached right now. Once it has looked, this phone keeps what it found." />;
   } else if (scan === null) {
     body = <Notice text="Update grabberX on the PC to look for duplicates from here." />;
   } else if (!scan) {
@@ -81,14 +88,16 @@ export default function DuplicatesScreen() {
         <View style={styles.intro}>
           <Text accessibilityLiveRegion="polite" style={[type.small, { color: scan.state === "failed" ? colors.danger : colors.ink2 }]}>
             {scanLine(scan)}
+            {away && scan.state === "done" ? ` Your PC found them ${formatRelative(new Date(scan.finishedAt).toISOString())}.` : ""}
           </Text>
           <Start
             label={scan.state === "idle" ? "Find duplicates" : "Look again"}
             busy={running || busy !== null}
-            disabled={running || busy !== null || !access.canManageFiles}
+            disabled={away || running || busy !== null || !access.canManageFiles}
             onPress={() => void start()}
           />
-          {!access.canManageFiles ? <Text style={[type.small, { color: colors.ink2 }]}>{phoneForbiddenMessage("canManageFiles")}</Text> : null}
+          {away ? <Text style={[type.small, { color: colors.ink2 }]}>Looking again needs your PC.</Text> : null}
+          {noDelete ? <Text style={[type.small, { color: colors.ink2 }]}>{noDelete}</Text> : null}
           {message ? <Text style={[type.small, { color: message.danger ? colors.danger : colors.ink2 }]}>{message.text}</Text> : null}
         </View>
         {groups.slice(0, shown).map((group) => {
@@ -100,7 +109,7 @@ export default function DuplicatesScreen() {
               group={group}
               kept={kept}
               listed={listed}
-              locked={actions.busy || !access.canManageFiles}
+              locked={actions.busy || noDelete !== null}
               onKeep={(id) => setKeep((current) => ({ ...current, [key]: id }))}
               onDelete={() => removeSpares(group.files.filter((file) => file.id !== kept))}
             />

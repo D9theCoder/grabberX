@@ -105,26 +105,28 @@ export interface DeletePlan {
   onPhone: OfflineIndexFile[];
 }
 
-export function deletePlan(files: readonly OfflineIndexFile[], away: boolean): DeletePlan {
+/** `reachesPc` is false where only this phone's own copies can go: away from a PC that doesn't let this phone delete. */
+export function deletePlan(files: readonly OfflineIndexFile[], reachesPc: boolean): DeletePlan {
   return {
-    onPc: away ? [] : files.filter((file) => !phoneOnly.has(file.id)),
+    onPc: !reachesPc ? [] : files.filter((file) => !phoneOnly.has(file.id)),
     onPhone: files.filter((file) => held.has(file.id)),
   };
 }
 
-/** What a delete does, in words. */
-export function deleteWords({ onPc, onPhone }: DeletePlan, away: boolean): string {
+/** What a delete does, in words. `later`: the PC is away and does its part once it is back. */
+export function deleteWords({ onPc, onPhone }: DeletePlan, { reachesPc, later: waits }: { reachesPc: boolean; later: boolean }): string {
   const one = onPc.length + onPhone.length === 1 || (onPc.length === 1 && onPhone.length === 1);
   const later = `A later update won't download ${one ? "it" : "them"} again.`;
   if (onPc.length > 0) {
+    const when = waits ? " as soon as it's back" : "";
     const bin = one
-      ? "It goes to the Recycle Bin on the PC, so you can restore it there."
-      : "They go to the Recycle Bin on the PC, so you can restore them there.";
+      ? `It goes to the Recycle Bin on the PC${when}, so you can restore it there.`
+      : `They go to the Recycle Bin on the PC${when}, so you can restore them there.`;
     const unsent = onPhone.filter((file) => phoneOnly.has(file.id)).length;
     const gone = unsent > 0 ? ` ${unsent === 1 ? "One is" : `${unsent} are`} only on this phone and can't be brought back.` : "";
     return `${bin}${gone} ${later}`;
   }
-  const stay = away && onPhone.every((file) => !phoneOnly.has(file.id));
+  const stay = !reachesPc && onPhone.every((file) => !phoneOnly.has(file.id));
   if (stay) return `Only the ${one ? "copy" : "copies"} on this phone ${one ? "goes" : "go"}. Your PC keeps ${one ? "its own" : "its own copies"}.`;
   return `${one ? "It is" : "They are"} deleted from this phone for good. ${later}`;
 }
