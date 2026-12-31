@@ -1,0 +1,120 @@
+{
+  "asked": "test",
+  "results": [
+    {
+      "test": "Pairs with the PC",
+      "result": "PASS",
+      "seconds": 51,
+      "detail": "Paired; 4 accounts with covers"
+    },
+    {
+      "test": "Online thumbnails are the PC's 480 px ones",
+      "result": "PASS",
+      "seconds": 14,
+      "detail": "32 × /api/media?thumb=480 (all 200), 0 × /m/api/offline/thumb"
+    },
+    {
+      "test": "History, a run and the PC settings load from /m/api",
+      "result": "PASS",
+      "seconds": 41,
+      "detail": "History, one run and the PC settings rendered; 28 /m/api requests, none failed"
+    },
+    {
+      "test": "Download screen is clear and complete (Classic)",
+      "result": "PASS",
+      "seconds": 96,
+      "detail": "classic, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them"
+    },
+    {
+      "test": "No swipe back; Android's Back and the header's button slide back (Classic)",
+      "result": "PASS",
+      "seconds": 189,
+      "detail": "settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"
+    },
+    {
+      "test": "Timing of the tabs",
+      "result": "PASS",
+      "seconds": 35,
+      "detail": "after 63.9 ms, mount 15.8 ms, layout 0.2 ms, record 2 ms, all 18.2 ms"
+    },
+    {
+      "test": "Quick changes of Grid and List from the start",
+      "result": "PASS",
+      "seconds": 60,
+      "detail": "4 starts, 28 presses in each, and the app went on"
+    },
+    {
+      "test": "Taps after a change of view and of tab",
+      "result": "PASS",
+      "seconds": 60,
+      "detail": "The list, the grid, History and the Library again answered"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Classic)",
+      "result": "PASS",
+      "seconds": 110,
+      "detail": "0 idle frames, 320 views, record 0.1, sync 0.4 → 0 idle frames, 320 views, record 0, sync 0.4 → 0 idle frames, 320 views, record 0.1, sync 0.4"
+    },
+    {
+      "test": "Library list (Classic)",
+      "result": "PASS",
+      "seconds": 37,
+      "detail": "classic: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "Library list (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 109,
+      "detail": "glass: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "Download screen is clear and complete (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 217,
+      "detail": "glass, light and dark; off: title clear and in full ink, one notice, no buttons, runs above the tabs; on: buttons in one row clear of the tab bar, typing enables them, the status bar stays clear when scrolled"
+    },
+    {
+      "test": "No swipe back; Android's Back and the header's button slide back (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 381,
+      "detail": "On another try, after: settings: the header's Back button left the stack on unknown, not library.. settings, run and album stay under a swipe from the left side; Android's Back and the header's button leave them"
+    },
+    {
+      "test": "Rapid open and Back leaves nothing hidden",
+      "result": "SKIP",
+      "seconds": 0,
+      "detail": "Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e"
+    },
+    {
+      "test": "Frame timing of scrolling, opening and gestures",
+      "result": "SKIP",
+      "seconds": 0,
+      "detail": "Needs an emulator as fast as a phone. Run it on the PC: npm run test:e2e"
+    },
+    {
+      "test": "Library list (Material 3 Expressive)",
+      "result": "PASS",
+      "seconds": 64,
+      "detail": "material: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it"
+    },
+    {
+      "test": "Going round the tabs leaves nothing behind (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 264,
+      "detail": "12 idle frames, 432 views, record 0.3, sync 0.8 → 13 idle frames, 432 views, record 0.2, sync 0.9 → 12 idle frames, 432 views, record 0.2, sync 0.7"
+    },
+    {
+      "test": "Cost of a scroll through the Library (Liquid Glass)",
+      "result": "PASS",
+      "seconds": 176,
+      "detail": "Grid: record 0.1 ms, sync 0.9 ms of 46 frames; List: record 0.3 ms, sync 1.3 ms of 86 frames"
+    },
+    {
+      "test": "No crashes or ANRs",
+      "result": "PASS",
+      "seconds": 2,
+      "detail": "No crash, ANR or JavaScript error in logcat for the whole run"
+    }
+  ],
+  "frames": []
+}
