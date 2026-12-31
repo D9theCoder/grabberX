@@ -1,26 +1,9 @@
-//! Throwaway: the phone's engine as RifeNative.kt uses it, without the app.
-#[path = "../card.rs"]
-mod card;
-#[path = "../../../lsfg/src/cut.rs"]
-mod cut;
-#[path = "../../../lsfg/src/egl.rs"]
-mod egl;
-#[path = "../line.rs"]
-mod line;
-#[path = "../model.rs"]
-mod model;
-#[path = "../network.rs"]
-mod network;
-#[path = "../phone.rs"]
-mod phone;
+// Throwaway: the phone's engine as RifeNative.kt uses it, without the app.
+use crate::phone;
 use std::ffi::c_void;
 use std::path::Path;
 use std::time::{Duration, Instant};
 type P = *mut c_void;
-#[link(name = "c++_static", kind = "static")]
-unsafe extern "C" {}
-#[link(name = "c++abi", kind = "static")]
-unsafe extern "C" {}
 #[link(name = "log")]
 unsafe extern "C" {}
 #[link(name = "EGL")]
@@ -114,7 +97,8 @@ fn play(name: &str, frames: i32) -> Result<(), String> {
     println!("{name}: closed");
     Ok(())
 }
-fn main() {
+#[unsafe(no_mangle)]
+pub extern "C" fn phone_try() {
     context(std::ptr::null_mut());
     for round in 0..3 {
         if let Err(e) = play(&format!("round {round}"), 5) { println!("FAILED {e}"); std::process::exit(1); }

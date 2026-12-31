@@ -35,11 +35,7 @@ cc = { version = "1.2", features = ["parallel"], optional = true }
 
 [profile.release]
 lto = true
-strip = true
+debug = 1
 
 [workspace]
 
-[[bin]]
-name = "phone-try"
-path = "src/bin/phone-try.rs"
-required-features = ["ncnn"]

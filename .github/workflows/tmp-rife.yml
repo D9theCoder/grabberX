@@ -11,10 +11,8 @@ jobs:
       - name: Build for the emulator's processor
         run: |
           sed -i 's/aarch64-linux-android/x86_64-linux-android/g; s/AARCH64_LINUX_ANDROID/X86_64_LINUX_ANDROID/g; s/arm64-v8a/x86_64/g; s/aarch64_linux_android/x86_64_linux_android/g' scripts/neural/build.mjs scripts/native/build.mjs
-          sed -i 's/"--lib"/"--bin", "phone-try"/; s/libgrabberx_neural.so/phone-try/' scripts/neural/build.mjs
-          L=$(dirname $(find $ANDROID_HOME/ndk/27*/ -path "*x86_64-linux-android/libc++_static.a")); echo $L
-          sed -i "s#-C link-arg=-Wl,-z,max-page-size=16384#-L native=$L -C link-arg=-Wl,-z,max-page-size=16384#" scripts/native/build.mjs
           node scripts/neural/build.mjs --android
+          $(ls -d $ANDROID_HOME/ndk/27*)/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android29-clang scripts/neural/loader.c -o loader -ldl
       - name: Start the emulator
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -30,8 +28,9 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb logcat -c
-          adb push apps/mobile/modules/smooth-motion/android/src/main/jniLibs/x86_64/phone-try /data/local/tmp/
-          adb shell chmod 755 /data/local/tmp/phone-try
-          adb shell 'timeout 900 /data/local/tmp/phone-try 2>&1; echo "exit $?"' | tee /tmp/out.txt
-          adb logcat -d | grep -iE "ncnn|DEBUG|FATAL|vulkan|libc " | tail -80
+          adb push apps/mobile/modules/smooth-motion/android/src/main/jniLibs/x86_64/libgrabberx_neural.so loader /data/local/tmp/
+          adb shell chmod 755 /data/local/tmp/loader
+          adb shell 'timeout 900 /data/local/tmp/loader 2>&1; echo "exit $?"' | tee /tmp/out.txt
+          adb logcat -d | grep -iE "ncnn|DEBUG|FATAL|vulkan|libc " | tail -60 | tee /tmp/log.txt
+          for a in $(grep -oE "pc 0*[0-9a-f]+  /data/local/tmp/libgrabberx" /tmp/log.txt | cut -d" " -f2); do $(ls -d $ANDROID_HOME/ndk/27*)/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-symbolizer -C -f -e apps/mobile/modules/smooth-motion/android/src/main/jniLibs/x86_64/libgrabberx_neural.so 0x$a | sed "s/^/SYM /"; done
           grep -q "ALL DONE" /tmp/out.txt

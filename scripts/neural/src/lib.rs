@@ -27,3 +27,5 @@ mod phone;
 mod pace;
 #[cfg(test)]
 mod timeline;
+#[cfg(target_os = "android")]
+mod try_it;
