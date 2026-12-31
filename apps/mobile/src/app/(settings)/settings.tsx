@@ -23,6 +23,7 @@ import { SettingsTabs } from "../../settings/tabs";
 import type { SettingsTab } from "../../settings/tabs";
 import { counted } from "../../core/look";
 import { useLibrary } from "../../state/library-context";
+import { useOutbox } from "../../state/outbox";
 import { useQueue } from "../../state/pc-queue";
 import { HAPTIC_FEELS, setHaptics, triggerHaptic, useHaptics } from "../../state/haptics";
 import { useSettled } from "../../ui/apple-stack";
@@ -156,7 +157,7 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
   const colors = useColors();
   const { look, setLook } = useLook();
   const form = usePcSettings();
-  const waiting = useQueue().length;
+  const waiting = useQueue().length + useOutbox().length;
   const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
   // The long parts are built once the slide into the screen is over.
   const settled = useSettled();

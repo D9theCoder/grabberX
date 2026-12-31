@@ -8,7 +8,7 @@ import { blockedActions } from "../core/file-permissions";
 import { counted } from "../core/look";
 import { deletePlan, deleteWords, isPhoneOnly } from "../core/phone-files";
 import { whyNotQueued } from "../core/runs";
-import { deletePhoneFiles } from "../../modules/phone-downloads";
+import { deleteOwnFiles } from "../state/outbox";
 import { isWholeHere } from "../state/keep";
 import { saveSmoothedToGallery, saveToGallery, shareFile } from "../state/storage";
 import { useLibrary, useMedia } from "../state/library-context";
@@ -195,7 +195,7 @@ export function useFileActions() {
       const plan = deletePlan(files, reachesPc);
       const pathOf = (file: OfflineIndexFile) => file.id.slice(file.account.length + 1);
       /** This phone's own originals. Those the PC has too go only once the PC's are gone. */
-      const removeHere = (from: readonly OfflineIndexFile[]) => deletePhoneFiles(from.map((file) => [file.account, pathOf(file)]));
+      const removeHere = (from: readonly OfflineIndexFile[]) => deleteOwnFiles(from.map((file) => [file.account, pathOf(file)]));
       const runHere = async () => {
         setBusy(true);
         try {

@@ -139,18 +139,20 @@ class WorkService : Service() {
     private const val CHANNEL = "grabberx.phone-downloads"
     private const val ENDED = "grabberx.phone-ended"
     private const val NOTIFICATION = 0x67780010
+    private const val SCHEDULED = 0x67780014
     private const val STOP = "stop"
     /** In place of a download's id. */
     private const val CHECK = "check"
     @Volatile private var current: WorkService? = null
 
-    /** Begins whatever is in line. Only while the app is open: Android refuses it from the background. */
+    /** Begins whatever is in line. Only while the app is open: Android refuses it from the background, where only a job of its own goes on (AwayWork.kt). */
     fun start(context: Context): Boolean = try {
       ContextCompat.startForegroundService(context, Intent(context, WorkService::class.java))
       true
     } catch (error: Exception) {
-      Log.w(TAG, "The downloads couldn't start.", error)
-      false
+      val taken = AwayWork.running != null
+      if (!taken) Log.w(TAG, "The downloads couldn't start.", error)
+      taken
     }
 
     fun refresh(context: Context) {
@@ -209,10 +211,8 @@ class WorkService : Service() {
       val job = Store.of(context).job(id) ?: return
       val bad = job.status == "failed" || job.failed > 0
       if (mode == "off" || job.simulate || job.status == "stopped" || (mode == "failed" && !bad)) return
-      val manager = context.getSystemService(NotificationManager::class.java)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(ENDED) == null) {
-        manager.createNotificationChannel(NotificationChannel(ENDED, "Finished on this phone", NotificationManager.IMPORTANCE_DEFAULT))
-      }
+      // That a scheduled one found nothing is no news.
+      if (id.startsWith(AwayWork.AUTO) && !bad && job.saved == 0) return
       val files = when (job.saved) {
         0 -> "nothing new"
         1 -> "1 new file"
@@ -226,6 +226,14 @@ class WorkService : Service() {
         else -> "Finished: $files."
       }
       val title = if (!isWhole) "${job.folder} failed on this phone" else job.folder
+      say(context, id.hashCode(), title, text)
+    }
+
+    private fun say(context: Context, id: Int, title: String, text: String) {
+      val manager = context.getSystemService(NotificationManager::class.java)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(ENDED) == null) {
+        manager.createNotificationChannel(NotificationChannel(ENDED, "Finished on this phone", NotificationManager.IMPORTANCE_DEFAULT))
+      }
       val notice = NotificationCompat.Builder(context, ENDED)
         .setSmallIcon(ServicesR.drawable.grabberx_notify)
         .setContentTitle(title)
@@ -233,7 +241,26 @@ class WorkService : Service() {
         .setAutoCancel(true)
         .setContentIntent(open(context, "grabberx://history"))
         .build()
-      manager.notify(id.hashCode(), notice)
+      manager.notify(id, notice)
+    }
+
+    /** What a job of Android's did with the app closed: one notification for all it did by itself, as the PC's schedule has. */
+    internal fun tellEnds(context: Context, jobs: List<Job>) {
+      val (auto, asked) = jobs.filter { it.status == "done" || it.status == "failed" }.partition { it.id.startsWith(AwayWork.AUTO) }
+      for (job in asked) tellEnd(context, job.id)
+      val prefs = ServicePrefs(context)
+      val mode = prefs.choice(ServicePrefs.NOTIFY)
+      val failed = auto.count { it.status == "failed" || it.failed > 0 }
+      val saved = auto.sumOf { it.saved }
+      val from = auto.count { it.saved > 0 }
+      val tellsNew = saved > 0 && (mode == "all" || prefs.choice(ServicePrefs.NOTIFY_NEW) == "on")
+      val tellsFailed = failed > 0 && mode != "off"
+      if (!tellsNew && !tellsFailed) return
+      val text = listOfNotNull(
+        if (tellsNew) "${if (saved == 1) "1 new file" else "$saved new files"} from ${if (from == 1) auto.first { it.saved > 0 }.folder else "$from accounts"}." else null,
+        if (tellsFailed) "${if (failed == 1) "1 account" else "$failed accounts"} couldn't be updated in full." else null,
+      ).joinToString(" ")
+      say(context, SCHEDULED, "Scheduled update on this phone", text)
     }
 
     private fun open(context: Context, link: String): PendingIntent {

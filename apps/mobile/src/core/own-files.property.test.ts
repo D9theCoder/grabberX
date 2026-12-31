@@ -154,11 +154,12 @@ holds("what was picked is listed once, under a name the PC takes, and the rest i
 
 holds("a phone says whether the PC is away, too old or has the switch off, and the PC's reason lands by its field", [fc.boolean(), fc.constantFrom("on", "off", "old")], async (away, pc) => {
   const access = await fetchAccess(session, async () => json(200, { ok: true, access: { canDownload: true, ...(pc === "old" ? {} : { canAddFiles: pc === "on" }) } }));
-  const why = whyNotAdd(away, access);
-  if (away) expect(why).toBe("Can't reach your PC.");
+  const why = whyNotAdd(away, access, pc === "on" ? ["canAddFiles"] : []);
+  // Away they wait on the phone, by what the PC allowed last.
+  if (away) expect(why).toBe(pc === "on" ? null : 'Needs "Can add folders and files".');
   else if (pc === "old") expect(why).toBe(TOO_OLD);
   else expect(why).toBe(pc === "on" ? null : 'Needs "Can add folders and files".');
-  expect(whyNotAdd(false, NO_PHONE_ACCESS)).not.toBeNull();
+  expect(whyNotAdd(false, NO_PHONE_ACCESS, null)).not.toBeNull();
   // Only a PC that names both knows TikTok as a site, and stories.
   expect(access.tooOldForStories).toBe(true);
   const newer = await fetchAccess(session, async () => json(200, { ok: true, access: {}, knows: ["tiktok", "stories", "later"] }));

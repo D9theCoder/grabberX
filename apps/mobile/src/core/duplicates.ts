@@ -35,3 +35,15 @@ export function asIndexFile(file: Fingerprinted, listed: ReadonlyMap<string, Off
   };
 }
 
+
+/** What the PC found once, by what is in the library now: a copy that is gone or changed since can't be the one to keep. */
+export function stillThere(scan: DuplicateScan | undefined, listed: ReadonlyMap<string, OfflineIndexFile>): DuplicateScan | undefined {
+  if (scan?.state !== "done") return undefined;
+  const groups = scan.groups
+    .map((group) => {
+      const files = group.files.filter((file) => listed.get(file.id)?.size === file.size);
+      return { ...group, files, spare: files.slice(1).reduce((sum, file) => sum + file.size, 0) };
+    })
+    .filter((group) => group.files.length > 1);
+  return { ...scan, groups };
+}

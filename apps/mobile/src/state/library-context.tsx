@@ -26,6 +26,7 @@ import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { canAskDrive, isAppOffline } from "../core/connectivity";
+import type { AwayUpdates } from "../core/away-schedule";
 import type { UpdateWith } from "../core/update-with";
 import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
@@ -49,14 +50,17 @@ import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { captionsRenamed, forgetCaptions, syncCaptions } from "./captions";
-import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
+import { downloadedPosts } from "../core/new-posts";
+import { downloadedHere, forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts } from "./new-posts";
 import { forgetAnswers } from "./kept-answers";
 import { answerRemovals } from "./removals";
-import { deletePhoneFiles } from "../../modules/phone-downloads";
+import { deleteOwnFiles, forgetOutbox, outboxRenamed, sendOutbox, useOutboxFiles } from "./outbox";
 import { filesStamp } from "@grabberx/shared/lib/queued-changes";
 import type { QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
 import { withQueue } from "../core/pc-queue";
 import type { QueueEntry } from "../core/pc-queue";
+import { readSchedule } from "./away-schedule";
+import { forgetLooks, syncFinds } from "./looks";
 import { forgetQueue, queueChange, sendQueue, useQueue, useQueueTooOld } from "./pc-queue";
 import { followRename, followSplit, hasUnsent, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
@@ -123,6 +127,7 @@ interface Library {
   setGroupPosts: (on: boolean) => void;
   setPhoneBadge: (on: boolean) => void;
   setUpdateWith: (choice: UpdateWith) => void;
+  setAwayUpdates: (choice: AwayUpdates) => void;
   /** Keeps whole files on this phone by itself; null until the phone is paired. */
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
@@ -264,6 +269,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const { mayFavorite } = prefs;
   const lastAccess = useMemo(() => (mayFavorite === null ? null : { canFavorite: mayFavorite }), [mayFavorite]);
   const phone = usePhone();
+  /** Those it downloaded, and those that wait here to be added to the PC. */
+  const outbox = useOutboxFiles();
+  const ownFiles = useMemo(() => (outbox.length > 0 ? [...phone.files, ...outbox] : phone.files), [phone.files, outbox]);
   const drive = useDrive();
   const online = useOnline();
   const reach = { online, unreachable: problem?.kind === "unreachable", driveProblem: drive.problem };
@@ -276,7 +284,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const driveFiles = away && drive.held ? drive.files : null;
   /** The PC's list with what this phone downloaded itself, and what only Drive has. */
   const merged = useMemo(() => {
-    const base = mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority, onDrive);
+    const base = mergeDriveFiles(mergePhoneFiles(listing, ownFiles), driveFiles, driveAuthority, onDrive);
     if (!base || Object.keys(learnedDurations).length === 0) return base;
     let patched: OfflineIndexFile[] | null = null;
     for (let i = 0; i < base.files.length; i++) {
@@ -288,10 +296,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       patched[i] = { ...file, duration: learned };
     }
     return patched ? { ...base, files: patched } : base;
-  }, [listing, phone.files, driveFiles, onDrive, learnedDurations]);
+  }, [listing, ownFiles, driveFiles, onDrive, learnedDurations]);
   /** The same with the favorites still to be sent, and without what waits to be deleted on the PC: what every screen shows. */
   const queue = useQueue();
   const shown = useMemo(() => withQueue(withPendingFavorites(merged, pendingFavorites), queue), [merged, pendingFavorites, queue]);
+  // Once the downloads are read: an empty list from before that would say that nothing waits.
+  const downloads = phone.state && merged ? phone.files : null;
+  useEffect(() => {
+    if (!downloads) return;
+    const sites = new Map(shownRef.current?.accounts.map(({ folder, site }) => [folder, site]));
+    const siteOf = (folder: string) => sites.get(folder);
+    downloadedHere(downloadedPosts(downloads, siteOf, false), downloadedPosts(downloads, siteOf, true));
+  }, [downloads]);
   const driveReady = driveFiles !== null && onDrive;
   const shownRef = useRef(shown);
   shownRef.current = shown;
@@ -527,6 +543,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (allowed.canDownload) void answerRemovals(current);
         void syncNewPosts(current, allowed.canFavorite);
         void syncCaptions(current, allowed.canDownload);
+        void syncFinds(current);
+        void readSchedule(current, () => sessionRef.current === current);
         const result = await (stop.signal.aborted ? fetchListing(current, base) : listingJob);
         if (sessionRef.current !== current) return;
         if (listingRef.current === base) {
@@ -555,7 +573,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         // Not waited for: the list is already here. What was sent is read back, as after any other change.
         void sendPending(current)
           .then(async (took) => (await sendQueue(current, () => sessionRef.current === current, mayGo, (entry, outcome) => doneWaiting.current(entry, outcome))) || took)
-          .then((took) => (took || overtaken ? refresh() : undefined));
+          .then((took) => (took || overtaken ? refresh() : undefined))
+          // Last, as it can take long: a folder that was renamed or deleted here is so by now.
+          .then(async () => (allowed.canAddFiles && (await sendOutbox(current, () => sessionRef.current === current)) ? refresh() : undefined));
       } catch (error) {
         if (sessionRef.current !== current) return;
         if (error instanceof ApiError && error.kind === "unauthorized") {
@@ -881,6 +901,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       keepRef.current?.rekey(moved);
       newPostsRenamed(from, to);
       followRename(from, to);
+      outboxRenamed(from, to);
       captionsRenamed(from, to);
       changePrefs((current) => {
         const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
@@ -923,7 +944,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     changeListing((listing) => withoutFiles(listing, new Set(files.map((file) => file.id))));
     // Its own copies, as they were when it was deleted here, and only now that the PC's are in the Recycle Bin.
     const here = own.filter((path) => isGone(`${change.account}/${path}`)).map((path): [string, string] => [change.account, path]);
-    if (here.length > 0) void deletePhoneFiles(here).catch((error: unknown) => console.warn("Couldn't delete the phone's copies.", error));
+    if (here.length > 0) void deleteOwnFiles(here).catch((error: unknown) => console.warn("Couldn't delete the phone's copies.", error));
   };
   // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
   // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
@@ -986,6 +1007,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setGroupPosts = useCallback((groupPosts: boolean) => changePrefs((current) => ({ ...current, groupPosts })), [changePrefs]);
   const setPhoneBadge = useCallback((phoneBadge: boolean) => changePrefs((current) => ({ ...current, phoneBadge })), [changePrefs]);
   const setUpdateWith = useCallback((updateWith: UpdateWith) => changePrefs((current) => ({ ...current, updateWith })), [changePrefs]);
+  const setAwayUpdates = useCallback((awayUpdates: AwayUpdates) => changePrefs((current) => ({ ...current, awayUpdates })), [changePrefs]);
   const setKeep = useCallback(
     (change: (current: KeepPrefs) => KeepPrefs) => {
       changePrefs((current) => {
@@ -1204,6 +1226,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setGroupPosts,
       setPhoneBadge,
       setUpdateWith,
+      setAwayUpdates,
       keep,
       setKeep,
       keptBy: keptByNow,
@@ -1271,6 +1294,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setGroupPosts,
       setPhoneBadge,
       setUpdateWith,
+      setAwayUpdates,
       keep,
       setKeep,
       keptByNow,
@@ -1344,6 +1368,8 @@ async function wipeEverything(keepDrivePair = false): Promise<void> {
   forgetAnswers();
   forgetCaptions();
   forgetQueue();
+  forgetLooks();
+  forgetOutbox();
   await Promise.allSettled([
     forgetEverything(),
     Image.clearDiskCache(),

@@ -607,7 +607,7 @@ On the phone, **Duplicates** in the Library's ⋯ menu opens the same finder: th
 through `/m/api/act`, progress from `GET /m/api/duplicates`), and the phone shows the same line, groups and **Keep**
 ring, three squares across, with the account and "1200 × 800 · 2.1 MB" under each. **Delete the other one / the other 3**
 asks and deletes as the gallery does, with Undo, and a file the phone keeps a copy of loses that too. It needs
-"Can delete and rename" and the PC; away from it the row says so. Thirty groups show at once, then **Show more groups**.
+"Can delete and rename". Away from the PC it shows what the PC found last, less the files that are gone since, and a delete waits for the PC; **Look again** needs the PC (ADR-63). Thirty groups show at once, then **Show more groups**.
 
 ### 6.3.3 Size by account (`/library?view=storage`, and the phone's By account)
 
@@ -645,7 +645,7 @@ favorite, or the user marked it. Scrolling never does, and neither does taking a
 A post that was seen leaves the count at once and stays where it is until the page is opened again: nothing leaves under the user's
 eyes. Opening an account's own page marks that account, as before.
 
-On the phone, **New** is a button at the top of the Library with a count on it. **Mark all seen** is in the line of the grid's filter and sort,
+On the phone, **New** is a button at the top of the Library with a count on it. What the phone downloaded itself is in it at once, before the PC has it. **Mark all seen** is in the line of the grid's filter and sort,
 as an icon where its words don't fit, and as glass in Liquid Glass. The PC says what is new, so a post seen on one side is seen on the other;
 what is seen while away is told later.
 
@@ -655,7 +655,7 @@ In the menu of a file, in the grid and in the viewer, on both apps. The file sta
 videos that look like it, from every account, the most alike first. A video goes by its poster. The other files of its
 own post are left out. The first time, every picture in the library is looked at once; the line under the title says how far it is
 ("Looked at 1,204 of 8,000 new pictures…"), and **Look again** takes in what was read since. The page never changes by itself.
-A little model on the PC does this; no picture leaves it (ADR-54). The phone asks the PC, so it needs it.
+A little model on the PC does this; no picture leaves it (ADR-54). The phone asks the PC, and compares by its own copy of what the model made of each picture while the PC is away (ADR-63).
 
 ### 6.4 Viewer
 
@@ -1054,7 +1054,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
   full screen; **Stop**, **Remove** and **Delete** need **Can change settings**. The group is left out
   when the PC has none to tell of or runs an older version. **Phone**: the sites
-  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **Notifications**, **App lock** and **Home screen widget** (below), **By account** (§6.3.3), what this
+  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **Automatic updates while your PC is away** (off, on Wi-Fi, on any network; ADR-62), **Notifications**, **App lock** and **Home screen widget** (below), **By account** (§6.3.3), what this
   phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-40). **Each account** is a screen of its own: tapping an account opens a sheet with
   what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`), with a quality
   for photos and for videos. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
@@ -1068,13 +1068,13 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
 - **Notifications.** **Tell me about downloads** (off, or what kind) and **Tell me about new posts**, which comes after a check on the PC and has **Update
-  all** in the notification. The phone asks the PC about every 15 minutes, and about every minute while a download runs. When Android doesn't allow
+  all** in the notification. With the PC away the phone looks itself, and its notification has no button (ADR-62). The phone asks the PC about every 15 minutes, and about every minute while a download runs. When Android doesn't allow
   notifications, a line says so with **Open settings**.
 - **App lock.** **Lock grabberX** asks for the fingerprint, face or screen lock when the app opens, and **Lock again** says how long it may be away
   first. Turning it on or off asks too. The cover has the paper color, "grabberX is locked" and **Unlock**, and hides what is under it from the screen
   reader and from Android's recent apps.
 - **Home screen widget.** **Shows** a random photo or the latest downloads, **From** every account or one; **Add** places it. Pictures saved on the phone
-  show anywhere, the rest while the PC can be reached.
+  show anywhere, the rest while the PC or Google Drive can be reached.
 - **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself) in Classic and Liquid Glass; on the
   phone the cap is drawn, not refracted. Material has its own (§8.3).
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
@@ -1100,6 +1100,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Waiting changes (ADR-60).** Pausing automatic updates, setting an account and changing the PC's settings work away from the PC. The phone shows
   the change at once and says `Your PC is told when it's back.` **Waiting changes** (Settings, Phone, and the Library's menu while there are any) lists
   them with **Cancel**.   Renaming, splitting and deleting wait in the same way, with **Undo** in the message. A delete says that the files go to the Recycle Bin on the PC as soon as it's back.
+  **New folder…** and **Add files…** keep a copy of the files on the phone, show them in the library at once and list them there with **Cancel** (ADR-61).
   Where the PC's own state changed meanwhile nothing is done until the person has chosen: the Library says
   `Your PC asks about 1 change`, and the list offers **Use mine** (**Delete anyway** for a delete) and **Keep the PC's**. What the PC can't do stays there with its reason, **Try again** and **Drop**.
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
