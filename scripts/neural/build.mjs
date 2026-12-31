@@ -63,7 +63,10 @@ function buildNcnn() {
   const name = android ? "android" : "desktop";
   const folder = join(work, `ncnn-${name}`);
   const tool = cmake();
-  const off = ["OPENMP", "BUILD_TOOLS", "BUILD_EXAMPLES", "BUILD_BENCHMARK", "BUILD_TESTS", "C_API", "PIXEL", "PIXEL_ROTATE", "PIXEL_AFFINE", "PIXEL_DRAWING", "INT8", "WEIGHT_QUANT", "BF16", "RUNTIME_CPU", "AVX512"];
+  const off = ["OPENMP", "BUILD_TOOLS", "BUILD_EXAMPLES", "BUILD_BENCHMARK", "BUILD_TESTS", "C_API", "PIXEL", "PIXEL_ROTATE", "PIXEL_AFFINE", "PIXEL_DRAWING", "INT8", "WEIGHT_QUANT", "BF16", "RUNTIME_CPU"];
+  // ncnn takes every extension of the processor that the compiler knows, and without RUNTIME_CPU it uses them all without
+  // asking the processor. Few phones have SVE: on the others the first call ended the app. The card does the work, so nothing is lost.
+  off.push("ARM82", "AVX");
   const every = [...readFileSync(join(source, "src", "CMakeLists.txt"), "utf8").matchAll(/^ncnn_add_layer\((\w+)/gm)].map((match) => match[1]);
   const unknown = [...LAYERS].filter((layer) => !every.includes(layer));
   if (unknown.length > 0) throw new Error(`ncnn has no layer ${unknown.join(", ")}`);
