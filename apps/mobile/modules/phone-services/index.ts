@@ -146,6 +146,8 @@ export interface WidgetItem {
   local: string | null;
   /** The PC's thumbnail URL, for when nothing is kept on the phone. */
   remote: string | null;
+  /** The address of its small picture on Google Drive, which only this app can open. */
+  drive?: string | null;
   account: string;
 }
 

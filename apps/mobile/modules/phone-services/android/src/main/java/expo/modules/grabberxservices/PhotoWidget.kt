@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -36,16 +37,19 @@ class PhotoWidget : AppWidgetProvider() {
 
 /**
  * Draws the widget from `widget.json`, which the app writes whenever its library or the widget's choices change: the
- * pictures to choose from, each with its copy on the phone if there is one and its address on the PC.
+ * pictures to choose from, each with its copy on the phone if there is one, its address on the PC and the one on Google Drive.
  */
 object PhotoWidgetRenderer {
   const val DATA_FILE = "widget.json"
   private const val PHOTO_PX = 720
   private const val CELL_PX = 360
   private const val TIMEOUT_MS = 3000
+  /** A broadcast has ten seconds in all, and Google Drive may answer slowly. */
+  private const val DRIVE_UNTIL_MS = 6000L
+  private const val DRIVE_MISSES = 2
   private val CELLS = intArrayOf(R.id.grabberx_widget_cell1, R.id.grabberx_widget_cell2, R.id.grabberx_widget_cell3, R.id.grabberx_widget_cell4)
 
-  private data class Item(val local: String?, val remote: String?, val account: String)
+  private data class Item(val local: String?, val remote: String?, val drive: String?, val account: String)
 
   fun ids(context: Context): IntArray =
     AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, PhotoWidget::class.java))
@@ -73,7 +77,7 @@ object PhotoWidgetRenderer {
     val items = data?.optJSONArray("items")?.let { array ->
       (0 until array.length()).mapNotNull { index ->
         val item = array.optJSONObject(index) ?: return@mapNotNull null
-        Item(item.optString("local").ifEmpty { null }, item.optString("remote").ifEmpty { null }, item.optString("account"))
+        Item(item.text("local"), item.text("remote"), item.text("drive"), item.optString("account"))
       }
     }.orEmpty()
     val latest = data?.optString("mode") == "latest"
@@ -81,8 +85,9 @@ object PhotoWidgetRenderer {
     val session = ServicePrefs(context).session()
     // One failed request means the PC isn't there; the rest come from the phone or not at all.
     var pcThere = true
-    fun load(item: Item, px: Int): Bitmap? {
-      item.local?.let { uri -> decodeLocal(context, uri, px)?.let { return it } }
+    var driveMisses = 0
+    val startedAt = SystemClock.elapsedRealtime()
+    fun fromPc(item: Item, px: Int): Bitmap? {
       if (!pcThere || session == null) return null
       val remote = item.remote ?: return null
       // The session goes only to the PC it belongs to.
@@ -93,6 +98,22 @@ object PhotoWidgetRenderer {
         pcThere = false
         null
       }
+    }
+    fun fromDrive(item: Item, px: Int): Bitmap? {
+      if (driveMisses >= DRIVE_MISSES || SystemClock.elapsedRealtime() - startedAt > DRIVE_UNTIL_MS) return null
+      val address = Uri.parse(item.drive ?: return null)
+      // Only this app's own provider, which reads and opens the encrypted pictures.
+      if (address.scheme != "content" || address.authority != "${context.packageName}.drive") return null
+      return try {
+        context.contentResolver.openInputStream(address)?.use { it.readBytes() }?.let { decode(it, px) }
+      } catch (error: Exception) {
+        driveMisses += 1
+        null
+      }
+    }
+    fun load(item: Item, px: Int): Bitmap? {
+      item.local?.let { uri -> decodeLocal(context, uri, px)?.let { return it } }
+      return fromPc(item, px) ?: fromDrive(item, px)
     }
 
     val views = RemoteViews(context.packageName, R.layout.grabberx_widget)
@@ -139,7 +160,7 @@ object PhotoWidgetRenderer {
     views.setViewVisibility(R.id.grabberx_widget_empty, if (drew) View.GONE else View.VISIBLE)
     views.setTextViewText(
       R.id.grabberx_widget_empty,
-      if (hadItems) "Can't reach your PC, and none of these pictures is saved on this phone." else "Open grabberX to fill this widget.",
+      if (hadItems) "Can't reach your PC or Google Drive, and none of these pictures is saved on this phone." else "Open grabberX to fill this widget.",
     )
     // A tap opens the album the pictures came from, or the app.
     val link = account?.let { "grabberx://account/${Uri.encode(it)}" }
@@ -157,6 +178,9 @@ object PhotoWidgetRenderer {
     )
     views.setOnClickPendingIntent(R.id.grabberx_widget_root, pending)
   }
+
+  /** JSON's null reads as the word "null" otherwise. */
+  private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name).ifEmpty { null }
 
   /** Only a file in the app's own storage, which is where offline copies and thumbnails are kept. */
   private fun decodeLocal(context: Context, uri: String, px: Int): Bitmap? {

@@ -1,6 +1,8 @@
 import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import { DEVICE_PERMISSION_ORDER } from "@grabberx/shared/lib/mobile-actions";
+import type { PhonePermission } from "@grabberx/shared/lib/mobile-actions";
 import type { SizeRange } from "@grabberx/shared/lib/storage";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
@@ -29,10 +31,14 @@ import type { ThumbPrefs, ThumbStore } from "../core/thumb-engine";
 import { driveCopyOf } from "../core/drive-files";
 import { parseUpdateWith } from "../core/update-with";
 import type { UpdateWith } from "../core/update-with";
+import { AWAY_UPDATES } from "../core/away-schedule";
+import type { AwayUpdates } from "../core/away-schedule";
 import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
 import { parseNewPosts } from "../core/new-posts";
 import type { NewPosts } from "../core/new-posts";
+import { ANSWER_NAMES } from "../core/kept-answers";
+import type { AnswerName } from "../core/kept-answers";
 import { isWholeHere, wholeSource } from "./keep";
 
 const SESSION_KEY = "grabberx.session";
@@ -41,7 +47,38 @@ const listingFile = () => new File(Paths.document, "listing.json");
 const listingChangesFile = () => new File(Paths.document, "listing-changes.json");
 const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
+const queueFile = () => new File(Paths.document, "pc-queue.json");
 const newPostsFile = () => new File(Paths.document, "new-posts.json");
+/** Copies of photos and videos that wait for the PC. */
+export const outboxDir = () => new Directory(Paths.document, "outbox");
+const captionsDir = () => new Directory(Paths.document, "captions");
+/** What posts say, by account. */
+export const captionFile = (name: string) => new File(captionsDir(), `${name}.json`);
+export const captionStampsFile = () => captionFile("stamps");
+export const deleteCaptionFile = (name: string) => deleteKept(captionFile(name));
+const looksDir = () => new Directory(Paths.document, "looks");
+/** What an account's pictures look like, as the PC sent it (`looks-file.ts`). */
+export const looksFile = (name: string) => new File(looksDir(), name);
+export const looksStampsFile = () => looksFile("stamps.json");
+export const deleteLooksFile = (name: string) => deleteKept(looksFile(name));
+export async function downloadLooks(name: string, { uri, headers }: { uri: string; headers: Record<string, string> }): Promise<void> {
+  const started = generation;
+  const part = new File(looksDir(), `${name}.part`);
+  if (!looksDir().exists) looksDir().create({ intermediates: true });
+  await File.downloadFileAsync(uri, part, { headers, idempotent: true });
+  if (started !== generation) return void part.delete();
+  const file = looksFile(name);
+  if (file.exists) file.delete();
+  part.move(file);
+}
+
+/** The files in `dir`, which downloads write into, or in the app's own folder of captions for null. */
+export function captionNoteFiles(dir: string | null): File[] {
+  const folder = dir === null ? captionsDir() : new Directory(`file://${dir}`);
+  return folder.exists ? folder.list().filter((entry) => entry instanceof File) : [];
+}
+/** What the PC answered last, by what was asked. */
+export const answerFile = (name: AnswerName) => new File(Paths.document, `pc-${name}.json`);
 
 export interface Prefs {
   /** Covers or a list of accounts, as the PC's Library. */
@@ -85,8 +122,12 @@ export interface Prefs {
   keep: KeepPrefs;
   /** Whether the PC let this phone change favorites when it last answered, for while it is away. Null before it ever did. */
   mayFavorite: boolean | null;
+  /** All it let this phone do then, for changes that wait for it. Null before it ever answered this version. */
+  mayDo: readonly PhonePermission[] | null;
   /** Which of the two updates accounts when asked on this phone (Settings → Phone). */
   updateWith: UpdateWith;
+  /** Whether this phone keeps the PC's schedule while the PC is away, and over which network. */
+  awayUpdates: AwayUpdates;
   /** The person removed Google Drive from this phone (Settings → Storage), so it isn't fetched again though the PC allows it. */
   driveOff: boolean;
 }
@@ -113,7 +154,9 @@ export const DEFAULT_PREFS: Prefs = {
   saveInBackground: true,
   keep: DEFAULT_KEEP,
   mayFavorite: null,
+  mayDo: null,
   updateWith: "auto",
+  awayUpdates: "off",
   driveOff: false,
 };
 
@@ -129,6 +172,7 @@ export const resetPrefs = (prefs: Prefs): Prefs => ({
   thumbs: prefs.thumbs,
   keep: { ...prefs.keep, workers: DEFAULT_KEEP.workers },
   mayFavorite: prefs.mayFavorite,
+  mayDo: prefs.mayDo,
   driveOff: prefs.driveOff,
 });
 
@@ -198,7 +242,7 @@ function write(file: File, text: string): Promise<void> {
     .then(async () => {
       if (started !== generation) return;
       const [, next] = besides(file);
-      if (!next.exists) next.create();
+      if (!next.exists) next.create({ intermediates: true });
       await next.write(text);
       if (started === generation) swapIn(file);
       else if (next.exists) next.delete();
@@ -210,7 +254,7 @@ function write(file: File, text: string): Promise<void> {
 /** Written at once, the same way as `write`. */
 function writeSyncKept(file: File, text: string): void {
   const [, next] = besides(file);
-  if (!next.exists) next.create();
+  if (!next.exists) next.create({ intermediates: true });
   next.writeSync(text);
   swapIn(file);
 }
@@ -334,7 +378,9 @@ export function parsePrefs(text: string): Prefs {
     saveInBackground: value.saveInBackground !== false,
     keep: parseKeep(value.keep),
     mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
+    mayDo: Array.isArray(value.mayDo) ? DEVICE_PERMISSION_ORDER.filter((permission) => (value.mayDo as unknown[]).includes(permission)) : null,
     updateWith: parseUpdateWith(value.updateWith),
+    awayUpdates: AWAY_UPDATES.find((choice) => choice.value === value.awayUpdates)?.value ?? DEFAULT_PREFS.awayUpdates,
     driveOff: value.driveOff === true,
   };
 }
@@ -363,7 +409,8 @@ export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
   wholeListing = null;
-  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile()]) deleteKept(file);
+  for (const dir of [captionsDir(), looksDir(), outboxDir()]) if (dir.exists) dir.delete();
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile(), newPostsFile(), queueFile(), new File(Paths.document, "outbox.json"), new File(Paths.document, "away-schedule.json"), ...ANSWER_NAMES.map(answerFile)]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.
@@ -396,6 +443,11 @@ export function savePendingFavorites(pending: PendingFavorites): void {
     writeNow(pendingFavoritesFile(), JSON.stringify(NO_PENDING));
   }
 }
+
+/** The newest whole version of a file kept on the phone; null when there is none. */
+export const readFileNow = (file: File): string | null => readNow(file, (text) => text);
+/** Written off the thread that draws the app, and not at all once the phone is unpaired. */
+export const writeFileSoon = (file: File, text: string): Promise<void> => write(file, text);
 
 export const loadNewPosts = (): NewPosts => readNow(newPostsFile(), parseNewPosts);
 export const saveNewPosts = (state: NewPosts): void => writeNow(newPostsFile(), JSON.stringify(state));

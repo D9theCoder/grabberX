@@ -14,6 +14,7 @@ import {
   historyRows,
   historySummary,
   retriedMessage,
+  runsAsLastSeen,
   stoppedMessage,
   unqueuedMessage,
   whyNot,
@@ -22,7 +23,7 @@ import { isPhoneRun, mergeRuns, phoneRuns } from "../../../core/phone-runs";
 import { RunRow } from "../../../runs/run-parts";
 import { clearPhoneRuns, usePhone } from "../../../state/phone";
 import { useLibrary } from "../../../state/library-context";
-import { useAct, usePc } from "../../../state/use-pc";
+import { useAct, useKeptPc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
@@ -52,13 +53,14 @@ export default function HistoryScreen() {
   const heading = useHeadingCase();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
-  const history = usePc("history", fetchHistory, (data) => (data?.runs.some((run) => isActiveStatus(run.status)) ? 3000 : 15_000));
+  const history = useKeptPc("history", fetchHistory, (data) => (data?.runs.some((run) => isActiveStatus(run.status)) ? 3000 : 15_000));
 
   const pullToRefresh = usePullRefresh(history.reload);
 
   const { state: phone, cleared } = usePhone();
-  const runs = mergeRuns(history.data?.runs, phone ? phoneRuns(phone, cleared) : [], phone?.jobs ?? []);
-  const pcRuns = history.data?.runs ?? [];
+  const seen = history.data && runsAsLastSeen(history.data.runs, pc.away);
+  const runs = mergeRuns(seen, phone ? phoneRuns(phone, cleared) : [], phone?.jobs ?? []);
+  const pcRuns = seen ?? [];
   /** Something to show, from the PC or from this phone. */
   const known = history.data !== undefined || runs.length > 0;
   const now = history.at || Date.now();

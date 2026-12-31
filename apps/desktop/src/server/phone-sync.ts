@@ -32,6 +32,7 @@ import { resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { hasSite, holdForPhone, releasePhone } from "@/server/phone-hold";
 import { requestBudget } from "@/server/request-budget";
+import { nameNow } from "@/server/phone-changes";
 import { runQueue } from "@/server/run-queue";
 import { folderProblem, prepareRunSpec } from "@/server/run-request";
 import { appendLog, arrivedAfterAll, getRun, getSettings, listRuns, saveRun, wasClearedArriving } from "@/server/store";
@@ -173,6 +174,9 @@ function phoneClocksIn(log: string): [number, number] {
   return [said[0] ?? 0, said.at(-1) ?? 0];
 }
 
+/** The folder is on this PC under that name. */
+const isFolderHere = async (folder: string): Promise<boolean> => (await stat(resolveAccountDir((await getSettings()).mediaRoot, folder)).catch(() => null))?.isDirectory() === true;
+
 /** Puts a phone's run in History, or brings the one that is there up to date. */
 export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
   const parsed = runSchema.safeParse(body);
@@ -183,10 +187,12 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   const endedAt = new Date(Date.parse(parsed.data.endedAt) - aheadAtEnd).toISOString();
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
-  const folder = folderNameFor(prepared.spec);
+  const named = folderNameFor(prepared.spec);
+  // Downloaded into a folder that got another name on this PC meanwhile.
+  const folder = await nameNow(named, isFolderHere);
   const settings = await getSettings();
-  const spec = await asOnThisPc(prepared.spec, folder, settings);
-  const runId = runIdFor(id, parsed.data.startedAt, folder);
+  const spec = await asOnThisPc(folder === named ? prepared.spec : { ...prepared.spec, folder }, folder, settings);
+  const runId = runIdFor(id, parsed.data.startedAt, named);
   const before = await getRun(runId);
   // Its file moved on when it arrived the first time; saving the run again would point it at a folder that is gone.
   if (before && isSinglesFolder(folderNameFor(before.spec))) return answer({ runId });
@@ -217,7 +223,7 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   }
   await saveRun(run);
   if (status !== "arriving") await arrivedAfterAll(runId);
-  // A phone sends files and no captions.
+  // A phone may have had no captions to note down, and one from before it did sends none.
   if (status === "arriving") await markWhole(folder, false);
   // The posts TikTok didn't give the phone. The run counts as whole here too, so the PC's updates stop above them.
   if (status !== "arriving" && !spec.simulate && siteKey(spec) === "tiktok") await noteMissedPosts(settings.mediaRoot, folder, missedPostsInLog(log ?? ""), Date.parse(endedAt));
@@ -300,9 +306,10 @@ async function archiveHas(file: string, entry: string): Promise<boolean> {
 export async function receivePhoneFile(query: URLSearchParams, req: IncomingMessage): Promise<Answer<PhoneFileAnswer>> {
   const parsed = fileSchema.safeParse(Object.fromEntries(query));
   if (!parsed.success) return refuse(400, "That file wasn't valid.");
-  const { account, path, size, mtime, sha256, offset, entry } = parsed.data;
-  const problem = folderProblem(account);
+  const { path, size, mtime, sha256, offset, entry } = parsed.data;
+  const problem = folderProblem(parsed.data.account);
   if (problem) return refuse(400, problem);
+  const account = await nameNow(parsed.data.account, isFolderHere);
   if (mediaKindOf(path) === null || size === 0) return refuse(400, "That isn't a media file.");
   await runQueue.whenReady();
   if (runQueue.list().some((run) => run.status !== "queued" && folderKey(folderNameFor(run.spec)) === folderKey(account))) {

@@ -65,6 +65,7 @@ class Store private constructor(private val context: Context) :
   val archives = File(home, "archives").apply { mkdirs() }
   val parts = File(home, "parts").apply { mkdirs() }
   val logs = File(home, "logs").apply { mkdirs() }
+  val captions = File(home, "captions").apply { mkdirs() }
   val thumbs = File(home, "thumbs").apply { mkdirs() }
   val engines = File(home, "gallery-dl").apply { mkdirs() }
   private val privateRoot = File(home, "library").apply { mkdirs() }

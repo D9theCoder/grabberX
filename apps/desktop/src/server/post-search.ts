@@ -15,7 +15,8 @@ import { getSettings, listRuns } from "@/server/store";
 /** A library read before answers at once; a first read goes on in the background after this. */
 const PATIENCE_MS = 1500;
 
-async function readCaptions(): Promise<boolean> {
+/** Brings what is known of every post up to date. False when that goes on in the background. */
+export async function readCaptions(): Promise<boolean> {
   const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const history = groupRunsByFolder(runs);
   const sources = await Promise.all(

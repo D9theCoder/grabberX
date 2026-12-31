@@ -26,6 +26,10 @@ describe("moving to Offline and back", () => {
 
     expect(offlineMove({ offline: true, was: true, path: "/download" })).toBe("/offline");
 
+    // A shared link keeps the form it is in, and nothing gets ahead of it on the way there.
+    expect(offlineMove({ offline: true, was: true, path: "/download", shared: true })).toBeNull();
+    expect(offlineMove({ offline: true, was: false, path: "/", shared: true })).toBeNull();
+
     expect(offlineMove({ offline: false, was: true, path: "/offline" })).toBe("/");
     expect(offlineMove({ offline: false, was: true, path: "/offline/account/alice" })).toBe("/");
     expect(offlineMove({ offline: false, was: true, path: "/history" })).toBeNull();

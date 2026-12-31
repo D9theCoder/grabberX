@@ -181,6 +181,22 @@ object RunWatch {
     tell(context, builder(context, title, text, "grabberx://updates").addAction(action).build())
   }
 
+  /** New posts this phone found itself while the PC was away. What the PC finds of the same accounts later is no news then. */
+  fun tellFoundHere(context: Context, found: List<String>, asked: List<String>) {
+    val prefs = ServicePrefs(context)
+    val told = prefs.told().orEmpty()
+    prefs.saveTold((told - asked.toSet()) + found)
+    if (prefs.choice(ServicePrefs.NOTIFY_NEW) != "on" || found.none { it !in told }) return
+    val title = if (found.size == 1) "${found[0]} has new posts" else "${found.size} accounts have new posts"
+    val named = found.take(NAMED_AT_MOST).joinToString(", ")
+    val text = when {
+      found.size == 1 -> "This phone found them while your PC is away."
+      found.size > NAMED_AT_MOST -> "$named and ${found.size - NAMED_AT_MOST} more"
+      else -> named
+    }
+    tell(context, build(context, title, text, "grabberx://updates"))
+  }
+
   private fun tell(context: Context, notification: Notification) {
     val manager = NotificationManagerCompat.from(context)
     if (!manager.areNotificationsEnabled()) return

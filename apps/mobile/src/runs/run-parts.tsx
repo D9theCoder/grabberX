@@ -3,7 +3,7 @@ import { formatCount } from "@grabberx/shared/lib/format";
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
-import { progressLines, runLine, STATUS_WORD } from "../core/runs";
+import { LAST_SEEN, progressLines, runLine, STATUS_WORD } from "../core/runs";
 import { atLeast, PIECE_GAP, rowCorners } from "../core/expressive";
 import { ChevronIcon } from "../ui/icons";
 import { Loading } from "../ui/loading";
@@ -13,13 +13,14 @@ import { ProgressRail } from "../ui/progress-rail";
 import { MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED, space, type, useColors, useShape } from "../ui/theme";
 import { Text } from "../ui/text";
 
-export function Status({ state, detail }: { state: RunStatus; detail?: string | null }) {
+/** `still`: it is only what was last heard of the run, so nothing turns. */
+export function Status({ state, detail, still = false }: { state: RunStatus; detail?: string | null; still?: boolean }) {
   const colors = useColors();
   const quiet = state === "queued" || state === "stopped" || state === "interrupted";
   const color = state === "failed" ? colors.danger : quiet ? colors.ink2 : colors.ink;
   return (
     <View style={styles.status}>
-      {state === "running" || state === "stopping" ? <Loading size="small" /> : null}
+      {!still && (state === "running" || state === "stopping") ? <Loading size="small" /> : null}
       <Text style={[type.small, styles.word, { color }]}>
         {STATUS_WORD[state]}
         {detail ? <Text style={[styles.detail, { color: colors.ink2 }]}> · {detail}</Text> : null}
@@ -69,7 +70,7 @@ export function RunRow({
           <Text numberOfLines={1} style={[type.body, styles.account, { color: colors.ink }]}>
             {run.account}
           </Text>
-          <Status state={run.status} />
+          <Status state={run.status} still={run.hold === LAST_SEEN} />
         </View>
         <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
           {runLine(run, now)}

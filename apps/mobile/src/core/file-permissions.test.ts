@@ -20,8 +20,8 @@ const phoneFile = (name: string) => ({ folder: "alice", path: `Image/${name}`, s
 
 const none = { canFavorite: false, canManageFiles: false };
 const all = { canFavorite: true, canManageFiles: true };
-const detached = { unreachable: true, away: true, access: none, isWholeHere: () => false };
-const connected = { unreachable: false, away: false, access: all, isWholeHere: () => false };
+const detached = { unreachable: true, away: true, access: none, isWholeHere: () => false, isOnPc: (id: string) => listing.files.some((entry) => entry.id === id), mayDo: [] };
+const connected = { unreachable: false, away: false, access: all, isWholeHere: () => false, isOnPc: (id: string) => listing.files.some((entry) => entry.id === id), mayDo: [] };
 
 afterEach(() => {
   mergePhoneFiles(null, []);
@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe("away from the PC", () => {
-  it("saves, shares and favorites away from the PC, and deletes only this phone's own downloads", () => {
+  it("saves, shares and favorites away from the PC, and deletes only this phone's own downloads when the PC doesn't let it delete", () => {
     mergeDriveFiles(listing, driveFiles, "app.drive");
     expect(blockedActions([onDrive], detached).transfer).toBeNull();
     expect(blockedActions([onPcOnly], detached).transfer).toBe(NEEDS_PC);
@@ -43,11 +43,17 @@ describe("away from the PC", () => {
 
     mergePhoneFiles(listing, [phoneFile("3_1.jpg")]);
     mergeDriveFiles(listing, driveFiles, "app.drive");
-    expect(blockedActions([onDrive], detached).remove).toBe(NEEDS_PC);
+    expect(blockedActions([onDrive], detached).remove).toContain("Can delete and rename");
     expect(blockedActions([onPhone], detached).remove).toBeNull();
-    expect(blockedActions([onPhone, onDrive], detached).remove).toBe(NEEDS_PC);
+    expect(blockedActions([onPhone, onDrive], detached).remove).toContain("Can delete and rename");
     // A file kept whole is still the PC's file.
-    expect(blockedActions([onDrive], { ...detached, isWholeHere: () => true }).remove).toBe(NEEDS_PC);
+    expect(blockedActions([onDrive], { ...detached, isWholeHere: () => true }).remove).toContain("Can delete and rename");
+
+    // Allowed, the PC's files wait for it (ADR-60), and what this phone knows from Drive alone can't.
+    const may = { ...detached, mayDo: ["canManageFiles"] as const };
+    expect(blockedActions([onDrive, onPcOnly, onPhone], may).remove).toBeNull();
+    expect(blockedActions([onDrive], { ...detached, mayDo: null }).remove).toBeNull();
+    expect(blockedActions([file("9_9.jpg")], may).remove).toContain("only on Google Drive");
   });
 });
 

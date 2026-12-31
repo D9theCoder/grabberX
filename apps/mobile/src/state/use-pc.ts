@@ -6,17 +6,23 @@ import type { Session } from "../core/api";
 import type { ActionDone } from "../core/api";
 import { useMessage } from "../ui/bars";
 import type { Message } from "../ui/bars";
+import type { AnswerName, Answers } from "../core/kept-answers";
+import { keepAnswer, keptAnswer } from "./kept-answers";
 import { useLibrary } from "./library-context";
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "That didn't work on the PC. Try again.");
 
 /**
  * Something read from the PC while its screen is in front: at once, then again after as long as `every` says (not at
- * all for null), and when the app comes back. A new `key` throws away what was read for the old one.
+ * all for null), and when the app comes back. A new `key` throws away what was read for the old one. `kept` names an answer
+ * that stays on the phone: it is there from the start, also after a restart away from the PC, until the PC answers again.
  */
-export function usePc<T>(key: string, read: (session: Session) => Promise<T>, every: (data: T | undefined) => number | null) {
+export function usePc<T>(key: string, read: (session: Session) => Promise<T>, every: (data: T | undefined) => number | null, kept?: AnswerName) {
   const { session, connection, problem, refresh } = useLibrary();
-  const [state, setState] = useState<{ key: string; data?: T; error: string | null; at: number }>({ key, error: null, at: 0 });
+  const [state, setState] = useState<{ key: string; data?: T; error: string | null; at: number }>(() => {
+    const data = kept && (keptAnswer(kept) as T | undefined);
+    return { key, ...(data === undefined ? {} : { data }), error: null, at: 0 };
+  });
   const latest = useRef({ read, every, data: undefined as T | undefined, away: false });
   const now = state.key === key ? state : { key, error: null, at: 0 };
   latest.current = { read, every, data: "data" in now ? now.data : undefined, away: problem?.kind === "unreachable" };
@@ -38,6 +44,7 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
           data = await latest.current.read(session);
           if (!alive || turn !== newest) return;
           setState({ key, data, error: null, at: Date.now() });
+          if (kept) keepAnswer(kept, data as Answers[AnswerName]);
         } catch (error) {
           if (!alive || turn !== newest) return;
           // The library's own refresh is what unpairs the phone, and what the whole app learns from that the PC is gone.
@@ -59,7 +66,7 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
         poke.current = async () => {};
       };
       // `connection` reads again as soon as a lost PC answers.
-    }, [session, key, connection, refresh]),
+    }, [session, key, kept, connection, refresh]),
   );
 
   const reload = useCallback(() => poke.current(), []);
@@ -71,6 +78,10 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
     reload,
   };
 }
+
+/** `usePc` for an answer that stays on the phone. */
+export const useKeptPc = <Name extends AnswerName>(name: Name, read: (session: Session) => Promise<Answers[Name]>, every: (data: Answers[Name] | undefined) => number | null) =>
+  usePc<Answers[Name]>(name, read, every, name);
 
 /** Asking the PC to do something, one thing at a time, with one place that says how it went. */
 export function useAct() {

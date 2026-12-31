@@ -25,10 +25,11 @@ const onOffline = (path: string) => path === "/offline" || path.startsWith("/off
 
 /**
  * Where to go now, or null to stay. Going offline moves to Offline once, so the other tabs can still be opened after
- * it; Download has nothing to offer then, and Offline nothing once the connection is back.
+ * it; Download has nothing to offer then, and Offline nothing once the connection is back. `shared`: another app shared
+ * a link, which Download holds or is about to. It stays in front, as its download waits for the internet by itself.
  */
-export function offlineMove({ offline, was, path }: { offline: boolean; was: boolean; path: string }): "/offline" | "/" | null {
+export function offlineMove({ offline, was, path, shared = false }: { offline: boolean; was: boolean; path: string; shared?: boolean }): "/offline" | "/" | null {
   if (!offline) return onOffline(path) ? "/" : null;
-  if (onOffline(path)) return null;
+  if (onOffline(path) || shared) return null;
   return !was || path === "/download" ? "/offline" : null;
 }

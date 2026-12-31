@@ -28,6 +28,7 @@ import { dateInside } from "@/server/media-date";
 import { readTree } from "@/server/media-tree";
 import { openInput } from "@/server/open-link";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
+import { nameNow } from "@/server/phone-changes";
 import { runQueue } from "@/server/run-queue";
 import { getSettings, listRuns, retireFolderRuns, updatePausedAccounts } from "@/server/store";
 import { dropCheckResult } from "@/server/update-check-store";
@@ -217,11 +218,14 @@ async function freeTarget(account: string, place: string, name: string): Promise
 export async function receiveOwnFile(query: URLSearchParams, body: Uint8Array): Promise<OwnFileAnswer> {
   const parsed = partSchema.safeParse(Object.fromEntries(query));
   if (!parsed.success) return refuse(400, "That file wasn't valid.");
-  const { account, name: given, size, modified, upload, offset } = parsed.data;
+  const { name: given, size, modified, upload, offset } = parsed.data;
   const name = ownFileName(given);
   if (name === null || size === 0) return refuse(400, "That isn't a photo or video grabberX can show.");
   if (body.length > OWN_PART_BYTES || offset + body.length > size) return refuse(413, "That part was too large.");
-  if (!isValidFolderName(account) || isReserved(account)) return refuse(404, "That folder isn't in the library.");
+  if (!isValidFolderName(parsed.data.account) || isReserved(parsed.data.account)) return refuse(404, "That folder isn't in the library.");
+  const root = (await getSettings()).mediaRoot;
+  // A phone may still send to a folder that got another name here.
+  const account = await nameNow(parsed.data.account, async (folder) => (await stat(resolveAccountDir(root, folder)).catch(() => null))?.isDirectory() === true);
   const transfer = `${folderKey(account)}/${upload}`;
   const before = arrived.get(transfer);
   if (before !== undefined) return { ok: true, done: true, added: before };

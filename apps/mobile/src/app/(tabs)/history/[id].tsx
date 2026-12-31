@@ -11,8 +11,9 @@ import { isPhoneRun, outcomeOf, phoneRuns, wantsBrowser } from "../../../core/ph
 import { openAlbumFrom } from "../../../gallery/album-origin";
 import { canReadPageOnPhone, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
 import { clearPhoneRun, downloadFromPage, downloadOnPhone, usePhone } from "../../../state/phone";
-import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, stopMethod } from "../../../core/runs";
+import { ACTIVE_POLL_MS, AWAY, elapsedOf, IDLE_POLL_MS, LAST_SEEN, needs, runLine, runsAsLastSeen, stopLabel, stopMethod } from "../../../core/runs";
 import { Progress, Status } from "../../../runs/run-parts";
+import { keptAnswer } from "../../../state/kept-answers";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
@@ -98,11 +99,13 @@ const LOG_LINES = 200;
 function PcRun({ id }: { id: string }) {
   const { access } = useLibrary();
   const pc = useAct();
-  const detail = usePc(
+  const asked = usePc(
     `run:${id}`,
     (session) => fetchRun(session, id),
     (data) => (data === undefined ? IDLE_POLL_MS : data && isActiveStatus(data.run.status) ? ACTIVE_POLL_MS : null),
   );
+  // Its log and settings are on the PC. What History keeps of the run is shown without them.
+  const detail = { ...asked, data: asked.data === undefined && pc.away ? keptDetail(id) : asked.data };
   const run = detail.data?.run;
   const method = run ? stopMethod(run, access) : null;
 
@@ -134,6 +137,12 @@ function PcRun({ id }: { id: string }) {
   );
 }
 
+function keptDetail(id: string): RunDetail | undefined {
+  const run = keptAnswer("history")?.runs.find((entry) => entry.id === id);
+  if (!run) return undefined;
+  return { run, outcome: run.errorMessage ? { tone: run.status === "failed" ? "danger" : "info", text: run.errorMessage } : null, settings: [], log: null };
+}
+
 interface RunViewProps {
   pc: ReturnType<typeof useAct>;
   /** This phone does it, so nothing needs the PC. */
@@ -158,9 +167,9 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
   const log = useRef<ScrollViewInstance>(null);
   const back = () => router.dismissTo("/history");
 
-  const run = detail.data?.run;
-  const active = run ? isActiveStatus(run.status) : false;
   const away = pc.away && !here;
+  const run = detail.data ? runsAsLastSeen([detail.data.run], away)[0] : undefined;
+  const active = run ? isActiveStatus(run.status) : false;
   const canOpen = run?.status === "done" && !run.simulate;
   const busy = pc.busy !== null;
 
@@ -187,7 +196,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
           <TextButton menu accessibilityLabel="Run options" disabled={!run} icon={<MoreIcon color={run ? colors.accent : colors.ink3} />} onPress={() => setMenu(true)} />
         </Header>
       }
-      floating={<ProblemNotice message={pc.message ?? (run && detail.error ? { text: detail.error, danger: true } : null)} />}
+      floating={<ProblemNotice message={pc.message ?? (run && detail.error && !away ? { text: detail.error, danger: true } : null)} />}
     >
       {!run ? (
         <View style={[styles.page, { paddingTop: top }]}>
@@ -207,7 +216,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
         >
           <View style={styles.titles}>
             <LargeTitle title={run.account} inset={false} />
-            <Status state={run.status} detail={elapsedOf(run)} />
+            <Status state={run.status} detail={elapsedOf(run)} still={run.hold === LAST_SEEN} />
             <Text style={[type.small, { color: colors.ink2 }]}>{runLine(run, detail.at)}</Text>
           </View>
 
@@ -237,7 +246,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
             ) : (
               <PrimaryButton
                 label={pc.busy === "again" ? "Queuing…" : "Run again"}
-                disabled={!can.again || busy}
+                disabled={!can.again || busy || away}
                 onPress={() => void again()}
                 style={styles.button}
               />
@@ -247,7 +256,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
           {/* Two lines are kept, with or without something to say. */}
           <Text numberOfLines={3} style={[type.small, styles.why, { color: colors.ink2 }]}>
             {away
-              ? ""
+              ? AWAY
               : active && !can.stop && run.status !== "stopping"
                 ? phoneForbiddenMessage("canManageRuns")
                 : !active && !can.again
@@ -306,7 +315,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
               icon={HaltIcon}
               danger
               disabled={!can.stop || busy || away}
-              hint={can.stop || run.status === "stopping" ? null : needs("canManageRuns")}
+              hint={away ? AWAY : can.stop || run.status === "stopping" ? null : needs("canManageRuns")}
               onPress={choose(stop)}
             />
           ) : (
@@ -314,7 +323,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
               label="Run again"
               icon={ReloadIcon}
               disabled={!can.again || busy || away}
-              hint={can.again ? null : needs("canDownload")}
+              hint={away ? AWAY : can.again ? null : needs("canDownload")}
               onPress={choose(() => void again())}
             />
           )}
@@ -324,7 +333,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
             icon={BinIcon}
             danger
             disabled={active || !can.remove || busy || away}
-            hint={active ? "Stop it first." : can.remove ? null : whyNotRemove}
+            hint={away ? AWAY : active ? "Stop it first." : can.remove ? null : whyNotRemove}
             onPress={choose(remove)}
           />
         </Menu>

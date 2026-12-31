@@ -31,8 +31,10 @@ describe("Set account on the phone", () => {
 
   it("is offered only where the PC can be told and has the folder", () => {
     const may = { ...NO_PHONE_ACCESS, canManageFiles: true };
-    expect(whyNotSet(false, may)).toBeNull();
-    for (const [away, access, onlyHere] of [[true, may, false], [false, NO_PHONE_ACCESS, false], [false, may, true]] as const) expect(whyNotSet(away, access, onlyHere)).toBeTruthy();
+    expect(whyNotSet(false, may, null)).toBeNull();
+    // Away it waits for the PC, by what the PC allowed last.
+    expect(whyNotSet(true, NO_PHONE_ACCESS, ["canManageFiles"])).toBeNull();
+    for (const [away, access, onlyHere] of [[true, may, false], [false, NO_PHONE_ACCESS, false], [false, may, true]] as const) expect(whyNotSet(away, access, [], onlyHere)).toBeTruthy();
   });
 });
 

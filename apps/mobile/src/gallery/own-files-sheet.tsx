@@ -9,7 +9,9 @@ import { counted } from "../core/look";
 import { checkNewFolder, copyingLine, saveInto, saveNewFolder, whyNotAdd, withPicked } from "../core/own-files";
 import type { NewFolder, PickedFile } from "../core/own-files";
 import { useLibrary } from "../state/library-context";
+import { addLater } from "../state/outbox";
 import { pickMedia, withPc } from "../state/own-files";
+import { asWork } from "../state/work";
 import { PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
 import { openScreen } from "../ui/go";
 import { FieldRow, Group, Row, SelectRow, SwitchRow } from "../ui/group";
@@ -55,7 +57,8 @@ export function OwnFilesHost() {
 }
 
 function Contents({ request: { folder, say }, onBusy, onClose }: { request: Request; onBusy: (busy: boolean) => void; onClose: () => void }) {
-  const { session, access, problem, changed } = useLibrary();
+  const { session, access, prefs, problem, changed, listing } = useLibrary();
+  const away = problem?.kind === "unreachable";
   const colors = useColors();
   const [form, setForm] = useState<NewFolder>({ name: "", linked: false, account: { site: "x", account: "" } });
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -76,7 +79,7 @@ function Contents({ request: { folder, say }, onBusy, onClose }: { request: Requ
 
   const check = checkNewFolder(form, files.length);
   const ready = folder === null ? check.ready : files.length > 0;
-  const blocked = whyNotAdd(problem?.kind === "unreachable", access);
+  const blocked = whyNotAdd(away, access, prefs.mayDo);
   const change = (next: Partial<NewFolder>) => {
     setError(null);
     setForm((current) => ({ ...current, ...next }));
@@ -106,6 +109,20 @@ function Contents({ request: { folder, say }, onBusy, onClose }: { request: Requ
     onBusy(true);
     setProgress({ done: 0, total: files.length, fraction: 0 });
     try {
+      if (away) {
+        const name = folder ?? form.name.trim();
+        if (folder === null && listing?.accounts.some((account) => account.folder.toLowerCase() === name.toLowerCase())) {
+          setError({ text: `There is a folder called ${name} already. Add your files to that one.` });
+          return;
+        }
+        await asWork(
+          () => "Copying files into grabberX",
+          () => addLater(name, folder === null ? form : null, files, controller.signal, (done) => setProgress({ done, total: files.length, fraction: done / files.length })),
+        );
+        onClose();
+        say(`${counted(files.length, "file")} ${files.length === 1 ? "waits" : "wait"} here for your PC and ${files.length === 1 ? "goes" : "go"} to ${name} when it's back.`);
+        return;
+      }
       const saved = await withPc(() => latest.current, controller.signal, setProgress, async (pc) =>
         folder === null ? saveNewFolder(pc, form, files) : { folder, ...(await saveInto(pc, folder, files)) },
       );
@@ -184,7 +201,9 @@ function Contents({ request: { folder, say }, onBusy, onClose }: { request: Requ
             footer={
               left > 0
                 ? `${formatCount(left)} ${left === 1 ? "file isn't a photo or video" : "files aren't photos or videos"} grabberX can show.`
-                : "They are copied to your PC. Your originals stay where they are."
+                : away
+                  ? "Your PC is away, so grabberX keeps a copy on this phone and sends it when it's back. Your originals stay where they are."
+                  : "They are copied to your PC. Your originals stay where they are."
             }
           >
             <Row label={files.length === 0 ? "None chosen" : counted(files.length, "file")} hint={files.length === 0 ? null : formatBytes(bytes)}>

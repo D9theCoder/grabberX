@@ -6,22 +6,23 @@ import type { SplitPlan } from "@grabberx/shared/lib/site-split";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchSplitPlan } from "../core/api";
-import { whyNot } from "../core/runs";
 import { useLibrary } from "../state/library-context";
 import { hasUnsent } from "../state/phone";
+import { queueChange } from "../state/pc-queue";
+import { useChange } from "../state/use-change";
 import type { useAct } from "../state/use-pc";
 import { PrimaryButton, TextButton } from "../ui/controls";
 import { FieldRow, Group, Row } from "../ui/group";
 import { SplitIcon } from "../ui/menu-icons";
-import { Sheet, SheetRow } from "../ui/overlays";
+import { confirm, Sheet, SheetRow } from "../ui/overlays";
 import { Text } from "../ui/text";
 import { space, type, useColors } from "../ui/theme";
 
-/** In an account's menu, while its folder holds the files of more than one site. It needs the PC, so it isn't there without it. */
+/** In an account's menu, while its folder holds the files of more than one site. Away from the PC it waits for it. */
 export function SplitRow({ sites, busy, onPress }: { sites: readonly SiteId[] | undefined; busy: boolean; onPress: () => void }) {
-  const { access, problem } = useLibrary();
-  if (!sites || sites.length < 2 || problem?.kind === "unreachable") return null;
-  const why = whyNot(false, access, "canManageFiles");
+  const { whyNotChange } = useChange();
+  if (!sites || sites.length < 2) return null;
+  const why = whyNotChange("canManageFiles");
   return <SheetRow label="Split folder…" icon={SplitIcon} disabled={busy || why !== null} hint={why ?? `It mixes ${mixedSiteNames(sites)}.`} onPress={onPress} />;
 }
 
@@ -44,7 +45,21 @@ export function useSplitFolder(pc: ReturnType<typeof useAct>, onSplit: () => voi
   }
 
   return {
-    ask: (folder: string) => {
+    /** `sites`: what the folder mixes, by what the PC said last. */
+    ask: (folder: string, sites: readonly SiteId[] | undefined) => {
+      if (pc.away) {
+        if (!sites) return;
+        confirm({
+          title: `Split ${folder}?`,
+          body: `When your PC is back, each site gets its own folder there (${mixedSiteNames(sites)}), with its files, favorites and history. Nothing is deleted. The new folders are named by the PC.`,
+          action: "Split folder",
+          onConfirm: () => {
+            const undo = queueChange({ action: "account.split", account: folder, saw: [...sites] });
+            pc.say(`${folder} is split when your PC is back.`, false, { label: "Undo", onPress: undo });
+          },
+        });
+        return;
+      }
       if (hasUnsent(folder)) pc.say(`Files of ${folder} are still on their way from this phone to your PC. Split it once they are there.`, true);
       else setAsked({ folder, open: true });
     },

@@ -13,7 +13,7 @@ const file = (account: string, name: string, mtime: number, kind: "image" | "vid
   v: "1-1",
 });
 
-const everywhere = (item: OfflineIndexFile) => ({ local: `file:///${item.id}`, remote: `http://pc/${item.id}` });
+const everywhere = () => (item: OfflineIndexFile) => ({ local: `file:///${item.id}`, remote: `http://pc/${item.id}` });
 
 describe("newest", () => {
   it("keeps the newest few, newest first", () => {
@@ -40,8 +40,9 @@ describe("widgetPayload", () => {
   });
 
   it("leaves out a file with a picture nowhere, and caps how many it hands over", () => {
-    const payload = widgetPayload(files, { mode: "latest", account: "" }, () => ({ local: null, remote: null }));
+    const payload = widgetPayload(files, { mode: "latest", account: "" }, () => () => ({ local: null, remote: null }));
     expect(payload.items).toEqual([]);
+    expect(widgetPayload(files, { mode: "latest", account: "" }, () => (item) => ({ local: null, remote: null, drive: item.kind === "video" ? "content://b" : null })).items).toHaveLength(1);
     const many = Array.from({ length: 200 }, (_, index) => file("a", `${index}.jpg`, index));
     expect(widgetPayload(many, { mode: "random", account: "" }, everywhere).items).toHaveLength(WIDGET_ITEMS);
   });

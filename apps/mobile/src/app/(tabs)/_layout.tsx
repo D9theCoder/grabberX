@@ -29,7 +29,8 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
   const { small, expand } = useFloatingTabs();
   const { offline } = useLibrary();
   // The two share one place: there is nothing to download without a connection, and no need for Offline with one.
-  const out = offline ? "download" : "offline";
+  // A link shared from another app still opens Download without one, and it keeps its place while it is in front.
+  const out = offline && state.routes[state.index]?.name !== "download" ? "download" : "offline";
   const tabs = state.routes.flatMap((route, index) => {
     const tab = TABS[route.name];
     if (!tab || route.name === out) return [];
@@ -63,19 +64,24 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
 }
 
 /** Opens Offline when the connection goes and the Library when it is back, once nothing covers the app. */
-function useOfflineTab() {
+function useOfflineTab(share: string | null) {
   const { offline } = useLibrary();
   const path = usePathname();
   // Settings lies over the tabs. Moving them would close it, and leave the person somewhere else than they came from.
   const front = useIsFocused();
   const covered = useAppCovered() || !front;
   const was = useRef(false);
+  /** What another app shared is on its way to Download, or in its form until that is left. The form takes it at once. */
+  const shared = useRef<"no" | "coming" | "there">("no");
+  if (share !== null && shared.current === "no") shared.current = "coming";
   useEffect(() => {
     if (covered) return;
-    const to = offlineMove({ offline, was: was.current, path });
+    if (shared.current !== "no" && path === "/download") shared.current = "there";
+    else if (shared.current === "there") shared.current = share === null ? "no" : "coming";
+    const to = offlineMove({ offline, was: was.current, path, shared: shared.current !== "no" });
     was.current = offline;
     if (to) router.navigate(to);
-  }, [offline, path, covered]);
+  }, [offline, path, covered, share]);
 }
 
 export default function TabsLayout() {
@@ -85,7 +91,7 @@ export default function TabsLayout() {
   useEffect(() => {
     if (shared !== null) router.dismissTo("/download");
   }, [shared]);
-  useOfflineTab();
+  useOfflineTab(shared);
   return (
     <>
       <FirstFileWatch />

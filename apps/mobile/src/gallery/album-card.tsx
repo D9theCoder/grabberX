@@ -12,6 +12,7 @@ import { coverMarks, DOT } from "../core/badges";
 import type { CardLayout } from "../core/card-grid";
 import { counted } from "../core/look";
 import type { AlbumCard } from "../core/library";
+import { useNameShown } from "../state/pc-queue";
 import { SiteTag } from "../ui/site-tag";
 import { useAway } from "../ui/flight";
 import { PressScale } from "../ui/motion";
@@ -31,11 +32,12 @@ export function CardLabel({ card, layout }: { card: AlbumCard; layout: CardLayou
   const colors = useColors();
   // The smallest cards have no room for the tag, so two albums of one name keep the names of their folders there.
   const tagged = layout.countHeight > 0;
+  const name = useNameShown(card.folder);
   return (
     <View style={{ marginTop: layout.nameGap }}>
       <View style={[styles.line, { height: layout.nameHeight }]}>
         <Text numberOfLines={1} style={[layout.smallName ? type.small : type.label, layout.smallName && styles.smallName, { color: colors.ink }]}>
-          {tagged ? albumName(card) : card.folder}
+          {tagged && name === card.folder ? albumName(card) : name}
         </Text>
       </View>
       {layout.countHeight > 0 ? (
