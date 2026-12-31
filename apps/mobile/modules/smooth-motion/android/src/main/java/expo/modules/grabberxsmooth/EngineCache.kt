@@ -97,8 +97,7 @@ internal data class LsfgCacheKey(
   val width: Int,
   val height: Int,
   val version: String,
-  val flowScale: Float,
-  val performance: Boolean,
+  val tiers: List<LsfgQuality>,
   val places: Int,
   val shaders: String,
 )

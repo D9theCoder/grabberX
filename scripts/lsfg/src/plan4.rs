@@ -17,11 +17,12 @@ const SECOND_FLOW_LEVELS: usize = 3;
 /// Mipmaps the first shader makes. The second one makes the smaller ones.
 const FIRST_MIPS: usize = 7;
 
-/// A shader's resource id in the DLL and its `[constant buffers, samplers, inputs, outputs]`.
+/// A shader's resource id in the DLL and how many places it has for `[constant buffers, samplers, inputs, outputs]`. Three use
+/// only the second place for a sampler.
 #[rustfmt::skip]
 pub const SHADERS: [(u32, [usize; 4]); 32] = [
-    (401, [1, 1, 1, 8]), // mipmaps
-    (402, [0, 1, 1, 3]),
+    (401, [1, 2, 1, 8]), // mipmaps
+    (402, [0, 2, 1, 3]),
     (403, [0, 2, 4, 2]), // carry the scores over to the other frame
     (404, [1, 2, 13, 1]), // generate
     (405, [0, 2, 9, 3]), // first motion
@@ -51,7 +52,7 @@ pub const SHADERS: [(u32, [usize; 4]); 32] = [
     (429, [0, 1, 2, 2]),
     (430, [0, 1, 2, 2]),
     (431, [0, 1, 2, 2]),
-    (432, [0, 1, 4, 4]), // resize
+    (432, [0, 2, 4, 4]), // resize
 ];
 /// Both samplers of every shader. LSFG 3.1 reads black or white outside the picture; here that costs 5 dB along the
 /// edges of real video, and one pair serves every shader.
@@ -59,14 +60,21 @@ const SAMPLERS: &[Sampler] = &[Sampler::Clamp, Sampler::Clamp];
 /// The first shader's id: a shader's place in [`SHADERS`] is its id less this.
 const FIRST: usize = 401;
 
+/// What the shaders of one level use in turn, for one direction of time.
+struct Scratch {
+    quarter: [Vec<usize>; 2],
+    eighth: [Vec<usize>; 2],
+    spill: Vec<usize>,
+}
+
 /// What one level of the pyramid keeps, and what its shaders use in turn. Named by size: a half, a quarter and an
 /// eighth of the level's own picture.
 struct Level {
     half: [Vec<usize>; 2],
     /// The features at half size, which the finest level keeps for the last two frames.
     half_features: [Vec<usize>; 2],
-    quarter: [Vec<usize>; 2],
-    eighth: [Vec<usize>; 2],
+    /// One per direction, so that the card can work on both at once.
+    scratch: [Scratch; 2],
     /// The last two frames' features.
     features: [Vec<usize>; 2],
     /// Per direction: the motion, the second motion, and the two scores.
@@ -110,7 +118,8 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
     let inputs = [textures.one(width, height, Format::Rgba8), textures.one(width, height, Format::Rgba8)];
     let output = textures.one(width, height, Format::Rgba8);
     // Where a shader writes something nobody reads: outside a texture this small, nothing is written. One per output,
-    // because Direct3D drops every output of a pass that has the same texture in two.
+    // because Direct3D drops every output of a pass that has the same texture in two, and none shared by passes that
+    // could run at the same time.
     let spill = [textures.one(1, 1, Format::Rgba8), textures.one(1, 1, Format::Rgba8)];
 
     let inverse = 1.0 / flow_scale;
@@ -127,14 +136,15 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
             let mut rgba = |count: usize, size: (u32, u32)| textures.many(count, size.0, size.1);
             let half_now = rgba(2, half);
             let half_features = if i == 0 { [half_now, rgba(2, half)] } else { [half_now.clone(), half_now] };
-            let (half, quarters, eighths) = ([rgba(2, half), rgba(2, half)], [rgba(4, quarter), rgba(4, quarter)], [rgba(4, eighth), rgba(4, eighth)]);
+            let half = [rgba(2, half), rgba(2, half)];
+            let mut scratch = || Scratch { quarter: [rgba(4, quarter), rgba(4, quarter)], eighth: [rgba(4, eighth), rgba(4, eighth)], spill: rgba(2, (1, 1)) };
+            let scratch = [scratch(), scratch()];
             let features = [rgba(4, quarter), rgba(4, quarter)];
             let mut one = |format| textures.one(quarter.0, quarter.1, format);
             Level {
                 half,
                 half_features,
-                quarter: quarters,
-                eighth: eighths,
+                scratch,
                 features,
                 flow: [one(Format::Rg16F), one(Format::Rg16F)],
                 second_flow: (i < SECOND_FLOW_LEVELS).then(|| [one(Format::Rg16F), one(Format::Rg16F)]),
@@ -145,7 +155,7 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
     let finest = &pyramid[0];
 
     let at = |textures: &Textures, like: usize| (textures.0[like].width, textures.0[like].height);
-    let (half, quarter) = (at(&textures, finest.half[0][0]), at(&textures, finest.quarter[0][0]));
+    let (half, quarter) = (at(&textures, finest.half[0][0]), at(&textures, finest.features[0][0]));
     let still = textures.one(half.0, half.1, Format::R8);
     // Read before it is written, so it carries what stood still from frame to frame.
     let still_state = textures.one(half.0, half.1, Format::R16F);
@@ -170,7 +180,7 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
         }
 
         for (&mip, level) in mips.iter().zip(&pyramid) {
-            let ([first, second], [d, e]) = (&level.half, &level.quarter);
+            let ([first, second], [d, e]) = (&level.half, &level.scratch[0].quarter);
             let kept = &level.half_features[newest];
             steps.run(416, vec![Some(mip)], first, SQUARE);
             steps.run(417, some(first), second, SQUARE);
@@ -180,7 +190,7 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
             steps.run(421, some(e), &level.features[newest], SQUARE);
         }
 
-        let ([a, _], [d, e]) = (&finest.half, &finest.quarter);
+        let ([a, _], [d, e]) = (&finest.half, &finest.scratch[0].quarter);
         let halves = &finest.half_features;
         steps.run(427, with(some(&halves[previous]), &some(&halves[newest])), a, SQUARE);
         steps.run(428, with(some(a), &[Some(still_state)]), &d[..2], SQUARE);
@@ -192,9 +202,9 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
         let looks = [(previous, newest), (newest, previous)];
         for (i, level) in pyramid.iter().enumerate().rev() {
             let coarser = pyramid.get(i + 1);
-            let ([d, e], [p, q]) = (&level.quarter, &level.eighth);
             let both = |(other, own): (usize, usize)| with(some(&level.features[other]), &some(&level.features[own]));
             for (direction, &look) in looks.iter().enumerate() {
+                let Scratch { quarter: [d, e], eighth: [p, q], .. } = &level.scratch[direction];
                 let hint = coarser.map(|level| level.flow[direction]);
                 steps.run(405, with(both(look), &[hint]), &d[..3], WIDE);
                 steps.run(406, some(&d[..3]), p, WIDE);
@@ -206,6 +216,7 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
             }
             if let Some(second) = level.second_flow {
                 for (direction, &look) in looks.iter().enumerate() {
+                    let Scratch { quarter: [d, e], eighth: [p, q], .. } = &level.scratch[direction];
                     let hint = coarser.and_then(|level| level.second_flow).map(|flow| flow[direction]);
                     steps.run(411, with(both(look), &[hint]), d, WIDE);
                     steps.run(412, some(d), p, WIDE);
@@ -216,6 +227,7 @@ pub fn plan(width: u32, height: u32, flow_scale: f32) -> Plan {
                 }
             }
             for (direction, &look) in looks.iter().enumerate() {
+                let Scratch { quarter: [d, e], eighth: [p, q], spill } = &level.scratch[direction];
                 // The coarsest level that has a second motion doesn't score it yet.
                 let second = level.second_flow.filter(|_| i + 1 < SECOND_FLOW_LEVELS).map(|flow| flow[direction]);
                 let hint = coarser.map_or([None, None], |level| [Some(level.scores[direction][0]), Some(level.scores[direction][1])]);

@@ -63,6 +63,8 @@ Differences from the plan below:
   with `npm run build:svpflow`, which needs Rust and git.
 - **LSFG's programs ship in the installer** (`resources\lsfg`, ADR-25): `npm run pack` and `npm run dist` build them with
   `npm run build:lsfg`, which also needs Visual Studio's C++ tools. Nothing of Lossless Scaling is shipped.
+- **RIFE ships in the installer** (`resources\rife`, ADR-57, about 15 MB on disk) with its weights inside the program: `npm run pack` and `npm run dist` build it with
+  `npm run build:rife`, which needs Rust, git, CMake and Visual Studio's C++ tools. ncnn and the weights are pinned. The licences of RIFE (MIT), ncnn (BSD-3) and glslang lie beside it.
 - **The page reader ships in the installer** (`resources\extractors`, ADR-42) as a plain file, because gallery-dl.exe loads it.
   The shell passes the folder as `GATHER_EXTRACTORS`.
 - **The picture model ships in the installer** (`resources\similar`, ADR-54, 55 MB on disk): `npm run pack` and `npm run dist` get it with
@@ -110,8 +112,8 @@ Differences from the plan below:
 - **What CI keeps between runs** (GitHub's cache: 10 GB for the repository, and what a week goes by without using is
   dropped). A pull request can read what `main` saved, but `main` can't read what a pull request saved.
   - Downloads: npm's packages, Playwright's Chromium, FFmpeg, gallery-dl, and Gradle's packages and results.
-  - The programs and libraries of smooth motion and LSFG, for the PC and for the phone. They are built again when
-    `scripts/native`, `scripts/svpflow` or `scripts/lsfg`, Rust's version or the NDK changes. The build scripts check
+  - The programs and libraries of smooth motion, LSFG and RIFE, for the PC and for the phone. They are built again when
+    `scripts/native`, `scripts/svpflow`, `scripts/lsfg` or `scripts/neural`, Rust's version or the NDK changes. The build scripts check
     their stamps too (`buildOnce`), so a damaged cache is built again.
   - The phone app's compiled C++ (ccache).
   - Next's build cache, for `windows-pages` only. The installer's job builds Next from nothing on purpose: what is

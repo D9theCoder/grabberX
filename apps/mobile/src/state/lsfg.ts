@@ -1,29 +1,49 @@
 /**
- * The LSFG shaders of the user's own Lossless Scaling, as their PC translated them for this phone: fetched once for each
- * version of LSFG and of Lossless Scaling, kept side by side in the app's own folder, and deleted on unpair.
+ * The LSFG shaders of the user's own Lossless Scaling. Their PC translates them for this phone: fetched once for each
+ * version of LSFG and of Lossless Scaling, kept side by side in the app's own folder, and deleted on unpair. Or the phone
+ * makes them itself from a Lossless.dll the user chose; those come first, and stay until the user removes them.
  */
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { bundleName, bundleVersion, LSFG_VERSIONS, replacedBundles } from "@grabberx/shared/lib/lsfg";
 import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
+import { importedLsfg, importLsfg, importsLsfg, removeImportedLsfg } from "../../modules/smooth-motion";
 import { fetchLsfgShaders, lsfgShadersSource } from "../core/api";
 import type { Session } from "../core/api";
 
 export interface LsfgState {
   /** The file of shaders as the native side reads it, or null while there is none. */
   path: string | null;
+  /** Made on this phone, and not by the PC. */
+  imported: boolean;
   fetching: boolean;
   /** Why they couldn't be fetched the last time. */
   error: string | null;
 }
 
 /** Said while a version is chosen that this phone hasn't been given yet. */
-export const LSFG_WAITS = "Your PC has to be reachable once. Until then open-svpflow smooths videos.";
+export const LSFG_WAITS = importsLsfg
+  ? "Connect to your PC once, or choose Lossless.dll in Settings, Motion. Until then open-svpflow smooths videos."
+  : "Your PC has to be reachable once. Until then open-svpflow smooths videos.";
 
 const folder = () => new Directory(Paths.document, "lsfg");
 const nativePath = (file: File) => decodeURIComponent(file.uri.replace(/^file:\/\//, ""));
 
-function held(version: LsfgVersion): string | null {
+function made(version: LsfgVersion): string | null {
+  try {
+    return importedLsfg().find((path) => bundleVersion(path.slice(path.lastIndexOf("/") + 1)) === version) ?? null;
+  } catch (error) {
+    console.warn("Couldn't look for the LSFG shaders made on this phone.", error);
+    return null;
+  }
+}
+
+function held(version: LsfgVersion): Pick<LsfgState, "path" | "imported"> {
+  const own = made(version);
+  return own ? { path: own, imported: true } : { path: fetched(version), imported: false };
+}
+
+function fetched(version: LsfgVersion): string | null {
   try {
     const files = folder().exists ? folder().list() : [];
     const found = files.find((entry): entry is File => entry instanceof File && entry.name.endsWith(".bin") && bundleVersion(entry.name) === version);
@@ -42,7 +62,7 @@ const listeners = new Set<() => void>();
 function read(version: LsfgVersion): LsfgState {
   const known = current.get(version);
   if (known) return known;
-  const first: LsfgState = { path: held(version), fetching: false, error: null };
+  const first: LsfgState = { ...held(version), fetching: false, error: null };
   current.set(version, first);
   return first;
 }
@@ -83,11 +103,31 @@ async function fetchShaders(session: Session, version: LsfgVersion, mine: number
   const files = directory.list().filter((entry): entry is File => entry instanceof File);
   const old = new Set(replacedBundles(files.map((entry) => entry.name), version, answer.id));
   for (const entry of files) if (old.has(entry.name)) entry.delete();
-  change(version, { path: held(version), error: null });
+  change(version, { ...held(version), error: null });
 }
 
-/** Brings the phone's shaders of `version` up to the PC's. Never rejects: what went wrong is in the state. */
+/**
+ * Makes the shaders from the Lossless.dll at `uri`. Answers why it couldn't, in words for the user, or null once they are
+ * here; the ones made before stay when it couldn't.
+ */
+export async function importLibrary(uri: string): Promise<string | null> {
+  const answer = await importLsfg(uri);
+  for (const version of LSFG_VERSIONS) change(version, "error" in answer ? {} : { ...held(version), error: null });
+  return "error" in answer ? answer.error : null;
+}
+
+/** Back to the ones from the PC, if it sent any. */
+export async function removeImported(): Promise<void> {
+  await removeImportedLsfg();
+  for (const version of LSFG_VERSIONS) change(version, held(version));
+}
+
+/**
+ * Brings the phone's shaders of `version` up to the PC's, unless it has some of its own making. Never rejects: what went
+ * wrong is in the state.
+ */
 export function syncLsfg(session: Session, version: LsfgVersion): Promise<void> {
+  if (read(version).imported) return Promise.resolve();
   const already = running.get(version);
   if (already) return already;
   const mine = generation;
@@ -128,6 +168,7 @@ export function usePcLsfg(session: Session | null, version: LsfgVersion | null):
   return problem;
 }
 
+/** For unpairing. What the user gave this phone themselves isn't the PC's, and stays. */
 export function forgetLsfg(): void {
   generation += 1;
   running.clear();
@@ -136,5 +177,5 @@ export function forgetLsfg(): void {
   } catch (error) {
     console.warn("Couldn't delete the LSFG shaders.", error);
   }
-  for (const version of LSFG_VERSIONS) change(version, { path: null, fetching: false, error: null });
+  for (const version of LSFG_VERSIONS) change(version, { ...held(version), fetching: false, error: null });
 }

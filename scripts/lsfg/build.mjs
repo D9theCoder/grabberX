@@ -1,7 +1,7 @@
 // Builds grabberX's LSFG programs. Nothing of Lossless Scaling goes into either: they read the user's own Lossless.dll
 // when they run.
 //   node scripts/lsfg/build.mjs             the PC's helper and shader translator, into build/lsfg/bin (Windows only)
-//   node scripts/lsfg/build.mjs --android   the phone's library, into the smooth-motion module
+//   node scripts/lsfg/build.mjs --android   the phone's library, with a translator of its own, into the smooth-motion module
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -44,7 +44,9 @@ function buildTranslator(bin) {
     ...sources.map((file) => `"${file}"`),
   ];
   // cl compiles every source each time (about 15 s), so a translator built from the same inputs is kept.
-  const inputs = createHash("sha256").update(COMMIT).update(options.join("\n")).update(readFileSync(join(here, "translate", "translate.cpp"))).digest("hex");
+  const hash = createHash("sha256").update(COMMIT).update(options.join("\n"));
+  for (const file of ["translate.cpp", "convert.h"]) hash.update(readFileSync(join(here, "translate", file)));
+  const inputs = hash.digest("hex");
   const stamp = join(objects, "inputs.sha256");
   if (existsSync(program) && existsSync(stamp) && readFileSync(stamp, "utf8") === inputs) return;
   rmSync(stamp, { force: true });
@@ -53,6 +55,11 @@ function buildTranslator(bin) {
   // Named with its folder: some Windows setups don't look for programs in the current one.
   run("cmd", ["/d", "/c", ".\\build.cmd"], { cwd: objects });
   writeFileSync(stamp, inputs);
+}
+
+function fetchTranslator() {
+  fetchPinned(source, REPOSITORY, COMMIT);
+  run("git", ["submodule", "update", "-q", "--init", "--depth", "1", "submodules/spirv_headers"], { cwd: source });
 }
 
 function buildDesktop() {
@@ -64,8 +71,7 @@ function buildDesktop() {
   const bin = join(work, "bin");
   mkdirSync(bin, { recursive: true });
   copyFileSync(join(target, "release", "grabberx-lsfg.exe"), join(bin, "grabberx-lsfg.exe"));
-  fetchPinned(source, REPOSITORY, COMMIT);
-  run("git", ["submodule", "update", "-q", "--init", "--depth", "1", "submodules/spirv_headers"], { cwd: source });
+  fetchTranslator();
   buildTranslator(bin);
   copyFileSync(join(here, "LICENSE.lsfg-vk.txt"), join(bin, "LICENSE.lsfg-vk.txt"));
   copyFileSync(join(source, "LICENSE"), join(bin, "LICENSE.dxbc-spirv.txt"));
@@ -75,9 +81,17 @@ function buildDesktop() {
 
 function buildAndroid() {
   const target = join(work, "target");
+  fetchTranslator();
   run("rustup", ["target", "add", ANDROID_TARGET], { cwd: here });
-  run("cargo", ["build", "--release", "--locked", "--target", ANDROID_TARGET, "--manifest-path", join(here, "Cargo.toml"), "--lib", "--features", "vulkan"], {
-    env: { ...androidEnv(), CARGO_TARGET_DIR: target },
+  const linker = androidLinker();
+  run("cargo", ["build", "--release", "--locked", "--target", ANDROID_TARGET, "--manifest-path", join(here, "Cargo.toml"), "--lib", "--features", "vulkan,translate"], {
+    env: {
+      ...androidEnv(),
+      CARGO_TARGET_DIR: target,
+      DXBC_SPIRV: source,
+      CXX_aarch64_linux_android: linker.replace(/clang(\.cmd)?$/, "clang++$1"),
+      AR_aarch64_linux_android: join(dirname(linker), `llvm-ar${windows ? ".exe" : ""}`),
+    },
   });
   const made = installJniLibs([join(target, ANDROID_TARGET, "release", "libgrabberx_lsfg.so")]);
   console.log(`The phone's LSFG library built into ${dirname(made[0])}`);

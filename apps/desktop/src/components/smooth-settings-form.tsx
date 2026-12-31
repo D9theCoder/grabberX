@@ -49,6 +49,7 @@ import type {
 } from "@grabberx/shared/lib/interpolation";
 import { LSFG_HINTS, LSFG_VERSIONS, lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
 import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
+import { RIFE_DETAIL_CHOICES, RIFE_DETAIL_HINT, rifeDetailOf } from "@grabberx/shared/lib/rife";
 import { SMOOTH_LISTED, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
 import type { LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
@@ -65,6 +66,7 @@ const EXTRA_FIELDS = [
 const ENGINE_HINTS: Record<Engine, string> = {
   svpflow: "Smooths a video while it plays.",
   lsfg: "The frame generator from your own copy of Lossless Scaling. Smooths a video while it plays.",
+  rife4: "A neural network. Smooths a video while it plays, and needs a strong graphics card.",
 };
 
 const CACHE_DEFAULTS = smoothCacheSchema.parse({});
@@ -135,12 +137,14 @@ export function SmoothSettingsForm({
   initial,
   available,
   initialLsfg,
+  hasRife,
   initialCache,
   initialLibrary,
 }: {
   initial: InterpolationSettings;
   available: boolean;
   initialLsfg: LsfgStatus;
+  hasRife: boolean;
   initialCache: SmoothCacheSettings;
   initialLibrary: SmoothLibrary;
 }) {
@@ -228,7 +232,12 @@ export function SmoothSettingsForm({
   const searching = settings.engine === "svpflow";
   const quality = lsfgQuality(settings);
   const missesVersion = lsfg.built && lsfg.dll !== null && !lsfg.versions.includes(settings.lsfgVersion);
-  const unavailable = searching && !available ? "Smooth motion isn't part of this build." : settings.engine === "lsfg" && !lsfg.built ? "LSFG isn't part of this build." : null;
+  const missing: Record<Engine, string | null> = {
+    svpflow: available ? null : "Smooth motion isn't part of this build.",
+    lsfg: lsfg.built ? null : "LSFG isn't part of this build.",
+    rife4: hasRife ? null : "RIFE isn't part of this build.",
+  };
+  const unavailable = missing[settings.engine];
   function option(field: OptionField) {
     const value = settings.values[field.id];
     const fallback = preset.values[field.id];
@@ -280,7 +289,7 @@ export function SmoothSettingsForm({
             options={named(ENGINES, ENGINE_LABELS)}
           />
         </Row>
-        {searching ? null : (
+        {settings.engine === "lsfg" ? (
           <Row
             label="LSFG version"
             hint={missesVersion ? lsfgNotInDll(settings.lsfgVersion) : LSFG_HINTS[settings.lsfgVersion]}
@@ -295,7 +304,7 @@ export function SmoothSettingsForm({
               options={[...LSFG_VERSIONS]}
             />
           </Row>
-        )}
+        ) : null}
         {searching ? (
           <Row label="Quality" saved={saved === "preset"}>
             <Segmented
@@ -335,9 +344,9 @@ export function SmoothSettingsForm({
             onChange={(value) => patch("size", { size: value as SizeLimit })}
           />
         </Row>
-        {searching ? (
+        {matchSpeed}
+        {settings.engine === "svpflow" ? (
           <>
-            {matchSpeed}
             <Row label="Motion from" hint="Optical flow needs an NVIDIA card." saved={saved === "motion"}>
               <Select
                 label="Motion from"
@@ -356,9 +365,17 @@ export function SmoothSettingsForm({
             </Row>
             {nvof ? null : toggle("halfSearch", "Half-size motion search", "Faster, a little less exact.", settings.halfSearch ?? preset.halfSearch)}
           </>
+        ) : settings.engine === "rife4" ? (
+          <Row label="Motion detail" hint={RIFE_DETAIL_HINT} saved={saved === "rifeDetail"}>
+            <Select
+              label="Motion detail"
+              value={String(settings.rifeDetail ?? "auto")}
+              options={[...RIFE_DETAIL_CHOICES]}
+              onChange={(value) => patch("rifeDetail", { rifeDetail: rifeDetailOf(value) })}
+            />
+          </Row>
         ) : (
           <>
-            {matchSpeed}
             <Row label="Motion detail" hint="How much of the picture motion is measured on. Lower is faster." saved={saved === "lsfgFlowScale"}>
               <Select
                 label="Motion detail"

@@ -23,6 +23,8 @@ struct BufferDesc {
 const R8G8B8A8_UNORM: u32 = 1;
 const GPU_SAMPLED_IMAGE: u64 = 1 << 8;
 const GPU_COLOR_OUTPUT: u64 = 1 << 9;
+/// For a compute shader to write into it.
+pub const GPU_DATA_BUFFER: u64 = 1 << 24;
 
 const EGL_NONE: i32 = 0x3038;
 const EGL_IMAGE_PRESERVED: i32 = 0x30D2;
@@ -58,17 +60,10 @@ unsafe extern "C" {
 pub struct Buffer(pub *mut c_void);
 
 impl Buffer {
-    pub fn new(width: u32, height: u32) -> Result<Self, String> {
-        let desc = BufferDesc {
-            width,
-            height,
-            layers: 1,
-            format: R8G8B8A8_UNORM,
-            usage: GPU_SAMPLED_IMAGE | GPU_COLOR_OUTPUT,
-            stride: 0,
-            reserved0: 0,
-            reserved1: 0,
-        };
+    /// `more` is what Vulkan does with it beyond reading it, in the words of `AHardwareBuffer_UsageFlags`.
+    pub fn new(width: u32, height: u32, more: u64) -> Result<Self, String> {
+        let desc =
+            BufferDesc { width, height, layers: 1, format: R8G8B8A8_UNORM, usage: GPU_SAMPLED_IMAGE | GPU_COLOR_OUTPUT | more, stride: 0, reserved0: 0, reserved1: 0 };
         let mut buffer = std::ptr::null_mut();
         // SAFETY: the description is whole, and the handle is only read when the call says it made one.
         let status = unsafe { AHardwareBuffer_allocate(&desc, &mut buffer) };

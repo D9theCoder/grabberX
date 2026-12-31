@@ -33,4 +33,15 @@ class LsfgTierTest {
   fun lsfg31StepsDownAsItAlwaysDid() {
     assertEquals(listOf(LsfgQuality(0.75f, false), LsfgQuality(0.5f, true), LsfgQuality(0.35f, true)), tiers("3.1", 0.75f, false))
   }
+
+  @Test
+  fun eachTierAnEngineHoldsIsLighterThanTheOneBefore() {
+    for (version in listOf("3.1", "4")) for (scale in scales) for (performance in listOf(false, true)) {
+      val held = lsfgTiers(version, scale, performance)
+      assertEquals(tiers(version, scale, performance).distinct(), held)
+      for ((heavier, lighter) in held.zipWithNext()) assertTrue(lsfgCost(lighter) < lsfgCost(heavier))
+    }
+    assertEquals(4, lsfgTiers("4", 1f, false).size)
+    assertEquals(1, lsfgTiers("4", 0.25f, false).size)
+  }
 }

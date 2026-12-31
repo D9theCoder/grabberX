@@ -9,111 +9,73 @@
 // Every descriptor goes into set 0 at its Direct3D register number plus a base for its kind, so the Vulkan side knows
 // each binding without reading the shader.
 
-#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string_view>
 #include <unordered_map>
-#include <utility>
+#include <unordered_set>
 #include <vector>
 
 #include <spirv/unified1/spirv.hpp>
 
-#include "dxbc/dxbc_container.h"
-#include "dxbc/dxbc_converter.h"
-#include "ir/ir_builder.h"
-#include "ir/ir_legalize.h"
-#include "spirv/spirv_builder.h"
-#include "spirv/spirv_mapping.h"
-#include "util/util_byte_stream.h"
-
-using namespace dxbc_spv;
+#include "convert.h"
 
 namespace {
 
-class ByRegister : public spirv::ResourceMapping {
-public:
-  spirv::DescriptorBinding mapDescriptor(ir::ScalarType type, uint32_t, uint32_t regIndex) override {
-    uint32_t base = type == ir::ScalarType::eSampler ? 16u
-      : type == ir::ScalarType::eSrv ? 32u
-      : type == ir::ScalarType::eUav ? 48u
-      : 0u;
-    spirv::DescriptorBinding binding;
-    binding.set = 0u;
-    binding.binding = base + regIndex;
-    return binding;
-  }
-
-  uint32_t mapPushData(ir::ShaderStageMask) override {
-    return 0u;
-  }
-};
-
 // dxbc-spirv gives the thread group size by reference to constants. Adreno reads that as one row high and draws only the
-// top of a picture, so the numbers are written into the mode itself. Both forms are the same number of words.
-void writeOutGroupSize(std::vector<uint32_t>& words) {
+// top of a picture, so the numbers are written into the mode itself. Both forms are the same number of words. A module that
+// isn't whole, or whose size isn't three 32-bit whole numbers above zero, is refused: a phone would hand it to its driver.
+// The phone does the same in scripts/lsfg/src/spirv.rs.
+bool writeOutGroupSize(std::vector<uint32_t>& words) {
+  if (words.size() < 5u || words[0] != spv::MagicNumber)
+    return false;
+  std::unordered_set<uint32_t> integers;
   std::unordered_map<uint32_t, uint32_t> constants;
-  for (size_t at = 5u; at < words.size() && (words[at] >> 16u); at += words[at] >> 16u) {
-    if ((words[at] & 0xffffu) == spv::OpConstant && (words[at] >> 16u) == 4u)
+  std::vector<size_t> modes;
+  for (size_t at = 5u; at < words.size();) {
+    uint32_t count = words[at] >> 16u;
+    uint32_t code = words[at] & 0xffffu;
+    if (!count || count > words.size() - at)
+      return false;
+    if (code == spv::OpTypeInt && count == 4u && words[at + 2u] == 32u) {
+      integers.insert(words[at + 1u]);
+    } else if (code == spv::OpConstant && count == 4u && integers.count(words[at + 1u])) {
       constants[words[at + 2u]] = words[at + 3u];
-  }
-  for (size_t at = 5u; at < words.size() && (words[at] >> 16u); at += words[at] >> 16u) {
-    if ((words[at] & 0xffffu) == spv::OpExecutionModeId && words[at + 2u] == spv::ExecutionModeLocalSizeId) {
-      words[at] = (6u << 16u) | spv::OpExecutionMode;
-      words[at + 2u] = spv::ExecutionModeLocalSize;
-      for (size_t i = 3u; i < 6u; i++)
-        words[at + i] = constants.at(words[at + i]);
+    } else if (code == spv::OpExecutionModeId && count > 2u && words[at + 2u] == spv::ExecutionModeLocalSizeId) {
+      if (count != 6u)
+        return false;
+      modes.push_back(at);
     }
+    at += count;
   }
+  if (modes.empty())
+    return false;
+  for (size_t at : modes) {
+    uint32_t size[3] = { };
+    for (size_t i = 0u; i < 3u; i++) {
+      auto constant = constants.find(words[at + 3u + i]);
+      if (constant == constants.end() || !constant->second)
+        return false;
+      size[i] = constant->second;
+    }
+    words[at] = (6u << 16u) | spv::OpExecutionMode;
+    words[at + 2u] = spv::ExecutionModeLocalSize;
+    for (size_t i = 0u; i < 3u; i++)
+      words[at + 3u + i] = size[i];
+  }
+  return true;
 }
 
 bool translate(const char* from, const char* to, bool flushOnly) {
   std::ifstream input(from, std::ios::binary);
   std::vector<char> data((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-
-  dxbc::Container container(util::ByteReader(data.data(), data.size()));
-  if (!container)
+  std::vector<uint32_t> code = lsfg::convert(data.data(), data.size(), flushOnly);
+  if (!writeOutGroupSize(code))
     return false;
-
-  dxbc::Converter::Options options = { };
-  options.includeDebugNames = false;
-  options.name = "cs";
-
-  dxbc::Converter converter(std::move(container), options);
-  ir::Builder builder;
-  if (!converter.convertShader(builder))
-    return false;
-
-  ir::CompileOptions compile = { };
-  compile.bufferOptions.useTypedForSparseFeedback = true;
-  compile.bufferIndexing.allowDynamicIndexing = true;
-  compile.cseOptions.relocateDescriptorLoad = true;
-  compile.cseOptions.resolveOverlappingLoads = true;
-  compile.descriptorIndexing.optimizeDescriptorIndexing = true;
-  ir::legalizeIr(builder, compile);
-
-  ByRegister mapping;
-  spirv::SpirvBuilder::Options spirv = { };
-  spirv.includeDebugNames = false;
-  spirv.floatControls2 = false;
-  spirv.supportedRoundModesF16 = spirv.supportedRoundModesF32 = spirv.supportedRoundModesF64 =
-    ir::RoundMode::eNearestEven | ir::RoundMode::eZero;
-  spirv.supportedDenormModesF16 = spirv.supportedDenormModesF32 = spirv.supportedDenormModesF64 = ir::DenormMode::eFlush;
-  if (!flushOnly) {
-    spirv.supportedDenormModesF16 = spirv.supportedDenormModesF32 = spirv.supportedDenormModesF64 =
-      ir::DenormMode::eFlush | ir::DenormMode::ePreserve;
-  }
-
-  spirv::SpirvBuilder lowering(builder, mapping, spirv);
-  lowering.buildSpirvBinary();
-  size_t size = 0u;
-  lowering.getSpirvBinary(size, nullptr);
-  std::vector<uint32_t> code(size / sizeof(uint32_t));
-  lowering.getSpirvBinary(size, code.data());
-  writeOutGroupSize(code);
 
   std::ofstream output(to, std::ios::binary | std::ios::trunc);
-  output.write(reinterpret_cast<const char*>(code.data()), std::streamsize(size));
+  output.write(reinterpret_cast<const char*>(code.data()), std::streamsize(code.size() * sizeof(uint32_t)));
   return bool(output);
 }
 

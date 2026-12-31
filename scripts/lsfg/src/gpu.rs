@@ -60,11 +60,7 @@ impl Gpu {
                 Some(&mut context),
             )
             .map_err(fail("cannot use the graphics card"))?;
-            Ok(Self {
-                device: device.ok_or("no device")?,
-                context: context.ok_or("no context")?,
-                adapter: name.trim_end_matches('\0').to_owned(),
-            })
+            Ok(Self { device: device.ok_or("no device")?, context: context.ok_or("no context")?, adapter: name.trim_end_matches('\0').to_owned() })
         }
     }
 

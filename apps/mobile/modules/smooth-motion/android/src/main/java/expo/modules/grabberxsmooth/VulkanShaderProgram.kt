@@ -14,42 +14,75 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-/** How much of the network a tier runs. */
-internal data class LsfgQuality(val flowScale: Float, val performance: Boolean)
-
-/** The lightest tier a version of LSFG steps down to while it plays. */
-internal fun lsfgMaxTier(version: String) = if (version == "4") 3 else 2
-
 /**
- * What tier `tier` runs of what was asked for. 3.1 steps down to its lighter network first; 4 has none, so it only
- * measures motion on less of the picture, which is where most of its time goes.
+ * A frame generator on Vulkan, LSFG or RIFE. It takes source frames and leaves the frames it makes in pictures it shares with
+ * OpenGL, so none passes through the processor. `create` and `close` run anywhere, the rest on the GL thread.
  */
-internal fun lsfgTier(version: String, flowScale: Float, performance: Boolean, tier: Int): LsfgQuality = when {
-  version == "4" -> LsfgQuality(minOf(flowScale, floatArrayOf(1f, 0.5f, 0.35f, 0.25f)[tier]), false)
-  tier == 0 -> LsfgQuality(flowScale, performance)
-  tier == 1 -> LsfgQuality(minOf(flowScale, 0.5f), true)
-  else -> LsfgQuality(minOf(flowScale, 0.35f), true)
+internal interface FrameMaker {
+  /** Its name in the log and in what a file that failed says. */
+  val name: String
+  /** What each tier costs beside the others, the heaviest first. */
+  val costs: List<Double>
+  /** What was asked of it, to tell what was learned with other settings apart. */
+  val asked: String
+  /** The file with what the card's driver made of its programs. */
+  val programs: String
+
+  /** Opens it for one size with every tier, at the first. `places` is how many frames can be made and not yet given back. */
+  fun create(width: Int, height: Int, places: Int): Long
+  /** The tier the next source frame goes to. Opens nothing, and frames already started stay as they are. */
+  fun select(handle: Long, tier: Int)
+  /** The textures of the shared pictures: [INPUTS] for source frames, then those of the frames made. */
+  fun attach(handle: Long): IntArray
+  /** Waits until the card has read input `slot`, so it may be drawn into again. */
+  fun claim(handle: Long, slot: Int)
+  /** Takes in the frame drawn into input `slot`; `prime` starts afresh from it. Returns the frame's number. */
+  fun push(handle: Long, slot: Int, prime: Boolean): Long
+  /** Starts the frame `t` of the way between the last two; returns its output, or -1 when none is free. */
+  fun draw(handle: Long, t: Float): Int
+  /** Nanoseconds a source frame of `tier` and the `made` frames after it take; 0 when not measured since the last call. */
+  fun cost(handle: Long, tier: Int, made: Float): Long
+  fun ready(handle: Long, slot: Int): Boolean
+  fun give(handle: Long, slot: Int)
+  /** Whether frame `number` starts another shot than the one before it. */
+  fun cut(handle: Long, number: Long): Boolean
+  fun detach(handle: Long)
+  fun close(handle: Long)
+
+  companion object {
+    /** The same in both native libraries. */
+    const val INPUTS = 5
+  }
 }
 
-/** An opened LSFG for one picture size and quality, and the textures it shares with OpenGL. */
-private class Lsfg(val handle: Long, val width: Int, val height: Int, val tier: Int, val cacheKey: LsfgCacheKey) {
+/** An opened generator for one picture size, and the textures it shares with OpenGL. It holds every tier and runs `tier`. */
+private class Opened(private val maker: FrameMaker, val handle: Long, val width: Int, val height: Int, tier: Int) {
+  var tier = tier
+    private set
   private var fbos = listOf<GlTextureInfo>()
   private var made = IntArray(0)
   private var turn = 0
 
+  /** On the GL thread. Costs nothing: the frame before the next one is taken in again by the other tier. */
+  fun select(next: Int) {
+    maker.select(handle, next)
+    tier = next
+  }
+
   /** On the GL thread, once. */
   fun attach() {
-    val textures = LsfgNative.attach(handle)
-    fbos = (0 until LsfgNative.INPUTS).map {
+    if (tier != 0) select(tier)
+    val textures = maker.attach(handle)
+    fbos = (0 until FrameMaker.INPUTS).map {
       GlTextureInfo(textures[it], GlUtil.createFboForTexture(textures[it]), C.INDEX_UNSET, width, height)
     }
-    made = textures.copyOfRange(LsfgNative.INPUTS, textures.size)
+    made = textures.copyOfRange(FrameMaker.INPUTS, textures.size)
   }
 
   /** The input to draw the next source frame into, once the card is done with what it held. */
   fun nextInput(): Pair<Int, GlTextureInfo> {
-    val slot = turn++ % LsfgNative.INPUTS
-    LsfgNative.claim(handle, slot)
+    val slot = turn++ % FrameMaker.INPUTS
+    maker.claim(handle, slot)
     return slot to fbos[slot]
   }
 
@@ -59,59 +92,62 @@ private class Lsfg(val handle: Long, val width: Int, val height: Int, val tier: 
   fun detach() {
     for (input in fbos) GlUtil.deleteFbo(input.fboId)
     fbos = emptyList()
-    LsfgNative.detach(handle)
+    maker.detach(handle)
   }
 }
 
 /** A frame on its way out. Without a `slot` it is source frame `source` itself; with one, it lies `t` of the way there. */
-internal class LsfgTick(source: Long, timeUs: Long, val slot: Int = -1, val number: Long = 0, val t: Float = 1f) : Tick(source, timeUs)
+internal class MadeTick(source: Long, timeUs: Long, val slot: Int = -1, val number: Long = 0, val t: Float = 1f) : Tick(source, timeUs)
 
 /**
- * Smooth motion with LSFG, the frame generator in the user's own Lossless Scaling. Every frame stays on the graphics
- * card: it is drawn into a buffer Vulkan reads, and the frames Vulkan makes are drawn from buffers it wrote. Frames go
+ * Smooth motion with LSFG, the frame generator in the user's own Lossless Scaling, or with RIFE. Every frame stays on the
+ * graphics card: it is drawn into a buffer Vulkan reads, and the frames Vulkan makes are drawn from buffers it wrote. Frames go
  * out on a steady clock, a source frame behind, so the card has that long to draw them; one not drawn in time is left
- * out rather than waited for, and a card that keeps missing steps down to lighter settings.
+ * out rather than waited for, and a card that keeps missing steps down to lighter settings, as does a phone that gets hot.
  */
 @UnstableApi
-internal class LsfgShaderProgram(
+internal class VulkanShaderProgram(
   options: SmoothOptions,
   screenFps: Float,
   hdr: Boolean,
   gate: SmoothGate,
-  private val pipelineCache: String,
+  private val maker: FrameMaker,
   offline: Boolean = false,
   knownRate: Rate? = null,
   recorder: LiveRecorder? = null,
-) : SmoothingProgram<LsfgTick, Long>(options, screenFps, hdr, gate, offline, knownRate, recorder) {
-  override val tag = "GrabberxLsfg"
+  heat: () -> Heat = { Heat.UNKNOWN },
+) : SmoothingProgram<MadeTick, Long>(options, screenFps, hdr, gate, offline, knownRate, recorder, heat) {
+  override val tag = "Grabberx${maker.name}"
   override val alignWidth = 2
   override val alignHeight = 2
   override val threads = 1
   override val heldSources = HOLD
   override val overflow = KEPT
 
-  private var engine: Lsfg? = null
+  private var engine: Opened? = null
   /** Whether we already gave a warm pipeline-cache open one brief frame-0 hold for this video size. */
   private var waitedOpen = false
   /** How many source frames one smoothed frame advances, at the rate measured last. */
   private var step = 1.0
   private val clock = FrameClock()
+  /** How many frames are drawn after each source frame, on average. */
+  private var madeEach = 0f
 
   override fun process(input: GlTextureInfo, timeUs: Long): Boolean {
     val current = readyEngine() ?: return false
     try {
       feed(current, input, timeUs)
     } catch (e: IllegalStateException) {
-      fail("LSFG couldn't take a frame", e)
+      fail("${maker.name} couldn't take a frame", e)
       emitCopy(input, timeUs)
     }
     return true
   }
 
-  override fun sourceTick(index: Long, timeUs: Long) = LsfgTick(index, timeUs)
+  override fun sourceTick(index: Long, timeUs: Long) = MadeTick(index, timeUs)
 
   /** A source frame goes out once the next has arrived, by when the frames before it have been drawn. */
-  override fun neededSource(tick: LsfgTick) = if (engine == null) null else tick.source + HOLD
+  override fun neededSource(tick: MadeTick) = if (engine == null) null else tick.source + HOLD
 
   override fun hasEngine() = engine != null
 
@@ -128,14 +164,16 @@ internal class LsfgShaderProgram(
     waitedOpen = false
   }
 
-  override fun closeOpened(value: Long) = LsfgNative.close(value)
+  override fun closeOpened(value: Long) = maker.close(value)
 
   override fun keptLimit() = KEPT
 
+  override fun tierCosts() = maker.costs
+
   /** The card finishes a frame given back with nobody waiting. */
-  override fun discard(tick: LsfgTick) {
+  override fun discard(tick: MadeTick) {
     val current = engine ?: return
-    if (tick.slot >= 0) LsfgNative.give(current.handle, tick.slot)
+    if (tick.slot >= 0) maker.give(current.handle, tick.slot)
   }
 
   private fun outputFps(source: Rate): Double = minOf(wantedFps(source), source.fps * MAX_PER_SOURCE)
@@ -146,34 +184,22 @@ internal class LsfgShaderProgram(
    */
   private fun places(): Int = (2 * ceil(1 / step).toInt() + 2).coerceIn(MIN_PLACES, 2 * MAX_PER_SOURCE + 2)
 
-  private fun quality(tier: Int) = lsfgTier(options.lsfgVersion, options.lsfgFlowScale.toFloat(), options.lsfgPerformance, tier)
-
-  /** The next tier that draws something lighter than `tier` does. */
-  private fun lighterThan(tier: Int): Int? = ((tier + 1)..lsfgMaxTier(options.lsfgVersion)).firstOrNull { quality(it) != quality(tier) }
-
-  private fun learnedKey(out: Double) = "$workWidth x $workHeight ${out.roundToInt()} ${options.lsfgVersion} ${options.lsfgFlowScale} ${options.lsfgPerformance}"
+  private fun learnedKey(out: Double) = "$workWidth x $workHeight ${out.roundToInt()} ${maker.asked}"
 
   private fun initialTier(out: Double): Int {
-    // A file is made at the settings asked for, however slow they were for playing.
-    if (offline) return 0
-    val learned = slowTiers[learnedKey(out)] ?: return 0
-    return if (System.nanoTime() - learned.second > CAP_NS) 0 else learned.first
-  }
-
-  private fun cacheKey(tier: Int): LsfgCacheKey {
-    val q = quality(tier)
-    return LsfgCacheKey(workWidth, workHeight, options.lsfgVersion, q.flowScale, q.performance, places(), options.lsfgShaders)
+    val governor = governor ?: return 0
+    val learned = slowTiers[learnedKey(out)]?.takeIf { System.nanoTime() - it.second <= CAP_NS }?.first ?: 0
+    return governor.first(learned)
   }
 
   private fun startOpening(tier: Int): Opening<Long> {
     val (w, h) = workWidth to workHeight
-    val quality = quality(tier)
     val places = places()
-    return open(tier) { LsfgNative.create(w, h, options.lsfgVersion, quality.flowScale, quality.performance, places, options.lsfgShaders, pipelineCache) }
+    return open(tier) { maker.create(w, h, places) }
   }
 
   /** The engine for this video, or null while frames go through as they are. */
-  private fun readyEngine(): Lsfg? {
+  private fun readyEngine(): Opened? {
     if (offline && hdr && !broken) abort("HDR videos aren't smoothed on this phone")
     if (broken || hdr) return null
     val rate = meter.rate()
@@ -188,22 +214,15 @@ internal class LsfgShaderProgram(
     }
     if (yieldsToExport()) return null
     if (rate == null) return engine
-    if (pausedForLoad) return null
+    if (pausedForLoad || tooHot()) return null
     val out = outputFps(rate)
     step = rate.fps / out
-    engine?.let { current ->
-      replacing?.takeIf { it.future.isDone }?.let { pending ->
-        replacing = null
-        val handle = result(pending)
-        if (handle != null) swap(Lsfg(handle, current.width, current.height, pending.tier, cacheKey(pending.tier))) else enterPassthrough()
-      }
-      return engine
-    }
+    engine?.let { return it }
     // Opening compiles the shaders, which takes seconds the first time, so it happens beside the video.
     val pending = opening ?: startOpening(initialTier(out)).also { opening = it }
     // When the pipeline cache is already warm on disk, hold frame 0 briefly so the first second doesn't play unsmoothed.
     if (!pending.future.isDone && !offline) {
-      if (waitedOpen || !File(pipelineCache).exists()) return null
+      if (waitedOpen || !File(maker.programs).exists()) return null
       waitedOpen = true
       try {
         pending.future.get(WARM_OPEN_WAIT_MS, TimeUnit.MILLISECONDS)
@@ -220,97 +239,116 @@ internal class LsfgShaderProgram(
     val handle = result(pending)
     if (handle == null) {
       broken = true
-      if (offline) abort("LSFG didn't start")
+      if (offline) abort("${maker.name} didn't start")
       return null
     }
-    val opened = attached(Lsfg(handle, workWidth, workHeight, pending.tier, cacheKey(pending.tier))) ?: return null
+    val opened = attached(Opened(maker, handle, workWidth, workHeight, pending.tier)) ?: return null
     engine = opened
+    governor?.opened(opened.tier)
     adopt(WARM_NS)
     restart(resetTimestamps = false)
     return opened
   }
 
   /** Null, and no more tries, on a phone whose OpenGL can't share its frames with Vulkan. */
-  private fun attached(made: Lsfg): Lsfg? = try {
+  private fun attached(made: Opened): Opened? = try {
     made.attach()
     made
   } catch (e: IllegalStateException) {
     retire(made)
-    fail("LSFG couldn't share frames with OpenGL", e)
+    fail("${maker.name} couldn't share frames with OpenGL", e)
     null
   }
 
   private fun result(pending: Opening<Long>): Long? = try {
     pending.future.get()
   } catch (e: Exception) {
-    Log.w(tag, "LSFG didn't start", e)
+    Log.w(tag, "${maker.name} didn't start", e)
     null
   }
 
-  private fun swap(next: Lsfg) {
-    drainToSourceTicks()
-    // Gone before `next` attaches: failing that closes whatever engine is still in place.
-    closeEngine()
-    engine = attached(next) ?: return
-    adopt(WARM_NS)
+  /** From the next source frame on. Frames already started go out as they are. */
+  private fun change(engine: Opened, tier: Int, late: Boolean = false) {
+    engine.select(tier)
+    settled(CHANGE_NS)
+    governor?.moved(tier, late = late)
   }
 
-  private fun feed(engine: Lsfg, input: GlTextureInfo, timeUs: Long) {
+  private fun feed(engine: Opened, input: GlTextureInfo, timeUs: Long) {
     val previous = kept.lastOrNull()
     val frame = keep(input, timeUs, queue = false)
     val (slot, target) = engine.nextInput()
     draw(frame.texture, target)
-    val number = LsfgNative.push(engine.handle, slot, starting)
+    val number = maker.push(engine.handle, slot, starting)
 
     // The first frame after a start or a seek shows at once; after a change of engine it queues behind the others.
     if (starting || previous == null || previous.index != frame.index - 1) {
       starting = false
       clock.start(frame.index, step)
-      if (ticks.isEmpty()) emitCopy(frame.texture, timeUs) else ticks.addLast(LsfgTick(frame.index, timeUs, number = number))
+      if (ticks.isEmpty()) emitCopy(frame.texture, timeUs) else ticks.addLast(MadeTick(frame.index, timeUs, number = number))
       return
     }
     clock.follow(previous.index, step)
+    var drawn = 0
     clock.upTo(frame.index) { frameNumber, position ->
       if (frameNumber % stride != 0L) return@upTo
       val t = (position - previous.index).toFloat()
       if (t >= 1 - SNAP) {
-        ticks.addLast(LsfgTick(frame.index, timeUs, number = number))
+        ticks.addLast(MadeTick(frame.index, timeUs, number = number))
       } else if (t <= SNAP) {
-        ticks.addLast(LsfgTick(previous.index, previous.timeUs, number = number))
+        ticks.addLast(MadeTick(previous.index, previous.timeUs, number = number))
       } else {
-        val made = LsfgNative.draw(engine.handle, t)
+        val made = maker.draw(engine.handle, t)
         val time = previous.timeUs + ((timeUs - previous.timeUs) * t.toDouble()).roundToLong()
         if (made >= 0) {
-          ticks.addLast(LsfgTick(frame.index, time, made, number, t))
+          drawn++
+          ticks.addLast(MadeTick(frame.index, time, made, number, t))
         } else if (offline) {
           // Never when a file is made, which takes no more source frames until the frames made are out.
-          abort("LSFG had nowhere to draw a frame")
+          abort("${maker.name} had nowhere to draw a frame")
           return
         } else {
           miss()
         }
       }
     }
+    madeEach += (drawn - madeEach) / 8
     pace(engine)
   }
 
-  private fun pace(engine: Lsfg) {
+  private fun remember(tier: Int) {
+    slowTiers[learnedKey(meter.rate()?.let(::outputFps) ?: 0.0)] = tier to System.nanoTime()
+  }
+
+  /** Does less before frames come late and more once there is room, by the governor, and less when they come late anyway. */
+  private fun pace(engine: Opened) {
+    val governor = governor ?: return
+    val ns = maker.cost(engine.handle, engine.tier, madeEach)
+    if (ns > 0) meter.rate()?.let { measured(engine.tier, ns.toDouble(), it) }
+    when (governor.next(thinned = stride > 1)) {
+      Move.STOP -> return enterPassthrough(tooHot = true)
+      Move.LIGHTER -> return change(engine, engine.tier + 1)
+      Move.HEAVIER -> {
+        if (stride > 1) return thicken(engine.tier)
+        remember(engine.tier - 1)
+        return change(engine, engine.tier - 1)
+      }
+      null -> Unit
+    }
     val badly = judge(stalled = hits == 0 && misses >= STALLED_MISSES) ?: return
-    if (replacing != null) return
-    val next = lighterThan(engine.tier)
-    if (next != null) {
+    val next = engine.tier + 1
+    if (next < maker.costs.size) {
       // Remembered, so the next video starts where this one ended up.
-      if (badly) slowTiers[learnedKey(meter.rate()?.let(::outputFps) ?: 0.0)] = next to System.nanoTime()
-      replacing = startOpening(next)
+      if (badly) remember(next)
+      change(engine, next, late = true)
     } else if (canThin(step)) {
-      stride *= 2
-      resetPacing()
+      thin(engine.tier)
     } else {
       enterPassthrough()
     }
   }
 
-  override fun emit(tick: LsfgTick) {
+  override fun emit(tick: MadeTick) {
     val current = engine
     if (tick.slot < 0 || current == null) {
       source(tick.source)?.let { emitCopy(it, tick.timeUs) }
@@ -325,45 +363,45 @@ internal class LsfgShaderProgram(
       outstanding >= 2 -> STEADY_WAIT_NS
       else -> 0L
     }
-    if (waitNs > 0L && !LsfgNative.ready(current.handle, tick.slot)) {
+    if (waitNs > 0L && !maker.ready(current.handle, tick.slot)) {
       awaitReady(current, tick.slot, waitNs)
     }
-    if (!LsfgNative.ready(current.handle, tick.slot)) {
+    if (!maker.ready(current.handle, tick.slot)) {
       if (offline) {
-        LsfgNative.give(current.handle, tick.slot)
-        abort("LSFG took too long to draw a frame")
+        maker.give(current.handle, tick.slot)
+        abort("${maker.name} took too long to draw a frame")
         return
       }
       miss()
-      LsfgNative.give(current.handle, tick.slot)
+      maker.give(current.handle, tick.slot)
       standIn(tick.source - 1, tick.timeUs)
       return
     }
     if (tick.timeUs > lastEmittedUs) {
-      if (LsfgNative.cut(current.handle, tick.number)) {
+      if (maker.cut(current.handle, tick.number)) {
         // Nothing is drawn across a cut: the nearer of the two shots stands in.
         source(if (tick.t < 0.5f) tick.source - 1 else tick.source)?.let { emitCopy(it, tick.timeUs) }
       } else {
         emitCopy(current.output(tick.slot), tick.timeUs)
       }
     }
-    LsfgNative.give(current.handle, tick.slot)
+    maker.give(current.handle, tick.slot)
     hit()
   }
 
   /** Waits up to `maxWaitNs` for Vulkan to finish drawing `slot`, polling at sub-millisecond granularity. */
-  private fun awaitReady(engine: Lsfg, slot: Int, maxWaitNs: Long) {
+  private fun awaitReady(engine: Opened, slot: Int, maxWaitNs: Long) {
     val until = System.nanoTime() + maxWaitNs
-    while (!LsfgNative.ready(engine.handle, slot) && System.nanoTime() < until) {
+    while (!maker.ready(engine.handle, slot) && System.nanoTime() < until) {
       if (Thread.currentThread().isInterrupted) break
       LockSupport.parkNanos(500_000L)
     }
   }
 
-  private fun retire(old: Lsfg) {
+  private fun retire(old: Opened) {
     old.detach()
     // Closing waits for the card to finish, which the video shouldn't.
-    workers().execute { LsfgNative.close(old.handle) }
+    workers().execute { maker.close(old.handle) }
   }
 
   private companion object {
@@ -374,6 +412,8 @@ internal class LsfgShaderProgram(
     const val MAX_PER_SOURCE = 20
     const val SNAP = 1e-3f
     const val WARM_NS = 500_000_000L
+    /** After a change of tier, until the frames started before it are out. */
+    const val CHANGE_NS = 100_000_000L
     /** Brief frame-0 wait when the shader pipeline cache is already warm on disk. */
     const val WARM_OPEN_WAIT_MS = 220L
     /** Source frames after start/seek/loop given a bounded GPU wait so the decode burst fills outputs with smooth frames. */

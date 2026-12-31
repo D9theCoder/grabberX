@@ -68,6 +68,18 @@ describe("smooth stream planning", () => {
       expect(four).not.toContain("--performance");
       expect(args).not.toContain("--libs");
     }
+
+    {
+      const rife = settings({ engine: "rife4", rifeDetail: 540 });
+      const plan = { ...planOf({ ...probe, fps: 30 }, rife)!, speed: 0.5 };
+      const args = helperArgs("libs", plan, spanOf(plan, 0), rife, true);
+      const after = (flag: string) => args[args.indexOf(flag) + 1];
+      expect([after("--fps"), after("--out-fps"), after("--detail"), after("--live"), after("--matrix")]).toEqual(["30/1", "60/1", "540", "0.5", "smpte170m"]);
+      // Nobody waits for a file, so it is made at the full detail.
+      const saved = helperArgs("libs", plan, spanOf(plan, 0), settings({ engine: "rife4" }));
+      expect(saved).not.toContain("--live");
+      expect(saved).not.toContain("--detail");
+    }
   });
 });
 

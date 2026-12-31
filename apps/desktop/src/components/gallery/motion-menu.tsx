@@ -111,7 +111,7 @@ function Pages({ choice, smooth, onSmooth, onChoose }: { choice: SmoothChoice; s
     <div ref={root} className="flex flex-col">
       {view === "algorithm" ? (
         <Choices title="Algorithm" value={choice.algorithm} onChoose={(algorithm) => onChoose({ algorithm: algorithm as AlgorithmChoice })} onBack={back}>
-          {ALGORITHM_CHOICES.filter((entry) => !(entry.id in LSFG_OF) || choice.lsfg.length > 0 || choice.algorithm === entry.id).map((entry) => {
+          {ALGORITHM_CHOICES.filter((entry) => choice.algorithm === entry.id || (entry.id in LSFG_OF ? choice.lsfg.length > 0 : entry.id !== "rife4" || choice.rife)).map((entry) => {
             // Shown with the reason where only the other version works, so it isn't looked for in vain.
             const version = LSFG_OF[entry.id];
             const missing = version !== undefined && choice.lsfg.length > 0 && !choice.lsfg.includes(version);

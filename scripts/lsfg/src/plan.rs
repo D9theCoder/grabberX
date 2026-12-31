@@ -333,14 +333,7 @@ impl Plan {
         for frame in 0..PERIOD {
             let (newest, previous, oldest) = ((frame % 3) as usize, ((frame + 2) % 3) as usize, ((frame + 1) % 3) as usize);
 
-            let mut steps = vec![step(
-                MIPMAPS,
-                Some(Buffer::Still),
-                BLACK,
-                vec![Some(inputs[(frame % 2) as usize])],
-                &mips,
-                (flow.0.div_ceil(64), flow.1.div_ceil(64)),
-            )];
+            let mut steps = vec![step(MIPMAPS, Some(Buffer::Still), BLACK, vec![Some(inputs[(frame % 2) as usize])], &mips, (flow.0.div_ceil(64), flow.1.div_ceil(64)))];
             for (&mip, alpha) in mips.iter().zip(&alphas).rev() {
                 let [first, second, third] = &alpha.temps;
                 let (half, quarter) = (textures.groups(first[0], 8), textures.groups(third[0], 8));
@@ -400,13 +393,7 @@ impl Plan {
                 steps.push(step(DELTA + 9, Some(buffer), BLACK_CLAMP, with(some(first), &[coarser2]), delta.out2.as_slice(), tiles));
             }
             let finest = &deltas[deltas.len() - 1];
-            let flows = vec![
-                Some(inputs[((frame + 1) % 2) as usize]),
-                Some(inputs[(frame % 2) as usize]),
-                Some(gammas[LEVELS - 1].out1),
-                Some(finest.out1),
-                finest.out2,
-            ];
+            let flows = vec![Some(inputs[((frame + 1) % 2) as usize]), Some(inputs[(frame % 2) as usize]), Some(gammas[LEVELS - 1].out1), Some(finest.out1), finest.out2];
             steps.push(step(GENERATE, Some(Buffer::Plain), BLACK_CLAMP, flows, &[output], textures.groups(output, 16)));
             between.push(steps);
         }
@@ -416,11 +403,11 @@ impl Plan {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// Every plan the settings can ask for, over the sizes a video can have.
-    fn plans() -> impl Iterator<Item = (Quality, (u32, u32), Plan)> {
+    pub fn plans() -> impl Iterator<Item = (Quality, (u32, u32), Plan)> {
         let kinds = [(Version::Lsfg31, false), (Version::Lsfg31, true), (Version::Lsfg4, false)];
         let sizes = [(64, 64), (65, 97), (360, 640), (854, 480), (1280, 720), (1920, 1080), (1080, 1920), (3840, 2160), (7680, 64), (7680, 7680)];
         kinds.into_iter().flat_map(move |(version, performance)| {
@@ -469,6 +456,31 @@ mod tests {
             // The eighth level and up, which LSFG 4 needs only for a large picture, have a mipmap shader of their own.
             let small = quality.version == Version::Lsfg4 && width.min(height) as f32 * quality.flow_scale <= 512.0;
             assert_eq!(unused, if small { vec![402] } else { vec![] }, "LSFG {} at {width}x{height}, flow {}", quality.version.name(), quality.flow_scale);
+        }
+    }
+
+    /// The phone binds the player's own pictures in place of `inputs` and `output`, with one set per picture and not per
+    /// turn: the steps that touch them must be the same at every turn, but for which input is the newer one.
+    #[test]
+    fn one_step_reads_a_new_frame_and_one_draws() {
+        for (_, _, plan) in plans() {
+            let shared = |steps: &[Step], newest: usize| -> Vec<_> {
+                let place = |texture: usize| match plan.inputs.iter().position(|&input| input == texture) {
+                    Some(input) if input == newest => usize::MAX,
+                    Some(_) => usize::MAX - 1,
+                    None => texture,
+                };
+                let touches = |step: &&Step| step.inputs.iter().flatten().chain(&step.outputs).any(|texture| plan.inputs.contains(texture) || *texture == plan.output);
+                let bindings = |step: &Step| (step.shader, step.inputs.iter().map(|input| input.map(place)).collect::<Vec<_>>(), step.outputs.clone());
+                steps.iter().filter(touches).map(bindings).collect()
+            };
+            for turn in 0..plan.source.len() {
+                let (source, between) = (shared(&plan.source[turn], turn % 2), shared(&plan.between[turn], turn % 2));
+                assert_eq!((source.len(), between.len()), (1, 1));
+                assert!(source[0].1 == [Some(usize::MAX)] && between[0].2 == [plan.output]);
+                assert_eq!(source, shared(&plan.source[0], 0));
+                assert_eq!(between, shared(&plan.between[0], 0));
+            }
         }
     }
 

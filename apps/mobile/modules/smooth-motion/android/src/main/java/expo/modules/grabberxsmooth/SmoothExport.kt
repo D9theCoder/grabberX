@@ -92,8 +92,8 @@ internal fun wantedFps(options: SmoothOptions, source: Rate, screenFps: Float): 
 /** Whether smoothing a video at `source` at 1× adds frames, by the same test the programs make while it plays. */
 internal fun worthSmoothing(options: SmoothOptions, source: Rate, screenFps: Float): Boolean {
   val wanted = wantedFps(options, source, screenFps)
-  return if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
-    minOf(wanted, source.fps * LSFG_MAX_PER_SOURCE) > source.fps + 0.5 && (options.target != 0 || source.fps * 2 <= screenFps + 1)
+  return if (options.onVulkan) {
+    minOf(wanted, source.fps * VULKAN_MAX_PER_SOURCE) > source.fps + 0.5 && (options.target != 0 || source.fps * 2 <= screenFps + 1)
   } else if (options.target == 0) {
     source.fps * 2 <= screenFps + 1
   } else {
@@ -116,7 +116,7 @@ internal fun workShortSide(width: Int, height: Int, maxShort: Int): Int {
 internal fun exportBitrate(width: Int, height: Int, fps: Double): Int =
   (width.toDouble() * height * fps * 0.07 * 2).coerceIn(MIN_BITRATE.toDouble(), MAX_BITRATE.toDouble()).toInt()
 
-private const val LSFG_MAX_PER_SOURCE = 20
+private const val VULKAN_MAX_PER_SOURCE = 20
 private const val MIN_BITRATE = 2_000_000
 private const val MAX_BITRATE = 60_000_000
 

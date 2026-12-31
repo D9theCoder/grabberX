@@ -14,14 +14,16 @@ export interface SmoothOptions {
   speed: number;
   /** The most frames a second of video to make, which only slow motion reaches. */
   maxFps: number;
-  /** Absent means open-svpflow. LSFG reads the fields below and `maxShort`, `target`, `speed` and `maxFps`. */
-  engine?: "svpflow" | "lsfg";
-  /** The file of the user's own LSFG shaders, as the PC translated them. */
+  /** Absent means open-svpflow. LSFG and RIFE read their own fields below and `maxShort`, `target`, `speed` and `maxFps`. */
+  engine?: "svpflow" | "lsfg" | "rife4";
+  /** The file of the user's own LSFG shaders, as the PC or this phone translated them. */
   lsfgShaders?: string;
   /** The version of LSFG those are. */
   lsfgVersion?: "3.1" | "4";
   lsfgFlowScale?: number;
   lsfgPerformance?: boolean;
+  /** The shorter side of the largest picture RIFE looks for motion in. Absent leaves it to the phone. */
+  rifeDetail?: number;
 }
 
 interface Native {
@@ -59,6 +61,13 @@ interface Native {
   /** Absent in a build from before the phone kept the videos it smooths itself. */
   exportSmoothed?(uri: string, headers: Record<string, string>, key: string, options: SmoothOptions, chargingOnly: boolean, unmeteredOnly: boolean): Promise<ExportOutcome>;
   cancelExport?(): void;
+  /** Absent in a build from before RIFE. */
+  hasRife?(): boolean;
+  /** Absent in a build from before the phone could read a Lossless.dll itself. */
+  importLsfg?(uri: string): Promise<LsfgImport>;
+  importedLsfg?(): string[];
+  importedLsfgBytes?(): Promise<number>;
+  removeImportedLsfg?(): Promise<void>;
   addListener(event: "onCopyProgress", listener: (event: { key: string; done: number; size: number }) => void): { remove(): void };
   addListener(event: "onExportProgress", listener: (event: { key: string; share: number }) => void): { remove(): void };
   addListener(event: "onLiveCaptured", listener: (event: { key: string; uri: string; persisted: boolean }) => void): { remove(): void };
@@ -73,6 +82,9 @@ interface Native {
  */
 export type ExportOutcome = "kept" | "busy" | "charger" | "wifi" | "hot" | "stopped" | "tooBig" | "notNeeded" | "unsupported" | "pinned";
 
+/** The files of shaders made from a Lossless.dll, or why there are none, in words for the user. */
+export type LsfgImport = { paths: string[] } | { error: string };
+
 export interface CopyStatus {
   /** What is here of it, and its whole size; 0 while that isn't known. */
   bytes: number;
@@ -85,6 +97,9 @@ export interface CopyStatus {
 const native = requireOptionalNativeModule<Native>("GrabberxSmooth");
 
 export const canSmooth = native !== null;
+
+/** Whether this phone can run RIFE. A build for an emulator hasn't got it. Asking loads its library, so not at the start. */
+export const hasRife = (): boolean => native?.hasRife?.() === true;
 
 /** The fastest the screen can refresh. */
 export function screenFps(): number {
@@ -286,4 +301,25 @@ export async function exportSmoothed(
 /** Stops the video being smoothed into a copy now; what was made of it is thrown away. */
 export function cancelExport(): void {
   native?.cancelExport?.();
+}
+
+/** Whether this build can make LSFG's shaders from a Lossless.dll on the phone itself. */
+export const importsLsfg = typeof native?.importLsfg === "function";
+
+/** Makes them from the file at `uri`, in place of the ones made before, which stay when it fails. The file isn't kept. */
+export async function importLsfg(uri: string): Promise<LsfgImport> {
+  return native?.importLsfg ? native.importLsfg(uri) : { error: "Update grabberX on this phone first." };
+}
+
+/** The files of shaders made so, where the player reads them. */
+export function importedLsfg(): string[] {
+  return native?.importedLsfg?.() ?? [];
+}
+
+export async function importedLsfgBytes(): Promise<number> {
+  return native?.importedLsfgBytes ? native.importedLsfgBytes() : 0;
+}
+
+export async function removeImportedLsfg(): Promise<void> {
+  await native?.removeImportedLsfg?.();
 }

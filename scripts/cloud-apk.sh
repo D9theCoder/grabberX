@@ -51,8 +51,8 @@ fi
 echo "$lock" > .gx-lock
 
 if [ -z "$warm" ]; then
-  say "Building the smooth motion and LSFG libraries"
-  { node scripts/svpflow/build.mjs --android && node scripts/lsfg/build.mjs --android; } > /tmp/gx-apk-libs.log 2>&1 ||
+  say "Building the smooth motion, LSFG and RIFE libraries"
+  { node scripts/svpflow/build.mjs --android && node scripts/lsfg/build.mjs --android && node scripts/neural/build.mjs --android; } > /tmp/gx-apk-libs.log 2>&1 ||
     { tail -30 /tmp/gx-apk-libs.log; exit 1; }
 fi
 

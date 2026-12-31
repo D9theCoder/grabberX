@@ -17,6 +17,7 @@ import { getCopiesLimitMB } from "@/server/offline/settings";
 import { getCacheSettings } from "@/server/smooth/cache";
 import { lsfgStatus } from "@/server/smooth/lsfg";
 import { smoothLibrary } from "@/server/smooth/overview";
+import { rifeToolsDir } from "@/server/smooth/rife";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { smoothToolsDir } from "@/server/smooth/stream";
 import { getSettings } from "@/server/store";
@@ -82,6 +83,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             initial={smooth}
             available={smoothToolsDir() !== null}
             initialLsfg={lsfg}
+            hasRife={rifeToolsDir() !== null}
             initialCache={smoothCache}
             initialLibrary={smoothVideos}
           />

@@ -176,7 +176,7 @@ describe("smooth motion", () => {
   holds("whatever was saved gives settings that work, and one bad field never loses the rest", [fc.oneof(junk, fc.record({ engine: junk, target: junk, matchSpeed: junk, values: junk, extra: junk, preset: fc.constant("best") })), target], (saved, wanted) => {
     const read = interpolationSettingsSchema.catch(DEFAULT_INTERPOLATION).parse(saved);
     const kept = interpolationSettingsSchema.parse({ engine: "rife", target: wanted, motion: 7 });
-    return ["svpflow", "lsfg"].includes(read.engine) && JSON.parse(engineOptions(read, 24).smooth).rate !== undefined && kept.engine === "svpflow" && kept.target === wanted && kept.motion === "search";
+    return ["svpflow", "lsfg", "rife4"].includes(read.engine) && JSON.parse(engineOptions(read, 24).smooth).rate !== undefined && kept.engine === "svpflow" && kept.target === wanted && kept.motion === "search";
   }, { runs: 300 });
 
   holds("a video never loses frames, and gets the rate that was asked for", [target, fps, screen], (wanted: InterpolationTarget, own: number, hz: number) => {
@@ -199,7 +199,7 @@ describe("smooth motion", () => {
 
   holds("choosing an algorithm or a method is choosing that one", [fc.constantFrom(...ALGORITHM_CHOICES.map(({ id }) => id)), fc.constantFrom(1, 2, 11, 13, 21, 22, 23)], (id, method) => algorithmOf(withAlgorithm(DEFAULT_INTERPOLATION, id)) === id && methodOf(withMethod(DEFAULT_INTERPOLATION, method)) === method);
 
-  holds("a phone picks its own algorithm, rate and matching; the rest stays the PC's, and gone algorithms get the block search", [fc.constantFrom("search", "nvof", "lsfg", "lsfg4", "rife", "ema"), target, fc.constantFrom("0", "1"), fc.option(fc.constantFrom("240", "480", "600", "999"), { nil: undefined }), screen, fc.constantFrom("3.1", "4")], (method, wanted, match, limit, hz, lsfgVersion) => {
+  holds("a phone picks its own algorithm, rate and matching; the rest stays the PC's, and gone algorithms get the block search", [fc.constantFrom("search", "nvof", "lsfg", "lsfg4", "rife4", "rife", "ema"), target, fc.constantFrom("0", "1"), fc.option(fc.constantFrom("240", "480", "600", "999"), { nil: undefined }), screen, fc.constantFrom("3.1", "4")], (method, wanted, match, limit, hz, lsfgVersion) => {
     const ask = phoneSmoothSchema.parse({ account: "a", path: "b.mp4", method, target: wanted, match, screen: "120", ...(limit ? { limit } : {}) });
     const own = phoneSmoothSettings({ ...DEFAULT_INTERPOLATION, lsfgVersion, preset: "best", size: "full" }, ask);
     const shown = phoneTarget(wanted, hz);

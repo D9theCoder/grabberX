@@ -15,6 +15,7 @@ const long = "Video/1800000000000000001_1.mp4";
 const repo = join(__dirname, "..", "..", "..");
 const ffmpeg = join(repo, "build", "ffmpeg", "ffmpeg.exe");
 const lsfgBuilt = existsSync(join(repo, "build", "lsfg", "bin", "grabberx-lsfg.exe"));
+const rifeBuilt = existsSync(join(repo, "build", "neural", "bin", "grabberx-neural.exe"));
 const ready = existsSync(ffmpeg) && existsSync(join(repo, "build", "svpflow", "bin", "grabberx-smooth.exe"));
 
 test.skip(!ready, "Needs `npm run fetch:ffmpeg` and `npm run build:svpflow`.");
@@ -180,6 +181,9 @@ test("a smoothed video is kept, plays from the saved copy, downloads and deletes
   makeVideo(short, 6);
   await open(page, short);
   await turnOn(page);
+  // It never played, so it had no frame to hold: a black one would cover the thumbnail until Play.
+  await src(page).toMatch(/^blob:/);
+  expect(await dialogOf(page).locator("video").evaluate((video: HTMLVideoElement) => video.poster)).not.toMatch(/^data:/);
   // Short enough to be read whole at once, so the stream itself becomes the saved copy.
   const saved = async () => {
     const answer = await (await page.request.get("/api/smooth/library")).json();
@@ -326,6 +330,50 @@ for (const look of OTHER_LOOKS) {
   });
 }
 
+for (const look of ["classic", ...OTHER_LOOKS] as const) {
+  test(`RIFE has only a detail to choose, in ${look}`, async ({ page }) => {
+    await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
+    await chooseLook(page, look);
+    const panel = await motionPanel(page);
+    await panel.getByRole("radiogroup", { name: "Engine" }).getByRole("radio", { name: "RIFE" }).click();
+    await expect(panel.getByRole("combobox", { name: "Motion detail" })).toContainText("Auto");
+    for (const name of ["Quality", "LSFG version"]) await expect(panel.getByRole("radiogroup", { name })).toHaveCount(0);
+    await expect(panel.getByText("All open-svpflow settings")).toHaveCount(0);
+    await expect(panel.getByText("RIFE isn't part of this build.")).toHaveCount(rifeBuilt ? 0 : 1);
+    await panel.getByRole("combobox", { name: "Motion detail" }).click();
+    await page.getByRole("option", { name: "Up to 540p" }).click();
+    await expect.poll(async () => (({ engine, rifeDetail }) => ({ engine, rifeDetail }))(await stored("interpolation.json"))).toEqual({ engine: "rife4", rifeDetail: 540 });
+    await page.reload();
+    await expect(panel.getByRole("combobox", { name: "Motion detail" })).toContainText("Up to 540p");
+    await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
+  });
+}
+
+test("RIFE is chosen in the player and smooths the video while it plays", async ({ page }) => {
+  test.skip(!rifeBuilt, "Needs `npm run build:rife`.");
+  test.slow();
+  const short = "Video/1800000000000000004_1.mp4";
+  makeVideo(short, 6);
+  await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
+  await open(page, short);
+  await turnOn(page);
+  const dialog = dialogOf(page);
+  await dialog.getByRole("button", { name: "Motion settings" }).click();
+  const picker = dialog.getByRole("menu", { name: "Motion settings" });
+  await picker.getByRole("menuitem", { name: /^Algorithm/ }).click();
+  const rife = picker.getByRole("menuitemradio", { name: /^RIFE/ });
+  await rife.click();
+  await expect(rife).toBeChecked();
+  const kept = async () => {
+    const answer = await (await page.request.get("/api/smooth/library")).json();
+    return (answer.library.items as { path: string; state: string; madeWith: string }[]).filter((item) => item.path === short && item.state === "saved").map((item) => item.madeWith);
+  };
+  await expect.poll(kept, { timeout: 30_000 }).toContain("RIFE, 60 fps");
+  await src(page).toMatch(/^blob:|api\/smooth\/file/);
+  await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
+  await writeFile(settingsFile(), JSON.stringify({ target: "60" }));
+});
+
 test("the player's motion menu switches between LSFG 3.1 and 4 while a video plays, and a kept copy says which made it", async ({ page }) => {
   test.slow();
   const short = "Video/1800000000000000003_1.mp4";
@@ -400,7 +448,7 @@ test("the Motion settings open what a retired engine saved, and keep a choice an
   await writeFile(join(process.env.GATHER_HOME!, "interpolation.json"), JSON.stringify({ engine: "rife", rifeModel: "4.25", target: "120" }));
   const panel = await motionPanel(page);
   await expect(panel.getByRole("radio", { name: "open-svpflow" })).toBeChecked();
-  await expect(panel.getByRole("radio")).toHaveCount(5);
+  await expect(panel.getByRole("radio")).toHaveCount(6);
   await expect(panel.getByRole("combobox", { name: "Frame rate" })).toContainText("120 fps");
 
   const show = panel.getByRole("button", { name: "Show", exact: true });

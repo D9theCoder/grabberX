@@ -11,6 +11,7 @@ import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH, PHONE_KNOWS, PHONE_KNOWS_HEADER } 
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import { LSFG4_OLD_PC } from "@grabberx/shared/lib/lsfg";
 import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
+import { RIFE_OLD_PC } from "@grabberx/shared/lib/rife";
 import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile, OfflineIndexResponse, OfflineQuality } from "@grabberx/shared/lib/offline";
@@ -782,8 +783,9 @@ export async function fetchPhoneSmooth(session: Session, ask: PhoneSmoothAsk, sp
   const { status, body } = await readRecords(session, `/m/api/smooth/info?${query.toString()}`, fetchImpl);
   // A PC that knows the route says why in its answer; an older one has nothing to say.
   if (status === 404 && body === null) return null;
-  // A PC from before LSFG 4 refuses the method, without saying why.
+  // A PC from before one of these refuses the method, without saying why.
   if (status === 400 && ask.method === "lsfg4") return { ok: false, error: LSFG4_OLD_PC };
+  if (status === 400 && ask.method === "rife4") return { ok: false, error: RIFE_OLD_PC };
   return readable(phoneSmoothInfoSchema, body);
 }
 

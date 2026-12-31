@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 import { readDriveRoom } from "../../modules/drive-viewer";
 import type { DriveRoom } from "../../modules/drive-viewer";
 import { phoneEngineBytes } from "../../modules/phone-downloads";
-import { copyBytes, copyLimit, pinnedCopyBytes, playedCopyBytes, playedCopyLimit } from "../../modules/smooth-motion";
+import { copyBytes, copyLimit, importedLsfgBytes, pinnedCopyBytes, playedCopyBytes, playedCopyLimit } from "../../modules/smooth-motion";
 import { folderBytes } from "../../modules/system";
 import { listingBytes, storedFolders } from "./storage";
 
@@ -25,6 +25,8 @@ export interface PhoneSizes {
   drive: DriveRoom | null;
   /** The phone's own gallery-dl; null in a build that can't say or remove it. */
   engine: number | null;
+  /** LSFG's shaders made on this phone from a Lossless.dll. */
+  lsfg: number;
   listing: number;
   free: number;
 }
@@ -34,13 +36,14 @@ const orZero = (count: Promise<number | null>) => count.then((bytes) => bytes ??
 
 async function readSizes(): Promise<PhoneSizes> {
   const { thumbs, pictures, played } = storedFolders();
-  const [folders, smooth, smoothByHand, smoothPlayed, drive, engine] = await Promise.all([
+  const [folders, smooth, smoothByHand, smoothPlayed, drive, engine, lsfg] = await Promise.all([
     folderBytes([thumbs, pictures, played]),
     orZero(copyBytes()),
     orZero(pinnedCopyBytes()),
     playedCopyBytes().catch(() => 0),
     readDriveRoom().catch(() => null),
     phoneEngineBytes().catch(() => null),
+    orZero(importedLsfgBytes()),
   ]);
   const [thumbBytes = 0, pictureBytes = 0, playedBytes = 0] = folders ?? [];
   return {
@@ -54,6 +57,7 @@ async function readSizes(): Promise<PhoneSizes> {
     smoothPlayedLimit: playedCopyLimit(),
     drive,
     engine,
+    lsfg,
     listing: listingBytes(),
     free: Paths.availableDiskSpace,
   };

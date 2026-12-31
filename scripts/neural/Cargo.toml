@@ -1,0 +1,40 @@
+[package]
+name = "grabberx-neural"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# The network itself: ncnn and the weights, which build.mjs fetches. Without it only the plain sums are built, for their tests.
+ncnn = ["dep:ash", "dep:cc"]
+
+# The phone's side, built only for Android. On a PC it holds the tests.
+[lib]
+name = "grabberx_neural"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "grabberx-neural"
+path = "src/main.rs"
+required-features = ["ncnn"]
+
+# Runs the phone's programs over ordinary pictures on a PC, and compares them with the PC's own.
+[[bin]]
+name = "neural-bench"
+path = "src/bin/neural-bench.rs"
+required-features = ["ncnn"]
+
+[dependencies]
+ash = { version = "0.38", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"], optional = true }
+
+[profile.release]
+lto = true
+strip = true
+
+[workspace]

@@ -7,11 +7,13 @@ publish = false
 [features]
 # For the phone: its library and the bench. The PC draws with Direct3D and needs neither.
 vulkan = ["dep:ash"]
+# For the phone's library: dxbc-spirv, to translate the shaders of a Lossless.dll chosen on the phone itself. The PC has a
+# program of its own for that (translate/translate.cpp).
+translate = ["dep:cc"]
 
-# The phone's side, built only for Android with the `vulkan` feature.
+# The phone's side, built only for Android with the `vulkan` feature. On a PC it holds the tests of what needs no phone.
 [lib]
 name = "grabberx_lsfg"
-path = "src/android.rs"
 crate-type = ["cdylib"]
 
 [[bin]]
@@ -28,6 +30,7 @@ ash = { version = "0.38", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"
+sha2 = "0.10.9"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -39,6 +42,12 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_System_Threading",
 ] }
+
+[dev-dependencies]
+sha2 = "0.10.9"
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"], optional = true }
 
 [profile.release]
 lto = true

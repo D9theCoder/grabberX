@@ -6,12 +6,13 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { engineOptions, lsfgQuality, needsInterpolation, outputFps, speedFps, workingSize } from "@grabberx/shared/lib/interpolation";
-import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import type { Engine, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { devRoot } from "@/server/dev-root";
 import { envSmooth, isPackaged } from "@/server/env";
 import { detectGpuEncoder, killTree, probeVideo } from "@/server/offline/ffmpeg";
 import type { VideoCodec, VideoProbe } from "@/server/offline/ffmpeg";
 import { findLosslessDll, LSFG_HELPER, lsfgToolsDir } from "@/server/smooth/lsfg";
+import { RIFE_HELPER, rifeCacheFile, rifeToolsDir } from "@/server/smooth/rife";
 
 /** Frames decoded before the start, so the first smoothed frames have their neighbours. */
 const LEAD_FRAMES = 3;
@@ -147,19 +148,23 @@ export function encodeArgs(file: string, plan: SmoothPlan, span: Span, codec: Vi
   ];
 }
 
+const HELPERS: Record<Engine, string> = { svpflow: HELPER, lsfg: LSFG_HELPER, rife4: RIFE_HELPER };
+
 /** The program that draws with these settings' engine. */
-export function helperOf(settings: Pick<InterpolationSettings, "engine">): string {
-  return settings.engine === "lsfg" ? LSFG_HELPER : HELPER;
-}
+export const helperOf = (settings: Pick<InterpolationSettings, "engine">): string => HELPERS[settings.engine];
 
 /** The folder with that program, or null when this PC can't run the engine. */
 export function toolsDirFor(settings: Pick<InterpolationSettings, "engine" | "lsfgDll">): string | null {
-  if (settings.engine !== "lsfg") return smoothToolsDir();
+  if (settings.engine === "svpflow") return smoothToolsDir();
+  if (settings.engine === "rife4") return rifeToolsDir();
   return findLosslessDll(settings.lsfgDll) === null ? null : lsfgToolsDir();
 }
 
-/** For LSFG, `settings.lsfgDll` is where the DLL was found, as `describeSmooth` leaves it. */
-export function helperArgs(libs: string, plan: SmoothPlan, span: Span, settings: InterpolationSettings): string[] {
+/**
+ * For LSFG, `settings.lsfgDll` is where the DLL was found, as `describeSmooth` leaves it. `live` says that somebody
+ * watches while it is made, which RIFE keeps up with by looking for motion in a smaller picture.
+ */
+export function helperArgs(libs: string, plan: SmoothPlan, span: Span, settings: InterpolationSettings, live = false): string[] {
   const frames = [
     "--size", `${plan.width}x${plan.height}`,
     "--fps", `${plan.source.num}/${plan.source.den}`,
@@ -177,6 +182,16 @@ export function helperArgs(libs: string, plan: SmoothPlan, span: Span, settings:
       "--matrix", colourOf(plan),
       "--flow-scale", String(quality.flowScale),
       ...(quality.performance ? ["--performance"] : []),
+    ];
+  }
+  if (settings.engine === "rife4") {
+    return [
+      ...frames,
+      "--out-fps", `${plan.output.num}/${plan.output.den}`,
+      "--matrix", colourOf(plan),
+      "--cache", rifeCacheFile(),
+      ...(settings.rifeDetail === null ? [] : ["--detail", String(settings.rifeDetail)]),
+      ...(live ? ["--live", String(plan.speed)] : []),
     ];
   }
   // The plan's output rate is the screen's when the target follows it; other targets ignore it.
@@ -228,7 +243,7 @@ export async function startStream(ffmpeg: string, libs: string, file: string, pl
   for (const stop of [...streams].slice(0, Math.max(0, streams.size - MAX_STREAMS + 1))) stop();
 
   // The program runs both ffmpegs itself, so the raw frames never pass through this server.
-  const args = [...helperArgs(libs, plan, span, settings), "--", ffmpeg, ...decodeArgs(file, plan, span), "--encode", ...encodeArgs(file, plan, span, codec)];
+  const args = [...helperArgs(libs, plan, span, settings, true), "--", ffmpeg, ...decodeArgs(file, plan, span), "--encode", ...encodeArgs(file, plan, span, codec)];
   const helper: Helper = spawn(join(libs, helperOf(settings)), args, { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   helper.stderr.setEncoding("utf8").on("data", (text: string) => {

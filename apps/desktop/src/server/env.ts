@@ -90,6 +90,11 @@ export function envLsfg(): string | undefined {
   return fromEnv("GATHER_LSFG");
 }
 
+/** The folder with the program that runs RIFE. Missing means the player offers no RIFE. */
+export function envRife(): string | undefined {
+  return fromEnv("GATHER_RIFE");
+}
+
 /** The folder with the model that compares pictures. Missing means there is no "More like this". */
 export function envSimilar(): string | undefined {
   return fromEnv("GATHER_SIMILAR");

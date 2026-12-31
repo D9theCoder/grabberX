@@ -138,14 +138,14 @@ describe("mobile smooth motion and native haptics safety guards", () => {
 
   it("on-phone smooth programs keep bounded burst waits and avoid GLES 3.0 PBO readback", () => {
     const svp = read("./modules/smooth-motion/android/src/main/java/expo/modules/grabberxsmooth/SmoothShaderProgram.kt");
-    const lsfg = read("./modules/smooth-motion/android/src/main/java/expo/modules/grabberxsmooth/LsfgShaderProgram.kt");
+    const vulkan = read("./modules/smooth-motion/android/src/main/java/expo/modules/grabberxsmooth/VulkanShaderProgram.kt");
     expect(svp).not.toContain("GL_PIXEL_PACK_BUFFER");
     expect(svp).not.toContain("glMapBufferRange");
     expect(svp).toContain("BURST_WAIT_NS");
     expect(svp).toContain("WARM_OPEN_WAIT_MS");
-    expect(lsfg).toContain("BURST_WAIT_NS");
-    expect(lsfg).toContain("WARM_OPEN_WAIT_MS");
-    expect(lsfg).not.toContain("EngineCache.lsfg");
+    expect(vulkan).toContain("BURST_WAIT_NS");
+    expect(vulkan).toContain("WARM_OPEN_WAIT_MS");
+    expect(vulkan).not.toContain("EngineCache");
   });
 
   it("mobile haptics routes through native Android VibrationEffect primitives before expo-haptics fallback", () => {

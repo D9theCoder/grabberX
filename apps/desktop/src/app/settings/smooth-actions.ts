@@ -9,6 +9,7 @@ import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { removeCopy, saveCacheSettings } from "@/server/smooth/cache";
 import { cancelJob } from "@/server/smooth/jobs";
 import { LSFG_MISSING, lsfgStatus } from "@/server/smooth/lsfg";
+import { rifeToolsDir } from "@/server/smooth/rife";
 import { getSmoothSettings, saveSmoothSettings } from "@/server/smooth/settings";
 
 async function answer<T>(work: () => Promise<T>, otherwise: string): Promise<ActionResult<T>> {
@@ -29,6 +30,8 @@ export interface SmoothChoice {
   target: InterpolationTarget;
   /** The versions of LSFG this PC can run, so one is offered only where it works. */
   lsfg: LsfgVersion[];
+  /** Whether this build has RIFE. */
+  rife: boolean;
 }
 
 const choiceOf = async (settings: InterpolationSettings): Promise<SmoothChoice> => ({
@@ -36,6 +39,7 @@ const choiceOf = async (settings: InterpolationSettings): Promise<SmoothChoice> 
   method: methodOf(settings),
   target: settings.target,
   lsfg: (await lsfgStatus(settings.lsfgDll)).versions,
+  rife: rifeToolsDir() !== null,
 });
 
 /** For the Motion page, after the path to Lossless.dll is changed. */
@@ -59,6 +63,7 @@ export async function chooseSmoothAction(change: { algorithm?: string; method?: 
       if (dll === null) throw new Error(LSFG_MISSING);
       if (!versions.includes(settings.lsfgVersion)) throw new Error(lsfgNotInDll(settings.lsfgVersion));
     }
+    if (algorithm && settings.engine === "rife4" && rifeToolsDir() === null) throw new Error("RIFE isn't part of this build.");
     if (ALGORITHMS.some((entry) => entry.value === change.method)) settings = withMethod(settings, change.method!);
     const target = INTERPOLATION_TARGETS.find((entry) => entry === change.target);
     if (target) settings = { ...settings, target };

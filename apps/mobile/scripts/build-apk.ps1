@@ -58,6 +58,7 @@ function Get-InputsHash([string[]]$paths) {
 
 Invoke-Step "Building smooth motion" { node "$repo\scripts\svpflow\build.mjs" --android }
 Invoke-Step "Building LSFG" { node "$repo\scripts\lsfg\build.mjs" --android }
+Invoke-Step "Building RIFE" { node "$repo\scripts\neural\build.mjs" --android }
 
 Write-Host "== Copying the app to $work"
 # A copy made before the app moved to apps\mobile: nothing in it is used again.

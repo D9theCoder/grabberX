@@ -66,6 +66,9 @@ desktop.ini
 # LSFG builds (scripts/lsfg/build.mjs)
 /build/lsfg/
 /scripts/lsfg/target/
+# RIFE builds (scripts/neural/build.mjs)
+/build/neural/
+/scripts/neural/target/
 # A downloaded AI engine used to try RIFE and EMA-VFI from source
 /build/ai-home/
 /apps/mobile/modules/smooth-motion/android/src/main/jniLibs/

@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONException
 import org.json.JSONObject
 import kotlin.math.abs
@@ -50,6 +51,8 @@ internal class Engine(
   val step: Double = source.fps / output.fps
   val bytes: Int = width * height + 2 * (width / 2) * (height / 2)
   val spare = ConcurrentLinkedQueue<ByteBuffer>()
+  /** Nanoseconds workers spent drawing since it was last looked at, all of them together. */
+  val busy = AtomicLong()
 
   /** The program's own hold, plus one for each frame being drawn. */
   private val holds = AtomicInteger(1)
@@ -65,9 +68,11 @@ internal class Engine(
       if (count == 0) return false
       if (holds.compareAndSet(count, count + 1)) break
     }
+    val start = System.nanoTime()
     try {
       SmoothNative.render(handle, n, into)
     } finally {
+      busy.addAndGet(System.nanoTime() - start)
       letGo()
     }
     return true
@@ -142,7 +147,8 @@ internal class SmoothShaderProgram(
   offline: Boolean = false,
   knownRate: Rate? = null,
   recorder: LiveRecorder? = null,
-) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate, recorder) {
+  heat: () -> Heat = { Heat.UNKNOWN },
+) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate, recorder, heat) {
   override val tag = "GrabberxSmooth"
   // Four bytes a texel in `pack`, and two chroma rows side by side: widths in eights, heights in fours.
   override val alignWidth = 8
@@ -153,6 +159,8 @@ internal class SmoothShaderProgram(
   private var engine: Engine? = null
   /** Whether we already gave a warm engine open one brief frame-0 hold for this video size. */
   private var waitedOpen = false
+  /** Whether the engine being opened in place of this one is wanted because frames came late. */
+  private var replacingLate = false
   private var readBack: ByteBuffer? = null
   private var pack: GlProgram? = null
   /** Where `pack` writes a frame as 4:2:0: a quarter of its width, four bytes a texel, one and a half times its height. */
@@ -195,6 +203,8 @@ internal class SmoothShaderProgram(
   override fun closeOpened(value: Engine) = value.close()
 
   override fun keptLimit() = engine?.let { maxOf(KEPT, behind(it) + LOOKAHEAD + 4) } ?: KEPT
+
+  override fun tierCosts() = TIER_COSTS
 
   override fun discard(tick: FrameTick) {
     tick.job?.abandon()
@@ -247,7 +257,7 @@ internal class SmoothShaderProgram(
       stop()
       return null
     }
-    if (pausedForLoad) return null
+    if (pausedForLoad || tooHot()) return null
     engine?.let { current ->
       if (abs(current.source.fps - rate.fps) / current.source.fps < 0.08) {
         replacing?.takeIf { it.future.isDone }?.let { pending ->
@@ -255,7 +265,7 @@ internal class SmoothShaderProgram(
           try {
             swapEngine(pending.future.get())
           } catch (e: Exception) {
-            Log.w(tag, "couldn't step down open-svpflow tier; keeping native rate", e)
+            Log.w(tag, "couldn't change open-svpflow tier; keeping native rate", e)
             enterPassthrough()
           }
         }
@@ -285,6 +295,7 @@ internal class SmoothShaderProgram(
       pending.future.get().also { opened ->
         ensureWorkBuffers()
         engine = opened
+        governor?.opened(opened.tier)
         adopt(warmNs())
         val load = videoLoad(opened.source.fps, opened.output.fps)
         if (load >= capFor(opened.tier) && canThin(opened.step)) stride = 2
@@ -337,7 +348,12 @@ internal class SmoothShaderProgram(
 
   private fun initialTier(rate: Rate): Int {
     // A file is made at the settings asked for, however slow they were for playing.
-    if (offline || !tierCaps.containsKey(settingsKey)) return 0
+    val governor = governor ?: return 0
+    return governor.first(learnedTier(rate))
+  }
+
+  private fun learnedTier(rate: Rate): Int {
+    if (!tierCaps.containsKey(settingsKey)) return 0
     val outFps = wantedFps(rate)
     val load = videoLoad(rate.fps, outFps)
     val maxTier = if ((rate.fps / outFps) * 2 <= 0.5 + 1e-6) 2 else MAX_ENGINE_TIER
@@ -379,6 +395,11 @@ internal class SmoothShaderProgram(
   private fun nextEngineTier(from: Int, rate: Rate, maxTier: Int): Int? {
     val current = tierSpec(from, rate)
     return ((from + 1)..maxTier).firstOrNull { tierSpec(it, rate) != current }
+  }
+
+  private fun heavierEngineTier(from: Int, rate: Rate): Int? {
+    val current = tierSpec(from, rate)
+    return (from - 1 downTo 0).firstOrNull { tierSpec(it, rate) != current }
   }
 
   /**
@@ -426,10 +447,11 @@ internal class SmoothShaderProgram(
   }
 
   /**
-   * Watches how many between-frames miss their deadline and steps down the compute tier in the background while native
-   * playback continues uninterrupted.
+   * Steps the compute tier down before frames come late and up again once there is room, by the governor, and down when
+   * between-frames miss their deadline anyway. The other tier's engine opens beside the video.
    */
   private fun pace(engine: Engine) {
+    if (govern(engine)) return
     // A card that draws nothing at all needs no longer look.
     val stalled = warmed && hits == 0 && misses >= STALLED_MISSES && replacing == null
     val badly = judge(stalled) ?: return
@@ -438,25 +460,55 @@ internal class SmoothShaderProgram(
     stepDown(engine)
   }
 
+  /** True when the governor had something changed. */
+  private fun govern(engine: Engine): Boolean {
+    val governor = governor ?: return false
+    if (replacing != null) return false
+    // As many draw at once as there are workers, so together they have that many times as long.
+    measured(engine.tier, engine.busy.getAndSet(0).toDouble() / WORKERS, engine.source)
+    val next = when (governor.next(thinned = stride > 1)) {
+      Move.STOP -> {
+        enterPassthrough(tooHot = true)
+        return true
+      }
+      Move.LIGHTER -> nextEngineTier(engine.tier, engine.source, MAX_ENGINE_TIER)
+      Move.HEAVIER -> {
+        if (stride > 1) {
+          thicken(engine.tier)
+          return true
+        }
+        heavierEngineTier(engine.tier, engine.source)
+      }
+      null -> return false
+    }
+    // These settings may have nothing lighter or heavier to give.
+    if (next == null) governor.settle() else replace(engine, next, late = false)
+    return next != null
+  }
+
+  private fun replace(current: Engine, tier: Int, late: Boolean) {
+    replacingLate = late
+    replacing = startOpening(current.source, tier)
+  }
+
   private fun stepDown(current: Engine) {
     // Prefer faster search/rendering at full output FPS first (tiers 1..2).
     if (current.tier < 2) {
       val next = nextEngineTier(current.tier, current.source, maxTier = 2)
       if (next != null) {
-        replacing = startOpening(current.source, next)
+        replace(current, next, late = true)
         return
       }
     }
     // At tier 2+, thin output FPS when there is room (e.g. 30->120 down to 30->60), else try the lightest search tier.
     if (canThin(current.step)) {
-      stride *= 2
-      resetPacing()
+      thin(current.tier)
       return
     }
     if (current.tier < MAX_ENGINE_TIER) {
       val next = nextEngineTier(current.tier, current.source, maxTier = MAX_ENGINE_TIER)
       if (next != null) {
-        replacing = startOpening(current.source, next)
+        replace(current, next, late = true)
         return
       }
     }
@@ -467,6 +519,11 @@ internal class SmoothShaderProgram(
     drainToSourceTicks()
     engine?.close()
     engine = next
+    governor?.let {
+      // There was room for it again, so the next video may start with it.
+      if (next.tier < it.tier) tierCaps[settingsKey]?.let { caps -> synchronized(caps) { caps[next.tier] = null } }
+      it.moved(next.tier, late = replacingLate)
+    }
     adopt(warmNs())
   }
 
@@ -637,6 +694,8 @@ internal class SmoothShaderProgram(
     /** Minimum kept source frames; grown dynamically for 60 fps sources. */
     const val KEPT = 12
     const val MAX_ENGINE_TIER = 3
+    /** More apart than they likely are, as that depends on the settings: a tier is gone back to only with room to spare. */
+    val TIER_COSTS = listOf(3.4, 2.25, 1.5, 1.0)
     /**
      * How long a new engine is left unjudged. Its first frames take up to a second while the graphics card's programs
      * build, and judging those stepped a video down to the lightest settings within four seconds.

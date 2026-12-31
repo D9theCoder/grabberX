@@ -201,6 +201,8 @@ class PhoneCopyTest {
     assertFalse(worthSmoothing(options(0), sixty, 60f))
     assertTrue(worthSmoothing(options(60, "lsfg"), thirty, 120f))
     assertFalse(worthSmoothing(options(60, "lsfg"), sixty, 120f))
+    assertTrue(worthSmoothing(options(60, "rife4"), thirty, 120f))
+    assertFalse(worthSmoothing(options(60, "rife4"), sixty, 120f))
     assertEquals(60.0, wantedFps(options(0), thirty, 120f), 1e-9)
     assertEquals(90.0, wantedFps(options(120), thirty, 90f), 1e-9)
   }

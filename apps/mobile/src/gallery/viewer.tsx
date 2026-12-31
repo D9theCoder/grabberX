@@ -18,13 +18,14 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, with
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
-import { ALGORITHM_CHOICES, ALGORITHMS, INTERPOLATION_TARGETS, methodOf, TARGET_LABELS, withMethod } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, ENGINE_LABELS, INTERPOLATION_TARGETS, methodOf, TARGET_LABELS, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
 import { LSFG_HINTS, LSFG_LABELS, LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
+import { RIFE_PHONE_HINT } from "@grabberx/shared/lib/rife";
 import { containRect } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
+import { canSmooth, hasRife, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
 import { resolveVideoSmooth } from "../core/playback-smooth";
 import { copyOfFile, stepsAside, whoCanSmooth } from "../core/smooth-copies";
@@ -280,6 +281,7 @@ export function Viewer({
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
   const lsfg = smooth.settings.engine === "lsfg";
+  const rife = smooth.settings.engine === "rife4";
   const lsfgVersion = smooth.settings.lsfgVersion;
   const shaders = useLsfg(lsfgVersion);
   const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
@@ -325,7 +327,7 @@ export function Viewer({
   // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
   const onPhone = smoothPlan.smoothOnPhone;
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
-  const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders.path}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders.path}` : rife ? `rife ${smooth.settings.rifeDetail}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const heldId = smoothPlan.useCached ? cachedId : null;
   const heldClip = useMemo(() => (session && heldId !== null ? savedCopyClip(session, heldId) : null), [session, heldId]);
   const original = heldClip ?? plain;
@@ -883,7 +885,7 @@ export function Viewer({
           key: String(entry.value),
           label: entry.label,
           hint: entry.hint,
-          checked: !lsfg && method === entry.value,
+          checked: smooth.settings.engine === "svpflow" && method === entry.value,
           run: () => changeSmooth({ on: true, settings: withMethod({ ...smooth.settings, engine: "svpflow" }, entry.value) }),
         })),
         ...LSFG_VERSIONS.map((version) => {
@@ -899,6 +901,10 @@ export function Viewer({
             },
           };
         }),
+        // Asked only once the list is open: it loads the library.
+        ...(rife || (menuView === "method" && hasRife())
+          ? [{ key: "rife4", label: ENGINE_LABELS.rife4, hint: RIFE_PHONE_HINT, checked: rife, run: () => changeSmooth({ on: true, settings: withAlgorithm(smooth.settings, "rife4") }) }]
+          : []),
       ];
 
   return (
@@ -1238,7 +1244,7 @@ export function Viewer({
                       ) : null}
                       <SheetRow
                         label={showingPhoneMethods ? "Method" : "Algorithm"}
-                        hint={showingPhoneMethods ? (lsfg ? LSFG_LABELS[lsfgVersion] : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
+                        hint={showingPhoneMethods ? (lsfg ? LSFG_LABELS[lsfgVersion] : rife ? ENGINE_LABELS.rife4 : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
                         icon={TuneIcon}
                         onPress={() => setMenuView("method")}
                       />

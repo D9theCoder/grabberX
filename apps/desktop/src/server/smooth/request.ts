@@ -1,13 +1,15 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { engineOptions, lsfgQuality } from "@grabberx/shared/lib/interpolation";
-import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import type { Engine, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
+import { RIFE_MODEL } from "@grabberx/shared/lib/rife";
 import { madeWith } from "@grabberx/shared/lib/smooth-cache";
 import { etagOf, MediaPathError, mimeTypeOf, statMediaFile } from "@/server/media";
 import { copyKey } from "@/server/smooth/cache";
 import type { Work } from "@/server/smooth/jobs";
 import { dllStamp, findLosslessDll, LSFG_MISSING, lsfgToolsDir, lsfgVersions } from "@/server/smooth/lsfg";
+import { rifeToolsDir } from "@/server/smooth/rife";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { prepareSmooth, smoothToolsDir } from "@/server/smooth/stream";
 import type { SmoothPlan } from "@/server/smooth/stream";
@@ -15,11 +17,13 @@ import { findFfmpeg } from "@/server/video-poster";
 
 /**
  * Everything but the frame rate that shapes the frames made. What it gives for a setting that was there before must stay
- * the same, or every copy made with it is made again: LSFG 3.1 has no version in it, as when there was no other.
+ * the same, or every copy made with it is made again: LSFG 3.1 has no version in it, as when there was no other. RIFE's
+ * detail is the most it may use: a copy kept while it played can have been made with less.
  */
 export function baseOf(account: string, path: string, version: string, plan: Pick<SmoothPlan, "source" | "output" | "width" | "height">, settings: InterpolationSettings): string {
   let engine: unknown[];
   if (settings.engine === "lsfg") engine = [dllStamp(settings.lsfgDll), lsfgQuality(settings), ...(settings.lsfgVersion === "3.1" ? [] : [settings.lsfgVersion])];
+  else if (settings.engine === "rife4") engine = [RIFE_MODEL, settings.rifeDetail];
   else {
     const options = engineOptions(settings, plan.source.num / plan.source.den, plan.output.num / plan.output.den);
     const { rate: _rate, ...smooth } = JSON.parse(options.smooth) as Record<string, unknown>;
@@ -32,6 +36,8 @@ export type Described =
   | { kind: "error"; error: string; status: number }
   | { kind: "unneeded"; settings: InterpolationSettings; followsSpeed: boolean }
   | { kind: "ready"; settings: InterpolationSettings; followsSpeed: boolean; work: Work };
+
+const TOOLS: Record<Engine, () => string | null> = { svpflow: smoothToolsDir, lsfg: lsfgToolsDir, rife4: rifeToolsDir };
 
 /** What a phone's request changes: its own choices on top of the saved settings, and what it can play. */
 export interface Asker {
@@ -53,7 +59,7 @@ export async function describeSmooth(account: string, path: string, screenFps: n
   const saved = await getSmoothSettings();
   let settings = asker ? asker.adjust(saved) : saved;
   const ffmpeg = await findFfmpeg();
-  if (ffmpeg === null || (needsLibs && settings.engine === "svpflow" && smoothToolsDir() === null) || (needsLibs && settings.engine === "lsfg" && lsfgToolsDir() === null)) {
+  if (ffmpeg === null || (needsLibs && TOOLS[settings.engine]() === null)) {
     return { kind: "error", error: "Smooth motion isn't available in this build.", status: 501 };
   }
   if (settings.engine === "lsfg") {

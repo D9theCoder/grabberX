@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { LSFG_HINTS, LSFG_LABELS, LSFG_VERSIONS } from "./lsfg";
+import { isRifeDetail } from "./rife";
+import type { RifeDetail } from "./rife";
 
 /** Smooth motion settings, shared by the PC and the phone. An unset option isn't sent, so open-svpflow's default applies. */
 
@@ -219,10 +221,13 @@ export const MOTION_SOURCES = ["search", "nvof"] as const;
 export type MotionSource = (typeof MOTION_SOURCES)[number];
 export const MOTION_SOURCE_LABELS: Record<MotionSource, string> = { search: "Block search", nvof: "NVIDIA Optical Flow" };
 
-/** Both keep up with playback. Settings saved with RIFE or EMA-VFI, which are gone (ADR-24), read as open-svpflow. */
-export const ENGINES = ["svpflow", "lsfg"] as const;
+/**
+ * All keep up with playback. Settings saved with the retired "rife" or "ema" (ADR-24) read as open-svpflow, so the RIFE
+ * of today has a name of its own.
+ */
+export const ENGINES = ["svpflow", "lsfg", "rife4"] as const;
 export type Engine = (typeof ENGINES)[number];
-export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", lsfg: "LSFG" };
+export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", lsfg: "LSFG", rife4: "RIFE" };
 
 export const LSFG_FLOW_SCALES = [0.25, 0.5, 0.75, 1] as const;
 
@@ -272,6 +277,8 @@ export const interpolationSettingsSchema = z.object({
   lsfgPerformance: z.boolean().nullable().catch(null).default(null),
   /** Where the user's own Lossless.dll is, when it isn't where Steam or its installer puts it. The PC's only. */
   lsfgDll: z.string().max(500).catch("").default(""),
+  /** The largest picture RIFE looks for motion in, by its shorter side. Null leaves it to the device. */
+  rifeDetail: z.custom<RifeDetail>(isRifeDetail).nullable().catch(null).default(null),
   /** Makes more frames in slow motion and fewer when sped up. */
   matchSpeed: flag(true),
   motion: oneOf(MOTION_SOURCES, "search"),
@@ -366,16 +373,19 @@ export const ALGORITHM_CHOICES = [
   // The name LSFG 3.1 had while it was the only one, which phones and saved choices still use.
   { id: "lsfg", label: LSFG_LABELS["3.1"], hint: `From your copy of Lossless Scaling. ${LSFG_HINTS["3.1"]}` },
   { id: "lsfg4", label: LSFG_LABELS["4"], hint: `From your copy of Lossless Scaling. ${LSFG_HINTS["4"]}` },
+  { id: "rife4", label: ENGINE_LABELS.rife4, hint: "A neural network. Plays while it is made, on a strong graphics card." },
 ] as const;
 export type AlgorithmChoice = (typeof ALGORITHM_CHOICES)[number]["id"];
 
 export function algorithmOf(settings: Pick<InterpolationSettings, "engine" | "motion" | "lsfgVersion">): AlgorithmChoice {
   if (settings.engine === "svpflow") return settings.motion;
+  if (settings.engine === "rife4") return "rife4";
   return settings.lsfgVersion === "4" ? "lsfg4" : "lsfg";
 }
 
 export function withAlgorithm(settings: InterpolationSettings, choice: AlgorithmChoice): InterpolationSettings {
   if (choice === "search" || choice === "nvof") return { ...settings, engine: "svpflow", motion: choice };
+  if (choice === "rife4") return { ...settings, engine: "rife4" };
   return { ...settings, engine: "lsfg", lsfgVersion: choice === "lsfg4" ? "4" : "3.1" };
 }
 

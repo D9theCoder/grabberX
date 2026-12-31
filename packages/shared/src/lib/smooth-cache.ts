@@ -75,12 +75,13 @@ export interface LsfgStatus {
 }
 
 export function madeWith(settings: InterpolationSettings, fps: number): string {
-  const { engine, lsfgVersion } = settings;
+  const { engine, lsfgVersion, rifeDetail } = settings;
   let how: string;
   if (engine === "lsfg") {
     const { performance, flowScale } = lsfgQuality(settings);
     how = `${LSFG_LABELS[lsfgVersion]} ${performance ? "performance " : ""}${Math.round(flowScale * 100)}%`;
-  } else how = `${ENGINE_LABELS[engine]} ${PRESET_LABELS[settings.preset]}`;
+  } else if (engine === "rife4") how = ENGINE_LABELS.rife4 + (rifeDetail === null ? "" : ` ${rifeDetail}p`);
+  else how = `${ENGINE_LABELS[engine]} ${PRESET_LABELS[settings.preset]}`;
   return `${how}, ${Math.round(fps * 100) / 100} fps`;
 }
 

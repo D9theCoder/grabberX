@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { vi } from "vitest";
 import { interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
 import { LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
+import { RIFE_DETAILS, RIFE_MODEL } from "@grabberx/shared/lib/rife";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { bundleId } from "@/server/smooth/lsfg";
 import { baseOf } from "@/server/smooth/request";
@@ -31,6 +32,13 @@ holds("a video has one copy for each way LSFG draws it: never 3.1's for 4, nor a
   const drawn = ({ lsfgVersion, lsfgFlowScale, lsfgPerformance }: typeof a) => `${lsfgVersion} ${lsfgFlowScale} ${lsfgVersion === "3.1" && lsfgPerformance}`;
   return (keyOf(of, a) === keyOf(of, b)) === (drawn(a) === drawn(b));
 }, { runs: 300 });
+
+const detail = fc.constantFrom(null, ...RIFE_DETAILS);
+holds("RIFE's copies are named after its network and the detail chosen, and no other engine's choices make a second one", [video, detail, how], (of, rifeDetail, others) => {
+  const { account, path, version, width, height } = of;
+  const named = createHash("sha1").update(JSON.stringify([1, account, path, version, width, height, "rife4", [RIFE_MODEL, rifeDetail]])).digest("hex");
+  return keyOf(of, { ...others, engine: "rife4", rifeDetail }) === named && keyOf(of, others) === keyOf(of, { ...others, rifeDetail });
+});
 
 holds("a phone that holds LSFG 3.1's shaders is asked to fetch none again, and 4's have a name of their own", [fc.uint8Array({ maxLength: 64 })], (bytes) => {
   const dll = Buffer.from(bytes);

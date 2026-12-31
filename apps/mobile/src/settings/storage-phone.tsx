@@ -6,7 +6,7 @@ import type { SizeRange } from "@grabberx/shared/lib/storage";
 import { emptyDriveRoom, setDriveRoom } from "../../modules/drive-viewer";
 import type { DriveRoomKind } from "../../modules/drive-viewer";
 import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-downloads";
-import { emptyCopies, keepsCopies, keepsPlayedCopies, setCopyLimit, setPlayedCopyLimit } from "../../modules/smooth-motion";
+import { emptyCopies, importsLsfg, keepsCopies, keepsPlayedCopies, setCopyLimit, setPlayedCopyLimit } from "../../modules/smooth-motion";
 import { needsSecurePairing } from "../core/api";
 import { STANDARD_GLASS } from "../core/glass-settings";
 import { keepSummary, keptOnPurpose, openedSummary, toMB, whenSummary } from "../core/storage";
@@ -14,6 +14,7 @@ import { INITIAL_THUMBS, thumbsLine } from "../core/thumb-engine";
 import { useDrive } from "../state/drive";
 import { useKeepSnapshot } from "../state/keep";
 import { useLibrary } from "../state/library-context";
+import { removeImported } from "../state/lsfg";
 import { mayShowNotification } from "../state/phone";
 import { clearPlayedVideos, setVideoRoom, videoPlayers } from "../state/media-ready";
 import { usePhoneSizes } from "../state/phone-sizes";
@@ -401,6 +402,26 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
             )}
           </Row>
         ) : null}
+        {importsLsfg ? (
+          <Row label="LSFG from Lossless.dll" hint={!sizes ? "Reading…" : sizes.lsfg ? formatBytes(sizes.lsfg) : "Not here. Choose the file in Settings, Motion."}>
+            {clearButton(
+              "LSFG from Lossless.dll",
+              !sizes?.lsfg,
+              () =>
+                ask(
+                  "Remove LSFG from this phone?",
+                  "Your PC's is used if it sent any. To have this one again, choose Lossless.dll again.",
+                  async () => {
+                    await removeImported();
+                    videoPlayers.drain();
+                  },
+                  "LSFG removed",
+                  "Remove",
+                ),
+              "Remove",
+            )}
+          </Row>
+        ) : null}
         <Row label="Pairing" hint="Signs this phone out of the PC and removes what it saved.">
           {clearButton("this phone", false, () => confirmUnpair(waitingFavorites, unpair), "Unpair")}
         </Row>
@@ -446,7 +467,7 @@ function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
     { label: "Opened Drive files", bytes: sizes?.drive?.files.bytes ?? 0 },
     { label: "Drive thumbnails", bytes: sizes?.drive?.thumbs.bytes ?? 0 },
     { label: "Pictures looked at", bytes: sizes?.pictures ?? 0 },
-    { label: "App data", bytes: (sizes?.listing ?? 0) + (sizes?.engine ?? 0) },
+    { label: "App data", bytes: (sizes?.listing ?? 0) + (sizes?.engine ?? 0) + (sizes?.lsfg ?? 0) },
   ];
 }
 

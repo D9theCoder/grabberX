@@ -99,7 +99,7 @@ jobs:
           restore-keys: phone-screens-ccache-
 
       # As build.yml does, but for the emulator's processor, and without R8 and lint (apk:fast): pictures don't need them.
-      # Smooth motion's and LSFG's libraries are left out: they exist for real phones only.
+      # The libraries of open-svpflow, LSFG and RIFE are left out: they exist for real phones only.
       - name: Build the app for the emulator
         if: steps.apk.outputs.cache-hit != 'true'
         working-directory: apps/mobile

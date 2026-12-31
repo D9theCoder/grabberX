@@ -39,6 +39,8 @@ const SPEED_SETTLE_MS = 400;
 
 function stillOf(video: HTMLVideoElement): string | undefined {
   if (video.readyState < 2 || !video.videoWidth) return undefined;
+  // Before its first frame is drawn a video paints black, and that would cover the thumbnail until Play.
+  if (video.getVideoPlaybackQuality().totalVideoFrames === 0) return undefined;
   const canvas = document.createElement("canvas");
   // No bigger than the screen shows: encoding a whole 4K frame here stalls the change-over.
   const scale = Math.min(1, (Math.max(video.clientWidth, video.clientHeight) * window.devicePixelRatio) / Math.max(video.videoWidth, video.videoHeight) || 1);

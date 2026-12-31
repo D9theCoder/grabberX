@@ -254,7 +254,7 @@ jobs:
           path: build/gallery-dl
           key: ${{ runner.os }}-gallery-dl-${{ hashFiles('scripts/fetch-gallery-dl.mjs') }}
 
-      # Smooth motion's and LSFG's programs, with the stamps that say what they were built from. The build scripts use them
+      # The programs of open-svpflow, LSFG and RIFE, with the stamps that say what they were built from. The build scripts use them
       # only if the stamp and every file's hash still match (buildOnce in scripts/native/build.mjs), and build them otherwise.
       # The key names all that goes into them. No restore-keys: only a new key saves a new cache.
       - name: Look up the Rust version
@@ -270,7 +270,9 @@ jobs:
             build/svpflow/desktop.stamp.json
             build/lsfg/bin
             build/lsfg/desktop.stamp.json
-          key: ${{ runner.os }}-native-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/native/**', 'scripts/svpflow/**', 'scripts/lsfg/**') }}
+            build/neural/bin
+            build/neural/desktop.stamp.json
+          key: ${{ runner.os }}-native-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/native/**', 'scripts/svpflow/**', 'scripts/lsfg/**', 'scripts/neural/**') }}
 
       # The update target is this repository, so no owner or name is hardcoded. Without the signing secrets the
       # empty values below mean "unsigned"; add CSC_LINK (base64 .pfx) and CSC_KEY_PASSWORD to sign the installer.
@@ -359,7 +361,7 @@ jobs:
         with:
           cache-read-only: ${{ matrix.variant == 'beta' }}
 
-      # The libraries of the next two steps, kept between runs like the PC's (see the windows job). The linker's path
+      # The libraries of the next three steps, kept between runs like the PC's (see the windows job). The linker's path
       # holds the NDK's version. Both apps carry the same libraries, so they share one cache.
       - name: Look up the Rust and NDK versions
         id: rust
@@ -372,7 +374,8 @@ jobs:
             apps/mobile/modules/smooth-motion/android/src/main/jniLibs
             build/svpflow/android.stamp.json
             build/lsfg/android.stamp.json
-          key: ${{ runner.os }}-native-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/native/**', 'scripts/svpflow/**', 'scripts/lsfg/**') }}
+            build/neural/android.stamp.json
+          key: ${{ runner.os }}-native-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/native/**', 'scripts/svpflow/**', 'scripts/lsfg/**', 'scripts/neural/**') }}
 
       # Smooth motion's native libraries, with the NDK the runner has (ADR-23).
       - name: Build open-svpflow for the phone
@@ -380,6 +383,9 @@ jobs:
 
       - name: Build LSFG for the phone
         run: node scripts/lsfg/build.mjs --android
+
+      - name: Build RIFE for the phone
+        run: node scripts/neural/build.mjs --android
 
       - name: Install the phone app's packages
         run: npm ci -w apps/mobile --no-audit --no-fund

@@ -44,7 +44,7 @@ android_parts() {
   yes | "$tools/latest/bin/sdkmanager" --licenses > /dev/null
   "$tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.1.12297006" > /dev/null || return 1
   touch /tmp/gx-sdk; echo "SDK at $(($(date +%s) - GX_START))s"
-  cd "$GX" && node scripts/svpflow/build.mjs --android && node scripts/lsfg/build.mjs --android
+  cd "$GX" && node scripts/svpflow/build.mjs --android && node scripts/lsfg/build.mjs --android && node scripts/neural/build.mjs --android
 }
 
 # Google's public mirror of Maven Central, which often refuses a cloud machine's shared address (429). Every Gradle build here reads this.
@@ -107,6 +107,7 @@ for dir in . electron; do
 done
 take build/svpflow
 take build/lsfg
+take build/neural
 take apps/mobile/modules/smooth-motion/android/src/main/jniLibs
 echo "grabberX is ready"
 grep "^FAILED" /var/log/gx-setup.log

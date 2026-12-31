@@ -12,7 +12,6 @@ import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
-import java.io.File
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.CancellationException
@@ -39,13 +38,22 @@ internal class SmoothEffect(
   }
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
-    return if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
-      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate, null)
-    } else {
-      SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, null)
+    val app = context.applicationContext
+    val heat = { HeatReader.read(app) }
+    // Asked now, so that it is known by when an engine opens.
+    if (!offline) heat()
+    val maker = when {
+      !options.onVulkan -> return SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, null, heat)
+      options.engine == "rife4" -> RifeMaker(options, context.cacheDir, offline)
+      else -> LsfgMaker(options, context.cacheDir, offline)
     }
+    return VulkanShaderProgram(options, screenFps, useHdr, gate, maker, offline, knownRate, null, heat)
   }
 }
+
+/** Whether RIFE or LSFG draws the frames. Until the shaders of LSFG are here, open-svpflow stands in for it. */
+internal val SmoothOptions.onVulkan: Boolean
+  get() = engine == "rife4" || (engine == "lsfg" && lsfgShaders.isNotEmpty())
 
 /**
  * The gates of the players that smooth for the screen. One that is active may hold an engine, playing or paused, so a
@@ -216,6 +224,9 @@ internal class Pacing(private val now: () -> Long = System::nanoTime) {
   /** True for a while after the load was found too much for the lightest settings, when frames go through as they are. */
   val resting: Boolean get() = restingSince?.let { now() - it < restNs } ?: false
 
+  /** Too soon after a start or a seek to tell anything from how frames come. */
+  val warming: Boolean get() = jumped || now() < warmUntil
+
   fun hit() {
     hits++
   }
@@ -321,6 +332,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected val offline: Boolean = false,
   knownRate: Rate? = null,
   private val recorder: LiveRecorder? = null,
+  private val heat: () -> Heat = { Heat.UNKNOWN },
 ) : GlShaderProgram {
   private var inputListener: GlShaderProgram.InputListener = object : GlShaderProgram.InputListener {}
   private var outputListener: GlShaderProgram.OutputListener = object : GlShaderProgram.OutputListener {}
@@ -334,6 +346,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected var broken = false
   private val pacing = Pacing()
   protected val pausedForLoad get() = pacing.resting
+  /** Null while a file is made, which is never done at less than was asked for. */
+  protected val governor: ThermalGovernor? by lazy(LazyThreadSafetyMode.NONE) { if (offline) null else ThermalGovernor(tierCosts()) }
 
   private var width = 0
   private var height = 0
@@ -392,6 +406,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected abstract fun closeOpened(value: O)
   /** Most source frames kept at once. */
   protected abstract fun keptLimit(): Int
+  /** What each tier costs beside the others, the heaviest first. */
+  protected abstract fun tierCosts(): List<Double>
   /** Gives back what a queued frame holds. */
   protected abstract fun discard(tick: T)
   /** Current quality tier of the active engine (0 = full requested quality). */
@@ -418,7 +434,10 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
-    if (!offline && gate.active) LiveSmoothing.mark()
+    if (!offline && gate.active) {
+      LiveSmoothing.mark()
+      governor?.feel(heat())
+    }
     pacing.arrived()
     guard(presentationTimeUs) {
       configure(inputTexture.width, inputTexture.height)
@@ -498,6 +517,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     used.clear()
     restart(resetTimestamps = true)
     pacing.jumped()
+    governor?.jumped()
     wanting = false
     ending = false
     inputListener.onFlush()
@@ -702,6 +722,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
       kept.clear()
     }
     resetPacing()
+    governor?.jumped()
     // Engines may cache by frame number, so numbers are never used twice for different pictures.
     nextIndex += 1000
     starting = true
@@ -735,11 +756,42 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     }
   }
 
-  protected fun enterPassthrough() {
+  /** Lets frames through as they are: until a rest is over, or while the governor says it is too hot. */
+  protected fun enterPassthrough(tooHot: Boolean = false) {
     recorder?.taint()
     drainToSourceTicks()
     close()
-    pacing.rest()
+    if (!tooHot) pacing.rest()
+  }
+
+  /** While the phone is too hot to smooth at all. Asked for each frame that goes through, as it cools. */
+  protected fun tooHot(): Boolean {
+    val governor = governor ?: return false
+    if (governor.stopped || (!hasEngine() && governor.critical)) governor.next()
+    if (governor.stopped) close()
+    return governor.stopped
+  }
+
+  /** The work on a source frame of `rate` and the frames made after it took `ns` at `tier`. */
+  protected fun measured(tier: Int, ns: Double, rate: Rate) {
+    if (!pacing.warming) governor?.sample(tier, ns * rate.fps * speed / 1e9)
+  }
+
+  /** The engine in place goes on differently, and is judged anew once it has had `warmNs` to get going. */
+  protected fun settled(warmNs: Long) = pacing.adopted(warmNs)
+
+  /** Makes twice as many of the frames wanted again, after `stride` was raised. */
+  protected fun thicken(tier: Int) {
+    stride /= 2
+    resetPacing()
+    governor?.moved(tier, lighter = false)
+  }
+
+  /** Makes half as many of the frames wanted. */
+  protected fun thin(tier: Int) {
+    stride *= 2
+    resetPacing()
+    governor?.moved(tier, lighter = true)
   }
 
   protected fun close() {

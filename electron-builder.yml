@@ -38,6 +38,9 @@ extraResources:
   # LSFG: grabberX's programs only, built by `npm run build:lsfg`. The shaders are the user's own Lossless.dll's.
   - from: build/lsfg/bin
     to: lsfg
+  # RIFE: the program with the network and its weights inside, and their licences, built by `npm run build:rife`.
+  - from: build/neural/bin
+    to: rife
   # Reads the page of a site gallery-dl doesn't know. gallery-dl.exe loads it, so it must be a plain file.
   - from: scripts/extractors
     to: extractors

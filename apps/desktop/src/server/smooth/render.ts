@@ -74,7 +74,7 @@ function run(exe: string, args: string[], read: (line: string) => void, failure:
   };
 }
 
-/** open-svpflow or LSFG, run to the end instead of as fast as a player reads. */
+/** Any of the engines, run to the end instead of as fast as a player reads. */
 export function renderLive(libs: string, request: RenderRequest): Render {
   const { ffmpeg, file, out, plan, settings, codec } = request;
   const span = spanOf(plan, 0);

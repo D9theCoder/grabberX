@@ -12,6 +12,7 @@ mod cut;
 mod dll;
 mod gpu;
 mod graph;
+mod pe;
 #[path = "../../native/pipes.rs"]
 mod pipes;
 mod plan;

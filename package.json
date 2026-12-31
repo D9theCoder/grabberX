@@ -21,9 +21,10 @@
     "fetch:similar": "node scripts/similar/fetch.mjs",
     "build:svpflow": "node scripts/svpflow/build.mjs",
     "build:lsfg": "node scripts/lsfg/build.mjs",
+    "build:rife": "node scripts/neural/build.mjs",
     "electron": "electron electron/main.cjs",
-    "pack": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run fetch:similar && npm run build:svpflow && npm run build:lsfg && electron-builder --win --dir",
-    "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run fetch:similar && npm run build:svpflow && npm run build:lsfg && electron-builder --win"
+    "pack": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run fetch:similar && npm run build:svpflow && npm run build:lsfg && npm run build:rife && electron-builder --win --dir",
+    "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run fetch:similar && npm run build:svpflow && npm run build:lsfg && npm run build:rife && electron-builder --win"
   },
   "devDependencies": {
     "@electron/asar": "^4.3.4",

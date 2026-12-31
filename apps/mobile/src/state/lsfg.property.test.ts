@@ -3,6 +3,7 @@ import { afterEach, expect, vi } from "vitest";
 import { interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
 import { LSFG4_OLD_PC, LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
 import type { LsfgVersion } from "@grabberx/shared/lib/lsfg";
+import { RIFE_OLD_PC } from "@grabberx/shared/lib/rife";
 import { fc, holds } from "@grabberx/shared/testing/property";
 
 const disk = new Map<string, string>();
@@ -53,6 +54,20 @@ vi.mock("expo-file-system", () => {
   }
   return { File, Directory, Paths: { document: "file:///doc" } };
 });
+/** What the native side made on the phone itself, by the names it gives the files. */
+const own = new Map<string, string>();
+vi.mock("../../modules/smooth-motion", () => ({
+  importsLsfg: true,
+  importedLsfg: () => [...own.keys()],
+  importLsfg: async (uri: string) => {
+    const versions = /^content:\/\/([^/]*)\/(\d)$/.exec(uri);
+    if (!versions?.[1]) return { error: "This isn't Lossless.dll." };
+    own.clear();
+    for (const each of versions[1].split(",")) own.set(`/no_backup/lsfg/${each === "4" ? "4-" : ""}${versions[2]!.padStart(16, "a")}.bin`, `own ${each}, file ${versions[2]}`);
+    return { paths: [...own.keys()] };
+  },
+  removeImportedLsfg: async () => own.clear(),
+}));
 vi.mock("react", () => ({ useSyncExternalStore: (_: unknown, read: () => unknown) => read(), useEffect: () => {}, useState: (first: unknown) => [first, () => {}] }));
 
 afterEach(() => vi.unstubAllGlobals());
@@ -77,13 +92,15 @@ function answerOf(pc: Pc, url: string): Response {
   return Response.json(pc.old ? { ok: true, id } : { ok: true, id, version });
 }
 
-type Event = { kind: "sync"; version: LsfgVersion } | { kind: "both" } | { kind: "unpair" } | { kind: "restart" } | { kind: "pc"; pc: Pc };
+type Event = { kind: "import"; versions: LsfgVersion[]; file: number } | { kind: "remove" } | { kind: "sync"; version: LsfgVersion } | { kind: "both" } | { kind: "unpair" } | { kind: "restart" } | { kind: "pc"; pc: Pc };
 const version = fc.constantFrom(...LSFG_VERSIONS);
 const pcs = fc.record({ old: fc.boolean(), away: fc.boolean(), dll: fc.nat(2), has4: fc.boolean() });
 const events = fc.array(
   fc.oneof(
     { weight: 4, arbitrary: fc.record({ kind: fc.constant("sync" as const), version }) },
-    fc.constantFrom<Event>({ kind: "both" }, { kind: "unpair" }, { kind: "restart" }),
+    fc.constantFrom<Event>({ kind: "both" }, { kind: "unpair" }, { kind: "restart" }, { kind: "remove" }),
+    // None of them: a file that isn't the library.
+    { weight: 2, arbitrary: fc.record({ kind: fc.constant("import" as const), versions: fc.subarray([...LSFG_VERSIONS]), file: fc.nat(2) }) },
     { weight: 3, arbitrary: fc.record({ kind: fc.constant("pc" as const), pc: pcs }) },
   ),
   { minLength: 1, maxLength: 12 },
@@ -92,8 +109,9 @@ const events = fc.array(
 const session = { baseUrl: "http://pc.test", token: "t" };
 const CAN: Pc = { old: false, away: false, dll: 1, has4: true };
 
-holds("the phone never takes one version's shaders for the other's, keeps both, and leaves nothing after unpairing", [events], async (history: Event[]) => {
+holds("the phone never takes one version's shaders for the other's, keeps both, puts its own first, and leaves nothing of the PC's after unpairing", [events], async (history: Event[]) => {
   disk.clear();
+  own.clear();
   vi.resetModules();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   let pc = CAN;
@@ -101,7 +119,10 @@ holds("the phone never takes one version's shaders for the other's, keeps both, 
   let phone = await import("./lsfg");
   /** What each version's file must hold: the newest the PC could give. */
   const due = new Map<LsfgVersion, string>();
+  /** As that, of what was made on the phone. */
+  const mine = new Map<LsfgVersion, string>();
   const expectSynced = (asked: LsfgVersion) => {
+    if (mine.has(asked)) return expect(phone.useLsfg(asked)).toMatchObject({ imported: true, fetching: false });
     if (!pc.away && (asked === "3.1" || (!pc.old && pc.has4))) due.set(asked, `shaders of ${asked}, update ${pc.dll}`);
     const { path, error, fetching } = phone.useLsfg(asked);
     expect(fetching).toBe(false);
@@ -117,6 +138,14 @@ holds("the phone never takes one version's shaders for the other's, keeps both, 
     } else if (event.kind === "both") {
       await Promise.all(LSFG_VERSIONS.map((each) => phone.syncLsfg(session, each)));
       LSFG_VERSIONS.forEach(expectSynced);
+    } else if (event.kind === "import") {
+      const error = await phone.importLibrary(`content://${event.versions.join(",")}/${event.file}`);
+      expect(error === null).toBe(event.versions.length > 0);
+      if (event.versions.length > 0) mine.clear();
+      for (const each of event.versions) mine.set(each, `own ${each}, file ${event.file}`);
+    } else if (event.kind === "remove") {
+      await phone.removeImported();
+      mine.clear();
     } else if (event.kind === "unpair") {
       phone.forgetLsfg();
       due.clear();
@@ -127,7 +156,8 @@ holds("the phone never takes one version's shaders for the other's, keeps both, 
     }
     for (const each of LSFG_VERSIONS) {
       const path = phone.lsfgShaders(each);
-      expect(path === null ? undefined : disk.get(`file://${path}`)).toBe(due.get(each));
+      expect(path === null ? undefined : (own.get(path) ?? disk.get(`file://${path}`))).toBe(mine.get(each) ?? due.get(each));
+      expect(phone.useLsfg(each).imported).toBe(mine.has(each));
     }
     expect(disk.size).toBe(due.size);
   }
@@ -135,6 +165,7 @@ holds("the phone never takes one version's shaders for the other's, keeps both, 
 
 holds("shaders a phone held before there was a choice are 3.1's, and need no PC", [fc.stringMatching(/^[0-9a-f]{16}$/)], async (id) => {
   disk.clear();
+  own.clear();
   vi.resetModules();
   disk.set(`file:///doc/lsfg/${id}.bin`, "old");
   const phone = await import("./lsfg");
@@ -153,4 +184,11 @@ holds("a phone app and a PC of different ages never make one version under the o
   const ask = { account: "a", path: "b.mp4", method, target: "60", match: "1", screen: "120" } as const;
   const answer = await fetchPhoneSmooth(session, ask, 1, pc as unknown as typeof fetch);
   expect(answer).toEqual(old && lsfgVersion === "4" ? { ok: false, error: LSFG4_OLD_PC } : { ok: true, needed: true, duration: 1, saved: null });
+});
+
+holds("RIFE asked of a PC from before it says that the PC needs an update, never that the request was wrong", [fc.boolean()], async (old) => {
+  const { fetchPhoneSmooth } = await import("../core/api");
+  const pc = async () => (old ? Response.json({ ok: false, error: "That request wasn't valid." }, { status: 400 }) : Response.json({ ok: true, needed: false }));
+  const ask = { account: "a", path: "b.mp4", method: "rife4", target: "60", match: "1", screen: "120" } as const;
+  expect(await fetchPhoneSmooth(session, ask, 1, pc as unknown as typeof fetch)).toEqual(old ? { ok: false, error: RIFE_OLD_PC } : { ok: true, needed: false });
 });

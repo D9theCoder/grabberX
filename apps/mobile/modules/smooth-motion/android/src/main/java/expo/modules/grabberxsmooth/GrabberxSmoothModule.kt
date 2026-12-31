@@ -20,6 +20,7 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.video.player.VideoPlayer
 import java.io.File
+import java.io.IOException
 import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,14 +46,16 @@ class SmoothOptions : Record {
   @Field var speed: Double = 1.0
   /** The most frames a second of video to make, which only slow motion reaches. */
   @Field var maxFps: Double = 480.0
-  /** "svpflow", or "lsfg", which uses `lsfgShaders`, the fields after it, `maxShort`, `target`, `speed` and `maxFps`. */
+  /** "svpflow", "lsfg" or "rife4". The last two use their own fields below, `maxShort`, `target`, `speed` and `maxFps`. */
   @Field var engine: String = "svpflow"
-  /** The file of the user's LSFG shaders, as the PC translated them. */
+  /** The file of the user's LSFG shaders, as the PC translated them or this phone did (`LsfgImports`). */
   @Field var lsfgShaders: String = ""
   /** The version of LSFG those are: "3.1", or "4", which has no `lsfgPerformance`. */
   @Field var lsfgVersion: String = "3.1"
   @Field var lsfgFlowScale: Double = 0.75
   @Field var lsfgPerformance: Boolean = true
+  /** The shorter side of the largest picture RIFE looks for motion in; 0 for the phone's own. */
+  @Field var rifeDetail: Int = 0
 }
 
 class GrabberxSmoothModule : Module() {
@@ -65,6 +68,9 @@ class GrabberxSmoothModule : Module() {
     Name("GrabberxSmooth")
 
     Function("screenFps") { screenFps() }
+
+    /** Whether RIFE's library came with this build: there is one for 64-bit ARM only. */
+    Function("hasRife") { -> RifeNative.present }
 
     Function("attach") { player: VideoPlayer, options: SmoothOptions ->
       attach(player, options)
@@ -177,6 +183,31 @@ class GrabberxSmoothModule : Module() {
     }
 
     Function("cancelExport") { -> Copies.of(context).exports.cancel() }
+
+    /**
+     * Makes LSFG's shaders of the Lossless.dll at `uri`, a file the user chose. Answers with the files made as `paths`, or
+     * with `error`, said so that it can be shown.
+     */
+    AsyncFunction("importLsfg") Coroutine { uri: String ->
+      onDisk {
+        try {
+          mapOf("paths" to LsfgImports.import(context, uri))
+        } catch (e: IllegalStateException) {
+          mapOf("error" to e.message)
+        } catch (e: IOException) {
+          mapOf("error" to (e.message ?: "The file couldn't be read."))
+        } catch (_: SecurityException) {
+          mapOf("error" to "This app isn't allowed to read that file.")
+        }
+      }
+    }
+
+    /** The files of shaders made so. The first call looks whether each is whole. */
+    Function("importedLsfg") { -> LsfgImports.of(context).paths() }
+
+    AsyncFunction("importedLsfgBytes") Coroutine { -> onDisk { LsfgImports.of(context).bytes().toDouble() } }
+
+    AsyncFunction("removeImportedLsfg") Coroutine { -> onDisk { LsfgImports.of(context).remove() } }
 
     /** Writes a copy held whole to `uri` as one video file. False when it isn't here. */
     AsyncFunction("exportCopy") Coroutine { key: String, uri: String ->

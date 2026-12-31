@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use windows::Win32::Graphics::Direct3D11::{ID3D11Buffer, ID3D11ComputeShader, ID3D11SamplerState};
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
+};
 
 use crate::dll;
 use crate::gpu::{Edge, Gpu, Pass, Result, Tex, layout_of};

@@ -1,11 +1,11 @@
 /** Smooth motion on this phone: whether it is on, how it is set, and the players that get it. */
 import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
-import { ALGORITHM_CHOICES, ALGORITHMS, engineOptions, interpolationSettingsSchema, lsfgQuality, methodOf } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, ENGINE_LABELS, engineOptions, interpolationSettingsSchema, lsfgQuality, methodOf } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { LSFG_LABELS } from "@grabberx/shared/lib/lsfg";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
-import { attachSmooth, screenFps } from "../../modules/smooth-motion";
+import { attachSmooth, hasRife, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
 import { lsfgShaders } from "./lsfg";
 import { readDocNow, writeDocNow } from "./storage";
@@ -100,7 +100,8 @@ export function exportOptions(): SmoothOptions | null {
 /** What made a copy this phone smoothed itself, as the list of smoothed videos shows it. */
 export function phoneMadeWith(): string {
   const { settings } = read();
-  const method = settings.engine === "lsfg" && lsfgShaders(settings.lsfgVersion) ? LSFG_LABELS[settings.lsfgVersion] : (ALGORITHMS.find((entry) => entry.value === methodOf(settings))?.label ?? "Smooth motion");
+  const search = ALGORITHMS.find((entry) => entry.value === methodOf(settings))?.label ?? "Smooth motion";
+  const method = settings.engine === "rife4" && hasRife() ? ENGINE_LABELS.rife4 : settings.engine === "lsfg" && lsfgShaders(settings.lsfgVersion) ? LSFG_LABELS[settings.lsfgVersion] : search;
   return `${method}, on this phone`;
 }
 
@@ -114,24 +115,19 @@ function optionsOf(settings: InterpolationSettings, speed: number, maxFps: numbe
   const target = settings.target === "x2" ? 0 : Math.min(raw, cap);
   if (target === 0 && 2 / speed <= 1 + 1e-6) return null;
   const maxShort = settings.size === "full" ? 0 : Number(settings.size);
+  const asked = { superOpt: "{}", analyseOpt: "{}", smoothOpt: "{}", halfSearch: false, maxShort, target, speed, maxFps };
+  if (settings.engine === "rife4" && hasRife()) return { ...asked, engine: "rife4", rifeDetail: settings.rifeDetail ?? 0 };
   // Until the PC has sent its shaders, open-svpflow stands in.
   const shaders = settings.engine === "lsfg" ? lsfgShaders(settings.lsfgVersion) : null;
   if (shaders) {
     const quality = lsfgQuality(settings, "phone");
     return {
+      ...asked,
       engine: "lsfg",
       lsfgShaders: shaders,
       lsfgVersion: settings.lsfgVersion,
       lsfgFlowScale: quality.flowScale,
       lsfgPerformance: quality.performance,
-      superOpt: "{}",
-      analyseOpt: "{}",
-      smoothOpt: "{}",
-      halfSearch: false,
-      maxShort,
-      target,
-      speed,
-      maxFps,
     };
   }
   // The video's rate isn't known yet. The phone's side passes a video through when it is already fast enough.

@@ -10,10 +10,17 @@ const REQUIRED = {
   "Lexpo/modules/grabberxsystem/PcTrustFactory;": ["<init>", "engineInit", "engineGetTrustManagers"],
   // Called by grabberx_engine.py.
   "Lexpo/modules/grabberxdownloads/LineSink;": ["onLine"],
+  // Bound to the native libraries by name: LSFG's, RIFE's and open-svpflow's.
+  "Lexpo/modules/grabberxsmooth/LsfgNative;": ["create", "select", "attach", "claim", "push", "draw", "cost", "ready", "give", "cut", "detach", "close", "importShaders", "isWhole"],
+  "Lexpo/modules/grabberxsmooth/RifeNative;": ["create", "select", "attach", "claim", "push", "draw", "cost", "ready", "give", "cut", "detach", "close"],
+  "Lexpo/modules/grabberxsmooth/SmoothNative;": ["open", "describe", "push", "render", "close"],
 };
 
 /** The Python the phone's own downloads run (ADR-36, ADR-42), from the folders its build.gradle names. */
 const PYTHON = ["grabberx_engine.pyc", "grabberx_walk.pyc", "grabberx_page.pyc", "grabberx_tiktok.pyc"];
+
+/** What each smooth motion engine runs in. An app without one still starts, and only says so when that engine is chosen. */
+const LIBRARIES = ["libgrabberx_smooth.so", "libgrabberx_lsfg.so", "libgrabberx_neural.so"];
 
 function filesIn(apk, wanted) {
   const end = apk.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
@@ -93,6 +100,11 @@ const python = Buffer.concat(filesIn(apk, /^assets\/chaquopy\/app\.imy$/));
 const lost = PYTHON.filter((name) => !python.includes(name));
 if (lost.length > 0) {
   console.error(`The phone's Python isn't all in this app: ${lost.join(", ")}.`);
+  process.exit(1);
+}
+const libraries = LIBRARIES.filter((name) => filesIn(apk, new RegExp(`^lib/arm64-v8a/${name}$`)).length === 0);
+if (libraries.length > 0) {
+  console.error(`Smooth motion's libraries aren't all in this app: ${libraries.join(", ")}.`);
   process.exit(1);
 }
 // What the window that reads a page asks it (PageActivity.kt, ADR-43).

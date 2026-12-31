@@ -1,3 +1,4 @@
+import { getDocumentAsync } from "expo-document-picker";
 import { useEffect, useState } from "react";
 import {
   ALGORITHM_CHOICES,
@@ -5,6 +6,7 @@ import {
   DEFAULT_INTERPOLATION,
   effectiveValues,
   ENGINE_LABELS,
+  ENGINES,
   INTERPOLATION_PRESETS,
   INTERPOLATION_TARGETS,
   LSFG_FLOW_SCALES,
@@ -21,11 +23,12 @@ import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/
 import { LSFG_HINTS, LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
-import { keepsPlayedCopies, savesPhoneCopies } from "../../modules/smooth-motion";
+import { RIFE_DETAIL_CHOICES, RIFE_DETAIL_HINT, RIFE_PHONE_HINT, rifeDetailOf } from "@grabberx/shared/lib/rife";
+import { hasRife, importsLsfg, keepsPlayedCopies, savesPhoneCopies } from "../../modules/smooth-motion";
 import { isCharging, isUnmetered } from "../../modules/system";
 import type { CopyWinner } from "../core/smooth-copies";
 import { useLibrary, useMedia } from "../state/library-context";
-import { LSFG_WAITS, syncLsfg, useLsfg, usePcLsfg } from "../state/lsfg";
+import { importLibrary, LSFG_WAITS, removeImported, syncLsfg, useLsfg, usePcLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
 import { screenRateLine, setSmooth, useSmooth } from "../state/smooth";
 import { retryPhoneCopies, stopPhoneCopies, usePhoneCopiesLine } from "../state/phone-copies";
@@ -66,6 +69,43 @@ function choiceText(field: OptionField, value: OptionValue): string {
   return field.choices?.find((choice) => choice.value === value)?.label ?? String(value);
 }
 
+/** Makes LSFG ready from a Lossless.dll on this phone, for when the PC hasn't done it. */
+function LibraryRow({ imported }: { imported: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(job: () => Promise<string | null>) {
+    setBusy(true);
+    setError(null);
+    try {
+      setError(await job());
+    } catch {
+      setError("That didn't work. Try again.");
+    }
+    videoPlayers.drain();
+    setBusy(false);
+  }
+
+  const choose = async () => {
+    // Android knows no kind of file for a .dll, so it can't show those alone.
+    const picked = await getDocumentAsync({ type: "*/*", copyToCacheDirectory: false });
+    return picked.canceled ? null : importLibrary(picked.assets[0]!.uri);
+  };
+  const remove = async () => {
+    await removeImported();
+    return null;
+  };
+  return (
+    <Row label="Lossless.dll" hint={busy ? "Getting it ready…" : (error ?? (imported ? "Chosen on this phone. The file itself isn't kept." : "Choose it on this phone to use LSFG without your PC."))}>
+      {imported ? (
+        <TextButton label="Remove" accessibilityLabel="Remove what was made from Lossless.dll" disabled={busy} onPress={() => void run(remove)} />
+      ) : (
+        <TextButton label="Choose" accessibilityLabel="Choose Lossless.dll" disabled={busy} onPress={() => void run(choose)} />
+      )}
+    </Row>
+  );
+}
+
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
   const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn, keepPhoneLive, keepPhone, copyWinner } = useSmooth();
@@ -102,8 +142,10 @@ export function SmoothSettings() {
   const phoneValues = effectiveValues({ ...settings, values: {} }, "phone");
   const algorithm = Number(effectiveValues(settings, "phone")["smooth.algo"] ?? 13);
   const lsfg = !pc && settings.engine === "lsfg";
+  const rife = !pc && settings.engine === "rife4";
   /** open-svpflow makes the frames, on this phone. */
-  const searching = !pc && !lsfg;
+  const searching = !pc && settings.engine === "svpflow";
+  const [engines] = useState(() => ENGINES.filter((engine) => engine !== "rife4" || rife || hasRife()));
   const lsfgVersion = settings.lsfgVersion;
   const shaders = useLsfg(lsfgVersion);
   const { session } = useLibrary();
@@ -184,17 +226,13 @@ export function SmoothSettings() {
             onChange={(value) => changeWho({ pcMethod: value })}
           />
         ) : (
-          <Row label="Engine">
-            <Segmented
-              label="Engine"
-              value={lsfg ? "lsfg" : "svpflow"}
-              options={[
-                { value: "svpflow", label: ENGINE_LABELS.svpflow },
-                { value: "lsfg", label: ENGINE_LABELS.lsfg },
-              ]}
-              onChange={(engine) => change({ engine })}
-            />
-          </Row>
+          <SelectRow
+            label="Engine"
+            hint={rife ? RIFE_PHONE_HINT : undefined}
+            value={settings.engine}
+            options={engines.map((value) => ({ value, label: ENGINE_LABELS[value], hint: value === "rife4" ? RIFE_PHONE_HINT : undefined }))}
+            onChange={(engine) => change({ engine })}
+          />
         )}
         {lsfg ? (
           <>
@@ -210,12 +248,13 @@ export function SmoothSettings() {
               label="Lossless Scaling"
               hint={
                 shaders.path
-                  ? "Ready. It runs your own copy of Lossless Scaling, prepared by your PC."
+                  ? `Ready. It runs your own copy of Lossless Scaling, prepared ${shaders.imported ? "on this phone" : "by your PC"}.`
                   : ((away ? null : shaders.error) ?? (shaders.fetching && !away ? "Getting it ready on your PC…" : LSFG_WAITS))
               }
             >
               {shaders.path || shaders.fetching || !session || away ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session, lsfgVersion).then(() => videoPlayers.drain())} />}
             </Row>
+            {importsLsfg ? <LibraryRow imported={shaders.imported} /> : null}
             <SelectRow
               label="Motion detail"
               hint="How much of the picture motion is measured on. Lower is faster."
@@ -232,6 +271,14 @@ export function SmoothSettings() {
               />
             ) : null}
           </>
+        ) : rife ? (
+          <SelectRow
+            label="Motion detail"
+            hint={RIFE_DETAIL_HINT}
+            value={String(settings.rifeDetail ?? "auto")}
+            options={[...RIFE_DETAIL_CHOICES]}
+            onChange={(value) => change({ rifeDetail: rifeDetailOf(value) })}
+          />
         ) : searching ? (
           <Row label="Quality">
             <Segmented
