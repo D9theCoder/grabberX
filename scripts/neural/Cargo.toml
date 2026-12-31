@@ -38,3 +38,8 @@ lto = true
 strip = true
 
 [workspace]
+
+[[bin]]
+name = "phone-try"
+path = "src/bin/phone-try.rs"
+required-features = ["ncnn"]

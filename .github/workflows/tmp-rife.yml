@@ -1,0 +1,50 @@
+name: tmp-rife
+on: { push: { branches: [tmp/rife-emulator] } }
+permissions: { contents: read }
+jobs:
+  arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/neural/build.mjs --android
+      - run: |
+          grep -o -- '-march=[^ ]*' build/neural/ncnn-android/build.ninja | sort | uniq -c || echo "no -march"
+          cat > /tmp/c.mjs <<'X'
+          import {readFileSync} from "node:fs";
+          const src=readFileSync("scripts/check-apk.mjs","utf8");
+          const f=new Function(src.slice(src.indexOf("const SVE"),src.indexOf("const file ="))+";return sveIn")();
+          const n=f(readFileSync("apps/mobile/modules/smooth-motion/android/src/main/jniLibs/arm64-v8a/libgrabberx_neural.so")); console.log("SVE instructions:",n); process.exit(n?1:0);
+          X
+          node /tmp/c.mjs
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { IMAGE: "system-images;android-35;google_apis;x86_64", ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for the emulator's processor
+        run: |
+          sed -i 's/aarch64-linux-android/x86_64-linux-android/g; s/AARCH64_LINUX_ANDROID/X86_64_LINUX_ANDROID/g; s/arm64-v8a/x86_64/g; s/aarch64_linux_android/x86_64_linux_android/g' scripts/neural/build.mjs scripts/native/build.mjs
+          sed -i 's/"--lib"/"--bin", "phone-try"/; s/libgrabberx_neural.so/phone-try/' scripts/neural/build.mjs
+          node scripts/neural/build.mjs --android
+      - name: Start the emulator
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > /tmp/sdk.txt 2>&1
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm; sleep 1
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name gx --package "$IMAGE" --device pixel_7
+          printf 'hw.ramSize=4096\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/gx.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd gx -gpu lavapipe -no-window -no-audio -no-boot-anim -no-snapshot > /tmp/emu.txt 2>&1 &
+          timeout 400 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+        env: { PATH_ADD: "" }
+      - name: Run RIFE
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb logcat -c
+          adb push apps/mobile/modules/smooth-motion/android/src/main/jniLibs/x86_64/phone-try /data/local/tmp/
+          adb shell chmod 755 /data/local/tmp/phone-try
+          adb shell 'timeout 900 /data/local/tmp/phone-try 2>&1; echo "exit $?"' | tee /tmp/out.txt
+          adb logcat -d | grep -iE "ncnn|DEBUG|FATAL|vulkan|libc " | tail -80
+          grep -q "ALL DONE" /tmp/out.txt
