@@ -83,6 +83,31 @@ function methodsIn(dex, wanted) {
   return classes;
 }
 
+/** SVE's `ptrue`, `rdvl` and `addvl`, which stand in nearly every function that uses it: the bits that say so, and their value. */
+const SVE = [
+  [0xff3ffc10, 0x2518e000],
+  [0xfffff800, 0x04bf5000],
+  [0xffe0f800, 0x04205000],
+];
+
+/** How often a 64-bit ARM library uses SVE. A phone without it ends the app at the first of them. */
+function sveIn(library) {
+  let found = 0;
+  const headers = Number(library.readBigUInt64LE(32));
+  for (let index = 0; index < library.readUInt16LE(56); index++) {
+    const at = headers + index * library.readUInt16LE(54);
+    // Only what is loaded to be run: the rest is data, which can look like anything.
+    if (library.readUInt32LE(at) !== 1 || (library.readUInt32LE(at + 4) & 1) === 0) continue;
+    const start = Number(library.readBigUInt64LE(at + 8));
+    const end = start + Number(library.readBigUInt64LE(at + 32));
+    for (let word = start; word + 4 <= end; word += 4) {
+      const code = library.readUInt32LE(word);
+      if (SVE.some(([mask, value]) => (code & mask) >>> 0 === value)) found++;
+    }
+  }
+  return found;
+}
+
 const file = process.argv[2];
 if (!file) throw new Error("Usage: node scripts/check-apk.mjs <file.apk>");
 const wanted = new Set(Object.keys(REQUIRED));
@@ -105,6 +130,12 @@ if (lost.length > 0) {
 const libraries = LIBRARIES.filter((name) => filesIn(apk, new RegExp(`^lib/arm64-v8a/${name}$`)).length === 0);
 if (libraries.length > 0) {
   console.error(`Smooth motion's libraries aren't all in this app: ${libraries.join(", ")}.`);
+  process.exit(1);
+}
+// Smooth motion's libraries never ask the processor what it can (docs/postmortems/2026-12-31-rife-ended-the-app.md).
+const picky = LIBRARIES.filter((name) => sveIn(filesIn(apk, new RegExp(`^lib/arm64-v8a/${name}$`))[0]) > 0);
+if (picky.length > 0) {
+  console.error(`Most phones can't run these libraries, which use SVE: ${picky.join(", ")}.`);
   process.exit(1);
 }
 // What the window that reads a page asks it (PageActivity.kt, ADR-43).
