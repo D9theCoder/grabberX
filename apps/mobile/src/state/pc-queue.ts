@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
 import { ApiError, sendChange } from "../core/api";
 import type { Session } from "../core/api";
-import { allowed, NO_QUEUE, nextToSend, parseQueue, settled, withChange, withoutEntry } from "../core/pc-queue";
+import { allowed, nameShown, NO_QUEUE, nextToSend, parseQueue, settled, withChange, withoutEntry } from "../core/pc-queue";
 import type { PcQueue, QueueEntry } from "../core/pc-queue";
 import { readDocNow, writeDocNow } from "./storage";
 
@@ -35,10 +35,23 @@ export const onQueueChange = (listener: () => void): (() => void) => {
 };
 
 export const useQueue = (): PcQueue => useSyncExternalStore(onQueueChange, queueNow);
+/** The name a folder gets once the PC is back, or the one it has. */
+export const useNameShown = (folder: string): string => useSyncExternalStore(onQueueChange, () => nameShown(queueNow(), folder));
+
+/** Folders the PC gave their new name since the app started, for a screen that still shows the old one. */
+const renamed = new Map<string, string>();
+export const useRenamedTo = (folder: string): string | undefined => useSyncExternalStore(onQueueChange, () => renamed.get(folder));
+
 export const useQueueTooOld = (): boolean => useSyncExternalStore(onQueueChange, () => tooOld);
 
-/** `own`: this phone's own copies of what is deleted, by path. */
-export const queueChange = (change: QueuedChange, own?: readonly string[]): void => setQueue(withChange(queueNow(), change, Date.now(), newId, own));
+/** Answers how to take it back. `own`: this phone's own copies of what is deleted, by path. */
+export function queueChange(change: QueuedChange, own?: readonly string[]): () => void {
+  const before = queueNow();
+  setQueue(withChange(before, change, Date.now(), newId, own));
+  const after = queueNow();
+  // As it was, with what this one took the place of, unless something else happened since.
+  return () => setQueue(queueNow() === after ? before : queueNow().filter((entry) => before.includes(entry) || !after.includes(entry)));
+}
 /** The person took it back, or gave up on it. */
 export const dropChange = (id: string): void => setQueue(withoutEntry(queueNow(), id));
 export const allowChange = (id: string): void => setQueue(allowed(queueNow(), id, newId));
@@ -52,16 +65,17 @@ export function supersede(is: (change: QueuedChange) => boolean): void {
 let sending: Promise<boolean> | null = null;
 
 /**
- * Tells the PC, which just answered, of every change that waits, in order. `onDone` hears of each the PC did before it
+ * Tells the PC, which just answered, of every change that waits, in order, but those `mayGo` holds back for now. `onDone` hears of each the PC did before it
  * stops waiting, so nothing that was hidden blinks. True when the PC did any. What wasn't answered stays, and is asked by
  * the same id, so the PC does nothing twice.
  */
-export function sendQueue(session: Session, isCurrent: () => boolean, onDone: (entry: QueueEntry, outcome: QueuedOutcome) => void): Promise<boolean> {
+export function sendQueue(session: Session, isCurrent: () => boolean, mayGo: (change: QueuedChange) => boolean, onDone: (entry: QueueEntry, outcome: QueuedOutcome) => void): Promise<boolean> {
   sending ??= (async () => {
     let did = false;
     const tried = new Set<string>();
     for (let entry = nextToSend(queueNow(), tried); entry; entry = nextToSend(queueNow(), tried)) {
       tried.add(entry.id);
+      if (!mayGo(entry.change)) continue;
       const { id, change } = entry;
       let outcome: QueuedOutcome;
       try {
@@ -82,6 +96,7 @@ export function sendQueue(session: Session, isCurrent: () => boolean, onDone: (e
         did = true;
         onDone(entry, outcome);
       }
+      if (outcome.state === "done" && change.action === "account.rename") renamed.set(change.account, outcome.folder ?? change.to);
       setQueue(settled(queueNow(), id, outcome));
     }
     return did;

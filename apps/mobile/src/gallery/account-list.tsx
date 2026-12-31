@@ -23,7 +23,7 @@ import { updateOnPhone } from "../state/phone";
 import { useUpdatesHere } from "../state/use-updates-here";
 import type { UpdateAnswer } from "../state/phone";
 import { withQueuedState } from "../core/pc-queue";
-import { useQueue } from "../state/pc-queue";
+import { useNameShown, useQueue } from "../state/pc-queue";
 import { useLibrary } from "../state/library-context";
 import { useKeptPc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
@@ -585,6 +585,7 @@ const AccountRow = memo(function AccountRow({
   // Hidden while its copy flies into the album, as a grid card's cover is.
   const away = useAway(card.cover?.id ?? "");
   const { folder } = card;
+  const name = useNameShown(folder);
   const chosenInk = selected ? skin.chosenInk : null;
   useEffect(() => {
     const view = cover.current;
@@ -619,7 +620,7 @@ const AccountRow = memo(function AccountRow({
         <View style={styles.names}>
           <View style={styles.nameLine}>
             <Text numberOfLines={1} style={[type.label, styles.name, skin.ink, chosenInk]}>
-              {albumName(card)}
+              {name === folder ? albumName(card) : name}
             </Text>
             <SiteTag album={card} />
             {paused ? <PausedBadge /> : null}

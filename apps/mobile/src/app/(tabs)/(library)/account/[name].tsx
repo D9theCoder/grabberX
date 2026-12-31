@@ -40,9 +40,9 @@ import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useTileSelection } from "../../../../gallery/use-tile-selection";
 import { Viewer } from "../../../../gallery/viewer";
-import { linkedNow, pausedNow } from "../../../../core/pc-queue";
-import { useQueue } from "../../../../state/pc-queue";
-import { changeOrQueue, useChange } from "../../../../state/use-change";
+import { linkedNow, nameShown, pausedNow } from "../../../../core/pc-queue";
+import { supersede, useQueue, useRenamedTo } from "../../../../state/pc-queue";
+import { changeOrQueue, queueRename, useChange } from "../../../../state/use-change";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { keptAccountState } from "../../../../state/kept-answers";
@@ -94,6 +94,12 @@ export default function AccountScreen() {
   );
   /** What the PC says of the account, or said last. */
   const queue = useQueue();
+  // Renamed on the PC now, after it waited: this screen goes on under the new name.
+  const renamedTo = useRenamedTo(name);
+  const listed = listing?.accounts.some(({ folder }) => folder === name);
+  useEffect(() => {
+    if (renamedTo && listed === false) router.setParams({ name: renamedTo });
+  }, [renamedTo, listed]);
   const said = facts.data ?? keptAccountState(name);
   const about = said && { ...said, paused: said.paused === null ? null : pausedNow(queue, name, said.paused), needsAccount: said.needsAccount && linkedNow(queue, name) === null };
   const [renaming, setRenaming] = useState(false);
@@ -291,8 +297,10 @@ export default function AccountScreen() {
   }
 
   async function rename(to: string) {
+    if (pc.away) return queueRename(pc, name, to, listing?.accounts.map(({ folder }) => folder) ?? []);
     const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: name, to }));
     if (!done?.folder) return;
+    supersede((change) => change.action === "account.rename" && change.account.toLowerCase() === name.toLowerCase());
     albumRenamed(name, done.folder);
     await changed();
     router.setParams({ name: done.folder });
@@ -309,7 +317,7 @@ export default function AccountScreen() {
   // The PC's header and toolbar. It scrolls away with the title, as the month titles need the room.
   const albumHeader = (
     <View style={{ paddingTop: top }}>
-      <LargeTitle title={name} subtitle={subtitle} />
+      <LargeTitle title={nameShown(queue, name)} subtitle={subtitle} />
       {material && !singles ? (
         <SplitButton
           label={updateLabel}
@@ -480,7 +488,6 @@ export default function AccountScreen() {
       <AccountMenu
         open={menu}
         onClose={() => setMenu(false)}
-        access={access}
         away={pc.away}
         busy={pc.busy !== null}
         paused={about?.paused ?? null}
@@ -492,7 +499,7 @@ export default function AccountScreen() {
         onKeep={() => askKeep({ files: all, album: name, say: actions.say })}
         onLetGo={() => keepAccount(name, null)}
         onPause={(value) => void setPaused(value)}
-        onSplit={() => splitting.ask(name)}
+        onSplit={() => splitting.ask(name, mixed)}
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
@@ -503,7 +510,7 @@ export default function AccountScreen() {
         updating={running !== undefined}
       />
       {splitting.sheet}
-      <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
+      <RenameFolderSheet open={renaming} folder={nameShown(queue, name)} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
       {selection.preview ? (
         <Portal>
           <HoldPreview file={selection.preview} />

@@ -53,11 +53,12 @@ import { forgetNewPosts, newPostsAway, newPostsRenamed, seeAlbum, syncNewPosts }
 import { forgetAnswers } from "./kept-answers";
 import { answerRemovals } from "./removals";
 import { deletePhoneFiles } from "../../modules/phone-downloads";
-import type { QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
+import { filesStamp } from "@grabberx/shared/lib/queued-changes";
+import type { QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-changes";
 import { withQueue } from "../core/pc-queue";
 import type { QueueEntry } from "../core/pc-queue";
-import { forgetQueue, sendQueue, useQueue, useQueueTooOld } from "./pc-queue";
-import { followRename, followSplit, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
+import { forgetQueue, queueChange, sendQueue, useQueue, useQueueTooOld } from "./pc-queue";
+import { followRename, followSplit, hasUnsent, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
 import type { PreloadedStores } from "./storage";
 import { setKeepEngine } from "./keep";
@@ -155,6 +156,12 @@ interface Library {
   setFavorite: (account: string, keys: readonly string[], on: boolean) => Promise<void>;
   /** Takes files that were deleted on the PC off the phone. */
   removeFiles: (files: readonly OfflineIndexFile[]) => void;
+  /** Whether the PC has the file, by what it told last. */
+  isOnPc: (id: string) => boolean;
+  /** Deletes files of the PC's as soon as it is back; they leave the phone's screens now. Answers how to take it back. */
+  deleteFilesLater: (files: readonly OfflineIndexFile[]) => () => void;
+  /** The same for a whole folder. */
+  deleteFolderLater: (folder: string) => () => void;
   pairWith: (link: string) => Promise<void>;
   /**
    * Pairs a phone from before HTTPS again with the same PC (ADR-18), keeping everything it has saved, and signs the old
@@ -547,7 +554,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         // Not waited for: the list is already here. What was sent is read back, as after any other change.
         void sendPending(current)
-          .then(async (took) => (await sendQueue(current, () => sessionRef.current === current, (entry, outcome) => doneWaiting.current(entry, outcome))) || took)
+          .then(async (took) => (await sendQueue(current, () => sessionRef.current === current, mayGo, (entry, outcome) => doneWaiting.current(entry, outcome))) || took)
           .then((took) => (took || overtaken ? refresh() : undefined));
       } catch (error) {
         if (sessionRef.current !== current) return;
@@ -1153,6 +1160,25 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changeListing, refreshAfterChange],
   );
 
+  const isOnPc = useCallback((id: string) => onPcById(listingRef.current).has(id), []);
+  const deleteFilesLater = useCallback((files: readonly OfflineIndexFile[]) => {
+    const known = onPcById(listingRef.current);
+    const byAccount = new Map<string, { path: string; v: string }[]>();
+    for (const { id, account } of files) {
+      // The version as the PC told it: that is what it is compared with there.
+      const file = known.get(id);
+      if (file) byAccount.set(account, [...(byAccount.get(account) ?? []), { path: id.slice(account.length + 1), v: file.v }]);
+    }
+    const own = (account: string, paths: readonly { path: string }[]) => paths.filter(({ path }) => phoneCopyOf(`${account}/${path}`)).map(({ path }) => path);
+    const undo = [...byAccount].map(([account, some]) => queueChange({ action: "files.delete", account, files: some }, own(account, some)));
+    return () => undo.reverse().forEach((back) => back());
+  }, []);
+  const deleteFolderLater = useCallback((folder: string) => {
+    const files = (listingRef.current?.files ?? []).filter((file) => file.account === folder);
+    const own = phoneNow().files.filter((file) => file.folder.toLowerCase() === folder.toLowerCase()).map(({ path }) => path);
+    return queueChange({ action: "account.delete", account: folder, saw: { files: files.length, stamp: filesStamp(files, folder) } }, own);
+  }, []);
+
   const noteVideoDuration = useCallback(
     (file: Pick<OfflineIndexFile, "id" | "v" | "duration">, seconds: number) => {
       if (file.duration !== undefined || !Number.isFinite(seconds) || seconds <= 0 || seconds > 60 * 60 * 24) return;
@@ -1193,6 +1219,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSaveOptions,
       setFavorite,
       removeFiles,
+      isOnPc,
+      deleteFilesLater,
+      deleteFolderLater,
       booting,
       session,
       listing: shown,
@@ -1257,6 +1286,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSaveOptions,
       setFavorite,
       removeFiles,
+      isOnPc,
+      deleteFilesLater,
+      deleteFolderLater,
       pairWith,
       pairAgain,
       unpair,
@@ -1286,6 +1318,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** The PC's own list by file id, made once for each list, and only when it is asked for. */
+let byId: { listing: Listing; files: ReadonlyMap<string, OfflineIndexFile> } | null = null;
+function onPcById(listing: Listing | null): ReadonlyMap<string, OfflineIndexFile> {
+  if (!listing) return NO_FAVORITES;
+  if (byId?.listing !== listing) byId = { listing, files: new Map(listing.files.map((file) => [file.id, file])) };
+  return byId.files;
+}
+
 /** `prefs` with what is in `folder` now noted as seen: the same object when nothing changed or nothing is kept yet. */
 function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs {
   if (!prefs.seen || !listing) return prefs;
@@ -1294,6 +1334,9 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
   if (!now || (before && before.files === now.files && before.newestAt === now.newestAt && before.newestKey === now.newestKey)) return prefs;
   return { ...prefs, seen: { ...prefs.seen, [folder]: now } };
 }
+
+/** Files still on their way would arrive in the folder they were in, so a split waits for them. */
+const mayGo = (change: QueuedChange) => change.action !== "account.split" || !hasUnsent(change.account);
 
 /** Everything a pairing saved on this phone, for unpairing or pairing with another PC. */
 async function wipeEverything(keepDrivePair = false): Promise<void> {

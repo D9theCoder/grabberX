@@ -1,4 +1,3 @@
-import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNotAdd } from "../core/own-files";
@@ -67,7 +66,6 @@ export function SetAccountRow({ busy, updating, onlyHere, onPress }: { busy: boo
 export function AccountMenu({
   open,
   onClose,
-  access,
   away,
   busy,
   paused,
@@ -91,7 +89,6 @@ export function AccountMenu({
 }: {
   open: boolean;
   onClose: () => void;
-  access: PhoneAccess;
   away: boolean;
   busy: boolean;
   /** Null until the PC has said. */
@@ -126,7 +123,8 @@ export function AccountMenu({
   const choose = afterClosing(onClose);
   const { whyNotChange } = useChange();
   const noPause = whyNotChange("canChangeSettings");
-  const noDelete = onlyHere || (away && ownCopies) ? null : whyNot(away, access, "canManageFiles");
+  const noManage = whyNotChange("canManageFiles") ?? (away && onlyHere ? "Your PC doesn't have this folder yet." : null);
+  const noDelete = onlyHere || (away && ownCopies) ? null : whyNotChange("canManageFiles");
 
   return (
     <Menu open={open} onClose={onClose}>
@@ -150,8 +148,8 @@ export function AccountMenu({
       <SheetRow
         label="Rename folder"
         icon={RenameIcon}
-        disabled={busy || away || !access.canManageFiles}
-        hint={whyNot(away, access, "canManageFiles")}
+        disabled={busy || noManage !== null}
+        hint={noManage}
         onPress={choose(onRename)}
       />
       {onSetAccount ? <SetAccountRow busy={busy} updating={updating} onlyHere={onlyHere} onPress={choose(onSetAccount)} /> : null}

@@ -1091,7 +1091,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   files the phone downloaded or keeps, and videos with a cached smoothed copy. Nothing tries Google Drive.
 - **While detached.** The library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
-  albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
+  albums like any other. Deleting one says it is for good, as the phone has no Recycle Bin.
   What the PC said last stays, also after a restart: History, each account's status, and which are paused (`core/kept-answers.ts`).
   A run it was on then is shown standing still, with `When your PC last answered`, and keeps no account busy (`runsGoingOn`).
   What can't be done for want of the PC says so, and never names a permission instead.
@@ -1099,8 +1099,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   Storage's **PC** side are left out until the PC answers.
 - **Waiting changes (ADR-60).** Pausing automatic updates, setting an account and changing the PC's settings work away from the PC. The phone shows
   the change at once and says `Your PC is told when it's back.` **Waiting changes** (Settings, Phone, and the Library's menu while there are any) lists
-  them with **Cancel**. Where the PC's own state changed meanwhile nothing is done until the person has chosen: the Library says
-  `Your PC asks about 1 change`, and the list offers **Use mine** and **Keep the PC's**. What the PC can't do stays there with its reason, **Try again** and **Drop**.
+  them with **Cancel**.   Renaming, splitting and deleting wait in the same way, with **Undo** in the message. A delete says that the files go to the Recycle Bin on the PC as soon as it's back.
+  Where the PC's own state changed meanwhile nothing is done until the person has chosen: the Library says
+  `Your PC asks about 1 change`, and the list offers **Use mine** (**Delete anyway** for a delete) and **Keep the PC's**. What the PC can't do stays there with its reason, **Try again** and **Drop**.
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
   and fills a fresh Download form; nothing starts until **Download** is pressed. A post shows **Only this post** (on),
   and off means the whole account; a post whose link names no account has no switch and saves into `<site>_posts/`. A

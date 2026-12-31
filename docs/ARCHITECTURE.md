@@ -2113,6 +2113,12 @@ which on many made-up inputs, with the bug each one would have caught.
   - `no`: it can't be done, with the reason.
 - **What clashes:** an automatic updates switch never does, as it has two places only. A setting does when the PC's own value isn't the one the phone saw. An album's account does when the PC has another by now.
 - **Only once:** the PC keeps what became of each change by its id (`phone-changes.json`). A phone that didn't hear the answer asks again by the same id.
+- **Rename:** everything on the phone goes by the old folder name until the PC has renamed it, as ids, kept files and marks hold it; only the name shown changes. Then the phone's own files move along (`followRename`), as they now do
+  after any rename. The PC remembers renames for 60 days, so a file or run that a phone still sends under the old name goes to the new folder and doesn't bring the old one back (`nameNow`).
+- **Split** goes by the PC's own names for the new folders, as the phone can't know what is free. It waits until the phone has sent its files of that folder. If the folder holds other sites by then, the PC asks.
+- **Delete:** a file goes only while its size and time are the ones the phone saw; the others stay until the person says yes to them. A folder goes only while it holds the very files the phone saw (`filesStamp`). All of it goes to the
+  PC's Recycle Bin, or not at all. The phone's own copies go only after the PC's have. What only the phone has goes at once, for good, as before.
+- **A folder to be deleted** gets none of the phone's files first, and downloading it again on the phone takes the delete back.
 - **Permissions** are checked by the PC when it takes the change in. Away, the phone goes by what it was allowed last (`prefs.mayDo`), so it doesn't offer what would be refused.
 - **An older PC** answers 404. The changes wait until it is updated, and **Waiting changes** says so.
 - **Settings of the PC** show away from it as it told them last (`pc-settings.json`). They were hidden before, as nothing could be changed.
