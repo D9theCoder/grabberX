@@ -15,6 +15,7 @@ import { movingFolders } from "@/server/folder-claims";
 import { settleFolderSources } from "@/server/folder-site";
 import { saveTakes } from "@/server/gallery-state";
 import { listAccounts, moveAccountFolder } from "@/server/library";
+import { rememberRename } from "@/server/phone-changes";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
 import { hasSingles } from "@/server/singles-list";
@@ -269,6 +270,7 @@ export async function renameAccountFolder(from: string, to: string): Promise<Act
   if (!release) return { ok: false, error: "One of these folders is busy. Try again in a moment." };
   try {
     await moveAccountFolder(source, target);
+    await rememberRename(source, target).catch((error: unknown) => console.warn("grabberX: could not note the new name for phones.", error));
   } catch (error) {
     // Refusals throw messages written for inline display; the rename failure itself is logged in the library.
     return { ok: false, error: error instanceof Error ? error.message : "The folder couldn't be moved." };

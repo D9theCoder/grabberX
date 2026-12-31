@@ -209,26 +209,27 @@ class SavingService : Service() {
   }
 }
 
-/** Runs the app's JavaScript with the app closed, to save what is new on the PC. Android gives it 10 minutes. */
-class SavingJobService : JobService() {
-  override fun onStartJob(params: JobParameters): Boolean {
-    val host = (application as? ReactApplication)?.reactHost ?: return false
+/** Runs the app's JavaScript for a job, which may have to start it first. */
+object Headless {
+  /** False when it can't run at all; `done` is then never called. On the main thread. */
+  fun run(service: JobService, kind: String, done: () -> Unit): Boolean {
+    val host = (service.application as? ReactApplication)?.reactHost ?: return false
     val context = host.currentReactContext
     if (context != null) {
-      run(context, params)
+      run(context, kind, done)
       return true
     }
     host.addReactInstanceEventListener(object : ReactInstanceEventListener {
       override fun onReactContextInitialized(context: ReactContext) {
         host.removeReactInstanceEventListener(this)
-        ContextCompat.getMainExecutor(this@SavingJobService).execute { run(context, params) }
+        ContextCompat.getMainExecutor(service).execute { run(context, kind, done) }
       }
     })
     host.start()
     return true
   }
 
-  private fun run(context: ReactContext, params: JobParameters) {
+  private fun run(context: ReactContext, kind: String, done: () -> Unit) {
     val tasks = HeadlessJsTaskContext.getInstance(context)
     var id = -1
     tasks.addTaskEventListener(object : HeadlessJsTaskEventListener {
@@ -237,11 +238,16 @@ class SavingJobService : JobService() {
       override fun onHeadlessJsTaskFinish(taskId: Int) {
         if (taskId != id) return
         tasks.removeTaskEventListener(this)
-        jobFinished(params, false)
+        done()
       }
     })
-    id = Saving.task(context, "job")
+    id = Saving.task(context, kind)
   }
+}
+
+/** Runs the app's JavaScript with the app closed, to save what is new on the PC. Android gives it 10 minutes. */
+class SavingJobService : JobService() {
+  override fun onStartJob(params: JobParameters): Boolean = Headless.run(this, "job") { jobFinished(params, false) }
 
   override fun onStopJob(params: JobParameters): Boolean {
     Saving.stop("job")

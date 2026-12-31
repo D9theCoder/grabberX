@@ -94,14 +94,15 @@ describe("deleting", () => {
   const merged = () => mergePhoneFiles(listing, [file("Image/1_1.jpg"), file("Image/2_1.jpg")])!.files;
 
   it("deletes the phone's copies along with the PC's, and only those while the PC is away", () => {
-    const plan = deletePlan(merged(), false);
+    const plan = deletePlan(merged(), true);
     expect(plan.onPc.map((item) => item.filename)).toEqual(["1_1.jpg"]);
     expect(plan.onPhone.map((item) => item.filename)).toEqual(["1_1.jpg", "2_1.jpg"]);
-    expect(deleteWords(plan, false)).toMatch(/Recycle Bin.*One is only on this phone and can't be brought back/);
+    expect(deleteWords(plan, { reachesPc: true, later: false })).toMatch(/Recycle Bin.*One is only on this phone and can't be brought back/);
 
     const [both, only] = merged();
-    expect(deletePlan([both!, only!], true).onPc).toEqual([]);
-    expect(deleteWords(deletePlan([both!], true), true)).toMatch(/Your PC keeps its own/);
-    expect(deleteWords(deletePlan([only!], true), true)).toMatch(/for good/);
+    expect(deletePlan([both!, only!], false).onPc).toEqual([]);
+    expect(deleteWords(deletePlan([both!], false), { reachesPc: false, later: false })).toMatch(/Your PC keeps its own/);
+    expect(deleteWords(deletePlan([only!], false), { reachesPc: false, later: false })).toMatch(/for good/);
+    expect(deleteWords(plan, { reachesPc: true, later: true })).toMatch(/Recycle Bin on the PC as soon as it's back/);
   });
 });

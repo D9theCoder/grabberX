@@ -102,6 +102,7 @@ function Screens() {
               <Stack.Screen name="(settings)/storage-kept" />
               <Stack.Screen name="(settings)/storage-when" />
               <Stack.Screen name="(settings)/pair-again" />
+              <Stack.Screen name="(settings)/waiting" />
               <Stack.Screen name="(settings)/settings/account/[name]" />
               <Stack.Screen name="(settings)/settings/update-limits" />
             </Stack.Protected>

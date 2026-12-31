@@ -1,13 +1,16 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchFoundPosts } from "../../../core/api";
 import { postKeysByAccount } from "../../../core/favorites";
 import { counted } from "../../../core/look";
+import type { Listing } from "../../../core/listing";
 import { newPostsOf } from "../../../core/new-posts";
 import { postsByDate, postsFound, searchKind } from "../../../core/post-search";
+import type { FoundPosts } from "../../../core/post-search";
 import { openAlbumFrom } from "../../../gallery/album-origin";
 import { CollectionScreen } from "../../../gallery/collection-screen";
 import type { CollectionOrder } from "../../../gallery/collection-screen";
+import { searchKeptCaptions } from "../../../state/captions";
 import { useLibrary } from "../../../state/library-context";
 import { usePc } from "../../../state/use-pc";
 import { StarIcon } from "../../../ui/icons";
@@ -29,21 +32,40 @@ export default function FoundPostsScreen() {
   const { listing, problem } = useLibrary();
   const colors = useColors();
   const words = searchKind(q) === "words";
-  const pc = usePc(`search:${q}`, async (session) => (words ? await fetchFoundPosts(session, q) : undefined), (data) => (data?.reading ? READING_MS : null));
-  const found = pc.data;
+  const away = problem?.kind === "unreachable";
+  const pc = usePc(`search:${q}`, async (session) => (words && !away ? await fetchFoundPosts(session, q) : undefined), (data) => (data?.reading ? READING_MS : null));
+  /** What this phone's own copy of the captions says, for when the PC can't. */
+  const [here, setHere] = useState<{ q: string; listing: Listing; found: FoundPosts } | null>(null);
+  const asksPhone = words && !pc.data && (away || pc.data === null);
+  useEffect(() => {
+    if (!asksPhone || !listing) return;
+    let cancelled = false;
+    void searchKeptCaptions(listing, q).then((answer) => {
+      if (!cancelled) setHere({ q, listing, found: answer });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [asksPhone, listing, q]);
+  const local = asksPhone && here?.q === q ? here.found : undefined;
+  const found = pc.data ?? local;
   const keys = useMemo(() => (words ? (found ? postsFound(found) : null) : listing ? postsByDate(listing, q) : null), [words, found, listing, q]);
   const collection = useMemo(() => (listing && keys ? newPostsOf(listing, keys) : null), [listing, keys]);
   const starred = useMemo(() => new Map(listing?.accounts.map(({ folder, favorites }) => [folder, new Set(favorites)])), [listing]);
   const starredOf = useCallback((account: string) => starred.get(account), [starred]);
-  const away = problem?.kind === "unreachable";
   const posts = collection?.posts ?? 0;
   const count = found?.cut ? `The newest ${counted(posts, "post")}. Add a word or a date to see others.` : counted(posts, "post");
 
   const nothing = () => {
     if (words && !found) {
-      if (away) return "Captions are on your PC, and it can't be reached right now. A date, like 2025-03, works without it.";
+      if (asksPhone) return null;
       if (found === null) return "Update grabberX on the PC to find posts by their caption. Dates, like 2025-03, work without it.";
       return pc.error;
+    }
+    if (local?.noCaptions) {
+      return away
+        ? "This phone doesn't have the captions yet. It copies them the next time it reaches your PC. A date, like 2025-03, works without them."
+        : "Update grabberX on the PC to find posts by their caption. Dates, like 2025-03, work without it.";
     }
     if (found?.noCaptions) return "No captions are saved yet. New downloads save them. For older posts, press Get captions in Settings, Downloads.";
     return "No post matches.";

@@ -1,12 +1,14 @@
 /** The phone's own downloads: what runs, what it has, and asking for more (ADR-36). */
 import { useSyncExternalStore } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
+import { captionStep } from "@grabberx/shared/lib/caption-step";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import { needsArchive, PHONE_SIGN_IN, phoneCheckSteps, phoneJob, phoneUpdateSpec, signInIsOptional } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount, PhoneKnown } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { modernSpec, newTikTokSpec } from "@grabberx/shared/lib/tiktok";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
@@ -16,8 +18,13 @@ import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { choiceOf, contentOf } from "@grabberx/shared/lib/stories";
 import type { CheckResult } from "@grabberx/shared/lib/update-check";
 import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
+import { AUTO_RUN } from "../core/away-schedule";
+import type { Looked } from "../core/away-schedule";
 import { accountsHere, whyNotChecked } from "../core/phone-check";
 import { accountOnPc, inFolderOf, inKnownFolder } from "../core/phone-folder";
+import { keptAnswer } from "./kept-answers";
+import { linkedNow, pausedNow } from "../core/pc-queue";
+import { onQueueChange, queueNow, supersede } from "./pc-queue";
 import { openForPhone } from "./open-link";
 import { readDocNow, writeDocNow } from "./storage";
 import {
@@ -70,7 +77,25 @@ async function readState(): Promise<PhoneState> {
   return { ...state, jobs: state.jobs.map((job) => ({ ...job, spec: modernSpec(job.spec) })) };
 }
 async function readAccounts(): Promise<PhoneAccount[]> {
-  return (await readPhoneAccounts()).map((account) => (account.spec ? { ...account, spec: modernSpec(account.spec) } : account));
+  pcAccounts = (await readPhoneAccounts()).map((account) => (account.spec ? { ...account, spec: modernSpec(account.spec) } : account));
+  return withWaiting(pcAccounts);
+}
+
+/** As the PC told them. What this phone goes by has the changes that still wait for the PC. */
+let pcAccounts: readonly PhoneAccount[] = [];
+function withWaiting(accounts: readonly PhoneAccount[]): PhoneAccount[] {
+  const queue = queueNow();
+  return accounts.map((account) => {
+    const linked = linkedNow(queue, account.folder);
+    const base = () => account.spec ?? createDefaultSpec(keptAnswer("settings")?.settings ?? { defaultMedia: "all", cookies: { browser: "none" } });
+    return { ...account, paused: pausedNow(queue, account.folder, account.paused), spec: linked ? { ...base(), ...linked, folder: account.folder } : account.spec };
+  });
+}
+
+/** Which account the PC said an album has; null when it doesn't know, or never told. */
+export function keptAccountOf(folder: string): { site: SiteId; account: string } | null {
+  const spec = accountOnPc(pcAccounts, folder)?.spec;
+  return spec ? { site: spec.site, account: spec.account } : null;
 }
 
 async function read(what: readonly string[]) {
@@ -91,6 +116,7 @@ async function read(what: readonly string[]) {
 function listen() {
   if (listening) return;
   listening = true;
+  onQueueChange(() => set({ accounts: withWaiting(pcAccounts) }));
   onPhoneChange((what) => {
     void read(what);
     if (what.includes("sync") || what.includes("jobs")) moveFollowing();
@@ -233,9 +259,9 @@ async function knownOf(spec: JobSpec, folder: string): Promise<PhoneKnown> {
 
 /**
  * `downloadOnPhone`, answering the ids of the jobs it queued. `id` is for a single one, when it had to be known before.
- * `update`: they take what is new since the last ones.
+ * `update`: they take what is new since the last ones. `unasked`: nobody is there to sign in or to allow anything.
  */
-async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: { id?: string; update?: boolean } = {}): Promise<string[]> {
+async function queueOnPhone(specs: readonly JobSpec[], { id, update = false, unasked = false }: { id?: string; update?: boolean; unasked?: boolean } = {}): Promise<string[]> {
   await startPhone();
   const dirs = phone.state;
   if (!dirs) throw new Error("This phone can't download by itself.");
@@ -243,7 +269,7 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
   for (const asked of specs) {
     let next = await openForPhone(asked);
     const missing = missingSignIn(next.spec);
-    if (missing && !(await signInOnPhone(missing.site))) throw new Error(`Sign in to ${missing.label} on this phone to download from it.`);
+    if (missing && (unasked || !(await signInOnPhone(missing.site)))) throw new Error(`Sign in to ${missing.label} on this phone to download from it.`);
     if (missing) {
       await read([]);
       // Signed in, the site may say whose post it is.
@@ -251,7 +277,7 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
     }
     opened.push(next);
   }
-  await mayShowNotification();
+  if (!unasked) await mayShowNotification();
   const busy = new Set((phone.state ?? dirs).jobs.filter((job) => active.has(job.status)).map((job) => job.folder.toLowerCase()));
   const jobs: NewPhoneJob[] = [];
   for (const { spec: asOf, whose } of opened) {
@@ -262,24 +288,44 @@ async function queueOnPhone(specs: readonly JobSpec[], { id, update = false }: {
     if (busy.has(folder.toLowerCase())) continue;
     busy.add(folder.toLowerCase());
     const { spec, steps, walk, walkKey } = phoneJob(target, dirs, await knownOf(target, folder), update);
-    jobs.push({ id: id ?? newId(), folder, site: siteKey(spec), spec, steps, simulate: spec.simulate, ...(walk ? { walk, walkKey } : {}) });
+    const run = id ?? (unasked ? newId().replace(/^phone-/, AUTO_RUN) : newId());
+    // Noted down for this phone and for the PC, whose own setting says whether captions are kept.
+    const noting = !spec.simulate && dirs.captions !== undefined && keptAnswer("settings")?.settings.saveCaptions !== false;
+    const noted = noting ? steps.map((argv) => captionStep({ label: "all", argv }, dirs.captions!, run).argv) : steps;
+    jobs.push({ id: run, folder, site: siteKey(spec), spec, steps: noted, simulate: spec.simulate, ...(walk ? { walk, walkKey } : {}) });
   }
+  // Downloaded again, a folder isn't to go any more.
+  for (const { folder, simulate } of jobs) if (!simulate) supersede((change) => change.action === "account.delete" && change.account.toLowerCase() === folder.toLowerCase());
   if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
   await read([]);
   return jobs.map((job) => job.id);
 }
 
-/** Moves of this phone's own files still to be done, as a sync or a download was using them. */
-let following: { from: string; to: string; paths: string[] }[] = [];
+interface Move {
+  from: string;
+  to: string;
+  paths: string[];
+}
+const MOVES = "phone-moves.json";
+const parseMoves = (text: string | null): Move[] => {
+  const value: unknown = JSON.parse(text ?? "[]");
+  return Array.isArray(value) ? value.filter((move: Partial<Move> | null): move is Move => typeof move?.from === "string" && typeof move.to === "string" && Array.isArray(move.paths)) : [];
+};
+/** Moves of this phone's own files still to be done, as a sync or a download was using them. On the disk, as the PC renames a folder only once. */
+let following: Move[] | null = null;
+function setFollowing(moves: Move[]): void {
+  if (moves.length > 0 || (following?.length ?? 0) > 0) writeDocNow(MOVES, JSON.stringify(moves));
+  following = moves;
+}
 let moving: Promise<void> | null = null;
 
 /** Tried at once, and again whenever a sync or a download says something changed. */
 function moveFollowing(): void {
+  following ??= readDocNow(MOVES, parseMoves);
   if (following.length === 0) return;
   moving ??= (async () => {
-    const left: typeof following = [];
-    const now = following;
-    following = [];
+    const left: Move[] = [];
+    const now = following ?? [];
     for (const move of now) {
       const done = await movePhoneFiles(move.from, move.to, move.paths).catch((error: unknown) => {
         console.warn("Couldn't move this phone's own files to their new album.", error);
@@ -287,7 +333,8 @@ function moveFollowing(): void {
       });
       if (done < 0) left.push(move);
     }
-    following = [...left, ...following];
+    // Any that came meanwhile are at the end.
+    setFollowing([...left, ...(following ?? []).slice(now.length)]);
   })().finally(() => {
     moving = null;
   });
@@ -299,7 +346,7 @@ function moveFollowing(): void {
  */
 export function followSplit(from: string, moved: readonly Pick<OfflineIndexFile, "account" | "folder" | "filename">[]): void {
   const target = new Map(moved.map((file) => [offlineRelPath(file.folder, file.filename).toLowerCase(), file.account]));
-  const moves = new Map<string, { from: string; to: string; paths: string[] }>();
+  const moves = new Map<string, Move>();
   for (const { folder, path } of phone.files) {
     const to = folder.toLowerCase() === from.toLowerCase() ? target.get(path.toLowerCase()) : undefined;
     if (to === undefined) continue;
@@ -308,7 +355,20 @@ export function followSplit(from: string, moved: readonly Pick<OfflineIndexFile,
     move.paths.push(path);
     moves.set(key, move);
   }
-  following.push(...moves.values());
+  setFollowing([...(following ?? readDocNow(MOVES, parseMoves)), ...moves.values()]);
+  moveFollowing();
+}
+
+/** A folder has another name on the PC: this phone's own files in it go along, sent or not. */
+export function followRename(from: string, to: string): void {
+  const moves = new Map<string, Move>();
+  for (const { folder, path } of phone.files) {
+    if (folder.toLowerCase() !== from.toLowerCase() || folder === to) continue;
+    const move = moves.get(folder) ?? { from: folder, to, paths: [] };
+    move.paths.push(path);
+    moves.set(folder, move);
+  }
+  setFollowing([...(following ?? readDocNow(MOVES, parseMoves)), ...moves.values()]);
   moveFollowing();
 }
 
@@ -371,17 +431,23 @@ export async function updateOnPhone(folders?: readonly string[], asked: { limit?
  */
 export async function checkOnPhone(last?: readonly CheckResult[]): Promise<void> {
   await startPhone();
-  const dirs = phone.state;
-  if (!dirs) throw new Error("This phone can't check for new posts by itself.");
+  if (!phone.state) throw new Error("This phone can't check for new posts by itself.");
   const again = last?.filter(({ state }) => state === "unknown").map(({ folder }) => folder);
   const wanted = again ?? accountsHere(phone.accounts, phone.files);
   if (wanted.length === 0) throw new Error("This phone doesn't know your accounts yet. It learns them from the PC the next time it is in reach.");
   await mayShowNotification();
-  const stampOf = (folder: string) => onPc(folder)?.stamp ?? "";
   const rows: PhoneCheckPlan["rows"] = [];
+  for (const { folder, ...outcome } of last ?? []) rows.push({ folder, stamp: stampOf(folder), outcome });
+  await beginCheck(wanted, rows);
+}
+
+const stampOf = (folder: string) => onPc(folder)?.stamp ?? "";
+
+/** `rows`: what stands already. */
+async function beginCheck(wanted: readonly string[], rows: PhoneCheckPlan["rows"]): Promise<void> {
+  const dirs = phone.state!;
   const items: PhoneCheckPlan["items"] = [];
   let checked = 0;
-  for (const { folder, ...outcome } of last ?? []) rows.push({ folder, stamp: stampOf(folder), outcome });
   for (const folder of wanted) {
     const spec = updateSpecOf(folder);
     const outcome = whyNotChecked(spec, spec && missingSignIn(spec));
@@ -396,6 +462,39 @@ export async function checkOnPhone(last?: readonly CheckResult[]): Promise<void>
   }
   if (!(await startPhoneCheck({ items, rows, checked }))) throw new Error("Android didn't let the check start. Keep grabberX open and try again.");
   await read(["check"]);
+}
+
+/** The accounts this phone can ask about with nobody there, and when it last did. */
+function askable(): Looked[] {
+  return accountsHere(phone.accounts, phone.files).flatMap((folder) => {
+    const spec = updateSpecOf(folder);
+    if (whyNotChecked(spec, spec && missingSignIn(spec))) return [];
+    const at = (phone.state?.jobs ?? []).filter((job) => job.folder === folder && !job.spec.simulate).map((job) => job.createdAt);
+    return [{ folder, at: Math.max(0, ...at) }];
+  });
+}
+
+/** Updates the accounts `pick` takes, with nobody there. Answers those that are in line. */
+export async function updateByItself(pick: (accounts: readonly Looked[]) => string[]): Promise<string[]> {
+  await startPhone();
+  const started: string[] = [];
+  for (const folder of pick(askable())) {
+    try {
+      if ((await queueOnPhone([updateSpecOf(folder)!], { update: true, unasked: true })).length > 0) started.push(folder);
+    } catch (error) {
+      console.warn("A scheduled update couldn't be put in line.", error instanceof Error ? error.message : "");
+    }
+  }
+  return started;
+}
+
+/** Looks for new posts of the accounts `pick` takes, with nobody there. What is known of the others stays. */
+export async function checkByItself(pick: (accounts: readonly Looked[]) => string[]): Promise<string[]> {
+  await startPhone();
+  const wanted = pick(askable());
+  if (!phone.state || wanted.length === 0 || phone.check?.status === "checking") return [];
+  await beginCheck(wanted, (phone.check?.rows ?? []).filter(({ folder }) => !wanted.includes(folder)));
+  return wanted;
 }
 
 export async function stopCheckOnPhone(): Promise<void> {

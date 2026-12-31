@@ -10,6 +10,9 @@ import { fetchKnownAccount } from "../core/api";
 import { TOO_OLD } from "../core/own-files";
 import { setAccount, whyNotSet } from "../core/set-account";
 import { useLibrary } from "../state/library-context";
+import { queueChange, supersede } from "../state/pc-queue";
+import { keptAccountOf } from "../state/phone";
+import { TOLD_LATER } from "../state/use-change";
 import { PrimaryButton, TextButton } from "../ui/controls";
 import { FieldRow, Group, SelectRow } from "../ui/group";
 import { Sheet } from "../ui/overlays";
@@ -52,7 +55,9 @@ export function SetAccountHost() {
 }
 
 function Contents({ request: { folder, say, onSet }, onBusy, onClose }: { request: Request; onBusy: (busy: boolean) => void; onClose: () => void }) {
-  const { session, access, problem, changed } = useLibrary();
+  const { session, access, prefs, problem, changed } = useLibrary();
+  const away = problem?.kind === "unreachable";
+  const start = useRef(away);
   const colors = useColors();
   /** Undefined until the PC has answered, null from one too old to be asked. */
   const [known, setKnown] = useState<KnownAccount | null | undefined>(undefined);
@@ -69,6 +74,13 @@ function Contents({ request: { folder, say, onSet }, onBusy, onClose }: { reques
   );
   useEffect(() => {
     if (!session) return;
+    if (start.current) {
+      // What this phone knows of it from the PC's list.
+      const kept = keptAccountOf(folder);
+      setKnown(kept ?? {});
+      setTyped(typedFrom(kept ?? {}));
+      return;
+    }
     fetchKnownAccount(session, folder).then(
       (answer) => {
         if (!alive.current) return;
@@ -83,7 +95,7 @@ function Contents({ request: { folder, say, onSet }, onBusy, onClose }: { reques
     );
   }, []);
 
-  const blocked = whyNotSet(problem?.kind === "unreachable", access) ?? (known === null ? TOO_OLD : null);
+  const blocked = whyNotSet(away, access, prefs.mayDo) ?? (known === null ? TOO_OLD : null);
   const ready = known !== undefined && canSetAccount(typed) && blocked === null;
   const change = (next: TypedAccount) => {
     setError(null);
@@ -92,11 +104,19 @@ function Contents({ request: { folder, say, onSet }, onBusy, onClose }: { reques
 
   async function save() {
     if (!session || !ready || saving) return;
+    if (away) {
+      queueChange({ action: "account.set", account: folder, linked: typed, saw: keptAccountOf(folder) });
+      onSet?.();
+      onClose();
+      say(`Set the account of ${folder}. ${TOLD_LATER}`);
+      return;
+    }
     setSaving(true);
     setError(null);
     onBusy(true);
     try {
       const said = await setAccount(session, folder, typed);
+      supersede((change) => change.action === "account.set" && change.account.toLowerCase() === folder.toLowerCase());
       await changed();
       onSet?.();
       if (alive.current) onClose();

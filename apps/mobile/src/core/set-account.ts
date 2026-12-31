@@ -1,14 +1,14 @@
 /** Set account from the phone. The PC's rules are in `server/set-account.ts` (ADR-49). */
-import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
+import type { PhoneAccess, PhonePermission } from "@grabberx/shared/lib/mobile-actions";
 import type { TypedAccount } from "@grabberx/shared/lib/own-files";
 import { accountSetMessage } from "@grabberx/shared/lib/set-account";
 import { act } from "./api";
 import type { Fetch, Session } from "./api";
-import { whyNot } from "./runs";
+import { whyNotQueued } from "./runs";
 
-/** Why it can't be set now; null when it can. An album only this phone has isn't on the PC yet. */
-export const whyNotSet = (away: boolean, access: PhoneAccess, onlyHere = false): string | null =>
-  whyNot(away, access, "canManageFiles") ?? (onlyHere ? "Your PC doesn't have this folder yet." : null);
+/** Why it can't be set now; null when it can, also while the PC is away: then it is told later. An album only this phone has isn't on the PC yet. */
+export const whyNotSet = (away: boolean, access: PhoneAccess, mayDo: readonly PhonePermission[] | null, onlyHere = false): string | null =>
+  whyNotQueued(away, access, mayDo, "canManageFiles") ?? (onlyHere ? "Your PC doesn't have this folder yet." : null);
 
 /** Tells the PC, and answers what to say about it. Rejects with the PC's reason. */
 export async function setAccount(session: Session, folder: string, linked: TypedAccount, fetchImpl?: Fetch): Promise<string> {

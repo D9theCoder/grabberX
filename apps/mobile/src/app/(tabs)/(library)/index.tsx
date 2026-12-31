@@ -37,7 +37,9 @@ import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
 import { SecondaryButton, TextButton } from "../../../ui/controls";
-import { mayOpen } from "../../../ui/go";
+import { useOutbox } from "../../../state/outbox";
+import { useQueue } from "../../../state/pc-queue";
+import { mayOpen, openScreen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
@@ -74,6 +76,7 @@ export default function LibraryScreen() {
   const onScroll = useTabScroll();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
+  const asked = [...useQueue(), ...useOutbox()].filter((entry) => entry.state !== "waiting").length;
   const pullToRefresh = usePullRefresh(refresh);
   // The Updates button's count, and which covers say Paused.
   const { count: updatesCount, check, paused, accounts, updates } = useUpdates();
@@ -266,7 +269,7 @@ export default function LibraryScreen() {
         <SecondaryButton
           label="New folder"
           onPress={() => {
-            const why = whyNotAdd(false, access);
+            const why = whyNotAdd(false, access, prefs.mayDo);
             if (why) pc.say(why, true);
             else askNewFolder(pc.say);
           }}
@@ -283,7 +286,7 @@ export default function LibraryScreen() {
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
-      floating={<ProblemNotice message={pc.message} />}
+      floating={<ProblemNotice message={pc.message ?? (asked > 0 ? { text: `Your PC asks about ${counted(asked, "change")} you made while it was away.`, action: { label: "Look", onPress: () => openScreen("/waiting") } } : null)} />}
     >
       <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
         {list ? (

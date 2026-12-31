@@ -1,4 +1,5 @@
 import "server-only";
+import { LOOK_SIZE } from "@grabberx/shared/lib/looks-file";
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
@@ -9,7 +10,7 @@ import { globalSingleton } from "@/server/singleton";
 
 /** The model's picture is square, this many pixels a side. */
 export const LOOK_SIDE = 224;
-export const LOOK_SIZE = 384;
+export { LOOK_SIZE };
 /** The model takes about 150 MB of memory, so it goes when nobody has asked for a while. */
 const REST_MS = 60_000;
 

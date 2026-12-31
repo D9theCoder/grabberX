@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asIndexFile, scanLine } from "./duplicates";
+import { asIndexFile, scanLine, stillThere } from "./duplicates";
 
 const file = { id: "alice/Image/1_1.jpg", account: "alice", path: "Image/1_1.jpg", kind: "image" as const, size: 2048, addedAt: 16, width: 1200, height: 800 };
 
@@ -15,6 +15,11 @@ describe("duplicates on the phone", () => {
     const listed = { ...file, folder: "Image", filename: "1_1.jpg", mtime: 5, v: "800-5" };
     expect(asIndexFile(file, new Map([[file.id, listed]]))).toBe(listed);
     expect(asIndexFile({ ...file, path: "1_1.jpg", id: "alice/1_1.jpg" }, new Map())).toMatchObject({ id: "alice/1_1.jpg", folder: "", filename: "1_1.jpg", kind: "image", width: 1200 });
+    const copy = { ...file, id: "bob/Image/1_1.jpg", account: "bob" };
+    const scan = { state: "done" as const, groups: [{ match: "exact" as const, files: [file, copy], spare: 2048 }], files: 2, finishedAt: 0 };
+    expect(stillThere(scan, new Map([[file.id, listed], [copy.id, { ...listed, id: copy.id }]]))).toEqual(scan);
+    // The other one is gone or another file by now: deleting "the others" could take the last copy.
+    expect(stillThere(scan, new Map([[file.id, listed], [copy.id, { ...listed, id: copy.id, size: 1 }]]))).toMatchObject({ groups: [] });
     expect(asIndexFile(file, new Map())).toMatchObject({ folder: "Image", filename: "1_1.jpg" });
   });
 });

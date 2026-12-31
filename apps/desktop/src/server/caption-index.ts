@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { CAPTION_NOTES, readCaptionNote } from "@grabberx/shared/lib/caption-step";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import type { CaptionRow } from "@grabberx/shared/lib/phone-captions";
 import { postInfoOf, postStampOf } from "@grabberx/shared/lib/post-info";
 import { METADATA_MAX_BYTES, metadataPathOf, postMetadataFromJson } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
@@ -290,6 +291,37 @@ export async function findCaptions(words: readonly string[]): Promise<Map<string
     else found.set(account, new Set([post]));
   }
   return found;
+}
+
+/** Every account's captions as a mark that changes when they do, by `folderKey`, for a phone that keeps a copy of them. */
+export async function captionStamps(): Promise<Map<string, string>> {
+  if (!(await indexExists())) return new Map();
+  const db = await open();
+  // A text that changes gets a new row, and with it another sum of their numbers.
+  const parts = [
+    "SELECT account, COUNT(*) || '.' || TOTAL(rowid) || '.' || TOTAL(LENGTH(text)) AS stamp FROM captions GROUP BY account",
+    "SELECT account, COUNT(*) || '.' || COUNT(url) || '.' || TOTAL(posted_at) AS stamp FROM told GROUP BY account",
+  ].map((sql) => new Map((db.prepare(sql).all() as { account: string; stamp: string }[]).map(({ account, stamp }) => [account, stamp])));
+  return new Map([...new Set(parts.flatMap((part) => [...part.keys()]))].map((account) => [account, parts.map((part) => part.get(account) ?? "").join("|")]));
+}
+
+/** All that is known of an account's posts. */
+export async function captionRows(folder: string): Promise<CaptionRow[]> {
+  if (!(await indexExists())) return [];
+  const db = await open();
+  const rows = new Map<string, CaptionRow>();
+  for (const { post, text } of db.prepare("SELECT post, text FROM captions WHERE account = ?").all(folderKey(folder)) as { post: string; text: string }[]) rows.set(post, [post, text, null, null]);
+  for (const { post, text, url, postedAt } of db.prepare("SELECT post, text, url, posted_at AS postedAt FROM told WHERE account = ?").all(folderKey(folder)) as { post: string; text: string | null; url: string | null; postedAt: number | null }[]) {
+    rows.set(post, [post, text ?? rows.get(post)?.[1] ?? null, url, postedAt]);
+  }
+  return [...rows.values()];
+}
+
+/** Takes in what a phone's own downloads noted down. */
+export async function tellCaptions(folder: string, posts: readonly { post: string; said: PostMetadata }[]): Promise<void> {
+  if (posts.length === 0) return;
+  const db = await open();
+  write(db, () => posts.forEach(({ post, said }) => tell(db, folderKey(folder), post, said)));
 }
 
 export async function hasCaptions(): Promise<boolean> {

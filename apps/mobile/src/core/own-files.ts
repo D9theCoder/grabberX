@@ -1,13 +1,13 @@
 /** Photos and videos of the phone's own, copied into the PC's library (ADR-45). The PC's rules are in `server/own-files.ts`. */
 import { formatCount } from "@grabberx/shared/lib/format";
-import type { PhoneAccess, PhoneAction } from "@grabberx/shared/lib/mobile-actions";
+import type { PhoneAccess, PhoneAction, PhonePermission } from "@grabberx/shared/lib/mobile-actions";
 import { checkTyped, ownFolderProblem } from "@grabberx/shared/lib/own-files";
 import type { TypedAccount } from "@grabberx/shared/lib/own-files";
 import { addedMessage, addFiles, canAdd } from "@grabberx/shared/lib/own-upload";
 import type { AddProgress, AddResult, OwnFile, OwnFileAnswer } from "@grabberx/shared/lib/own-upload";
 import { ApiError } from "./api";
 import type { ActionDone } from "./api";
-import { AWAY, needs } from "./runs";
+import { needs, whyNotQueued } from "./runs";
 
 /** Smaller than the PC takes, so that a slow line loses little to a cut, and the app holds little at a time. */
 export const PHONE_PART_BYTES = 2 * 1024 * 1024;
@@ -16,8 +16,8 @@ export const GIVE_UP_MS = 10 * 60_000;
 const LONGEST_WAIT_MS = 15_000;
 
 export const TOO_OLD = "Your PC's grabberX is too old for this. Update it on the PC.";
-/** Why files can't be added now; null when they can. */
-export const whyNotAdd = (away: boolean, access: PhoneAccess): string | null => (away ? AWAY : access.tooOldToAdd ? TOO_OLD : access.canAddFiles ? null : needs("canAddFiles"));
+/** Why files can't be added now; null when they can, also while the PC is away: then they wait on this phone. */
+export const whyNotAdd = (away: boolean, access: PhoneAccess, mayDo: readonly PhonePermission[] | null): string | null => (away ? whyNotQueued(true, access, mayDo, "canAddFiles") : access.tooOldToAdd ? TOO_OLD : access.canAddFiles ? null : needs("canAddFiles"));
 
 export interface PickedFile extends OwnFile {
   uri: string;
