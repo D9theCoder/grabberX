@@ -28,8 +28,20 @@ export const ACCOUNTS = [
   { name: "harbor", hue: 20, months: [6, 7, 8], perMonth: 12, videos: 0 },
   { name: "meadow", hue: 110, months: [10], perMonth: 9, videos: 0 },
   { name: "lumen", hue: 300, months: [5], perMonth: 8, videos: 0, site: "tiktok", stories: 5 },
+  { name: "aleksandra_wisniewska_kowalczyk_photography", hue: 260, months: [9], perMonth: 14, videos: 0 },
+  { name: "jo", hue: 40, months: [9], perMonth: 1, videos: 0 },
+  { name: "Kyoto trip, spring 2026 (film scans, second roll)", hue: 340, months: [3, 4], perMonth: 6, videos: 0 },
+  { name: "claude_instagram", hue: 180, months: [2, 8], perMonth: 5, videos: 0 },
+  { name: "northwind.industries.archive", hue: 75, months: [1], perMonth: 4, videos: 0 },
+  { name: "tessellate", hue: 230, months: [9, 10], perMonth: 7, videos: 1 },
+  { name: "oakandash", hue: 95, months: [7], perMonth: 6, videos: 0 },
+  { name: "nightferry", hue: 215, months: [8], perMonth: 3, videos: 0 },
+  { name: "paperlantern_", hue: 10, months: [6], perMonth: 5, videos: 0 },
+  { name: "saltmarsh", hue: 150, months: [5], perMonth: 9, videos: 0 },
 ];
 const SHAPES = [
+  [720, 2600],
+  [3000, 700],
   [1440, 1800],
   [1440, 1440],
   [1920, 1280],
@@ -73,7 +85,7 @@ function artwork(width, height, hue, title, number) {
   </svg>`;
 }
 
-async function makeLibrary(media, ffmpeg) {
+export async function makeLibrary(media, ffmpeg) {
   const key = createHash("sha256")
     .update(JSON.stringify({ v: 2, ACCOUNTS, SHAPES, hasFfmpeg: Boolean(ffmpeg) }))
     .digest("hex")
@@ -156,7 +168,7 @@ async function makeLibrary(media, ffmpeg) {
 }
 
 /** Sharing on, and three finished runs for History. */
-async function seedState(home, media, noGalleryDl, favorites) {
+export async function seedState(home, media, noGalleryDl, favorites) {
   const runs = join(home, "runs");
   await mkdir(runs, { recursive: true });
   const write = (file, value) => writeFile(file, JSON.stringify(value, null, 2));
@@ -197,7 +209,7 @@ async function seedState(home, media, noGalleryDl, favorites) {
   }
 }
 
-async function freePorts(count) {
+export async function freePorts(count) {
   const servers = await Promise.all(
     Array.from({ length: count }, () => new Promise((resolve) => {
       const server = createServer();

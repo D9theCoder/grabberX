@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { readAsk } from "./lib/ask.mjs";
 
 /** Always the same branch, because GitHub keeps what a build can reuse for each branch apart. */
-const BRANCH = "phone-screens";
+const BRANCH = "phone-screens-pc";
 const PICTURES = "phone-pictures";
 const FOLDER = fileURLToPath(new URL(".artifacts/github/", import.meta.url));
 const LONGEST_MINUTES = 110;
