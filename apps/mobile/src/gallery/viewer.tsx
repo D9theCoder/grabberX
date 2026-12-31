@@ -1200,8 +1200,6 @@ export function Viewer({
                 <SheetRow
                   label="More like this"
                   icon={PhotoIcon}
-                  disabled={away}
-                  hint={away ? "Your PC compares the pictures, and it can't be reached right now." : null}
                   onPress={choose(() => {
                     // It covers every screen, the new one too.
                     onClose();

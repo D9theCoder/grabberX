@@ -2150,3 +2150,15 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Widget:** each picture also has its address on Google Drive, read by the app's own provider, which opens the encrypted ones. The PC goes first. Drive gets about six of the ten seconds a widget has.
 - **Consequences:** Android decides the exact moment, and gives an app that is seldom opened less time. A big library takes several passes.
 - **Not seen** on a real phone.
+
+### ADR-63: The phone keeps what the PC compared
+
+- **Context:** Duplicates and More like this were greyed out without the PC, as only it reads every picture.
+- **Decision:** the phone keeps the PC's answers and never looks at the pictures itself.
+- **More like this:** `GET /m/api/phone/looks` lists the accounts whose pictures were compared, each with a mark that changes when they do. With `?account=` it gives the paths and the 384 numbers of each picture in one file
+  (`packages/shared/src/lib/looks-file.ts`). About every half hour, and never over mobile data, the phone reads the accounts whose mark changed (`documents/looks/`). Away from the PC it compares by the PC's own rules (`core/looks.ts`).
+- **Kept up:** asking for the marks also has the PC look at pictures that are new, but only once someone has used More like this, as before.
+- **Duplicates:** the last finished scan is kept. Files that are gone or have another size by now are left out first, as deleting the others could take the last copy. A delete is a queued change (ADR-60), so the PC compares size and time once more.
+- **An older PC** answers 404, and the phone says to use it once with the PC there.
+- **Consequences:** about 8 MB on the phone for 20,000 files. A picture that only the phone has, or that the PC hasn't looked at, can't be compared.
+- **Not seen** on a real phone.

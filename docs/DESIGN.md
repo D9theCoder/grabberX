@@ -607,7 +607,7 @@ On the phone, **Duplicates** in the Library's ⋯ menu opens the same finder: th
 through `/m/api/act`, progress from `GET /m/api/duplicates`), and the phone shows the same line, groups and **Keep**
 ring, three squares across, with the account and "1200 × 800 · 2.1 MB" under each. **Delete the other one / the other 3**
 asks and deletes as the gallery does, with Undo, and a file the phone keeps a copy of loses that too. It needs
-"Can delete and rename" and the PC; away from it the row says so. Thirty groups show at once, then **Show more groups**.
+"Can delete and rename". Away from the PC it shows what the PC found last, less the files that are gone since, and a delete waits for the PC; **Look again** needs the PC (ADR-63). Thirty groups show at once, then **Show more groups**.
 
 ### 6.3.3 Size by account (`/library?view=storage`, and the phone's By account)
 
@@ -655,7 +655,7 @@ In the menu of a file, in the grid and in the viewer, on both apps. The file sta
 videos that look like it, from every account, the most alike first. A video goes by its poster. The other files of its
 own post are left out. The first time, every picture in the library is looked at once; the line under the title says how far it is
 ("Looked at 1,204 of 8,000 new pictures…"), and **Look again** takes in what was read since. The page never changes by itself.
-A little model on the PC does this; no picture leaves it (ADR-54). The phone asks the PC, so it needs it.
+A little model on the PC does this; no picture leaves it (ADR-54). The phone asks the PC, and compares by its own copy of what the model made of each picture while the PC is away (ADR-63).
 
 ### 6.4 Viewer
 

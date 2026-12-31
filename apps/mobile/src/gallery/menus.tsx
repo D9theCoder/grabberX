@@ -6,6 +6,7 @@ import { counted } from "../core/look";
 import { whyNot } from "../core/runs";
 import { useOutbox } from "../state/outbox";
 import { useQueue } from "../state/pc-queue";
+import { keptAnswer } from "../state/kept-answers";
 import { useLibrary } from "../state/library-context";
 import { whyHere } from "../core/update-with";
 import { useChange } from "../state/use-change";
@@ -233,8 +234,8 @@ export function LibraryMenu({
       <SheetRow
         label="Duplicates"
         icon={CopiesIcon}
-        disabled={away}
-        hint={away ? "Needs your PC, and it can't be reached right now." : null}
+        disabled={away && !keptAnswer("duplicates")}
+        hint={!away ? null : keptAnswer("duplicates") ? "As your PC found them last." : "Look for them once while your PC can be reached."}
         onPress={choose(() => openScreen("/duplicates"))}
       />
       {waiting > 0 ? <SheetRow label="Waiting changes…" icon={RecentIcon} hint={`${counted(waiting, "change")} for your PC.`} onPress={choose(() => openScreen("/waiting"))} /> : null}

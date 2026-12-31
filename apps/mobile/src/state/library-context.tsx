@@ -60,6 +60,7 @@ import type { QueuedChange, QueuedOutcome } from "@grabberx/shared/lib/queued-ch
 import { withQueue } from "../core/pc-queue";
 import type { QueueEntry } from "../core/pc-queue";
 import { readSchedule } from "./away-schedule";
+import { forgetLooks, syncFinds } from "./looks";
 import { forgetQueue, queueChange, sendQueue, useQueue, useQueueTooOld } from "./pc-queue";
 import { followRename, followSplit, hasUnsent, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
@@ -542,6 +543,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (allowed.canDownload) void answerRemovals(current);
         void syncNewPosts(current, allowed.canFavorite);
         void syncCaptions(current, allowed.canDownload);
+        void syncFinds(current);
         void readSchedule(current, () => sessionRef.current === current);
         const result = await (stop.signal.aborted ? fetchListing(current, base) : listingJob);
         if (sessionRef.current !== current) return;
@@ -1366,6 +1368,7 @@ async function wipeEverything(keepDrivePair = false): Promise<void> {
   forgetAnswers();
   forgetCaptions();
   forgetQueue();
+  forgetLooks();
   forgetOutbox();
   await Promise.allSettled([
     forgetEverything(),
