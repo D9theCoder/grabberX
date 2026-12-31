@@ -3,7 +3,8 @@
  * PC said and never what the phone worked out, and the next answer takes its place whole. Pure.
  */
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
-import { accountStatesSchema, settingsSchema, updatesStateSchema } from "./api";
+import type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
+import { accountStatesSchema, duplicateScanSchema, settingsSchema, updatesStateSchema } from "./api";
 import type { AccountState, History, PcSettings, UpdatesState } from "./api";
 import { STATUS_WORD } from "./runs";
 
@@ -12,9 +13,11 @@ export interface Answers {
   "account-states": AccountState[] | null;
   updates: UpdatesState;
   settings: PcSettings;
+  /** Only one that is done. */
+  duplicates: DuplicateScan;
 }
 export type AnswerName = keyof Answers;
-export const ANSWER_NAMES: readonly AnswerName[] = ["history", "account-states", "updates", "settings"];
+export const ANSWER_NAMES: readonly AnswerName[] = ["history", "account-states", "updates", "settings", "duplicates"];
 
 const isRun = (value: unknown): value is MobileRunSummary => {
   const run = value as Partial<MobileRunSummary> | null;
@@ -33,6 +36,10 @@ const parsers: { [Name in AnswerName]: (value: unknown) => Answers[Name] | undef
   },
   "account-states": (value) => accountStatesSchema.safeParse(value).data,
   updates: (value) => updatesStateSchema.safeParse(value).data,
+  duplicates: (value) => {
+    const scan = duplicateScanSchema.safeParse(value).data;
+    return scan?.state === "done" ? scan : undefined;
+  },
   settings: (value) => settingsSchema.safeParse(value).data as PcSettings | undefined,
 };
 

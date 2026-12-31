@@ -1,10 +1,12 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
+import { unpackLooks } from "@grabberx/shared/lib/looks-file";
+import { mostAlike } from "@grabberx/shared/lib/similar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { moveAccountFolder } from "@/server/library";
 import { forgetTrees } from "@/server/media-tree";
-import { clearLooks, closeLooks, readLooks, similarGroups, similarProgress, similarTo } from "@/server/similar";
+import { clearLooks, closeLooks, lookStamps, packedLooks, readLooks, similarGroups, similarProgress, similarTo } from "@/server/similar";
 import { similarFolder } from "@/server/similar/model";
 import { saveSettings } from "@/server/store";
 import { fileSandbox, put } from "@/test/kit";
@@ -45,6 +47,14 @@ describe.skipIf(!similarFolder())("more like this, with the real model", { timeo
     expect(await similarTo("ben", "Image/1800000000000000015_1.png")).toMatchObject({ files: [], problem: "unreadable" });
     await readLooks();
     expect(similarProgress().total).toBe(0);
+
+    // A phone finds the same from its copy.
+    const stamps = await lookStamps();
+    expect([...stamps.keys()].sort()).toEqual(["ann", "ben"]);
+    const copy = unpackLooks(await packedLooks("ben"))!;
+    const own = unpackLooks(await packedLooks("ann"))!;
+    const at = own.paths.indexOf(from) * 384;
+    expect(copy.paths[mostAlike(own.looks.subarray(at, at + 384), copy.looks, { most: 1, least: 0 })[0]!.index]).toBe("Image/1800000000000000013_1.png");
 
     await moveAccountFolder("ben", "bob");
     expect((await similarTo("ann", from)).files[0]).toEqual({ account: "bob", path: "Image/1800000000000000013_1.png" });

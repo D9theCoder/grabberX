@@ -42,7 +42,7 @@ import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone
 import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { settleFolderSources } from "@/server/folder-site";
 import { captionFiller } from "@/server/caption-fill";
-import { similarProgress, similarTo } from "@/server/similar";
+import { lookStamps, packedLooks, similarProgress, similarTo } from "@/server/similar";
 import { readCaptions, searchPosts } from "@/server/post-search";
 import { captionRows, captionStamps, tellCaptions } from "@/server/caption-index";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
@@ -902,6 +902,16 @@ const onPhoneCaptions = paired(async (req, res) => {
   await sendLong(req, res, { ok: true, reading, accounts: [...(await captionStamps())] });
 });
 
+const onPhoneLooks = paired(async (req, res) => {
+  const account = urlOf(req).searchParams.get("account");
+  if (account === null) return sendLong(req, res, { ok: true, accounts: [...(await lookStamps())] });
+  if (!isGalleryAccount(account)) return fail(res, 404, NO_SUCH_ACCOUNT);
+  const looks = await packedLooks(account);
+  if (res.headersSent) return void res.destroy();
+  res.writeHead(200, { ...securityHeaders(), "content-type": "application/octet-stream", "cache-control": "no-store", "content-length": String(looks.length) });
+  res.end(isHead(req) ? undefined : looks);
+});
+
 async function onPhoneCaptionsAdd(res: ServerResponse, body: unknown) {
   const parsed = phoneCaptionsSchema.safeParse(body);
   if (!parsed.success || !isGalleryAccount(parsed.data.account)) return fail(res, 400, INVALID);
@@ -1269,6 +1279,7 @@ export function createMobileHooks(): GatewayHooks {
     ),
     onPhoneFile: guard("That file couldn't be saved.", onPhoneFile),
     onPhoneChange: guard("That didn't work on the PC. Try again.", write(QUEUED_BODY_BYTES, onPhoneChange)),
+    onPhoneLooks: guard("What the pictures look like couldn't be read.", onPhoneLooks),
     onPhoneCaptions: guard("The captions couldn't be read.", onPhoneCaptions),
     onPhoneCaptionsAdd: guard("The captions couldn't be saved.", write(CAPTIONS_BODY_BYTES, onPhoneCaptionsAdd, canDeviceDownload, DOWNLOAD_FORBIDDEN)),
     onOwnFile: guard("The file couldn't be saved. Try again.", onOwnFile),

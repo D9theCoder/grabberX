@@ -12,6 +12,8 @@ export interface WidgetChoice {
 export interface WidgetPlace {
   local: string | null;
   remote: string | null;
+  /** Its small picture on Google Drive, for when the PC can't be reached. */
+  drive?: string | null;
 }
 
 export interface WidgetPayload {
@@ -23,19 +25,20 @@ export interface WidgetPayload {
 /**
  * What the home screen widget draws from. A random photo picks among the chosen account's photos (a video has no
  * picture to show but its poster); the latest downloads are the newest files of either kind. `where` says where a
- * file's picture is, on the phone or on the PC.
+ * file's picture is: on the phone, on the PC or on Google Drive.
  */
 export function widgetPayload(
   files: readonly OfflineIndexFile[],
   choice: WidgetChoice,
-  where: (file: OfflineIndexFile) => WidgetPlace,
+  where: (picked: readonly OfflineIndexFile[]) => (file: OfflineIndexFile) => WidgetPlace,
   random: () => number = Math.random,
 ): WidgetPayload {
   const known = choice.account !== "" && files.some((file) => file.account === choice.account);
   const account = known ? choice.account : "";
   const mine = account ? files.filter((file) => file.account === account) : files;
   const picked = choice.mode === "latest" ? newest(mine, WIDGET_ITEMS) : sample(mine.filter((file) => file.kind === "image"), WIDGET_ITEMS, random);
-  const items = picked.map((file) => ({ ...where(file), account: file.account })).filter((item) => item.local !== null || item.remote !== null);
+  const placeOf = where(picked);
+  const items = picked.map((file) => ({ ...placeOf(file), account: file.account })).filter(({ local, remote, drive }) => local !== null || remote !== null || Boolean(drive));
   const title = choice.mode === "latest" ? (account ? `Latest from ${account}` : "Latest downloads") : account;
   return { mode: choice.mode, title, items };
 }

@@ -1,7 +1,7 @@
 import { describe, expect } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { phoneActionSchema, PHONE_SEEN_BATCH } from "@grabberx/shared/lib/mobile-actions";
-import { mergedKeys, newKeys, NOTHING_NEW, parseNewPosts, renamedNewPosts, seenBatches, seenHere, unseenAgain, withAnswer, withTold } from "./new-posts";
+import { mergedKeys, newKeys, NOTHING_NEW, parseNewPosts, renamedNewPosts, seenBatches, seenHere, unseenAgain, withAllSeen, withAnswer, withDownloads, withTold } from "./new-posts";
 import type { NewPosts } from "./new-posts";
 
 const ACCOUNTS = ["alice", "bob", "constructor"] as const;
@@ -45,6 +45,44 @@ describe("what is new on the phone", () => {
     }
     read();
     expect(shown(state)).toEqual(new Set([...posts.keys()].filter((id) => !seen.has(id))));
+  });
+
+  holds("what this phone downloads is new until it is seen, on either side of the way to the PC", [fc.array(fc.oneof(fc.record({ do: fc.constant("download" as const), post }), fc.record({ do: fc.constant("see" as const), post }), fc.record({ do: fc.constantFrom("send" as const, "read" as const, "tell" as const, "restart" as const) })), { maxLength: 25 })], (steps) => {
+    let state: NewPosts = withAnswer(NOTHING_NEW, []);
+    const all = new Map<string, { account: string; key: string }>();
+    const [unsent, sent, pc, seen] = [new Set<string>(), new Set<string>(), new Map<string, number>(), new Set<string>()];
+    let clock = 0;
+    const lists = (ids: Iterable<string>) => listOf([...ids].map((id) => all.get(id)!));
+    const read = () => (state = withAnswer(state, lists(pc.keys()), lists(unsent), clock));
+    const tell = () => {
+      const told = seenBatches(state.waiting, 3000).flatMap(({ posts }) => posts);
+      // As the PC does it: a post that came in after it was seen is new.
+      for (const each of told) if ((pc.get(idOf(each)) ?? Infinity) <= each.at) pc.delete(idOf(each));
+      state = withTold(state, told);
+    };
+    for (const each of steps) {
+      clock += 1;
+      if (each.do === "download" && !all.has(idOf(each.post))) {
+        all.set(idOf(each.post), each.post);
+        unsent.add(idOf(each.post));
+      } else if (each.do === "see") {
+        if (shown(state).has(idOf(each.post))) seen.add(idOf(each.post));
+        state = seenHere(state, [{ account: each.post.account, keys: [each.post.key] }], clock);
+      } else if (each.do === "send") {
+        for (const id of unsent) pc.set(id, clock), sent.add(id);
+        unsent.clear();
+      } else if (each.do === "read") read();
+      else if (each.do === "tell") tell();
+      else if (each.do === "restart") state = parseNewPosts(JSON.stringify(state));
+      state = withDownloads(state, lists(unsent), lists(sent));
+      expect(shown(state)).toEqual(new Set([...all.keys()].filter((id) => !seen.has(id))));
+    }
+    expect(shown(withAllSeen(state, clock)).size).toBe(0);
+    for (const id of unsent) pc.set(id, clock), sent.add(id);
+    unsent.clear();
+    state = withDownloads(state, [], lists(sent));
+    for (let round = 0; round < 3; round++) read(), tell();
+    expect(new Set(pc.keys())).toEqual(new Set([...all.keys()].filter((id) => !seen.has(id))));
   });
 
   holds("the PC accepts every request, and each waiting post is in one of them with its own time", [fc.uniqueArray(fc.record({ account: fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }), key: fc.string({ unit: "grapheme", minLength: 1, maxLength: 60 }), at: fc.nat(3) }), { selector: (each) => `${each.account}\0${each.key}`, maxLength: 450 })], (waiting) => {
