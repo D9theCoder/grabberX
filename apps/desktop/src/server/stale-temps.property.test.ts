@@ -16,7 +16,7 @@ holds(
   [fc.uniqueArray(fc.record({ name, folder: fc.constantFrom("", "runs", "thumbs"), hours: fc.constantFrom(0, 0.5, 2, 100) }), { selector: (each) => `${each.folder}/${each.name}`, maxLength: 12 })],
   async (files) => {
     const { removeStaleTemps } = await import("@/server/stale-temps");
-    await rm(box.home, { recursive: true, force: true });
+    await rm(box.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const now = Date.now();
     for (const each of files) {
       const path = await put(box.home, join(each.folder, each.name));
