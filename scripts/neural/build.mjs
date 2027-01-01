@@ -2,13 +2,16 @@
 //   node scripts/neural/build.mjs             the PC's helper, into build/neural/bin (Windows only)
 //   node scripts/neural/build.mjs --android   the phone's library, into the smooth-motion module
 //   … --prepare                               only what `cargo test --features ncnn` needs: ncnn and the weights
+//   … --prepare --phone-network               the same with the network as the phone has it, to try on a PC
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pinned, sha256 } from "../download.mjs";
+import { forPhone } from "./fold.mjs";
 import { lowerPriority, PRIORITY } from "./priority.mjs";
+import { WAITS, withoutWaits } from "./waits.mjs";
 import { ANDROID_TARGET, androidEnv, androidLinker, buildOnce, fetchPinned, inputsOf, installJniLibs, read, root, run, windows } from "../native/build.mjs";
 
 const NCNN = "https://github.com/Tencent/ncnn.git";
@@ -31,18 +34,26 @@ const LAYERS = new Set([
 const here = dirname(fileURLToPath(import.meta.url));
 const work = join(root, "build", "neural");
 const source = join(work, "ncnn");
-const model = join(work, "model");
+const fetched = join(work, "model");
 
 const android = process.argv.includes("--android");
 const prepareOnly = process.argv.includes("--prepare");
+/** The phone has the same network in fewer programs (`fold.mjs`). The PC's copies are named after the one it has. */
+const phoneNetwork = android || process.argv.includes("--phone-network");
+const model = phoneNetwork ? join(work, "model-phone") : fetched;
 
 async function fetchModel() {
-  mkdirSync(model, { recursive: true });
+  mkdirSync(fetched, { recursive: true });
   for (const [path, name, hash] of MODEL_FILES) {
-    const file = join(model, name);
+    const file = join(fetched, name);
     if (existsSync(file) && sha256(readFileSync(file)) === hash) continue;
     writeFileSync(file, await pinned(`${MODEL}/${path}`, undefined, hash, `RIFE's ${name} does not match the pinned SHA-256.`));
   }
+  if (!phoneNetwork) return;
+  mkdirSync(model, { recursive: true });
+  const made = forPhone(readFileSync(join(fetched, "flownet.param"), "utf8"), readFileSync(join(fetched, "flownet.bin")));
+  writeFileSync(join(model, "flownet.param"), made.graph);
+  writeFileSync(join(model, "flownet.bin"), made.weights);
 }
 
 /** CMake from the path, as on GitHub's machines, or the one that comes with Android Studio. */
@@ -94,7 +105,7 @@ function buildNcnn() {
     // The C++ runtime goes into the program, so a PC needs nothing installed for it.
     options.push("-A", "x64", "-DNCNN_BUILD_WITH_STATIC_CRT=ON");
   }
-  const inputs = createHash("sha256").update(JSON.stringify([NCNN_COMMIT, options, ...(android ? [PRIORITY] : [])])).digest("hex");
+  const inputs = createHash("sha256").update(JSON.stringify([NCNN_COMMIT, options, ...(android ? [PRIORITY, WAITS] : [])])).digest("hex");
   const stamp = join(folder, "inputs.sha256");
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === inputs) return join(folder, "out");
   fetchNcnn();
@@ -113,6 +124,7 @@ function buildNcnn() {
 function fetchNcnn() {
   fetchPinned(source, NCNN, NCNN_COMMIT);
   lowerPriority(join(source, "src", "gpu.cpp"));
+  withoutWaits(join(source, "src", "net.cpp"));
 }
 
 const environment = (ncnn) => ({

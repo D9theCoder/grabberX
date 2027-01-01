@@ -22,7 +22,7 @@ internal class RifeMaker(options: SmoothOptions, cacheDir: File, offline: Boolea
   override val hold get() = 2
   override val programs = File(cacheDir, "rife-programs.bin").path
 
-  override fun create(width: Int, height: Int, places: Int) = RifeNative.create(width, height, intArrayOf(side), places, programs)
+  override fun create(width: Int, height: Int, places: Int) = RifeNative.create(width, height, side, places, programs)
 
   override fun attach(handle: Long) = RifeNative.attach(handle)
   override fun claim(handle: Long, slot: Int) = RifeNative.claim(handle, slot)

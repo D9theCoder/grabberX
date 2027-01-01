@@ -147,7 +147,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The phone smooths with the engine chosen wherever it can run it, with open-svpflow everywhere else, and names a copy after the one that did | Tried | `smooth.property` (the phone) |
 | RIFE asked of a PC from before it says that the PC needs an update | Tried | `lsfg.property` (the phone) |
 | LSFG and RIFE run on the phone at the quality asked for and at nothing else | All versions, scales and details | `QualityTest.kt` (Gradle) |
-| The rests RIFE gives the card never count as work it takes | One example | `line.rs` (`cargo test`) |
+| A block of RIFE folded for the phone gives what its four programs gave, and the folded graph reads each blob once and only after it is made | Tried with small made-up networks | `rife-network` (the phone) |
 | The phone's viewer says why a method smooths nothing, and only of the method chosen | Tried | `smooth-trouble.property` (the phone) |
 | A frame RIFE made and gave back unshown never comes out in place of another | One example of each order of events | `line.rs` (`cargo test`) |
 | A shader of LSFG that leaves out its first sampler still has the places its plan says | Example | `gpu.rs` (`cargo test`) |

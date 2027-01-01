@@ -41,5 +41,5 @@ goes on and leaves frames out. The pieces, their rests, the low priority and the
 
 ## Prevention
 
-`line.rs` tries that rests don't count as work. That RIFE smooths, and the app stays quick meanwhile, can only be seen on a phone: do that before a
+That RIFE smooths, and the app stays quick meanwhile, can only be seen on a phone: do that before a
 release that changes `scripts/neural`. Nothing may switch smoothing off without `SmoothTrouble`.

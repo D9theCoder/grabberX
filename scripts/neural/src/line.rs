@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -17,16 +17,14 @@ pub trait Painter: Send + 'static {
     /// What says that OpenGL is done with an input.
     type Fence: Send + 'static;
     /// Takes in the frame in `input`; true when it starts another shot than the one before it.
-    fn push(&mut self, input: usize, prime: bool, tier: usize) -> Result<bool>;
+    fn push(&mut self, input: usize, prime: bool) -> Result<bool>;
     fn draw(&mut self, output: usize, t: f32) -> Result<()>;
-    /// How long it left the card alone on purpose since the last call, which is no part of what its work takes.
-    fn rested(&mut self) -> Duration;
     fn wait(fence: Self::Fence) -> Result<()>;
 }
 
 enum Job<F> {
-    Push { input: usize, fence: Option<F>, prime: bool, tier: usize, number: u64 },
-    Draw { output: usize, t: f32, tier: usize, ask: u64 },
+    Push { input: usize, fence: Option<F>, prime: bool, number: u64 },
+    Draw { output: usize, t: f32, ask: u64 },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -41,13 +39,6 @@ enum Output {
     Ready,
 }
 
-/// Nanoseconds a tier last took over a source frame, and over one of the frames made of it.
-#[derive(Clone, Copy, Default)]
-struct Times {
-    source: Option<u64>,
-    made: Option<u64>,
-}
-
 struct State {
     outputs: Vec<Output>,
     /// Outputs given back, the one that waited longest first.
@@ -55,7 +46,6 @@ struct State {
     /// Jobs done, in the order they were asked for.
     done: u64,
     cuts: VecDeque<(u64, bool)>,
-    times: Vec<Times>,
     error: Option<String>,
 }
 
@@ -75,18 +65,15 @@ pub struct Line<P: Painter> {
     /// The inputs of the last two source frames.
     pair: Option<(usize, usize)>,
     pushes: u64,
-    tier: usize,
-    tiers: usize,
 }
 
 impl<P: Painter> Line<P> {
-    pub fn new(painter: P, inputs: usize, outputs: usize, tiers: usize) -> Result<Self> {
+    pub fn new(painter: P, inputs: usize, outputs: usize) -> Result<Self> {
         let state = State {
             outputs: vec![Output::Free; outputs],
             free: (0..outputs).collect(),
             done: 0,
             cuts: VecDeque::new(),
-            times: vec![Times::default(); tiers],
             error: None,
         };
         let shared: Shared = Arc::new((Mutex::new(state), Condvar::new()));
@@ -95,7 +82,7 @@ impl<P: Painter> Line<P> {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new().name("rife".into()).spawn(move || work(painter, &asked, &shared)).map_err(|error| format!("no thread: {error}"))?
         };
-        Ok(Self { jobs: Some(jobs), thread: Some(thread), shared, asked: 0, uses: vec![0; inputs], pair: None, pushes: 0, tier: 0, tiers })
+        Ok(Self { jobs: Some(jobs), thread: Some(thread), shared, asked: 0, uses: vec![0; inputs], pair: None, pushes: 0 })
     }
 
     fn ask(&mut self, job: Job<P::Fence>) {
@@ -112,20 +99,6 @@ impl<P: Painter> Line<P> {
             Some(error) => Err(error.clone()),
             None => Ok(state),
         }
-    }
-
-    /// The tier the next source frame goes to.
-    pub fn select(&mut self, tier: usize) -> bool {
-        let known = tier < self.tiers;
-        if known {
-            self.tier = tier;
-        }
-        known
-    }
-
-    /// What `tier` was found to take over a source frame and over one drawn, before there was a player.
-    pub fn measured(&mut self, tier: usize, source: Duration, made: Duration) {
-        locked(&self.shared).times[tier] = Times { source: Some(source.as_nanos() as u64), made: Some(made.as_nanos() as u64) };
     }
 
     /// Waits until nothing that was asked for looks at `input` any more; false when something still does after `patience`.
@@ -145,7 +118,7 @@ impl<P: Painter> Line<P> {
         drop(self.state()?);
         let number = self.pushes;
         let prime = prime || self.pair.is_none();
-        self.ask(Job::Push { input, fence, prime, tier: self.tier, number });
+        self.ask(Job::Push { input, fence, prime, number });
         self.pushes += 1;
         // This job also lets go of what the frames before it were drawn from.
         for held in self.pair.iter().flat_map(|&(before, after)| [before, after]).chain([input]) {
@@ -163,7 +136,7 @@ impl<P: Painter> Line<P> {
         let ask = self.asked;
         state.outputs[output] = Output::Asked(ask);
         drop(state);
-        self.ask(Job::Draw { output, t, tier: self.tier, ask });
+        self.ask(Job::Draw { output, t, ask });
         self.uses[before] = self.asked;
         self.uses[after] = self.asked;
         Ok(Some(output))
@@ -187,15 +160,6 @@ impl<P: Painter> Line<P> {
     pub fn cut(&self, number: u64) -> bool {
         locked(&self.shared).cuts.iter().any(|&(at, cut)| at == number && cut)
     }
-
-    /// Nanoseconds `tier` takes over a source frame and the `made` frames drawn after it. None when no source frame was
-    /// measured since the last call.
-    pub fn cost(&self, tier: usize, made: f32) -> Option<u64> {
-        let mut state = locked(&self.shared);
-        let times = state.times.get_mut(tier)?;
-        let drawn = made * times.made? as f32;
-        Some(times.source.take()? + drawn as u64)
-    }
 }
 
 impl State {
@@ -217,30 +181,22 @@ impl<P: Painter> Drop for Line<P> {
 }
 
 fn work<P: Painter>(mut painter: P, jobs: &Receiver<Job<P::Fence>>, shared: &Shared) {
-    // The first frame after a change of tier also looks at the one before it again, so it isn't what the tier takes.
-    let mut last_tier = None;
     for job in jobs {
         if locked(shared).error.is_some() {
             break;
         }
         let made = match job {
-            Job::Push { input, fence, prime, tier, number } => (|| {
+            Job::Push { input, fence, prime, number } => (|| {
                 fence.map_or(Ok(()), P::wait)?;
-                let started = Instant::now();
-                let cut = painter.push(input, prime, tier)?;
-                let took = started.elapsed().saturating_sub(painter.rested()).as_nanos() as u64;
+                let cut = painter.push(input, prime)?;
                 let mut state = locked(shared);
-                if last_tier == Some(tier) {
-                    state.times[tier].source = Some(took);
-                }
-                last_tier = Some(tier);
                 state.cuts.push_back((number, cut));
                 if state.cuts.len() > REMEMBERED {
                     state.cuts.pop_front();
                 }
                 Ok(())
             })(),
-            Job::Draw { output, t, tier, ask } => (|| {
+            Job::Draw { output, t, ask } => (|| {
                 {
                     let mut state = locked(shared);
                     if state.outputs[output] != Output::Asked(ask) {
@@ -248,11 +204,8 @@ fn work<P: Painter>(mut painter: P, jobs: &Receiver<Job<P::Fence>>, shared: &Sha
                     }
                     state.outputs[output] = Output::Drawing;
                 }
-                let started = Instant::now();
                 painter.draw(output, t)?;
-                let took = started.elapsed().saturating_sub(painter.rested()).as_nanos() as u64;
                 let mut state = locked(shared);
-                state.times[tier].made = Some(took);
                 if state.outputs[output] == Output::Left {
                     state.release(output)
                 } else {
@@ -285,12 +238,11 @@ mod tests {
         pair: (usize, usize),
         go: Option<Receiver<()>>,
         fails_at: Option<f32>,
-        rests: Duration,
     }
 
     impl Painter for Paper {
         type Fence = ();
-        fn push(&mut self, input: usize, prime: bool, _: usize) -> Result<bool> {
+        fn push(&mut self, input: usize, prime: bool) -> Result<bool> {
             self.pair = (if prime { input } else { self.pair.1 }, input);
             Ok(input == 3)
         }
@@ -304,9 +256,6 @@ mod tests {
             self.drawn.lock().unwrap()[output] = Some((self.pair.0, self.pair.1, t));
             Ok(())
         }
-        fn rested(&mut self) -> Duration {
-            self.rests
-        }
         fn wait((): ()) -> Result<()> {
             Ok(())
         }
@@ -315,8 +264,8 @@ mod tests {
     fn line(outputs: usize, held: bool, fails_at: Option<f32>) -> (Line<Paper>, Drawn, SyncSender<()>) {
         let drawn: Drawn = Arc::new(Mutex::new(vec![None; outputs]));
         let (word, go) = sync_channel(1000);
-        let paper = Paper { drawn: Arc::clone(&drawn), pair: (0, 0), go: held.then_some(go), fails_at, rests: Duration::ZERO };
-        (Line::new(paper, 5, outputs, 3).unwrap(), drawn, word)
+        let paper = Paper { drawn: Arc::clone(&drawn), pair: (0, 0), go: held.then_some(go), fails_at };
+        (Line::new(paper, 5, outputs).unwrap(), drawn, word)
     }
 
     const LONG: Duration = Duration::from_secs(10);
@@ -326,19 +275,6 @@ mod tests {
         let (state, waited) = line.shared.1.wait_timeout_while(state, LONG, |state| state.done < line.asked && state.error.is_none()).unwrap();
         drop(state);
         assert!(!waited.timed_out());
-    }
-
-    #[test]
-    fn a_rest_is_no_part_of_what_the_work_takes() {
-        // This painter is done at once and says that it rested for longer than that.
-        let paper = Paper { drawn: Arc::new(Mutex::new(vec![None; 2])), pair: (0, 0), go: None, fails_at: None, rests: LONG };
-        let mut line = Line::new(paper, 5, 2, 1).unwrap();
-        for input in 0..3 {
-            line.push(input, None, input == 0).unwrap();
-        }
-        line.draw(0.5).unwrap();
-        settled(&line);
-        assert_eq!(line.cost(0, 1.0), Some(0));
     }
 
     #[test]
@@ -416,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn cuts_and_times_are_told_by_frame_and_tier() {
+    fn a_cut_is_told_by_the_number_of_its_frame() {
         let (mut line, _, _word) = line(8, false, None);
         for input in 0..5 {
             assert_eq!(line.push(input, None, input == 0).unwrap(), input as u64);
@@ -424,12 +360,6 @@ mod tests {
         }
         settled(&line);
         assert_eq!((0..5).map(|number| line.cut(number)).collect::<Vec<_>>(), [false, false, false, true, false]);
-        assert!(line.cost(0, 1.0).is_some());
-        assert!(line.cost(0, 1.0).is_none(), "nothing new was measured");
-        assert!(line.cost(1, 1.0).is_none(), "another tier never ran");
-        assert!(line.select(2) && !line.select(3));
-        line.measured(2, Duration::from_nanos(70), Duration::from_nanos(10));
-        assert_eq!(line.cost(2, 3.0), Some(100), "known before anything was drawn there");
     }
 
     #[test]

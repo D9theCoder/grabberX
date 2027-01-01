@@ -7,9 +7,9 @@ internal object RifeNative {
   /** False in a build without the library, and on an Android too old for it. */
   val present: Boolean get() = loaded.isSuccess
 
-  /** The first of `sides` is the shorter side the network looks at a frame in. The library can hold more, which nothing uses. */
+  /** `side` is the shorter side the network looks at a frame in. */
   @JvmStatic
-  external fun create(width: Int, height: Int, sides: IntArray, outputs: Int, cache: String): Long
+  external fun create(width: Int, height: Int, side: Int, outputs: Int, cache: String): Long
 
   @JvmStatic
   external fun attach(handle: Long): IntArray
