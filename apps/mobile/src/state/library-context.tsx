@@ -24,7 +24,7 @@ import {
 } from "../core/api";
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
-import type { Columns, HomeColumns, LibrarySort, SeenAlbum } from "../core/library";
+import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { canAskDrive, isAppOffline } from "../core/connectivity";
 import type { AwayUpdates } from "../core/away-schedule";
 import type { UpdateWith } from "../core/update-with";
@@ -187,6 +187,8 @@ interface Library {
   albumSplit: (from: string, folders: readonly string[]) => Promise<void>;
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
+  setPinchMode: (mode: PinchMode) => void;
+  setAlbumTransition: (transition: AlbumTransition) => void;
   setHistoryFilter: (filter: HistoryFilter) => void;
   setVideoPrefs: (change: Partial<Pick<Prefs, "videoAutoplay" | "videoMuted">>) => void;
   /** Records a video's duration learned during playback when the listing did not carry one. */
@@ -967,6 +969,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
   const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
+  const setPinchMode = useCallback((pinchMode: PinchMode) => changePrefs((current) => ({ ...current, pinchMode })), [changePrefs]);
+  const setAlbumTransition = useCallback((albumTransition: AlbumTransition) => changePrefs((current) => ({ ...current, albumTransition })), [changePrefs]);
   const setHistoryFilter = useCallback(
     (historyFilter: HistoryFilter) => changePrefs((current) => ({ ...current, historyFilter })),
     [changePrefs],
@@ -1262,6 +1266,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       albumSplit,
       setColumns,
       setHomeColumns,
+      setPinchMode,
+      setAlbumTransition,
       setHistoryFilter,
       setVideoPrefs,
       noteVideoDuration,
@@ -1319,6 +1325,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       albumSplit,
       setColumns,
       setHomeColumns,
+      setPinchMode,
+      setAlbumTransition,
       setHistoryFilter,
       setVideoPrefs,
       noteVideoDuration,

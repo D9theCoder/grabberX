@@ -1,7 +1,6 @@
 package expo.modules.grabberxsmooth
 
 import android.opengl.GLES20
-import android.util.Log
 import androidx.media3.common.GlTextureInfo
 import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.GlUtil
@@ -9,29 +8,18 @@ import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONException
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToLong
-
-private class Cap(val load: Double, val at: Long)
-
-private data class TierSpec(
-  val superOpt: String,
-  val analyseOpt: String,
-  val smoothOpt: String,
-  val halfSearch: Boolean,
-)
 
 /**
  * One opened open-svpflow, for one size and source rate. The program's thread holds it from opening to [close], and each
@@ -44,15 +32,11 @@ internal class Engine(
   val width: Int,
   val height: Int,
   val output: Rate,
-  val tier: Int,
-  val cacheKey: SvpCacheKey? = null,
 ) {
   /** How many source frames one smoothed frame advances. */
   val step: Double = source.fps / output.fps
   val bytes: Int = width * height + 2 * (width / 2) * (height / 2)
   val spare = ConcurrentLinkedQueue<ByteBuffer>()
-  /** Nanoseconds workers spent drawing since it was last looked at, all of them together. */
-  val busy = AtomicLong()
 
   /** The program's own hold, plus one for each frame being drawn. */
   private val holds = AtomicInteger(1)
@@ -68,11 +52,9 @@ internal class Engine(
       if (count == 0) return false
       if (holds.compareAndSet(count, count + 1)) break
     }
-    val start = System.nanoTime()
     try {
       SmoothNative.render(handle, n, into)
     } finally {
-      busy.addAndGet(System.nanoTime() - start)
       letGo()
     }
     return true
@@ -135,8 +117,8 @@ internal class FrameTick(source: Long, timeUs: Long, val between: Boolean = fals
 
 /**
  * Smooth motion in ExoPlayer's effect chain. Each decoded frame is read back and handed to open-svpflow, whose frames
- * are computed on worker threads and go out on a steady clock. Anything it can't keep up with steps down cleanly or
- * passes the video through at its native rate without blocking playback.
+ * are computed on worker threads and go out on a steady clock. A frame that isn't ready in time is left out, so
+ * the video never waits for one.
  */
 @UnstableApi
 internal class SmoothShaderProgram(
@@ -147,8 +129,7 @@ internal class SmoothShaderProgram(
   offline: Boolean = false,
   knownRate: Rate? = null,
   recorder: LiveRecorder? = null,
-  heat: () -> Heat = { Heat.UNKNOWN },
-) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate, recorder, heat) {
+) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate, recorder) {
   override val tag = "GrabberxSmooth"
   // Four bytes a texel in `pack`, and two chroma rows side by side: widths in eights, heights in fours.
   override val alignWidth = 8
@@ -159,8 +140,6 @@ internal class SmoothShaderProgram(
   private var engine: Engine? = null
   /** Whether we already gave a warm engine open one brief frame-0 hold for this video size. */
   private var waitedOpen = false
-  /** Whether the engine being opened in place of this one is wanted because frames came late. */
-  private var replacingLate = false
   private var readBack: ByteBuffer? = null
   private var pack: GlProgram? = null
   /** Where `pack` writes a frame as 4:2:0: a quarter of its width, four bytes a texel, one and a half times its height. */
@@ -169,9 +148,6 @@ internal class SmoothShaderProgram(
   private val planes = IntArray(3)
   private var planeWidth = 0
   private var planeHeight = 0
-
-  // Only what changes the cost of a frame: the frame rate and method don't, and a cap learnt for one holds for another.
-  private val settingsKey = "${options.superOpt}|${options.analyseOpt}|${options.halfSearch}|${options.maxShort}"
 
   override fun process(input: GlTextureInfo, timeUs: Long): Boolean {
     val current = readyEngine() ?: return false
@@ -191,8 +167,6 @@ internal class SmoothShaderProgram(
 
   override fun hasEngine() = engine != null
 
-  override fun activeTier(): Int = engine?.tier ?: 0
-
   override fun targetFpsNow(): Double = engine?.output?.fps ?: super.targetFpsNow()
 
   override fun closeEngine() {
@@ -203,8 +177,6 @@ internal class SmoothShaderProgram(
   override fun closeOpened(value: Engine) = value.close()
 
   override fun keptLimit() = engine?.let { maxOf(KEPT, behind(it) + LOOKAHEAD + 4) } ?: KEPT
-
-  override fun tierCosts() = TIER_COSTS
 
   override fun discard(tick: FrameTick) {
     tick.job?.abandon()
@@ -257,24 +229,12 @@ internal class SmoothShaderProgram(
       stop()
       return null
     }
-    if (pausedForLoad || tooHot()) return null
     engine?.let { current ->
-      if (abs(current.source.fps - rate.fps) / current.source.fps < 0.08) {
-        replacing?.takeIf { it.future.isDone }?.let { pending ->
-          replacing = null
-          try {
-            swapEngine(pending.future.get())
-          } catch (e: Exception) {
-            Log.w(tag, "couldn't change open-svpflow tier; keeping native rate", e)
-            enterPassthrough()
-          }
-        }
-        return engine
-      }
+      if (abs(current.source.fps - rate.fps) / current.source.fps < 0.08) return current
       stop()
     }
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
-    val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }
+    val pending = opening ?: startOpening(rate).also { opening = it }
     // Once open-svpflow programs are warm, hold frame 0 briefly so startup doesn't leak a burst of unsmoothed frames.
     if (!pending.future.isDone && !offline) {
       if (waitedOpen || !warmed) return null
@@ -295,10 +255,6 @@ internal class SmoothShaderProgram(
       pending.future.get().also { opened ->
         ensureWorkBuffers()
         engine = opened
-        governor?.opened(opened.tier)
-        adopt(warmNs())
-        val load = videoLoad(opened.source.fps, opened.output.fps)
-        if (load >= capFor(opened.tier) && canThin(opened.step)) stride = 2
         restart(resetTimestamps = false)
       }
     } catch (e: Exception) {
@@ -307,20 +263,13 @@ internal class SmoothShaderProgram(
     }
   }
 
-  private fun startOpening(rate: Rate, tier: Int): Opening<Engine> {
+  private fun startOpening(rate: Rate): Opening<Engine> {
     val (w, h) = workWidth to workHeight
-    return open(tier) { openEngine(rate, w, h, tier) }
+    return open { openEngine(rate, w, h) }
   }
 
-  private fun svpCacheKey(rate: Rate, width: Int, height: Int, tier: Int): SvpCacheKey {
-    val spec = tierSpec(tier, rate)
-    return SvpCacheKey(width, height, rate.num, rate.den, spec.superOpt, spec.analyseOpt, spec.smoothOpt, spec.halfSearch, tier)
-  }
-
-  private fun openEngine(rate: Rate, width: Int, height: Int, tier: Int): Engine {
-    val spec = tierSpec(tier, rate)
-    val key = SvpCacheKey(width, height, rate.num, rate.den, spec.superOpt, spec.analyseOpt, spec.smoothOpt, spec.halfSearch, tier)
-    val handle = SmoothNative.open(width, height, rate.num, rate.den, spec.superOpt, spec.analyseOpt, spec.smoothOpt, spec.halfSearch, false)
+  private fun openEngine(rate: Rate, width: Int, height: Int): Engine {
+    val handle = SmoothNative.open(width, height, rate.num, rate.den, options.superOpt, options.analyseOpt, smoothOpt(rate), options.halfSearch, false)
     val described = try {
       SmoothNative.describe(handle)
     } catch (e: Throwable) {
@@ -328,78 +277,7 @@ internal class SmoothShaderProgram(
       throw e
     }
     val (outWidth, outHeight, num, den) = described
-    return Engine(handle, rate, outWidth.toInt(), outHeight.toInt(), Rate(num, den), tier, key)
-  }
-
-  /**
-   * Weighted compute load for each second of watching: motion search runs per source frame and costs far more than
-   * drawing one frame. Counted by the clock and not the video's time, so a cap learnt at one speed holds at another.
-   */
-  private fun videoLoad(sourceFps: Double, outputFps: Double): Double =
-    workWidth.toDouble() * workHeight * (sourceFps * 4.0 + maxOf(0.0, outputFps - sourceFps)) * speed
-
-  /** The smallest load lately found too slow for a tier. */
-  private fun capFor(tier: Int): Double {
-    val cap = tierCaps[settingsKey]?.getOrNull(tier) ?: return Double.MAX_VALUE
-    return if (System.nanoTime() - cap.at > CAP_NS) Double.MAX_VALUE else cap.load
-  }
-
-  private fun warmNs(): Long = if (warmed) WARMED_NS else WARM_NS
-
-  private fun initialTier(rate: Rate): Int {
-    // A file is made at the settings asked for, however slow they were for playing.
-    val governor = governor ?: return 0
-    return governor.first(learnedTier(rate))
-  }
-
-  private fun learnedTier(rate: Rate): Int {
-    if (!tierCaps.containsKey(settingsKey)) return 0
-    val outFps = wantedFps(rate)
-    val load = videoLoad(rate.fps, outFps)
-    val maxTier = if ((rate.fps / outFps) * 2 <= 0.5 + 1e-6) 2 else MAX_ENGINE_TIER
-    var tier = 0
-    while (tier < maxTier && load >= capFor(tier)) {
-      tier = nextEngineTier(tier, rate, maxTier) ?: break
-    }
-    return tier
-  }
-
-  private fun rememberSlow(engine: Engine) {
-    if (stride > 1) return
-    val tier = engine.tier
-    if (tier !in 0..MAX_ENGINE_TIER) return
-    val load = videoLoad(engine.source.fps, engine.output.fps)
-    val caps = tierCaps.computeIfAbsent(settingsKey) { arrayOfNulls(MAX_ENGINE_TIER + 1) }
-    synchronized(caps) {
-      caps[tier] = Cap(minOf(capFor(tier), load), System.nanoTime())
-    }
-  }
-
-  private fun tierSpec(tier: Int, rate: Rate): TierSpec {
-    val baseSmooth = smoothOpt(rate)
-    if (tier <= 0) return TierSpec(options.superOpt, options.analyseOpt, baseSmooth, options.halfSearch)
-    val superJson = parseJson(options.superOpt)
-    val analyseJson = parseJson(options.analyseOpt)
-    val smoothJson = parseJson(baseSmooth)
-    // Bigger blocks first, which costs little picture; half-pixel precision is given up only at the last.
-    analyseJson.remove("refine")
-    val level = if (tier >= MAX_ENGINE_TIER) 2 else 1
-    bumpFast(superJson, level)
-    bumpFast(analyseJson, level)
-    bumpFast(smoothJson, level)
-    coarser(analyseJson, overlap = if (tier == 1) 3 else 2)
-    if (tier >= MAX_ENGINE_TIER) superJson.remove("pel")
-    return TierSpec(superJson.toString(), analyseJson.toString(), smoothJson.toString(), halfSearch = true)
-  }
-
-  private fun nextEngineTier(from: Int, rate: Rate, maxTier: Int): Int? {
-    val current = tierSpec(from, rate)
-    return ((from + 1)..maxTier).firstOrNull { tierSpec(it, rate) != current }
-  }
-
-  private fun heavierEngineTier(from: Int, rate: Rate): Int? {
-    val current = tierSpec(from, rate)
-    return (from - 1 downTo 0).firstOrNull { tierSpec(it, rate) != current }
+    return Engine(handle, rate, outWidth.toInt(), outHeight.toInt(), Rate(num, den))
   }
 
   /**
@@ -420,9 +298,8 @@ internal class SmoothShaderProgram(
     ensureWorkBuffers()
     val frame = keep(input, timeUs, queue = false)
     engine.push(frame.index, readPlanes(frame.texture))
-    pace(engine)
 
-    // The first frame after a start or a seek shows at once; during a mid-video swap it queues behind draining frames.
+    // The first frame after a start or a seek shows at once; after a change of engine it queues behind draining frames.
     if (starting) {
       starting = false
       nextFrame = floor(frame.index / engine.step + 1e-6).toLong() + 1
@@ -446,87 +323,6 @@ internal class SmoothShaderProgram(
     return wanted.coerceAtMost(fits).coerceAtLeast(1)
   }
 
-  /**
-   * Steps the compute tier down before frames come late and up again once there is room, by the governor, and down when
-   * between-frames miss their deadline anyway. The other tier's engine opens beside the video.
-   */
-  private fun pace(engine: Engine) {
-    if (govern(engine)) return
-    // A card that draws nothing at all needs no longer look.
-    val stalled = warmed && hits == 0 && misses >= STALLED_MISSES && replacing == null
-    val badly = judge(stalled) ?: return
-    if (replacing != null) return
-    if (badly) rememberSlow(engine)
-    stepDown(engine)
-  }
-
-  /** True when the governor had something changed. */
-  private fun govern(engine: Engine): Boolean {
-    val governor = governor ?: return false
-    if (replacing != null) return false
-    // As many draw at once as there are workers, so together they have that many times as long.
-    measured(engine.tier, engine.busy.getAndSet(0).toDouble() / WORKERS, engine.source)
-    val next = when (governor.next(thinned = stride > 1)) {
-      Move.STOP -> {
-        enterPassthrough(tooHot = true)
-        return true
-      }
-      Move.LIGHTER -> nextEngineTier(engine.tier, engine.source, MAX_ENGINE_TIER)
-      Move.HEAVIER -> {
-        if (stride > 1) {
-          thicken(engine.tier)
-          return true
-        }
-        heavierEngineTier(engine.tier, engine.source)
-      }
-      null -> return false
-    }
-    // These settings may have nothing lighter or heavier to give.
-    if (next == null) governor.settle() else replace(engine, next, late = false)
-    return next != null
-  }
-
-  private fun replace(current: Engine, tier: Int, late: Boolean) {
-    replacingLate = late
-    replacing = startOpening(current.source, tier)
-  }
-
-  private fun stepDown(current: Engine) {
-    // Prefer faster search/rendering at full output FPS first (tiers 1..2).
-    if (current.tier < 2) {
-      val next = nextEngineTier(current.tier, current.source, maxTier = 2)
-      if (next != null) {
-        replace(current, next, late = true)
-        return
-      }
-    }
-    // At tier 2+, thin output FPS when there is room (e.g. 30->120 down to 30->60), else try the lightest search tier.
-    if (canThin(current.step)) {
-      thin(current.tier)
-      return
-    }
-    if (current.tier < MAX_ENGINE_TIER) {
-      val next = nextEngineTier(current.tier, current.source, maxTier = MAX_ENGINE_TIER)
-      if (next != null) {
-        replace(current, next, late = true)
-        return
-      }
-    }
-    enterPassthrough()
-  }
-
-  private fun swapEngine(next: Engine) {
-    drainToSourceTicks()
-    engine?.close()
-    engine = next
-    governor?.let {
-      // There was room for it again, so the next video may start with it.
-      if (next.tier < it.tier) tierCaps[settingsKey]?.let { caps -> synchronized(caps) { caps[next.tier] = null } }
-      it.moved(next.tier, late = replacingLate)
-    }
-    adopt(warmNs())
-  }
-
   /** Starts computing every frame whose neighbours have all arrived. */
   private fun schedule(engine: Engine, everything: Boolean) {
     val newest = kept.lastOrNull()?.index ?: return
@@ -542,7 +338,6 @@ internal class SmoothShaderProgram(
       val needed = if (everything) source + (if (between) 1 else 0) else source + LOOKAHEAD
       if (needed > newest) return
       val frame = nextFrame++
-      if (frame % stride != 0L) continue
       val first = kept.firstOrNull { it.index == source } ?: continue
       val second = kept.firstOrNull { it.index == source + 1 }
       val timeUs = if (second == null || !between) first.timeUs else first.timeUs + ((second.timeUs - first.timeUs) * fraction).roundToLong()
@@ -626,7 +421,6 @@ internal class SmoothShaderProgram(
       if (!tick.between && source != null) emitCopy(source, tick.timeUs) else standIn(tick.source, tick.timeUs)
       return
     }
-    hit()
     warmed = true
     if (tick.timeUs > lastEmittedUs) {
       val output = outputFor(engine.width, engine.height)
@@ -693,45 +487,13 @@ internal class SmoothShaderProgram(
     const val LOOKAHEAD = 2
     /** Minimum kept source frames; grown dynamically for 60 fps sources. */
     const val KEPT = 12
-    const val MAX_ENGINE_TIER = 3
-    /** More apart than they likely are, as that depends on the settings: a tier is gone back to only with room to spare. */
-    val TIER_COSTS = listOf(3.4, 2.25, 1.5, 1.0)
-    /**
-     * How long a new engine is left unjudged. Its first frames take up to a second while the graphics card's programs
-     * build, and judging those stepped a video down to the lightest settings within four seconds.
-     */
-    const val WARM_NS = 2_000_000_000L
-    /** Once the card's programs are built, a new engine needs far less time before it is judged. */
-    const val WARMED_NS = 500_000_000L
     const val WARM_OPEN_WAIT_MS = 220L
     const val BURST_FRAMES = 8
     const val BURST_WAIT_NS = 25_000_000L
+    /** Once the card's programs are built, a new engine opens in a moment. */
     @Volatile var warmed = false
     /** Six drew more, but open-svpflow once stalled with that many and twelve frames queued. */
     const val WORKERS = 4
-
-    /** Per-settings smallest load found too slow for each engine tier. */
-    val tierCaps = ConcurrentHashMap<String, Array<Cap?>>()
-
-    /** Blocks of 16 at least, overlapped no more than `overlap`: never finer than the settings already ask for. */
-    fun coarser(analyse: JSONObject, overlap: Int) {
-      val block = analyse.optJSONObject("block") ?: JSONObject().also { analyse.put("block", it) }
-      if (block.optInt("w", 16) * block.optInt("h", 16) < 256) {
-        block.put("w", 16).put("h", 16).put("overlap", overlap)
-      } else if (block.optInt("overlap", 2) > overlap) {
-        block.put("overlap", overlap)
-      }
-    }
-
-    fun parseJson(raw: String): JSONObject = try {
-      JSONObject(raw)
-    } catch (_: JSONException) {
-      JSONObject()
-    }
-
-    fun bumpFast(json: JSONObject, level: Int) {
-      if (json.optInt("fast", 0) < level) json.put("fast", level)
-    }
 
     // Full-range BT.601 4:2:0, a row of the result to each row of bytes: luma, then both chroma planes two rows a line.
     const val PACK_SHADER = """

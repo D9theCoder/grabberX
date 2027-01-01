@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ALBUM_TRANSITIONS, PINCH_MODES } from "../core/library";
 
 const disk = new Map<string, string>();
 /** Writes wait here when a test holds them, so two can be under way at once. */
@@ -128,11 +129,16 @@ describe("prefs on the phone", () => {
   it("come back as saved, and go to their defaults without letting go of anything kept here", async () => {
     await savePrefs({ ...list, mayFavorite: false, updateWith: "phone" });
     expect(await loadPrefs()).toEqual({ ...list, mayFavorite: false, updateWith: "phone" });
-    expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, updateWith: "tablet", mayFavorite: "yes", thumbs: { keepUp: 1, saving: "no" } }))).toEqual(DEFAULT_PREFS);
+    expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, updateWith: "tablet", mayFavorite: "yes", pinchMode: "dynamic", albumTransition: 1, thumbs: { keepUp: 1, saving: "no" } }))).toEqual(DEFAULT_PREFS);
 
     const keep = { ...DEFAULT_PREFS.keep, favorites: true, openedLimitMB: 5000, pinned: { "a/1.jpg": 1 }, workers: 4 };
     const kept = { keep: { ...keep, workers: DEFAULT_PREFS.keep.workers }, openedAt: { a: 1 }, seen: {}, thumbs: { keepUp: true, saving: true }, mayFavorite: true, driveOff: true };
     expect(resetPrefs({ ...list, ...kept, keep, videoMuted: true, onlyUnmetered: true, columns: 5 })).toEqual({ ...DEFAULT_PREFS, ...kept });
+  });
+
+  it("keep every way to pinch and to open an album, under the names 1.3.0 saved them by", () => {
+    for (const { value } of PINCH_MODES) expect(parsePrefs(JSON.stringify({ pinchMode: value })).pinchMode).toBe(value);
+    for (const { value } of ALBUM_TRANSITIONS) expect(parsePrefs(JSON.stringify({ albumTransition: value })).albumTransition).toBe(value);
   });
 
   it("are read from the version before when the newest was cut short", async () => {

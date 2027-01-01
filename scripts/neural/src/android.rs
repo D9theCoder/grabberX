@@ -5,7 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use jni::JNIEnv;
-use jni::objects::{JClass, JIntArray, JString};
+use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jintArray, jlong};
 
 use crate::phone::Engine;
@@ -37,38 +37,22 @@ unsafe fn engine<'a>(handle: jlong) -> &'a mut Engine {
     unsafe { &mut *(handle as *mut Engine) }
 }
 
-/// `sides` are the tiers: the shorter side the network looks at a frame in, the largest first.
+/// `side` is the shorter side the network looks at a frame in.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_create(
     mut env: JNIEnv,
     _class: JClass,
     width: jint,
     height: jint,
-    sides: JIntArray,
+    side: jint,
     outputs: jint,
     cache: JString,
 ) -> jlong {
     guard(&mut env, 0, |env| {
         let cache = env.get_string(&cache).map(String::from).map_err(|_| "bad path")?;
-        let count = env.get_array_length(&sides).unwrap_or(0).clamp(0, 8) as usize;
-        let mut read = vec![0; count];
-        if count == 0 || env.get_int_array_region(&sides, 0, &mut read).is_err() {
-            return Err("bad RIFE tiers".into());
-        }
-        let tiers: Vec<u32> = read.iter().map(|&side| side.clamp(64, 4320) as u32).collect();
         let size = (width.max(64) as u32, height.max(64) as u32);
-        Ok(Box::into_raw(Box::new(Engine::new(size, &tiers, outputs.clamp(1, 64) as usize, Path::new(&cache))?)) as jlong)
+        Ok(Box::into_raw(Box::new(Engine::new(size, side.clamp(64, 4320) as u32, outputs.clamp(1, 64) as usize, Path::new(&cache))?)) as jlong)
     })
-}
-
-/// The tier the next source frame goes to, by its place in what `create` was given.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_select(mut env: JNIEnv, _class: JClass, handle: jlong, tier: jint) {
-    guard(&mut env, (), |_| {
-        // SAFETY: see `engine`.
-        let known = usize::try_from(tier).is_ok_and(|tier| unsafe { engine(handle) }.select(tier));
-        if known { Ok(()) } else { Err("no such RIFE tier".into()) }
-    });
 }
 
 /// The textures of the shared pictures: the inputs first, then the outputs.
@@ -121,14 +105,6 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_give(mut env:
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_cut(mut env: JNIEnv, _class: JClass, handle: jlong, number: jlong) -> jboolean {
     // SAFETY: see `engine`.
     guard(&mut env, 0, |_| Ok(jboolean::from(unsafe { engine(handle) }.cut(number.max(0) as u64))))
-}
-
-/// Nanoseconds a source frame of `tier` and the `made` frames drawn after it take, or 0 when that hasn't been measured since
-/// the last call.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_cost(mut env: JNIEnv, _class: JClass, handle: jlong, tier: jint, made: jfloat) -> jlong {
-    // SAFETY: see `engine`.
-    guard(&mut env, 0, |_| Ok(usize::try_from(tier).ok().and_then(|tier| unsafe { engine(handle) }.cost(tier, made)).map_or(0, |time| time as jlong)))
 }
 
 #[unsafe(no_mangle)]

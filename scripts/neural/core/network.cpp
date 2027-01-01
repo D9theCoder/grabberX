@@ -6,6 +6,7 @@
 #include <filesystem>
 
 #include "constant.h"
+#include "gather.h"
 #include "warp.h"
 
 namespace neural {
@@ -79,6 +80,7 @@ Network::Network(int gpu, const char* graph, const unsigned char* weights, std::
     net_.set_vulkan_device(device);
     net_.register_custom_layer("rife.Warp", Warp::make);
     net_.register_custom_layer("MemoryData", Constant::make);
+    net_.register_custom_layer("rife.Gather", Gather::make);
     if (net_.load_param_mem(graph) != 0) throw Failure{"the network's graph can't be read"};
     if (net_.load_model(weights) == 0) throw Failure{"the network's weights can't be read"};
 }

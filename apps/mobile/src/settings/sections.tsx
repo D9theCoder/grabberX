@@ -4,8 +4,9 @@ import { StyleSheet } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
 import { needsSecurePairing } from "../core/api";
+import { ALBUM_TRANSITIONS, PINCH_MODES } from "../core/library";
 import { counted, LOOKS } from "../core/look";
-import { setHaptics, triggerHaptic, useHaptics } from "../state/haptics";
+import { HAPTIC_FEELS, setHaptics, triggerHaptic, useHaptics } from "../state/haptics";
 import { useLibrary } from "../state/library-context";
 import { useOutbox } from "../state/outbox";
 import { useQueue } from "../state/pc-queue";
@@ -58,7 +59,7 @@ export function SectionContent({ id, say }: { id: TabId | PageId; say: ReturnTyp
 }
 
 function General() {
-  const { prefs, setGroupPosts } = useLibrary();
+  const { prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
   const { look, setLook } = useLook();
   const haptics = useHaptics();
   const form = usePcSettings();
@@ -72,6 +73,15 @@ function General() {
           <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} stretch />
         </StackedRow>
         <SwitchRow label="Group a post's files" info="A post's photos and videos show as one tile. For X, Instagram, TikTok and Pixiv." value={prefs.groupPosts} onChange={setGroupPosts} />
+        <Row
+          label="Pinch to zoom"
+          info="Live: every picture follows your fingers. Fade: the Library and albums fade to the next size once your fingers have moved far enough, which is lighter on slower phones."
+        >
+          <Segmented label="Pinch to zoom" value={prefs.pinchMode} options={PINCH_MODES} onChange={setPinchMode} />
+        </Row>
+        <Row label="Album transition" info="Zoom: an album opens out of its cover and closes back into it. Slide: it comes in from the side.">
+          <Segmented label="Album transition" value={prefs.albumTransition} options={ALBUM_TRANSITIONS} onChange={setAlbumTransition} />
+        </Row>
         <SwitchRow
           label="Haptics"
           value={haptics.on}
@@ -80,6 +90,20 @@ function General() {
             if (on) triggerHaptic();
           }}
         />
+        {haptics.on ? (
+          <StackedRow label="Haptic strength">
+            <Segmented
+              label="Haptic strength"
+              value={haptics.feel}
+              options={HAPTIC_FEELS}
+              onChange={(feel) => {
+                setHaptics({ feel });
+                triggerHaptic();
+              }}
+              stretch
+            />
+          </StackedRow>
+        ) : null}
       </Group>
       {form.mayChange ? (
         <PcPart form={form}>

@@ -49,16 +49,12 @@ unsafe impl Send for Studio {}
 impl Painter for Studio {
     type Fence = OwnedFd;
 
-    fn push(&mut self, input: usize, prime: bool, tier: usize) -> Result<bool> {
-        self.card.push(input, prime, tier)
+    fn push(&mut self, input: usize, prime: bool) -> Result<bool> {
+        self.card.push(input, prime, 0)
     }
 
     fn draw(&mut self, output: usize, t: f32) -> Result<()> {
         self.card.draw(output, t)
-    }
-
-    fn rested(&mut self) -> Duration {
-        self.card.rested()
     }
 
     fn wait(fence: OwnedFd) -> Result<()> {
@@ -165,9 +161,9 @@ impl Maker<'_> {
 }
 
 impl Engine {
-    /// `tiers` are the shorter sides the network may look at the frames in, the largest first; it starts with that one.
+    /// `side` is the shorter side the network looks at the frames in.
     /// Compiles the network's programs, which takes seconds the first time, so it isn't called on the player's thread.
-    pub fn new(size: (u32, u32), tiers: &[u32], outputs: usize, cache: &Path) -> Result<Self> {
+    pub fn new(size: (u32, u32), side: u32, outputs: usize, cache: &Path) -> Result<Self> {
         let network = Network::open(cache)?;
         if network.handles.shares == 0 {
             return Err("the graphics driver doesn't share pictures with OpenGL".into());
@@ -187,13 +183,11 @@ impl Engine {
             });
             let all: Vec<Picture> = pictures.iter().map(|shared| shared.picture).collect();
             let (inputs, made) = all.split_at(INPUTS);
-            let mut card = Card::new(&instance, device.clone(), network, size, tiers, inputs.to_vec(), made.to_vec(), !copied, true)?;
-            let lightest = tiers.len() - 1;
-            let (source, drawn) = card.warm(lightest)?;
+            let mut card = Card::new(&instance, device.clone(), network, size, &[side], inputs.to_vec(), made.to_vec(), !copied, true)?;
+            card.warm(0)?;
             // The buffers don't move with the list, whose memory stays where it is.
             let textures = pictures.iter().map(|shared| Texture { buffer: &raw const shared.buffer, made: None }).collect();
-            let mut line = Line::new(Studio { card, _pictures: pictures, _entry: entry }, INPUTS, outputs, tiers.len())?;
-            line.measured(lightest, source, drawn);
+            let line = Line::new(Studio { card, _pictures: pictures, _entry: entry }, INPUTS, outputs)?;
             Ok(Self { textures, egl: None, line })
         }
     }
@@ -219,10 +213,6 @@ impl Engine {
         }
     }
 
-    pub fn select(&mut self, tier: usize) -> bool {
-        self.line.select(tier)
-    }
-
     /// False when the card is so far behind that it still looks at `input`. The player's thread waits for it, so not for long.
     pub fn claim(&mut self, input: usize) -> Result<bool> {
         self.line.claim(input % INPUTS, Duration::from_millis(40))
@@ -237,10 +227,6 @@ impl Engine {
 
     pub fn draw(&mut self, t: f32) -> Result<Option<usize>> {
         self.line.draw(t)
-    }
-
-    pub fn cost(&self, tier: usize, made: f32) -> Option<u64> {
-        self.line.cost(tier, made)
     }
 
     pub fn ready(&self, output: usize) -> bool {

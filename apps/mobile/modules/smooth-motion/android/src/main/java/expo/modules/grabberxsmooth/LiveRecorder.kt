@@ -41,24 +41,22 @@ internal class LiveCaptureTracker {
 
   /**
    * Starts tracking a new pass at `firstTimeUs`. Only passes that begin at the start of the video (`firstTimeUs <= 100ms`)
-   * with full quality (`tier == 0`, `stride == 1`, `speed == 1.0`) and an active engine are eligible.
+   * at normal speed with an active engine are eligible.
    */
-  fun begin(firstTimeUs: Long, speed: Double, tier: Int, stride: Int, engineReady: Boolean): Boolean {
+  fun begin(firstTimeUs: Long, speed: Double, engineReady: Boolean): Boolean {
     frames = 0
     lastTimeUs = Long.MIN_VALUE
     val cleanStart = engineReady &&
       firstTimeUs in 0L..START_TOLERANCE_US &&
-      kotlin.math.abs(speed - 1.0) < 1e-4 &&
-      tier == 0 &&
-      stride == 1
+      kotlin.math.abs(speed - 1.0) < 1e-4
     state = if (cleanStart) State.RECORDING else State.DIRTY
     return cleanStart
   }
 
   /** Records a frame emitted at `timeUs`. Returns false if timestamps went backwards (seek/wrap) and marks the pass dirty. */
-  fun onFrame(timeUs: Long, tier: Int, stride: Int): Boolean {
+  fun onFrame(timeUs: Long): Boolean {
     if (state != State.RECORDING) return false
-    if (tier != 0 || stride != 1 || timeUs <= lastTimeUs) {
+    if (timeUs <= lastTimeUs) {
       state = State.DIRTY
       return false
     }
@@ -67,7 +65,7 @@ internal class LiveCaptureTracker {
     return true
   }
 
-  /** Any dropped/missed frame or load pause disqualifies the current pass so we never save a choppy copy. */
+  /** Any dropped/missed frame disqualifies the current pass so we never save a choppy copy. */
   fun taint() {
     if (state == State.RECORDING) state = State.DIRTY
   }
@@ -124,8 +122,6 @@ internal class LiveRecorder(
     fps: Double,
     firstTimeUs: Long,
     speed: Double,
-    tier: Int,
-    stride: Int,
     engineReady: Boolean,
   ) {
     abortCurrent()
@@ -139,7 +135,7 @@ internal class LiveRecorder(
       tracker.reset()
       return
     }
-    if (!tracker.begin(firstTimeUs, speed, tier, stride, engineReady)) return
+    if (!tracker.begin(firstTimeUs, speed, engineReady)) return
     session = runCatching { EncoderSession.open(context, width, height, fps) }
       .onFailure { Log.w(TAG, "Live smooth capture couldn't start: ${it.javaClass.simpleName}") }
       .getOrNull()
@@ -147,9 +143,9 @@ internal class LiveRecorder(
   }
 
   /** Tees one already-smoothed GL texture into the hardware encoder Surface. Called on the GL thread. */
-  fun recordFrame(texture: GlTextureInfo, timeUs: Long, tier: Int, stride: Int, copyProgram: GlProgram) {
+  fun recordFrame(texture: GlTextureInfo, timeUs: Long, copyProgram: GlProgram) {
     val current = session ?: return
-    if (!tracker.onFrame(timeUs, tier, stride)) {
+    if (!tracker.onFrame(timeUs)) {
       abortCurrent()
       return
     }
@@ -159,7 +155,7 @@ internal class LiveRecorder(
     }
   }
 
-  /** Marks the current pass dirty (e.g. a dropped frame or tier step-down) and stops encoding it immediately. */
+  /** Marks the current pass dirty (e.g. a dropped frame) and stops encoding it immediately. */
   fun taint() {
     tracker.taint()
     abortCurrent()

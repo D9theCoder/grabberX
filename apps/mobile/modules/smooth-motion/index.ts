@@ -104,7 +104,7 @@ export const canSmooth = native !== null;
 /** Whether this phone can run RIFE. A build for an emulator hasn't got it. Asking loads its library, so not at the start. */
 export const hasRife = (): boolean => native?.hasRife?.() === true;
 
-/** Why the video on screen plays as it is although this phone should smooth it, as one word with the engine: `rife4 heavy`. */
+/** Why the video on screen plays as it is although this phone should smooth it, as one word with the engine: `rife4 failed`. */
 export const smoothTrouble = (): string | null => {
   const { engine, why } = native?.trouble?.() ?? {};
   return engine && why ? `${engine} ${why}` : null;

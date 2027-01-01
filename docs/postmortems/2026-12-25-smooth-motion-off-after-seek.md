@@ -22,3 +22,7 @@ The pacing was part of a class that needs a graphics card, so no test could reac
 
 - The pacing is a class of its own (`Pacing` in `SmoothingProgram.kt`), with rules in `PacingTest.kt`.
 - Whatever turns itself off while its button stays on must try again by itself.
+
+## Later
+
+Since January 1, 2027 nothing switches smoothing off for the load any more (ADR-23), and `Pacing` is gone.

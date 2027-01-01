@@ -143,13 +143,11 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The phone never takes one version's shaders for the other's, whatever the PC's age, puts those it made itself first, and has none of the PC's after unpairing | Tried | `lsfg.property` (the phone) |
 | A phone app and a PC of different ages never make one version under the other's name | Tried | `lsfg.property` (the phone) |
 | A Lossless.dll without the version chosen is refused by name; a phone that names no version gets 3.1's shaders | One example of each version, with the real programs | `lsfg.test`, `hooks.smooth.test` |
-| On the phone frames missed right after a seek never make smooth motion lighter or stop it, an engine that stays too slow is still noticed, and smoothing that stopped always tries again | Tried: waits up to 10 s, bursts of 1 to 60 frames | `PacingTest.kt` (Gradle) |
 | RIFE's copies are named after its network and the detail chosen, and nothing chosen for another engine makes a second one | Tried | `request.property` |
 | The phone smooths with the engine chosen wherever it can run it, with open-svpflow everywhere else, and names a copy after the one that did | Tried | `smooth.property` (the phone) |
 | RIFE asked of a PC from before it says that the PC needs an update | Tried | `lsfg.property` (the phone) |
-| Each step RIFE goes down on the phone is lighter than the one before | All details | `RifeTierTest.kt` (Gradle) |
-| A card begins with the heaviest RIFE or LSFG that fits it, and is refused only when the lightest takes over 0.9 of the time | Tried for every engine's tiers | `ThermalGovernorTest.kt` (Gradle) |
-| The rests RIFE gives the card never count as work it takes | One example | `line.rs` (`cargo test`) |
+| LSFG and RIFE run on the phone at the quality asked for and at nothing else | All versions, scales and details | `QualityTest.kt` (Gradle) |
+| A block of RIFE folded for the phone gives what its four programs gave, and the folded graph reads each blob once and only after it is made | Tried with small made-up networks | `rife-network` (the phone) |
 | The phone's viewer says why a method smooths nothing, and only of the method chosen | Tried | `smooth-trouble.property` (the phone) |
 | A frame RIFE made and gave back unshown never comes out in place of another | One example of each order of events | `line.rs` (`cargo test`) |
 | A shader of LSFG that leaves out its first sampler still has the places its plan says | Example | `gpu.rs` (`cargo test`) |
@@ -158,9 +156,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A change of tier on the phone never draws from a frame that tier hasn't seen, and never gives back a picture still being read | Tried | `frames.rs` (`cargo test`) |
 | A damaged Lossless.dll, shader or file of shaders is refused, never read past its end; one wrong shader leaves out only its version; a failed import changes nothing | Tried with files made up for it | `pe.rs`, `spirv.rs`, `bundle.rs`, `import.rs` (`cargo test`) |
 | The Lossless.dll chosen on the phone never stays there, whatever becomes of the import | Tried | `LsfgImportsTest.kt` (Gradle) |
-| Smoothing begins with the heaviest picture that leaves the app a quarter of the card's time, or not at all | Every engine's tiers, cards from fast to four times too slow | `ThermalGovernorTest.kt` (Gradle) |
 | Every build of the PC app finds the releases, and a failed check says what to do | Both kinds of build, five kinds of failure | `app-updates.property` |
-| A hot or slow phone does less, never less than its heat asks for, comes back one step at a time, and steps up that fail come ever less often | Tried with made-up phones, for each engine's tiers | `ThermalGovernorTest.kt` (Gradle) |
 | On the phone smoothed frames keep coming whatever the measured frame rate does, and never go back | Tried | `FrameClockTest.kt` (Gradle) |
 
 ### Google Drive
@@ -191,7 +187,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Something shared to the app opens Download in the same tabs, also over Settings | Tried, in expo-router's own reducers | `way-back.property` |
 | A dragged picture never leaves its finger inside the edges, resists past them, and a file pulled back up stays | Tried | `zoom.test` |
 | A thrown picture sets off the way it was thrown, never without end | Tried | `flight-store.test` |
-| Each vibration has one meaning and its own feel, and none comes while haptics are off | Tried | `haptics.test` |
+| A vibration is as strong as chosen, one that weighs more never weaker, and none comes while haptics are off | Tried | `haptics.test` |
 | The app's start never waits longer than it said, and never fails | Tried | `phone.property` |
 | A connection that died makes no PC look away while it answers, and a PC that is away is asked once | Tried | `reach-pc.property`, `PcConnectionsTest.kt` (Gradle) |
 | Sharing with phones comes up by itself however often its port was taken, and stays off once turned off | Tried | `service.property` |
@@ -379,7 +375,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.18 | Leaving Settings on the phone always ended in the Library, never where it was opened | Rule: `way-back.property` |
 | f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
 | e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |
-| after 1.2.25 | Smooth motion on the phone stopped after some seeks while its button stayed on | Rule: `PacingTest.kt` (Gradle) |
+| after 1.2.25 | Smooth motion on the phone stopped after some seeks while its button stayed on | None needed: what stopped it is gone (ADR-23) |
 | after 1.2.26 | The phone lost the PC until grabberX was opened again | Rule: `reach-pc.property`, `service.property`, `PcConnectionsTest.kt` (Gradle); example: `gateway` |
 | after 1.2.25 | A processed video in Settings couldn't be zoomed | None: drawn by the phone. It uses the viewer's own gestures |
 | f3aa77d8, a6885d74, ae7efb36, 597f97f0 | Crashes and starts of smooth motion | None: native code on a phone's graphics card |

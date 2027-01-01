@@ -1091,16 +1091,10 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Keeping up (phone):** only the video on screen has an engine; the players loaded ahead pass frames through. A shader
   converts each frame to 4:2:0 before it is read back, output waits a few source frames so four workers have work at
   once, and a frame that is still not ready is skipped instead of waited for, so the video never plays slower than
-  without smooth motion. The motion search runs at half size unless switched off. When frames keep missing, the next
-  engine is opened beside the video with lighter settings; after that half the frames are made, and at last the video
-  plays as it is. The lighter level is remembered for five minutes.
-- **Before frames come late (phone):** one `ThermalGovernor` for each player, the same for every engine, looks once a source frame at the phone's heat and at the share of
-  the time until the next source frame that smoothing takes, averaged: the graphics card's own clock for LSFG, the time its thread works for RIFE, the workers' time for open-svpflow.
-  - Down: at a thermal status of moderate, or when Android expects to slow the phone down within 10 seconds, to the middle level; at severe to the lightest; one level a second. At
-    critical the video plays as it is. Also when less than 5% of the time is left over, and, on a phone that doesn't say how hot it is, when the same work takes a quarter longer than before.
-  - Up: one level at a time, after 5 seconds of a cool phone with room for it. A step up that doesn't last 10 seconds doubles that wait, up to a minute. A level where frames came late is left alone for one minute, then two, up to five.
-  - `Pacing` still judges the frames that did come late. A file being made (`offline`) has no governor: it is made at the settings asked for.
-  - The heat is asked for on a thread of its own, once a second for all players: Android answers a forecast no more often. Tried with made-up phones only (`ThermalGovernorTest`), not on a hot one yet.
+  without smooth motion. The motion search runs at half size unless switched off.
+- **No protection against a slow or hot phone:** smooth motion runs at the settings chosen, whatever the load or the heat. Up to 1.4.0 a `ThermalGovernor` and a `Pacing` made
+  it lighter, made fewer frames and at last switched it off; the user had them removed on January 1, 2027. What is left only keeps the video going: a frame that isn't ready in time is left out and the
+  video's own stands in, the frames waiting are limited in number, and an engine that fails lets the video play as it is (`SmoothTrouble`).
 - **Playback speed (`matchSpeed`, on by default):** when open-svpflow (block search or NVIDIA Optical Flow) runs, the
   frame rate in video time scales as `target / speed` (capped at 600 fps on the PC, and on the phone at its **Slow
   motion limit**, 480 unless changed) so slow motion stays smooth on screen and sped-up playback skips unneeded work.
@@ -1186,7 +1180,7 @@ which on many made-up inputs, with the bug each one would have caught.
   - PC: `grabberx-lsfg` takes the same ffmpeg pipes as `grabberx-smooth` and runs the DXBC as it is in Direct3D 11.
   - Phone: the PC translates the shaders to SPIR-V (dxbc-spirv, MIT) and sends them once per DLL version. The player
     shares hardware buffers between OpenGL and Vulkan, so no frame passes through the processor. Source frames go out
-    one frame late; a frame not drawn in time is left out; a card that keeps missing, or a hot phone, steps down to lighter settings (ADR-23).
+    one frame late; a frame not drawn in time is left out.
   - Or the phone translates them itself, from a `Lossless.dll` the user picks (**Settings → Motion → Lossless.dll**): the same dxbc-spirv commit is linked into the phone's library (`translate` feature).
     `scripts/lsfg/src/import.rs` reads the DLL's resources with every bound checked, writes the thread group size out (Adreno needs it), and refuses a shader that binds what the plan doesn't know. The
     shaders lie in `noBackupFilesDir/lsfg` (0700, files 0600) with a SHA-256 that is checked each time they are read; the DLL is deleted at once. They come before the PC's, and unpairing leaves them.
@@ -1194,7 +1188,7 @@ which on many made-up inputs, with the bug each one would have caught.
 - **How it runs on Vulkan (`vulkan.rs`, `phone.rs`):**
   - Passes that don't need each other run at the same time (`schedule.rs`), and only a picture whose use changes gets a barrier. For each source frame 3.1 has 10 waves for 34 passes, and 4 has 66 to 81 for 267 to 332.
   - The shaders read and write the shared pictures themselves. Only a driver that doesn't let a shader write into one gets a copy.
-  - One engine holds every tier (`lsfgTiers`): one device, one set of shaders, the same pictures. A change of tier opens nothing; the frame before is taken in again so the new tier has a history (`frames.rs`).
+  - The library can hold an engine at several qualities at once and change between them without opening anything (`frames.rs`). Since the phone stopped doing less by itself (ADR-23), the app gives it one.
   - Only the features the shaders need are turned on, and formats and the queue are asked for, not assumed (`probe.rs`).
   - Card time on the RTX 4060 Laptop at 720p, for a source frame and a frame drawn, before and after: 3.1 at half detail 0.22 + 0.46 to 0.09 + 0.25 ms; 4 at full detail 2.07 + 0.13 to 0.89 + 0.11 ms. The pictures are
     the same to the byte. All tiers together take about 76 MB at 1080p for 4, where one took 54 MB. Not measured on a phone yet.
@@ -1872,7 +1866,7 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Decision:** both stay. `lsfgVersion` (`"3.1"` or `"4"`) is a setting beside `engine: "lsfg"`, on the PC and on the phone. It is `"3.1"` until the user
   chooses, so nothing changes for anybody by updating, and 3.1 is not on its way out.
 - **What 4 has:** flow scale (**Motion detail**), as 3.1. One set of weights, so no **Performance mode**: `lsfgQuality` gives none and neither app shows the switch. What was
-  set for 3.1 is kept for the way back. On a phone 4 measures motion on half the picture unless set otherwise, and steps down by measuring on less (`lsfgTier`).
+  set for 3.1 is kept for the way back. On a phone 4 measures motion on half the picture unless set otherwise.
 - **Never one under the other's name:**
   - The helper lists the versions in a DLL (`--versions`). One that isn't there is said beside the choice, and `describeSmooth` refuses it.
   - Between phone and PC, 4 is a method of its own (`lsfg4`), not a field beside `lsfg`. An older PC refuses a method it doesn't know, but would skip an unknown field and send 3.1.
@@ -2060,18 +2054,23 @@ which on many made-up inputs, with the bug each one would have caught.
 - **Motion is looked for in a small picture, the frame is drawn in full** (`warp.cpp`, `card.rs`): the network gets both frames scaled down, and the motion it finds moves the pixels of the whole frames. So a
   lighter setting costs no sharpness, and a change of it opens nothing: the programs and weights are the same.
   - **PC:** a video being watched starts at the largest size that keeps up, measured on the spot, and goes down when it falls behind (`--live`, `pace.rs`). A file nobody waits for is made at the full detail.
-  - **Phone:** 432, 360, 288 and 224 pixels, moved between by the `ThermalGovernor` and `Pacing` of ADR-23. A file is made at the first of them.
+  - **Phone:** the size chosen, and it stays there (ADR-23). **Auto** is 224 pixels while a video plays, the smallest, as no phone measured so far has time for more, and 432 for a file, which nobody waits for (`rifeSide`).
   - **Motion detail** sets the largest. A copy kept while it played can have been made with less than its name allows; asking for the same settings plays that copy.
 - **On the phone** it shares pictures with OpenGL as LSFG does, through the same `VulkanShaderProgram.kt` (`FrameMaker` is what the two engines have in common). A thread of the library does the work (`line.rs`), so the
-  player's thread waits 40 ms at most. The network runs in three to twelve pieces, fewer for a smaller picture, with a short rest after each, on a queue of low priority, and begins at the size the card was measured to
-  manage. A frame has two source frames' time to be drawn. When even 224 is too much the video plays as it is, smoothing is tried again later, and the viewer says so (`SmoothTrouble`). The pieces are there because a phone draws its
+  player's thread waits 40 ms at most. The network runs in three to twelve pieces, fewer for a smaller picture, with a short rest after each, on a queue of low priority.
+  A frame has two source frames' time to be drawn, and is left out when that isn't enough. The pieces are there because a phone draws its
   screen with the same card, and stood still otherwise (post-mortem of 2027-01-01). Engines aren't kept for the next player: that crashed (post-mortem of 2026-12-27). The driver's compiled programs are kept in the cache folder instead.
 - **ncnn's `MemoryData` is replaced** (`constant.cpp`): it copied the same constants again for every frame, into memory another frame could still be reading. Vulkan's validation showed it.
 - **Measured** on the PC (RTX 4060 Laptop). Time to draw a frame of 1080p, by detail: 1080 34 ms, 720 14, 540 9, 360 4, 288 3. Live, 24 fps to 60: 1080p at detail 540, 720p at 720; to 120 both at 432.
   - Every other frame left out and drawn again, brightness PSNR: two frames mixed / open-svpflow Balanced / RIFE at 1080, 720, 540.
     A crowd: 24.3 / 28.5 / 28.5, 27.0, 25.5 dB. A camera moving past trees: 21.0 / 25.2 / 27.6, 26.7, 25.7 dB. Two of three left out of a talking head at 720p: 37.4 / 43.0 / 43.6 at 720, 43.5 at 540, 42.0 at 288.
   - So it is better where much moves far, the same or worse on fine detail that moves a little, and at the detail a weak card can afford it can be worse than open-svpflow. That is why open-svpflow stays the standard.
-- **On a phone** with an Adreno 750 it is too slow for real time: 42 to 57 ms for a new frame at 224, where a video of 30 fps leaves 33 ([issue #95](https://github.com/D9theCoder/grabberX/issues/95)). Heat isn't measured. The phone's drawing gave the PC's frames within 0.05 dB on the PC's card.
+- **On a phone** with an Adreno 750, 1.4.0 was too slow for real time: 42 to 57 ms for a new frame at 224, where a video of 30 fps leaves 33 ([issue #95](https://github.com/D9theCoder/grabberX/issues/95)). Heat isn't measured.
+  - A phone's card stops between two programs, and that took longer than the sums. So its library has the same network in fewer programs (`scripts/neural/fold.mjs`, 315 layers to 74): each block of four programs is one
+    convolution, and everything between the network's four parts, which was done at full size and then mostly thrown away, is one program that works out only the pixels kept (`gather.cpp`).
+  - ncnn's own waits for the card are off there (`waits.mjs`): `motion_in_pieces` cuts the work already, in as many pieces as before. The engine no longer times itself while it opens.
+  - Measured on a software driver: the frames come within 56 to 71 dB of those before, at 224 and 432, upright and on its side. In half precision, as a phone does the sums, both are 51 dB from full precision. **The time on a phone is not measured yet.** In an experiment of the issue the
+    folded blocks without waits took about 28 ms, in one piece. The PC keeps the network as it was. The phone's drawing gave the PC's frames within 0.05 dB on the PC's card.
 - **Consequences:** building needs CMake too. ncnn has every layer but the network's left out; a network with others needs them in `LAYERS` (`build.mjs`). Another network or other weights need another `RIFE_MODEL`, or old
   copies pass for new ones. A cut inside one scene isn't noticed and is drawn over, as with LSFG.
 - **Revisit if:** a phone can't hold even the smallest size at 60 fps, or a lighter network with an MIT licence takes any moment.

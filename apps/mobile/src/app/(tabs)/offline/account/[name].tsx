@@ -74,7 +74,7 @@ export default function OfflineAccountScreen() {
   );
   const favorites = useMemo(() => new Set(account?.favorites), [account]);
 
-  const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
+  const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top, true);
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
@@ -97,7 +97,7 @@ export default function OfflineAccountScreen() {
 
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const navigation = useNavigation<StackNavigation>();
-  useAlbumFlight(name, view, grid, navigation, top, true, "offline");
+  useAlbumFlight(name, view, grid, navigation, top, prefs.albumTransition === "flight", "offline");
 
   const press = useRef<(index: number) => void>(() => {});
   press.current = (index) => {

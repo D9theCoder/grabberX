@@ -72,8 +72,9 @@ export default function OfflineScreen() {
   }, [cards, query, sort, prefs.openedAt, prefs.views]);
 
   const away = offline || problem?.kind === "unreachable";
-  const media = useRef({ saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover });
-  media.current = { saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover };
+  const flights = prefs.albumTransition === "flight";
+  const media = useRef({ saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights });
+  media.current = { saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights };
   const ready = useCallback((card: AlbumCard) => {
     const { saved: current, grouped } = media.current;
     if (current) accountView(current.listing, card.folder, { stories: albumStories(current.listing, card.folder).view, grouped });
@@ -81,8 +82,8 @@ export default function OfflineScreen() {
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
     // Before the cover lifts off: a second tap's copy would take the first one's place and never land.
     if (!mayOpen()) return;
-    const { session, thumbs, away, width } = media.current;
-    if (rect && card.cover && session) {
+    const { session, thumbs, away, width, flights } = media.current;
+    if (flights && rect && card.cover && session) {
       liftOff({
         folder: card.folder,
         fileId: card.cover.id,
@@ -97,7 +98,8 @@ export default function OfflineScreen() {
   const open = useCallback(
     async (card: AlbumCard, pressed: SharedValue<number>) => {
       if (zoomRef.current.justPinched()) return;
-      const { session, radius } = media.current;
+      const { session, radius, flights } = media.current;
+      if (!flights) return fly(card, null, 0);
       const inset = zoomRef.current.layout.cardInset;
       const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
       if (!box) return fly(card, null, 0);
@@ -117,8 +119,8 @@ export default function OfflineScreen() {
   );
   const openRow = useCallback(
     async (card: AlbumCard) => {
-      const { session } = media.current;
-      if (!card.cover || !session) return fly(card, null, 0);
+      const { session, flights } = media.current;
+      if (!flights || !card.cover || !session) return fly(card, null, 0);
       const box = await windowRect(rowCovers.current.get(card.folder) ?? null);
       fly(card, box, 8);
     },
@@ -151,6 +153,7 @@ export default function OfflineScreen() {
     cards: ranked,
     columns: prefs.homeColumns,
     width,
+    mode: prefs.pinchMode,
     enabled: !list && ranked.length > 0,
     frame: () => ({ header: geometry.current.header, view: geometry.current.view, bottom: bottomSpace }),
     offset: () => geometry.current.offset,

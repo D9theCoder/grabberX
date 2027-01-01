@@ -89,9 +89,6 @@ public:
         *mask = planes(found_.mask);
     }
 
-    /// How long the card was left alone since the last call.
-    uint64_t rested() { return static_cast<uint64_t>(std::chrono::nanoseconds(std::exchange(rested_, {})).count()); }
-
     Network network;
 
 private:
@@ -105,9 +102,7 @@ private:
         const auto started = std::chrono::steady_clock::now();
         if (command.submit_and_wait() != 0) throw Failure{"the graphics card stopped answering"};
 #ifdef __ANDROID__
-        const auto done = std::chrono::steady_clock::now();
-        std::this_thread::sleep_for((done - started) / REST);
-        rested_ += std::chrono::steady_clock::now() - done;
+        std::this_thread::sleep_for((std::chrono::steady_clock::now() - started) / REST);
 #else
         static_cast<void>(started);
 #endif
@@ -119,7 +114,6 @@ private:
     Program moment_;
     std::array<Seen, 2> seen_;
     Motion found_;
-    std::chrono::steady_clock::duration rested_{};
 };
 
 const char* const PROGRAMS[] = {SHRINK_PICTURE, THUMB_PICTURE, BLEND_PICTURE};
@@ -185,8 +179,6 @@ int pictures_submit(void* engine, VkCommandBuffer command, VkFence fence) {
     device->reclaim_queue(family, queue);
     return result;
 }
-
-uint64_t pictures_rested(void* engine) { return static_cast<Pictures*>(engine)->rested(); }
 
 void pictures_remember(const void* engine) { static_cast<const Pictures*>(engine)->network.remember(); }
 
