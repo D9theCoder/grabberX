@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { accountView, albumCards, isNewAlbum, keepListedAlbums, parseHomeColumns, parseSeenAlbums, parseViews, renamedEntry, seenAlbum, seenAlbums, sortCards } from "./library";
+import { accountView, albumCards, isNewAlbum, keepListedAlbums, parseHomeColumns, parsePinchMode, parseSeenAlbums, parseViews, renamedEntry, seenAlbum, seenAlbums, sortCards } from "./library";
 import type { Listing } from "./listing";
 import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";
 
@@ -111,13 +111,17 @@ describe("sortCards", () => {
     expect(sortCards(cards, "viewed", { c: now, a: 1 }, {}, now).map((card) => card.folder)).toEqual(["c", "a", "b"]);
   });
 
-  it("reads back only what it can use of the saved scores and columns", () => {
+  it("reads back only what it can use of the saved scores, columns and pinch mode", () => {
     expect(parseViews({ a: { score: 1, at: 2, lastAt: 3 }, b: "x" })).toEqual({ a: { score: 1, at: 2, lastAt: 3 } });
     expect(parseViews(null)).toEqual({});
 
     expect(parseHomeColumns(2)).toBe(2);
     expect(parseHomeColumns(4)).toBe(4);
     expect(parseHomeColumns(6)).toBe(6);
+
+    expect(parsePinchMode("fade")).toBe("fade");
+    expect(parsePinchMode("live")).toBe("live");
+    for (const value of [undefined, null, "", "Fade", "dynamic", 1, true]) expect(parsePinchMode(value)).toBe("live");
   });
 });
 

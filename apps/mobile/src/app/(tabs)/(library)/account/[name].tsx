@@ -128,7 +128,7 @@ export default function AccountScreen() {
     () => (listing ? accountView(listing, name, { filter, stories: stories.view, sort, grouped }) : null),
     [listing, name, filter, stories.view, sort, grouped],
   );
-  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
+  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top);
   const driveAhead = useDriveAhead(grid, view);
@@ -160,7 +160,7 @@ export default function AccountScreen() {
 
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const navigation = useNavigation<StackNavigation>();
-  useAlbumFlight(name, view, grid, navigation, top, from === undefined);
+  useAlbumFlight(name, view, grid, navigation, top, from === undefined && prefs.albumTransition === "flight");
   const goBack = useAlbumRoutes(name, from);
   // Rows off the screen wait for the way in, which the ones on it already make heavy.
   const settled = useSettled();
