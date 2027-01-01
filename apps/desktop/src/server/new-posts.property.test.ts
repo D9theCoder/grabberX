@@ -18,7 +18,7 @@ describe("New", () => {
     [fc.uniqueArray(fc.record({ account: fc.constantFrom(...NAMES), post: fc.integer({ min: 1, max: 4 }) }), { selector: ({ account, post }) => `${account}${post}`, minLength: 1 }), fc.array(act, { maxLength: 8 })],
     async (files, acts) => {
       const [state, media, store] = await Promise.all([import("@/server/gallery-state"), import("@/server/gallery-media"), import("@/server/store")]);
-      await rm(box.media, { recursive: true, force: true });
+      await rm(box.media, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       await mkdir(box.media, { recursive: true });
       await rm(join(box.home, "gallery.json"), { force: true });
       await store.saveSettings({ mediaRoot: box.media });

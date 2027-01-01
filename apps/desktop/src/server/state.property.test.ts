@@ -24,7 +24,7 @@ beforeEach(async () => {
 });
 const fresh = async () => {
   (await import("@/server/caption-index")).closeCaptions();
-  await rm(box.home, { recursive: true, force: true });
+  await rm(box.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await mkdir(box.home, { recursive: true });
 };
 
@@ -245,7 +245,7 @@ describe("settings", () => {
 
   holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), seen: fc.subarray([...NAMES]), own: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), captions: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
     await fresh();
-    await rm(box.media, { recursive: true, force: true });
+    await rm(box.media, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(box.media);
     const settings = await import("@/server/drive/settings");
     const catalog = await import("@/server/drive/catalog");

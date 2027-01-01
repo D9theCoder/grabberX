@@ -145,7 +145,11 @@ jobs:
 
       # page-reader.test.ts runs the real gallery-dl; without it those tests are skipped.
       - run: npm run fetch:gallery-dl
+      # The tests make thousands of small files. The runner's C: disk stands still for seconds at a time and its D: disk doesn't.
       - run: npm test
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   windows-pages:
     runs-on: ubuntu-latest

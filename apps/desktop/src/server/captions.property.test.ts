@@ -133,7 +133,7 @@ describe.skipIf(!exe)("captions in the real gallery-dl", { timeout: 90_000 }, ()
     });
     const budget = new RequestBudget();
     try {
-      await rm(box.media, { recursive: true, force: true });
+      await rm(box.media, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       await mkdir(box.media, { recursive: true });
       const url = `http://127.0.0.1:${site.port}/set`;
       const spec = jobSpec({ site: "url", account: url, folder: "acct", media: "all" }, { cookies: { browser: "none" } });
