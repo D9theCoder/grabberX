@@ -4,12 +4,11 @@
  * scale on the UI thread and nothing else, so it costs next to nothing on a slow phone.
  */
 import { useCallback, useMemo } from "react";
-import { Easing, ReduceMotion, cancelAnimation, useSharedValue, withTiming } from "react-native-reanimated";
+import { cancelAnimation, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useLook } from "../ui/look";
+import { BASE, EXIT } from "../ui/motion";
 
-const OUT = { duration: 90, easing: Easing.bezier(0.4, 0, 1, 1), reduceMotion: ReduceMotion.System };
-const IN = { duration: 210, easing: Easing.bezier(0, 0, 0.2, 1), reduceMotion: ReduceMotion.System };
 const INSTANT = { duration: 0 };
 /** The size what comes in starts from. */
 const ENTER_SCALE = 0.92;
@@ -26,7 +25,7 @@ export function useFadeThrough() {
     (swap: () => void) => {
       busy.value = true;
       cancelAnimation(scale);
-      opacity.value = withTiming(0, still ? INSTANT : OUT, (finished) => {
+      opacity.value = withTiming(0, still ? INSTANT : EXIT, (finished) => {
         "worklet";
         if (finished) scheduleOnRN(swap);
       });
@@ -36,7 +35,7 @@ export function useFadeThrough() {
 
   /** Shows what came in. */
   const fadeIn = useCallback(() => {
-    const timing = still ? INSTANT : IN;
+    const timing = still ? INSTANT : BASE;
     scale.value = still ? 1 : ENTER_SCALE;
     scale.value = withTiming(1, timing);
     opacity.value = withTiming(1, timing, () => {
