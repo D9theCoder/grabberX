@@ -126,7 +126,7 @@ export function CollectionScreen({
     () => (collection ? favoritesView(collection, { filter, sort, order, query, grouped, now }) : null),
     [collection, filter, sort, order, query, grouped, now],
   );
-  const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
+  const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
   const section = useMonthPill(grid, top, ownTab);
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });

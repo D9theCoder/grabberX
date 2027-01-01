@@ -120,8 +120,9 @@ export default function LibraryScreen() {
     );
 
   const grouped = prefs.groupPosts;
-  const media = useRef({ session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped });
-  media.current = { session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped };
+  const flights = prefs.albumTransition === "flight";
+  const media = useRef({ session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights });
+  media.current = { session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights };
   // Sorting a big album into months takes a moment, so it starts while the finger is still down. The album gets the
   // same answer back.
   const ready = useCallback((card: AlbumCard) => {
@@ -132,8 +133,8 @@ export default function LibraryScreen() {
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
     // Before the cover lifts off: a second tap's copy would take the first one's place and never land.
     if (!mayOpen()) return;
-    const { session, thumbs, offline, width } = media.current;
-    if (rect && card.cover && session) {
+    const { session, thumbs, offline, width, flights } = media.current;
+    if (flights && rect && card.cover && session) {
       liftOff({
         folder: card.folder,
         fileId: card.cover.id,
@@ -148,7 +149,8 @@ export default function LibraryScreen() {
   const open = useCallback(
     async (card: AlbumCard, pressed: SharedValue<number>) => {
       if (zoomRef.current.justPinched()) return;
-      const { session, radius } = media.current;
+      const { session, radius, flights } = media.current;
+      if (!flights) return fly(card, null, 0);
       const inset = zoomRef.current.layout.cardInset;
       const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
       if (!box) return fly(card, null, 0);
@@ -192,6 +194,7 @@ export default function LibraryScreen() {
     cards: sorted,
     columns: prefs.homeColumns,
     width,
+    mode: prefs.pinchMode,
     enabled: !list && sorted.length > 0,
     frame: () => ({ header: geometry.current.header, view: geometry.current.view, bottom: bottomSpace }),
     offset: () => geometry.current.offset,

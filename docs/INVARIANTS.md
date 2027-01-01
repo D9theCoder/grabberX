@@ -187,7 +187,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Something shared to the app opens Download in the same tabs, also over Settings | Tried, in expo-router's own reducers | `way-back.property` |
 | A dragged picture never leaves its finger inside the edges, resists past them, and a file pulled back up stays | Tried | `zoom.test` |
 | A thrown picture sets off the way it was thrown, never without end | Tried | `flight-store.test` |
-| Each vibration has one meaning and its own feel, and none comes while haptics are off | Tried | `haptics.test` |
+| A vibration is as strong as chosen, one that weighs more never weaker, and none comes while haptics are off | Tried | `haptics.test` |
 | The app's start never waits longer than it said, and never fails | Tried | `phone.property` |
 | A connection that died makes no PC look away while it answers, and a PC that is away is asked once | Tried | `reach-pc.property`, `PcConnectionsTest.kt` (Gradle) |
 | Sharing with phones comes up by itself however often its port was taken, and stays off once turned off | Tried | `service.property` |

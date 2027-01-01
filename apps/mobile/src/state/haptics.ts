@@ -7,17 +7,36 @@ import { readDocNow, writeDocNow } from "./storage";
 /** What a vibration can say: something was chosen or passed, something is done, or no. */
 export type HapticMeaning = "tick" | "done" | "stop";
 
+export type HapticFeel = "soft" | "light" | "medium" | "firm";
+
 export interface HapticSettings {
   on: boolean;
+  /** How strong a tick is. What weighs more is felt stronger (`feelOf`). */
+  feel: HapticFeel;
 }
 
-const FEEL: Record<HapticMeaning, string> = { tick: "light", done: "medium", stop: "firm" };
+/** From the weakest to the strongest. */
+export const HAPTIC_FEELS: ReadonlyArray<{ value: HapticFeel; label: string }> = [
+  { value: "soft", label: "Soft" },
+  { value: "light", label: "Light" },
+  { value: "medium", label: "Medium" },
+  { value: "firm", label: "Firm" },
+];
+
+const WEIGHT: Record<HapticMeaning, number> = { tick: 0, done: 1, stop: 2 };
+
+/** What a meaning feels like at the chosen strength: done is a step stronger than a tick and stop two, up to Firm. */
+export function feelOf(meaning: HapticMeaning, chosen: HapticFeel): HapticFeel {
+  const at = HAPTIC_FEELS.findIndex((feel) => feel.value === chosen) + WEIGHT[meaning];
+  return HAPTIC_FEELS[Math.min(at, HAPTIC_FEELS.length - 1)]!.value;
+}
 
 export function parseHaptics(text: string | null): HapticSettings {
   try {
-    return { on: (JSON.parse(text ?? "{}") as Partial<HapticSettings>).on !== false };
+    const value = JSON.parse(text ?? "{}") as Partial<HapticSettings>;
+    return { on: value.on !== false, feel: HAPTIC_FEELS.find((feel) => feel.value === value.feel)?.value ?? "light" };
   } catch {
-    return { on: true };
+    return { on: true, feel: "light" };
   }
 }
 
@@ -44,16 +63,22 @@ export function setHaptics(change: Partial<HapticSettings>): void {
   for (const listener of listeners) listener();
 }
 
+// A tick where the app's own vibrations are missing.
+const TICK = { soft: Haptics.ImpactFeedbackStyle.Soft, medium: Haptics.ImpactFeedbackStyle.Medium, firm: Haptics.ImpactFeedbackStyle.Heavy };
+
 /** Says one thing once, when it is certain, or nothing when haptics are off. */
 export function triggerHaptic(meaning: HapticMeaning = "tick"): void {
-  if (!read().on) return;
-  const feel = FEEL[meaning];
+  const { on, feel: chosen } = read();
+  if (!on) return;
+  const feel = feelOf(meaning, chosen);
   if (nativeHaptic(feel)) return;
   const pulse =
     meaning === "done"
       ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       : meaning === "stop"
         ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
-        : Haptics.selectionAsync();
+        : feel === "light"
+          ? Haptics.selectionAsync()
+          : Haptics.impactAsync(TICK[feel]);
   void pulse.catch(() => {});
 }
