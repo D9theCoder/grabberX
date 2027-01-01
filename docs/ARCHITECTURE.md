@@ -2065,7 +2065,12 @@ which on many made-up inputs, with the bug each one would have caught.
   - Every other frame left out and drawn again, brightness PSNR: two frames mixed / open-svpflow Balanced / RIFE at 1080, 720, 540.
     A crowd: 24.3 / 28.5 / 28.5, 27.0, 25.5 dB. A camera moving past trees: 21.0 / 25.2 / 27.6, 26.7, 25.7 dB. Two of three left out of a talking head at 720p: 37.4 / 43.0 / 43.6 at 720, 43.5 at 540, 42.0 at 288.
   - So it is better where much moves far, the same or worse on fine detail that moves a little, and at the detail a weak card can afford it can be worse than open-svpflow. That is why open-svpflow stays the standard.
-- **On a phone** with an Adreno 750 it is too slow for real time: 42 to 57 ms for a new frame at 224, where a video of 30 fps leaves 33 ([issue #95](https://github.com/D9theCoder/grabberX/issues/95)). Heat isn't measured. The phone's drawing gave the PC's frames within 0.05 dB on the PC's card.
+- **On a phone** with an Adreno 750, 1.4.0 was too slow for real time: 42 to 57 ms for a new frame at 224, where a video of 30 fps leaves 33 ([issue #95](https://github.com/D9theCoder/grabberX/issues/95)). Heat isn't measured.
+  - A phone's card stops between two programs, and that took longer than the sums. So its library has the same network in fewer programs (`scripts/neural/fold.mjs`, 315 layers to 74): each block of four programs is one
+    convolution, and everything between the network's four parts, which was done at full size and then mostly thrown away, is one program that works out only the pixels kept (`gather.cpp`).
+  - ncnn's own waits for the card are off there (`waits.mjs`): `motion_in_pieces` cuts the work already, in as many pieces as before. The engine no longer times itself while it opens.
+  - Measured on a software driver: the frames come within 56 to 71 dB of those before, at 224 and 432, upright and on its side. In half precision, as a phone does the sums, both are 51 dB from full precision. **The time on a phone is not measured yet.** In an experiment of the issue the
+    folded blocks without waits took about 28 ms, in one piece. The PC keeps the network as it was. The phone's drawing gave the PC's frames within 0.05 dB on the PC's card.
 - **Consequences:** building needs CMake too. ncnn has every layer but the network's left out; a network with others needs them in `LAYERS` (`build.mjs`). Another network or other weights need another `RIFE_MODEL`, or old
   copies pass for new ones. A cut inside one scene isn't noticed and is drawn over, as with LSFG.
 - **Revisit if:** a phone can't hold even the smallest size at 60 fps, or a lighter network with an MIT licence takes any moment.

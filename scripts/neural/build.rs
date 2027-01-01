@@ -28,7 +28,7 @@ fn network() {
 
     let mut build = cc::Build::new();
     build.cpp(true).std("c++17").opt_level(2).define("NDEBUG", None).include(ncnn.join("include").join("ncnn")).include("core").warnings(false);
-    for file in ["network", "constant", "warp", "desktop", "pictures"] {
+    for file in ["network", "constant", "gather", "warp", "desktop", "pictures"] {
         build.file(format!("core/{file}.cpp"));
     }
     if target("CARGO_CFG_TARGET_ENV") == "msvc" {

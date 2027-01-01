@@ -355,7 +355,8 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   in time is left out, never waited for. LSFG and RIFE both run in `VulkanShaderProgram.kt`; what differs is behind `FrameMaker`.
 - **RIFE** (ADR-57, `rife4`) is in `scripts/neural`, with its weights inside. `npm run build:rife` builds the PC helper into `build/neural/bin` (needs Rust, git, CMake and Visual Studio's C++ tools; packaged as `resources\rife`,
   `GATHER_RIFE`); `node scripts/neural/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). `scripts/neural/src/android.rs` and `RifeNative.kt` share the JNI names; change both together. With the
-  environment `node scripts/neural/build.mjs --prepare` prints, `cargo test --features ncnn` runs its tests, and `neural-bench` the phone's way of drawing on the PC's card. Other weights need another `RIFE_MODEL` (`rife.ts`).
+  environment `node scripts/neural/build.mjs --prepare` prints, `cargo test --features ncnn` runs its tests, and `neural-bench` the phone's way of drawing on the PC's card. The phone's library has the network in fewer programs (`fold.mjs`, `core/gather.cpp`): after a change there, compare
+  `neural-bench --save` with the network as it was and as the phone has it (`--prepare --phone-network`). Other weights need another `RIFE_MODEL` (`rife.ts`).
 - **LSFG has two versions, 3.1 and 4** (ADR-50, `scripts/lsfg/src/plan4.rs`), both supported and chosen by the user (`lsfgVersion`, 3.1 unless set). Never run or name one as the
   other: without a version `/m/api/smooth/lsfg` is 3.1's, and between phone and PC 4 is the method `lsfg4`. 4 has no performance mode. Ask `lsfgQuality`, never the raw settings.
   The cache key of 3.1 must stay as it is (`request.property.test.ts`). `grabberx-lsfg --dll PATH --versions` says which versions a DLL has.

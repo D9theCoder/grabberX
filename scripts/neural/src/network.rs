@@ -2,7 +2,6 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
-use std::time::Duration;
 
 use ash::vk;
 
@@ -51,7 +50,6 @@ unsafe extern "C" {
     fn pictures_find(engine: *mut c_void, before: c_int, after: c_int, t: f32, flow: *mut Planes, mask: *mut Planes, error: *mut c_char, room: c_int) -> bool;
     fn pictures_program(engine: *mut c_void, which: c_int, words: *mut u32, count: c_int, error: *mut c_char, room: c_int) -> c_int;
     fn pictures_submit(engine: *mut c_void, command: vk::CommandBuffer, fence: vk::Fence) -> vk::Result;
-    fn pictures_rested(engine: *mut c_void) -> u64;
     fn pictures_remember(engine: *const c_void);
     fn pictures_close(engine: *mut c_void);
 }
@@ -127,12 +125,6 @@ impl Network {
     pub unsafe fn submit(&self, command: vk::CommandBuffer, fence: vk::Fence) -> Result<(), String> {
         // SAFETY: the caller's promise.
         unsafe { pictures_submit(self.engine, command, fence) }.result().map_err(|error| format!("submit: {error:?}"))
-    }
-
-    /// How long the card was left alone on purpose since the last call. That is no part of what the work takes.
-    pub fn rested(&mut self) -> Duration {
-        // SAFETY: the engine is open.
-        Duration::from_nanos(unsafe { pictures_rested(self.engine) })
     }
 
     pub fn remember(&self) {
