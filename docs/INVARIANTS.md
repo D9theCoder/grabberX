@@ -373,7 +373,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 45540e62, 82453d03 | Settings half typed were lost; a notice couldn't be closed | None: screens. `AGENTS.md` has the rule |
 | after 1.2.18 | The phone's own runs were back after History was cleared | Rule: `phone.property` (clearing History, the runs of the phone and the PC) |
 | after 1.2.18 | Leaving Settings on the phone always ended in the Library, never where it was opened | Rule: `way-back.property` |
-| f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
+| f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs`, `native-names.test.mjs` |
 | e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |
 | after 1.2.25 | Smooth motion on the phone stopped after some seeks while its button stayed on | None needed: what stopped it is gone (ADR-23) |
 | after 1.2.26 | The phone lost the PC until grabberX was opened again | Rule: `reach-pc.property`, `service.property`, `PcConnectionsTest.kt` (Gradle); example: `gateway` |

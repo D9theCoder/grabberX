@@ -11,8 +11,8 @@ const REQUIRED = {
   // Called by grabberx_engine.py.
   "Lexpo/modules/grabberxdownloads/LineSink;": ["onLine"],
   // Bound to the native libraries by name: LSFG's, RIFE's and open-svpflow's.
-  "Lexpo/modules/grabberxsmooth/LsfgNative;": ["create", "select", "attach", "claim", "push", "draw", "cost", "ready", "give", "cut", "detach", "close", "importShaders", "isWhole"],
-  "Lexpo/modules/grabberxsmooth/RifeNative;": ["create", "select", "attach", "claim", "push", "draw", "cost", "ready", "give", "cut", "detach", "close"],
+  "Lexpo/modules/grabberxsmooth/LsfgNative;": ["create", "attach", "claim", "push", "draw", "ready", "give", "cut", "detach", "close", "importShaders", "isWhole"],
+  "Lexpo/modules/grabberxsmooth/RifeNative;": ["create", "attach", "claim", "push", "draw", "ready", "give", "cut", "detach", "close"],
   "Lexpo/modules/grabberxsmooth/SmoothNative;": ["open", "describe", "push", "render", "close"],
 };
 
