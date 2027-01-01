@@ -148,12 +148,18 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The phone smooths with the engine chosen wherever it can run it, with open-svpflow everywhere else, and names a copy after the one that did | Tried | `smooth.property` (the phone) |
 | RIFE asked of a PC from before it says that the PC needs an update | Tried | `lsfg.property` (the phone) |
 | Each step RIFE goes down on the phone is lighter than the one before | All details | `RifeTierTest.kt` (Gradle) |
+| A card begins with the heaviest RIFE or LSFG that fits it, and is refused only when the lightest takes over 0.9 of the time | Tried for every engine's tiers | `ThermalGovernorTest.kt` (Gradle) |
+| The rests RIFE gives the card never count as work it takes | One example | `line.rs` (`cargo test`) |
+| The phone's viewer says why a method smooths nothing, and only of the method chosen | Tried | `smooth-trouble.property` (the phone) |
 | A frame RIFE made and gave back unshown never comes out in place of another | One example of each order of events | `line.rs` (`cargo test`) |
+| A shader of LSFG that leaves out its first sampler still has the places its plan says | Example | `gpu.rs` (`cargo test`) |
 | No pass of LSFG binds one texture to two outputs or reads what it writes, and every shader is used | Tried on 10 sizes at 5 flow scales | `plan.rs` (`cargo test`) |
 | Passes of LSFG that run at the same time never need each other, and each picture whose use changes gets a barrier | Tried on the plans' sizes and flow scales | `schedule.rs` (`cargo test`) |
 | A change of tier on the phone never draws from a frame that tier hasn't seen, and never gives back a picture still being read | Tried | `frames.rs` (`cargo test`) |
 | A damaged Lossless.dll, shader or file of shaders is refused, never read past its end; one wrong shader leaves out only its version; a failed import changes nothing | Tried with files made up for it | `pe.rs`, `spirv.rs`, `bundle.rs`, `import.rs` (`cargo test`) |
 | The Lossless.dll chosen on the phone never stays there, whatever becomes of the import | Tried | `LsfgImportsTest.kt` (Gradle) |
+| Smoothing begins with the heaviest picture that leaves the app a quarter of the card's time, or not at all | Every engine's tiers, cards from fast to four times too slow | `ThermalGovernorTest.kt` (Gradle) |
+| Every build of the PC app finds the releases, and a failed check says what to do | Both kinds of build, five kinds of failure | `app-updates.property` |
 | A hot or slow phone does less, never less than its heat asks for, comes back one step at a time, and steps up that fail come ever less often | Tried with made-up phones, for each engine's tiers | `ThermalGovernorTest.kt` (Gradle) |
 | On the phone smoothed frames keep coming whatever the measured frame rate does, and never go back | Tried | `FrameClockTest.kt` (Gradle) |
 
@@ -181,7 +187,11 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The list's distance and the grid's turn into each other, whatever the list guessed | Proved | `arithmetic.py`, `phone.property` |
 | Singles has one section for each website, by name, the unknown ones last, and shows every file once in its own. With no website known it is as any other account | Tried | `grid.property`, `phone.property` |
 | Leaving Settings, by any way back and from any depth, finds every tab and every screen in it as it was | Tried, in expo-router's own reducers | `way-back.property` |
+| A tab pressed in the bar closes Settings, and finds every tab as it was | Tried, in expo-router's own reducers | `way-back.property` |
 | Something shared to the app opens Download in the same tabs, also over Settings | Tried, in expo-router's own reducers | `way-back.property` |
+| A dragged picture never leaves its finger inside the edges, resists past them, and a file pulled back up stays | Tried | `zoom.test` |
+| A thrown picture sets off the way it was thrown, never without end | Tried | `flight-store.test` |
+| Each vibration has one meaning and its own feel, and none comes while haptics are off | Tried | `haptics.test` |
 | The app's start never waits longer than it said, and never fails | Tried | `phone.property` |
 | A connection that died makes no PC look away while it answers, and a PC that is away is asked once | Tried | `reach-pc.property`, `PcConnectionsTest.kt` (Gradle) |
 | Sharing with phones comes up by itself however often its port was taken, and stays off once turned off | Tried | `service.property` |
@@ -197,14 +207,20 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 
 | Rule | How sure | Where |
 | --- | --- | --- |
+| Every length and curve of motion in both apps comes from one table | Code check | `motion-table` |
+| **Show new posts** counts only posts added after everything on the screen, each once | Tried | `new-posts.property` (the PC) |
+| A day always has its year, and a moment has it when it is another one | Tried | `time.property` |
 | Glass is drawn 58 to 116 times a second on any screen, or on each refresh of a slower one | Proved | `arithmetic.py`, `lib.property` |
 | Glass never holds a page up where no graphics card draws it: the kit's plain look is used. With one, both types compile and are drawn | Examples of real drivers, and the real page | `software-gl.test`, `look.spec` |
 | The glass over a photo or video on the phone can see it: the file is in the backdrop, and the glass is not | The code is read | `glass-place` |
 | Only what floats, lies over photos and video or is held is glass. Controls on a page or in a dialog are painted, in Hybrid and in Liquid | Examples on the real pages; on the phone, the list of files that draw glass | `look.spec`, `glass-place` |
+| A word in a toolbar's capsule of glass on the phone is no taller than the capsule, so it stands in its middle; a gallery's own tools are glass | The code is read | `glass-place` |
 | Glass follows Windows' Transparency effects only when told to, and then is nearly solid while they are off. A saved "on" from before it started off counts as never chosen | Tried, and the real page | `look.property`, `look.spec` |
 | No toolbar has a ground under it, and a page's top buttons are glass in every type | Examples on the real pages | `look.spec` |
 | No box round a tile is without height, so the glass above the grid can picture it | Example on the real page | `look.spec` |
 | What removes has its own piece of glass in the selection bar | Example on the real page | `look.spec` |
+| The PC's viewer covers the whole window, sidebar too; its delete question is dark in a light app, and the glass is told so | Example on the real page, in every look | `look.spec` |
+| A menu opened from a button has one of its sides in line with the button's, and Search (Ctrl+K) has no motion | Example on the real page, in every look | `look.spec` |
 | A tile reached with the keys is never under what floats at the top | Example on the real page | `look.spec` |
 | Material 3 Expressive: no corner is rounder than its control allows, what is chosen in a group has a shape of its own, and no colour's spring passes its end | Tried | `expressive.test` |
 | Its loading shape never leaves its place, is never empty and never jumps to the next shape | Tried for 12 s of it | `ExpressiveShapesTest.kt` (Gradle) |
@@ -397,6 +413,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.37 | Glass over the grid looked solid white: Windows' Transparency effects were followed unasked, and the glass never saw the tiles, in sections of no height | Rule: `look.property`; browser: `look.spec` |
 | after 1.2.37 | A haze under the toolbars hid what their glass should show; top buttons of New, albums and other pages were flat | Browser: `look.spec` |
 | after 1.2.37 | No choice in a list of a glass toolbar could be clicked: the list inherited `pointer-events: none` | Browser: `look.spec` |
+| after 1.3.0 | The box round the account on the phone kept a second line that was almost always empty | Rule: `download-form.property` (an answer that comes late fits one line) |
 | after 1.2.29 | On the phone a menu was thrown past its place out of a control that vanished, and a button came down in one hurried step | Rule: `menu-motion.property`, `glass-render`. Seen in `npm run glass -- menu`, not on a phone |
 | 2bfe93bc | Storage's errors couldn't be closed | Browser: `storage.spec` |
 | (after 1.2.15) | "Show in Library" was a Classic button in every look | The compiler: `buttonClass` can't be used outside `button.tsx`, and `LinkButton` has all three looks |

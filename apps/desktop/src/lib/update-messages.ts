@@ -23,7 +23,7 @@ export function updateAccountMessage(folder: string, data: UpdateAccountData): U
 }
 
 export function moveAccountMessage(from: string, to: string): UpdateMessage {
-  return { tone: "info", text: `Moved ${from} to ${to}.` };
+  return { tone: "info", text: `Renamed ${from} to ${to}.` };
 }
 
 export function updateAllMessage({ started, assumed, skipped }: UpdateAllResult): UpdateMessage {

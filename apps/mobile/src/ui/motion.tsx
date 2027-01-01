@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode, Ref } from "react";
-import { Pressable } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from "react-native";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { DURATION, SPRINGS, springPhysics } from "@grabberx/shared/lib/motion-core";
+import { EASE_OUT as CURVE, DURATION, SPRINGS, springPhysics } from "@grabberx/shared/lib/motion-core";
 import { SPRINGS as EXPRESSIVE } from "../core/expressive";
 
 /**
@@ -50,7 +50,7 @@ export const GLASS_SPRING = {
   dropletIn: glassSpring(13, 0.7),
 };
 
-export const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
+export const EASE_OUT = Easing.bezier(...CURVE);
 
 /** Material 3 Expressive's springs (core/expressive.ts) for what arrives in the Material look, and how it leaves. */
 export const M3 = {
@@ -64,10 +64,16 @@ export const M3 = {
   exit: { duration: 150, easing: Easing.bezier(0.3, 0, 0.8, 0.15), reduceMotion: ReduceMotion.System },
 };
 
-export const FAST = { duration: DURATION.fast, easing: Easing.linear };
-export const BASE = { duration: DURATION.base, easing: EASE_OUT };
-/** The PC's buttons: `duration-140 ease-out`. */
-const PRESSING = { duration: 140, easing: EASE_OUT };
+/** A colour or a small fade. */
+export const FAST = { duration: DURATION.press, easing: Easing.linear };
+/** Something that changes in its place, such as a bar that comes and goes. */
+export const QUICK = { duration: DURATION.menu, easing: EASE_OUT };
+/** Something that arrives. */
+export const BASE = { duration: DURATION.dialog, easing: EASE_OUT };
+/** Something that leaves. */
+export const EXIT = { duration: DURATION.exit, easing: EASE_OUT };
+const PRESS_IN = { duration: DURATION.press, easing: EASE_OUT };
+const PRESS_OUT = QUICK;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -100,17 +106,44 @@ export function PressScale({
     <AnimatedPressable
       {...props}
       onPressIn={(event) => {
-        pressed.value = withTiming(1, PRESSING);
+        pressed.value = withTiming(1, PRESS_IN);
         onPressIn?.(event);
       }}
       onPressOut={(event) => {
-        pressed.value = withTiming(0, PRESSING);
+        pressed.value = withTiming(0, PRESS_OUT);
         onPressOut?.(event);
       }}
       style={[style, shrink]}
     >
       {children}
     </AnimatedPressable>
+  );
+}
+
+const CORNERS = ["borderRadius", "borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"] as const;
+
+/** A row that is itself the button: a ground lies under its words at once, and leaves more slowly. The words stay as they are. */
+export function PressGround({ ground, style, children, onPressIn, onPressOut, ...props }: Omit<PressableProps, "style" | "children"> & { ground: string; style?: StyleProp<ViewStyle>; children?: ReactNode; ref?: Ref<ViewInstance> }) {
+  const on = useSharedValue(0);
+  const fill = useAnimatedStyle(() => ({ opacity: on.value }));
+  const flat = StyleSheet.flatten(style) ?? {};
+  const corners = Object.fromEntries(CORNERS.map((name) => [name, flat[name]]));
+  return (
+    <Pressable
+      {...props}
+      onPressIn={(event) => {
+        on.value = 1;
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        on.value = withTiming(0, PRESS_OUT);
+        onPressOut?.(event);
+      }}
+      style={style}
+    >
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ground }, corners, fill]} />
+      {children}
+    </Pressable>
   );
 }
 

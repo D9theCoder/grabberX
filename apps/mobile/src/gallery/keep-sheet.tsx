@@ -35,12 +35,12 @@ export function askKeep(request: KeepRequest) {
   else ask?.({ ...request, files });
 }
 
-const sayHere = ({ files, say }: KeepRequest) => say(files.length === 1 ? "This file is kept on this phone already." : "These files are kept on this phone already.");
+const sayHere = ({ files, say }: KeepRequest) => say(files.length === 1 ? "This file is already kept on this phone." : "These files are already kept on this phone.");
 
 /** Why a file can't be kept by hand as well. */
 export const KEPT_BY: Record<KeptBy, string> = {
-  favorite: "Kept here already, as a favorite. Take the star off to let it go.",
-  account: "Kept here already, with its whole album.",
+  favorite: "Already kept here as a favorite. Remove the star to stop keeping it.",
+  account: "Already kept here with its whole album.",
 };
 
 /**
@@ -65,12 +65,12 @@ export function keepAction({
   const { toKeep, byHand } = keepChoice(chosen, pinned, (file) => keptBy(file) !== null);
   if (toKeep.length === 0 && byHand.length > 0) {
     return {
-      label: "Let go",
+      label: "Stop keeping",
       icon: (color) => <EraseIcon color={color} {...BAR_ICON} />,
       onPress: () => {
         pinFiles(byHand, false);
         const gone = byHand.filter((file) => !keptBy(file)).length;
-        say(gone > 0 ? `${counted(gone, "file")} no longer kept on this phone.` : "No longer kept by hand. Favorites and whole albums stay on this phone.");
+        say(gone > 0 ? `${counted(gone, "file")} no longer kept on this phone.` : "They stay on this phone as favorites or with their whole album.");
         done();
       },
     };
@@ -79,7 +79,7 @@ export function keepAction({
     label: "Keep here",
     icon: (color) => <KeepIcon color={color} {...BAR_ICON} />,
     disabled: chosen.length === 0,
-    blocked: chosen.length > 0 && toKeep.length === 0 ? (chosen.length === 1 ? KEPT_BY[keptBy(chosen[0]!)!] : "These are kept here already, as favorites or with their whole album.") : null,
+    blocked: chosen.length > 0 && toKeep.length === 0 ? (chosen.length === 1 ? KEPT_BY[keptBy(chosen[0]!)!] : "Already kept here as favorites or with their whole album.") : null,
     onPress: () => {
       askKeep({ files: chosen, say });
       done();

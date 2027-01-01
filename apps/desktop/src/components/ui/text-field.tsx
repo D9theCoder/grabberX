@@ -65,7 +65,7 @@ function OwnTextField({
         <div
           data-field
           className={cn(
-            "flex h-control items-center rounded-md border bg-surface transition-[border-color,box-shadow] duration-120",
+            "flex h-control items-center rounded-md border bg-surface transition-[border-color,box-shadow] duration-press",
             error
               ? "border-danger focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-danger)_40%,transparent)]"
               : "border-line-strong focus-within:border-link focus-within:shadow-[0_0_0_3px_var(--color-focus)]",

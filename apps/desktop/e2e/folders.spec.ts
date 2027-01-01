@@ -82,7 +82,8 @@ test("a folder goes from its own page, and with its last file only when the sett
   };
   await withAccounts(["e2e_del_page", "e2e_last_off", "e2e_last_on"], two, async () => {
     await visit(page, "/library/e2e_del_page");
-    await page.getByRole("button", { name: "Delete folder" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete folder…" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete folder" }).click();
     await expect(page).toHaveURL(/\/library$/);
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();

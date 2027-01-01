@@ -74,7 +74,7 @@ async function classifyFailure(response: Response): Promise<DriveApiError> {
   if (status === 429 || (status === 403 && ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"].includes(reason))) {
     return new DriveApiError("rate_limit", message || "Google Drive rate limit reached.", status, retryAfterMs);
   }
-  return new DriveApiError("other", message || `Google Drive returned ${status}.`, status, retryAfterMs);
+  return new DriveApiError("other", message || `Google Drive answered with error ${status}.`, status, retryAfterMs);
 }
 
 async function accessToken(forceRefresh: boolean): Promise<string> {

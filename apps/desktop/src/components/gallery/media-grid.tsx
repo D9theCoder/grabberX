@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStable } from "@/components/use-stable";
-import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
+import { ConfirmDelete, deleteBody, deleteOneTitle } from "@/components/gallery/confirm-delete";
 import { createPortal } from "react-dom";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useContextMenu } from "@/components/context-menu";
@@ -57,8 +57,8 @@ import type { ResumePoint } from "@grabberx/shared/lib/gallery";
 import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
 
-function deleteTitle(ids: readonly string[]): string {
-  return ids.length === 1 ? `Delete ${baseName(ids[0]!)}?` : `Delete ${formatCount(ids.length)} files?`;
+function deleteTitle(files: readonly ViewerFile[]): string {
+  return files.length === 1 ? deleteOneTitle(files[0]!.item.kind) : `Delete ${formatCount(files.length)} files?`;
 }
 
 /** Why these files can't be downloaded as one zip; null when they can. */
@@ -961,7 +961,7 @@ export function MediaGrid({
 
       <div className="flex items-start">
         <div className={cn("flex min-w-0 flex-1 flex-col gap-3", inset && "px-4 pt-5 sm:px-6")}>
-          {tiles.length === 0 ? <p className="m-0 text-body text-ink-2">{empty}</p> : null}
+          {tiles.length === 0 ? <div className="text-body text-ink-2">{empty}</div> : null}
 
           <div
             ref={gridRef}
@@ -1085,7 +1085,7 @@ export function MediaGrid({
 
       <ConfirmDelete
         open={confirm !== null}
-        title={confirm ? deleteTitle(confirm) : ""}
+        title={confirm ? deleteTitle(filesOf(confirm)) : ""}
         body={confirm ? deleteBody(confirm.length, Boolean(window.gatherShell), filesOf(confirm).filter((file) => file.item.remote).length) : ""}
         busy={busy}
         tone="page"

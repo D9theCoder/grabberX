@@ -19,6 +19,7 @@ import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import type { DeviceInfo, DevicePermission } from "@/server/mobile/devices";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
+import { momentLabel } from "@grabberx/shared/lib/history-groups";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 
 /** Why a phone has to pair again, or null when it doesn't (ADR-18). */
@@ -36,21 +37,23 @@ const AUTO_OFF_OPTIONS = [
   { value: "8", label: "8 hours" },
 ];
 
-const PERMISSIONS: ReadonlyArray<{ key: DevicePermission; label: string; hint: string }> = [
+const PERMISSIONS: ReadonlyArray<{ key: DevicePermission; label: string; hint: string; info?: string }> = [
   { key: "canDownload", label: "Can start downloads", hint: "Queue downloads into your library on this PC." },
   { key: "canFavorite", label: "Can change favorites", hint: "Add and remove favorites in your library." },
-  { key: "canManageRuns", label: "Can manage runs and history", hint: "Stop or cancel any run, clear the queue, and delete runs from History." },
-  { key: "canManageFiles", label: "Can delete and rename", hint: "Move files to the Recycle Bin on this PC and rename account folders." },
-  { key: "canAddFiles", label: "Can add folders and files", hint: "Make folders and copy photos and videos from the phone into your library." },
+  { key: "canManageRuns", label: "Can manage runs and history", hint: "Stop runs, clear the queue, delete runs from History." },
+  { key: "canManageFiles", label: "Can delete and rename", hint: "Move files to the Recycle Bin and rename accounts." },
+  { key: "canAddFiles", label: "Can add folders and files", hint: "Make folders and copy files into your library." },
   {
     key: "canChangeSettings",
     label: "Can change settings",
-    hint: "Change cookies, defaults, automatic updates, storage limits and Google Drive. Paths, pairing and these switches stay on this PC.",
+    hint: "Change cookies, defaults, updates, limits and Google Drive.",
+    info: "Paths, pairing and these switches stay on this PC.",
   },
   {
     key: "canUseDrive",
     label: "Can view Google Drive away from the PC",
-    hint: "Sends this phone your Google sign-in and encryption keys, so it can open your files on Drive when this PC is off. Only for a phone of your own.",
+    hint: "Sends it your Google sign-in and keys. Only your own phone.",
+    info: "With the sign-in and the encryption keys it can open your files on Drive when this PC is off.",
   },
 ];
 
@@ -64,7 +67,7 @@ function LocalTime({ iso }: { iso: string }) {
   const [text, setText] = useState("");
   useEffect(() => {
     // Formatting waits for the browser so the server's time zone and locale cannot cause a hydration mismatch.
-    setText(new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }));
+    setText(momentLabel(new Date(iso), new Date()));
   }, [iso]);
   return <>{text}</>;
 }
@@ -141,11 +144,12 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           title="This phone may"
           info="With everything off it can only browse and save files. Turning off Google Drive takes the sign-in and keys off the phone the next time it connects. If the phone is lost, also remove grabberX's access in your Google Account."
         >
-          {PERMISSIONS.map(({ key, label, hint }) => (
+          {PERMISSIONS.map(({ key, label, hint, info }) => (
             <SwitchRow
               key={key}
               label={label}
               hint={hint}
+              info={info}
               checked={device[key]}
               disabled={busy}
               onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, key, next))}
@@ -179,15 +183,16 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
       <Group>
         <SwitchRow
           label="Share the gallery on my network"
+          info="Phones stay read-only unless you allow more. While this is off, nothing listens on the network."
           checked={on}
           disabled={busy}
           onChange={toggle}
           hint={
             on
-              ? "Phones on this network can browse and save files. They stay read-only unless you allow more."
+              ? "Phones on this network can browse and save files."
               : status.devices.length > 0
-                ? "Off. Nothing listens on the network, so paired phones can't connect."
-                : "Off. Nothing listens on the network."
+                ? "Paired phones can't connect."
+                : undefined
           }
         />
         {!on ? (

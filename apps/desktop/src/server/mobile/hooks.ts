@@ -430,7 +430,7 @@ async function runPhoneAction(action: PhoneAction, token: string, remoteOwnRunsO
       return ok({ at });
     }
     case "posts.undoAllSeen":
-      return (await undoAllSeen(action.at)) ? ok() : refused(409, "That can't be undone any more.");
+      return (await undoAllSeen(action.at)) ? ok() : refused(409, "That can't be undone anymore.");
   }
 }
 
@@ -1289,7 +1289,7 @@ export function createMobileHooks(): GatewayHooks {
     onDownloadHint: guard("That account couldn't be read.", onDownloadHint),
     onDownloadStart: guard("The download couldn't be started.", write(MAX_DOWNLOAD_BODY_BYTES, onDownloadStart, canDeviceDownload, DOWNLOAD_FORBIDDEN)),
     onDownloadStop: guard("The run couldn't be stopped.", write(MAX_BODY_BYTES, onDownloadStop, canDeviceDownload, DOWNLOAD_FORBIDDEN)),
-    onOfflineIndex: guard("The library index couldn't be read.", onOfflineIndex),
+    onOfflineIndex: guard("The library's list of files couldn't be read.", onOfflineIndex),
     onOfflinePlan: guard("The offline plan couldn't be built.", onOfflinePlan),
     onOfflineThumb: guard("That thumbnail couldn't be built.", onOfflineThumb),
     onOfflineFile: guard("That offline copy couldn't be built.", onOfflineFile),

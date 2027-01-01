@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Animated as Eased, Easing as EasedCurve, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, withSpring } from "react-native-reanimated";
 import type { GridTile } from "@grabberx/shared/gallery/sections";
+import { HOLD_MS } from "@grabberx/shared/gallery/hold-select";
+import { DURATION, EASE_OUT } from "@grabberx/shared/lib/motion-core";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { BADGE, TILE_EDGE, tileMarks } from "../core/badges";
@@ -117,10 +119,10 @@ export const Tile = memo(function Tile({
   const marks = tileMarks(size, { onPhone: onPhone !== null, parts, star: favorite, smoothed, time });
   const badge = skin.badgeStyle;
   const badgeInline = skin.badgeInlineStyle;
-  // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
-  // 0.9 inside its frame. Liquid Glass keeps a chosen picture its size and washes it out instead.
+  // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen, the picture steps back to
+  // 0.94 inside its ring.
   const sink = useEased(file.id, isHolding && !skin.still ? HELD : 1, isHolding ? SINK : RISE);
-  const step = useEased(file.id, isSelected && !skin.glass ? CHOSEN : 1, STEP_BACK);
+  const step = useEased(file.id, isSelected ? CHOSEN : 1, STEP_BACK);
 
   return (
     <Pressable
@@ -179,10 +181,10 @@ export const Tile = memo(function Tile({
 
 // Held it sinks slowly, for as long as a hold takes, and comes back quickly; chosen it steps back on an ease-out.
 const HELD = 0.96;
-const CHOSEN = 0.9;
-const SINK = { duration: 400, easing: EasedCurve.linear };
-const RISE = { duration: 120, easing: EasedCurve.bezier(0.4, 0, 0.2, 1) };
-const STEP_BACK = { duration: 200, easing: EasedCurve.bezier(0, 0, 0.2, 1) };
+const CHOSEN = 0.94;
+const SINK = { duration: HOLD_MS, easing: EasedCurve.linear };
+const RISE = { duration: DURATION.press, easing: EasedCurve.bezier(...EASE_OUT) };
+const STEP_BACK = { duration: DURATION.menu, easing: EasedCurve.bezier(...EASE_OUT) };
 
 /**
  * A scale that eases to `target` on the native driver. While it is 1 and still, the tile has a plain style and holds
@@ -245,24 +247,21 @@ function popIn() {
 }
 
 /**
- * What a tile shows only while items are being chosen: the mark on a chosen picture (the PC's ink ring with a paper
- * line inside it in Classic, a wash in Liquid Glass) and the check. It lies over the picture instead of wrapping it,
+ * What a tile shows only while items are being chosen: the ring round a chosen picture and the check. It lies over the picture instead of wrapping it,
  * so the picture isn't loaded again when this comes and goes.
  */
 function Choosing({ id, skin, selecting, selected }: { id: string; skin: TileSkin; selecting: boolean; selected: boolean }) {
   return (
-    <Animated.View exiting={FadeOut.duration(120)} style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Animated.View exiting={FadeOut.duration(DURATION.press)} style={StyleSheet.absoluteFill} pointerEvents="none">
       {selected ? (
         <Animated.View
-          entering={FadeIn.duration(120)}
-          exiting={FadeOut.duration(120)}
-          style={[StyleSheet.absoluteFill, skin.glass ? styles.washed : [styles.ring, { borderColor: skin.ink }]]}
-        >
-          {skin.glass ? null : <View style={[styles.paperLine, { borderColor: skin.paper }]} />}
-        </Animated.View>
+          entering={FadeIn.duration(DURATION.press)}
+          exiting={FadeOut.duration(DURATION.press)}
+          style={[StyleSheet.absoluteFill, styles.ring, { borderColor: skin.accent }]}
+        />
       ) : null}
       {selecting ? (
-        <Animated.View entering={FadeIn.duration(120)} style={[styles.check, { backgroundColor: selected ? skin.accent : "rgba(14,14,14,0.25)" }]}>
+        <Animated.View entering={FadeIn.duration(DURATION.press)} style={[styles.check, { backgroundColor: selected ? skin.accent : "rgba(14,14,14,0.25)" }]}>
           <Pop key={id} on={selected}>
             <CheckIcon color={selected ? skin.onAccent : "transparent"} size={16} />
           </Pop>
@@ -284,8 +283,6 @@ const styles = StyleSheet.create({
   topLeft: { top: TILE_EDGE, left: TILE_EDGE },
   bottomRight: { bottom: TILE_EDGE, right: TILE_EDGE },
   bottomLeft: { bottom: TILE_EDGE, left: TILE_EDGE },
-  washed: { backgroundColor: "rgba(252,252,252,0.25)" },
-  ring: { borderWidth: 2 },
-  paperLine: { ...StyleSheet.absoluteFill, borderWidth: 2 },
+  ring: { borderWidth: 3 },
   check: { position: "absolute", right: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: ON_STAGE },
 });

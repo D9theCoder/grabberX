@@ -407,7 +407,7 @@ const Frame = memo(function Frame({
       onClick={() => onPress(position)}
       style={{ left, width, height }}
       className={cn(
-        "absolute top-0 flex cursor-pointer overflow-hidden rounded-sm p-0 transition-opacity duration-150 ease-out",
+        "absolute top-0 flex cursor-pointer overflow-hidden rounded-sm p-0 transition-opacity duration-menu ease-out",
         current ? "opacity-100 outline-2 outline-on-stage" : "opacity-55 hover:opacity-100",
       )}
     >

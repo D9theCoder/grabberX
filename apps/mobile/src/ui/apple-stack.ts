@@ -2,6 +2,7 @@ import { useNavigation } from "expo-router";
 import { CardStyleInterpolators, TransitionPresets } from "expo-router/js-stack";
 import type { StackCardStyleInterpolator, StackNavigationOptions, StackNavigationProp } from "expo-router/js-stack";
 import { useEffect, useState } from "react";
+import { DURATION, EASE_OUT } from "@grabberx/shared/lib/motion-core";
 import { Easing } from "react-native";
 
 /**
@@ -33,7 +34,7 @@ export const APPLE_MOTION: StackNavigationOptions = {
   cardShadowEnabled: true,
 };
 
-const FADE = { animation: "timing", config: { duration: 250, easing: Easing.out(Easing.cubic) } } as const;
+const FADE = { animation: "timing", config: { duration: DURATION.dialog, easing: Easing.bezier(EASE_OUT[0], EASE_OUT[1], EASE_OUT[2], EASE_OUT[3]) } } as const;
 
 /** For a screen that opens around something that flies into it: a fade, with the screen below left where it is. */
 export const FADE_MOTION: StackNavigationOptions = {

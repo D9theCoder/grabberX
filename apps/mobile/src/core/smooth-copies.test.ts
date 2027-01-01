@@ -22,11 +22,11 @@ describe("the cached smoothed videos", () => {
   });
 
   it("says how far caching is, and that a played one can still be kept on purpose", () => {
-    expect(cacheLabel({ kind: "none" })).toBe("Cache locally");
+    expect(cacheLabel({ kind: "none" })).toBe("Cache on phone");
     expect(cacheLabel({ kind: "caching", share: 0.429 })).toBe("Caching 42%");
     expect(cacheLabel({ kind: "cached" })).toBe("Cached");
 
-    expect(cacheLabel({ kind: "played" })).toBe("Cache locally");
+    expect(cacheLabel({ kind: "played" })).toBe("Cache on phone");
     expect(cacheHint({ kind: "played" })).toContain("Tap to keep it");
   });
 

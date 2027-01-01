@@ -1,6 +1,6 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import type { ComponentType } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
 export type GlassBackdropProps = ViewProps & {
@@ -135,12 +135,6 @@ export type GlassTrackProps = ViewProps & {
 /** The soft light of a leaned phone on a face that is solid, such as a dialog's. */
 export type GlassSheenProps = ViewProps & { cornerRadius: number; dark: boolean; sheen: number };
 
-/** The page behind it out of focus: sharp at the bottom of the view, softer towards the top. */
-export type GlassEdgeProps = ViewProps & {
-  /** Deviation of the blur at the top, dp. */
-  blur: number;
-};
-
 // Absent anywhere but in the Android build, where the views are plain ones.
 const native = requireOptionalNativeModule("GrabberxGlass");
 
@@ -150,8 +144,6 @@ function view<Props>(name: string): ComponentType<Props> | null {
 
 export const GlassBackdropView: ComponentType<GlassBackdropProps> = view<GlassBackdropProps>("GlassBackdropView") ?? View;
 export const GlassSurfaceView = view<GlassSurfaceProps>("GlassSurfaceView");
-/** Null before Android 12, which can't blur what a view draws. */
-export const GlassEdgeView = Number(Platform.Version) >= 31 ? view<GlassEdgeProps>("GlassEdgeView") : null;
 export const GlassSheenView = view<GlassSheenProps>("GlassSheenView");
 export const GlassPressView = view<GlassPressProps>("GlassPressView");
 export const GlassTrackView = view<GlassTrackProps>("GlassTrackView");

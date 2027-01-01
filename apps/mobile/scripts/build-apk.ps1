@@ -1,5 +1,5 @@
 # Builds the installable Android app on this PC, into apps\mobile\dist\grabberX.apk. See ../README.md.
-# With $env:GRABBERX_VARIANT = "beta" it builds grabberX Beta, into grabberX.beta.apk.
+# With $env:GRABBERX_VARIANT = "beta" it builds grabberX Beta, into grabberX.beta.apk. "test" is the app of e2e/phone.mjs.
 # Reuses node_modules and the generated android/ project when dependencies and native config haven't changed,
 # so JS/TS and Kotlin-only rebuilds skip npm ci and cold NDK/C++ compiles. Pass -Clean for a fresh prebuild.
 # -Debug builds the app that reads its JavaScript from Metro over USB (see AGENTS.md), into grabberX-debug.apk.
@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 # 64-bit ARM is what Android phones use; building the other three would take four times as long. An emulator on a PC
 # needs x86_64, which gets a file of its own so it can't be mistaken for the phone's.
 $abi = if ($env:GRABBERX_APK_ABI) { $env:GRABBERX_APK_ABI } else { "arm64-v8a" }
-$name = if ($env:GRABBERX_VARIANT -eq "beta") { "grabberX.beta" } else { "grabberX" }
+$name = if ($env:GRABBERX_VARIANT -in "beta", "test") { "grabberX.$env:GRABBERX_VARIANT" } else { "grabberX" }
 $kind = if ($Debug) { "debug" } else { "release" }
 $apk = $name + $(if ($abi -ne "arm64-v8a") { "-$abi" }) + $(if ($Debug) { "-debug" }) + ".apk"
 $forceClean = $Clean.IsPresent -or ($env:CI -eq "true")

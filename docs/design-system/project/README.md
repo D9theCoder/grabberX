@@ -35,10 +35,10 @@ grabberX is a quiet, local front end for `gallery-dl`, on a PC and on a paired A
 
 ## Layout
 
-- **Desktop:** a 212px sidebar (Download, Library, Favorites, History; the task bubble, the theme switch, Updates and Settings at the bottom), a Refresh button beside the name. Below 768px it becomes a row across the top.
+- **Desktop:** a 212px sidebar (Download, Library, New, Favorites, History, then Updates apart; the theme switch and Settings at the bottom). Below 768px it becomes a row across the top that names only the open page.
 - **Download:** one centered column, a large account field, then rows for Media, Posted, Options and Terminal command; recent accounts as covers.
 - **Library:** square albums, the user's own first, or a list. **Favorites:** a page of its own. **History:** a list by day beside the chosen run. **Settings:** tabs General, Downloads, Motion, Phones, Storage, Drive.
-- **Phone:** large titles, accent text buttons in the header, a bottom tab bar (Library, Favorites, Download, History, Search; Offline takes Download's place without a connection), bottom sheets.
+- **Phone:** large titles, accent text buttons in the header, a bottom tab bar (Library, Favorites, Download, History, Search), an Offline tag beside the title without a connection, Settings in the Library's ⋯, bottom sheets.
 
 ## States
 
@@ -51,9 +51,9 @@ grabberX is a quiet, local front end for `gallery-dl`, on a PC and on a paired A
 
 ## Motion
 
-- Press 140ms; segment thumbs and switch knobs about 250ms on `ease-slide`; menus grow from their control; dialogs and sheets settle on a spring.
+- Press 120ms, menus 150ms, dialogs 220ms, anything that leaves 110ms, progress 400ms: `DURATION` in `packages/shared/src/lib/motion-core.ts`, all on `ease-out`. Menus grow from their control. What a finger lets go of settles on a spring.
 - Nothing moves on its own, and keyboard moves are instant.
-- Everything is off under `prefers-reduced-motion`.
+- Under `prefers-reduced-motion` only opacity and colour change.
 
 ## Writing
 

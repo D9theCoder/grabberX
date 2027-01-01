@@ -3,7 +3,7 @@ import { SiteTag } from "../../../ui/site-tag";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { albumCards } from "../../../core/library";
 import { counted, matchingCards } from "../../../core/look";
 import { Thumb } from "../../../gallery/thumb";
@@ -15,8 +15,9 @@ import { LargeTitle } from "../../../ui/header";
 import { ChevronIcon, SearchIcon } from "../../../ui/icons";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { SearchBar } from "../../../ui/search-bar";
-import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
+import { useHideTabs, useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../../ui/theme";
+import { PressGround } from "../../../ui/motion";
 import { Text } from "../../../ui/text";
 
 /** Finds an account by name, or posts by their caption or date, from the tab bar's Search button. The field takes the tab bar's place. */
@@ -26,6 +27,7 @@ export default function SearchScreen() {
   const shape = useShape();
   const top = useTopSpace();
   const tabSpace = useTabSpace();
+  const onScroll = useTabScroll();
   const [query, setQuery] = useState("");
   useHideTabs(true);
 
@@ -42,7 +44,7 @@ export default function SearchScreen() {
 
   return (
     <Screen floating={<SearchBar value={query} onChange={setQuery} onSubmit={findPosts} onClose={() => router.navigate("/")} />}>
-      <FlashList
+      <FlashList onScroll={onScroll} scrollEventThrottle={16}
         data={found}
         keyExtractor={(card) => card.folder}
         extraData={connection}
@@ -53,11 +55,11 @@ export default function SearchScreen() {
           <View style={{ paddingTop: top }}>
             <LargeTitle title="Search" />
             {asks ? (
-              <Pressable
+              <PressGround
                 accessibilityRole="button"
                 accessibilityLabel={`Find posts with ${words}`}
                 onPress={findPosts}
-                style={({ pressed }) => [styles.row, { minHeight: shape.row }, pressed && { backgroundColor: colors.fill }]}
+                ground={colors.pressed} style={[styles.row, { minHeight: shape.row }]}
               >
                 <View style={[styles.cover, styles.glyph, { backgroundColor: colors.sunken, borderRadius: shape.badge }]}>
                   <SearchIcon color={colors.accent} size={22} />
@@ -71,7 +73,7 @@ export default function SearchScreen() {
                   </Text>
                 </View>
                 <ChevronIcon color={colors.ink3} size={16} />
-              </Pressable>
+              </PressGround>
             ) : null}
           </View>
         }
@@ -81,11 +83,11 @@ export default function SearchScreen() {
         renderItem={({ item }) => {
           const count = counted(item.files, "file");
           return (
-            <Pressable
+            <PressGround
               accessibilityRole="button"
               accessibilityLabel={`${spokenAlbum(item)}, ${count}`}
               onPress={() => openAlbumFrom("search", item.folder)}
-              style={({ pressed }) => [styles.row, { minHeight: shape.row }, pressed && { backgroundColor: colors.fill }]}
+              ground={colors.pressed} style={[styles.row, { minHeight: shape.row }]}
             >
               <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.badge }]}>
                 {item.cover ? <Thumb file={item.cover} /> : null}
@@ -102,7 +104,7 @@ export default function SearchScreen() {
                 </Text>
               </View>
               <ChevronIcon color={colors.ink3} size={16} />
-            </Pressable>
+            </PressGround>
           );
         }}
       />

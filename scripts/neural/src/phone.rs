@@ -57,6 +57,10 @@ impl Painter for Studio {
         self.card.draw(output, t)
     }
 
+    fn rested(&mut self) -> Duration {
+        self.card.rested()
+    }
+
     fn wait(fence: OwnedFd) -> Result<()> {
         #[repr(C)]
         struct Poll {
@@ -184,10 +188,12 @@ impl Engine {
             let all: Vec<Picture> = pictures.iter().map(|shared| shared.picture).collect();
             let (inputs, made) = all.split_at(INPUTS);
             let mut card = Card::new(&instance, device.clone(), network, size, tiers, inputs.to_vec(), made.to_vec(), !copied, true)?;
-            card.warm(tiers.len() - 1)?;
+            let lightest = tiers.len() - 1;
+            let (source, drawn) = card.warm(lightest)?;
             // The buffers don't move with the list, whose memory stays where it is.
             let textures = pictures.iter().map(|shared| Texture { buffer: &raw const shared.buffer, made: None }).collect();
-            let line = Line::new(Studio { card, _pictures: pictures, _entry: entry }, INPUTS, outputs, tiers.len())?;
+            let mut line = Line::new(Studio { card, _pictures: pictures, _entry: entry }, INPUTS, outputs, tiers.len())?;
+            line.measured(lightest, source, drawn);
             Ok(Self { textures, egl: None, line })
         }
     }
@@ -217,8 +223,9 @@ impl Engine {
         self.line.select(tier)
     }
 
-    pub fn claim(&mut self, input: usize) -> Result<()> {
-        self.line.claim(input % INPUTS, Duration::from_millis(1000))
+    /// False when the card is so far behind that it still looks at `input`. The player's thread waits for it, so not for long.
+    pub fn claim(&mut self, input: usize) -> Result<bool> {
+        self.line.claim(input % INPUTS, Duration::from_millis(40))
     }
 
     pub fn push(&mut self, input: usize, prime: bool) -> Result<u64> {

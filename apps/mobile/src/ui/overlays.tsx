@@ -4,7 +4,7 @@ import type { ComponentType, Key, ReactElement, ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
@@ -14,6 +14,8 @@ import { withAlpha } from "../core/material-color";
 import type { MaterialScheme } from "../core/material-color";
 import { closingTime, openingTime, rowIn, rowsOutTime, SWELL_GAP, swellAt, swellOf, swellShape } from "../core/menu-motion";
 import type { Swell } from "../core/menu-motion";
+import { CARRY } from "../gallery/zoom";
+import { triggerHaptic } from "../state/haptics";
 import { isSameAnchor, lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton, useFieldFill } from "./controls";
 import { FaceSheen, Glass, SwellGlass, useHybrid, useRealGlass } from "./glass";
@@ -22,19 +24,23 @@ import type { IconProps } from "./icons";
 import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
 import { useGlassSettings, useLook, useMaterialSchemes } from "./look";
 import { MaterialTextButton, Morph } from "./material";
-import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
+import { BASE, EXIT, FAST, glassSpring, M3, PressGround, QUICK, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
 import { Text, TextInput } from "./text";
 import { materialType, OnStage, radius, space, STAGE, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 import type { Colors } from "./theme";
 
-const DISMISS_DISTANCE = 90;
-const DISMISS_VELOCITY = 500;
+/** A sheet let go of closes when it is headed for more than this much of its height, and stays when it moves up. */
+const LEAVES_AT = 0.4;
+const TURNED_BACK = -100;
+/** The top of a sheet that takes a drag: all of its header, or its handle alone once what is under it has scrolled. */
+const HEADER_DRAG = 72;
+const HANDLE_DRAG = 24;
 const SHEET_RADIUS = 38;
 const FLOAT_GAP = 8;
 const STAGE_LINE = "rgba(252,252,252,0.2)";
 /** A sheet on its way out, for what moves with it. */
-export const SHEET_EXIT = { duration: 220, easing: EASE_OUT };
+export const SHEET_EXIT = BASE;
 /** Material's scrim: black at 32%. */
 const MATERIAL_SCRIM = "rgba(0,0,0,0.32)";
 
@@ -120,11 +126,17 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, f
   const offset = useSharedValue(screen);
   const dim = useSharedValue(0);
   const risen = useRef(false);
+  const grabbed = useSharedValue(0);
+  // Thrown down by a finger, which has sent it on its way already.
+  const thrown = useSharedValue(false);
+  const [atTop, setAtTop] = useState(true);
+  const below = FLOAT_GAP + insets.bottom;
 
   useBackLayer(open, onClose);
 
   useEffect(() => {
     if (open) {
+      thrown.value = false;
       if (!risen.current) return;
       offset.value = rise();
       dim.value = withTiming(1, BASE);
@@ -132,24 +144,36 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, f
     }
     onHeight?.(0);
     dim.value = withTiming(0, FAST);
-    offset.value = withTiming(size.value + FLOAT_GAP + insets.bottom, SHEET_EXIT, (done) => {
+    const landed = (done?: boolean) => {
       "worklet";
       if (done) scheduleOnRN(onGone);
-    });
+    };
+    const away = size.value + below;
+    // The spring keeps the speed the finger's own one has now.
+    offset.value = thrown.value ? withSpring(away, { ...SPRING.sheet, overshootClamping: true }, landed) : withTiming(away, SHEET_EXIT, landed);
   }, [open]);
 
   const drag = usePanGesture({
-    minDistance: 4,
+    activeOffsetY: atTop ? 4 : [-4, 4],
+    hitSlop: { top: 0, height: atTop ? HEADER_DRAG : HANDLE_DRAG },
+    // Caught on its way, it goes on from where it is.
+    onActivate: () => {
+      cancelAnimation(offset);
+      grabbed.value = offset.value;
+    },
     onUpdate: (event) => {
-      const dy = event.translationY;
+      const dy = grabbed.value + event.translationY;
       offset.value = dy > 0 ? dy : -rubberBand(-dy, 120);
       dim.value = Math.min(1, Math.max(0, 1 - dy / size.value));
     },
     onDeactivate: (event) => {
-      if (!held && !event.canceled && (event.translationY > DISMISS_DISTANCE || (event.translationY > 20 && event.velocityY > DISMISS_VELOCITY))) {
+      const { velocityY } = event;
+      if (!held && !event.canceled && velocityY > TURNED_BACK && offset.value + velocityY * CARRY > size.value * LEAVES_AT) {
+        thrown.value = true;
+        offset.value = withSpring(size.value + below, { ...SPRING.sheet, overshootClamping: true, velocity: velocityY });
         scheduleOnRN(onClose);
       } else {
-        offset.value = withSpring(0, SPRING.release);
+        offset.value = withSpring(0, { ...SPRING.release, velocity: event.canceled ? 0 : velocityY });
         dim.value = withTiming(1, FAST);
       }
     },
@@ -160,16 +184,19 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, f
 
   const content = (
     <>
-      <GestureDetector gesture={drag}>
-        <View collapsable={false} style={material ? sheetStyles.materialHandle : sheetStyles.handle}>
+        <View style={material ? sheetStyles.materialHandle : sheetStyles.handle}>
           {material ? (
             <View style={[sheetStyles.materialGrabber, { backgroundColor: withAlpha(m.onSurfaceVariant, 0.4) }]} />
           ) : (
             <View style={[sheetStyles.grabber, { backgroundColor: onStage ? STAGE_LINE : colors.fill }]} />
           )}
         </View>
-      </GestureDetector>
-      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={sheetStyles.scroll} contentContainerStyle={{ paddingBottom: glass && !onStage ? space.medium : Math.max(space.screen, insets.bottom) + foot }}>
+      <ScrollView
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        onScroll={(event) => setAtTop(event.nativeEvent.contentOffset.y <= 0)}
+        style={sheetStyles.scroll} contentContainerStyle={{ paddingBottom: glass && !onStage ? space.medium : Math.max(space.screen, insets.bottom) + foot }}>
         {children}
       </ScrollView>
     </>
@@ -183,7 +210,9 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, f
         </Animated.View>
       ) : null}
       <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, sheetStyles.bottom]} pointerEvents="box-none">
+        <GestureDetector gesture={drag}>
         <Animated.View
+          collapsable={false}
           style={[sheetStyles.width, { maxHeight: screen * 0.75 }, slide]}
           onLayout={(event) => {
             const height = event.nativeEvent.layout.height;
@@ -213,6 +242,7 @@ function Panel({ open, onClose: close, onGone, scrim = true, onHeight, inline, f
             <View style={[sheetStyles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
           )}
         </Animated.View>
+        </GestureDetector>
       </KeyboardAvoidingView>
     </View>
   );
@@ -339,7 +369,6 @@ export function SheetRow({
   const choose = use(ChoiceLight);
   const menu = use(InMenu);
   const color = disabled ? colors.ink3 : danger ? colors.danger : colors.ink;
-  const pressedFill = menu ? menuFill(colors) : colors.fill;
 
   const id = useId();
   const press = useRef(onPress);
@@ -379,7 +408,7 @@ export function SheetRow({
     );
   }
   return (
-    <Pressable
+    <PressGround
       accessibilityRole={checked === undefined ? "button" : "radio"}
       accessibilityState={checked === undefined ? { disabled } : { checked, disabled }}
       disabled={disabled}
@@ -393,7 +422,8 @@ export function SheetRow({
             }
           : undefined
       }
-      style={({ pressed }) => [sheetStyles.row, menu ? sheetStyles.menuRow : glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: pressedFill }]}
+      ground={menu ? menuFill(colors) : colors.pressed}
+      style={[sheetStyles.row, menu ? sheetStyles.menuRow : glass && [sheetStyles.glassRow, { borderRadius: shape.input }]]}
     >
       <Arrive style={[sheetStyles.rowInside, menu && sheetStyles.menuRowInside]}>
         {glass && Icon ? (
@@ -413,7 +443,7 @@ export function SheetRow({
           <CheckIcon color={colors.accent} size={18} />
         )}
       </Arrive>
-    </Pressable>
+    </PressGround>
   );
 }
 
@@ -567,7 +597,7 @@ function Prompt({
           defaultValue={initial}
           onChangeText={setValue}
           placeholder={placeholder}
-          placeholderTextColor={colors.ink3}
+          placeholderTextColor={colors.ink2}
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
@@ -668,16 +698,35 @@ interface PopoverProps {
   children: ReactNode;
   /** Over a photo or video: dark glass in both themes, as the PC's viewer draws its menus. */
   onStage?: boolean;
+  /** Which list of a menu with several shows: the first is its main one. Another one slides in from the side it lies on. */
+  page?: { name: string; first: boolean };
+}
+
+const PAGE_SLIDE = 12;
+
+function usePageTurn(open: boolean, page: PopoverProps["page"]) {
+  const { still } = useLook();
+  const away = useSharedValue(0);
+  const last = useRef({ open, name: page?.name });
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { open, name: page?.name };
+    // One that opens on another list than it last showed has nowhere to slide from.
+    if (!open || !before.open || !page || before.name === page.name) return;
+    away.value = page.first ? -1 : 1;
+    away.value = withTiming(0, { ...QUICK, reduceMotion: ReduceMotion.Never });
+  }, [open, page?.name]);
+  return useAnimatedStyle(() => ({ opacity: 1 - Math.abs(away.value), transform: [{ translateX: still ? 0 : PAGE_SLIDE * away.value }] }), [still]);
 }
 
 /** A glass panel that swells out of the control that opened it, and goes back into it. */
-export function Popover({ open, children, onClose, onStage }: PopoverProps) {
+export function Popover({ open, children, onClose, onStage, page }: PopoverProps) {
   const { present, shown, gone } = usePresence(open, children);
   const opening = useOpening(open);
   if (!present) return null;
   return (
     <Portal>
-      <Bubble key={opening} open={open} onClose={onClose} onStage={onStage} onGone={gone}>
+      <Bubble key={opening} open={open} onClose={onClose} onStage={onStage} page={page} onGone={gone}>
         {shown}
       </Bubble>
     </Portal>
@@ -738,7 +787,8 @@ function Hover({ style }: { style: object }) {
   return <Animated.View style={[sheetStyles.hover, { backgroundColor: menuFill(colors) }, style]} pointerEvents="none" />;
 }
 
-function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverProps & { onGone: () => void }) {
+function Bubble({ open, onClose, onGone, onStage = false, page, children }: PopoverProps & { onGone: () => void }) {
+  const turn = usePageTurn(open, page);
   const screen = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { still } = useLook();
@@ -937,6 +987,7 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
             <ChoiceLight value={choose}>
               <InMenu value={menuRows}>
                 <Arriving value={arriving}>
+                  <Animated.View style={turn}>
                   <ScrollView
                     bounces={false}
                     scrollEnabled={scrolls}
@@ -952,6 +1003,7 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
                     <Hover style={hover} />
                     {children}
                   </ScrollView>
+                  </Animated.View>
                 </Arriving>
               </InMenu>
             </ChoiceLight>
@@ -988,8 +1040,8 @@ function Dialog({ open, onClose, children }: { open: boolean; onClose: () => voi
 }
 
 const DIALOG_IN = glassSpring(16, 0.6);
-const DIALOG_FADE = { duration: 200, easing: Easing.bezier(0, 0, 0.58, 1), reduceMotion: ReduceMotion.System };
-const DIALOG_OUT = { duration: 150, easing: Easing.bezier(0.23, 1, 0.32, 1), reduceMotion: ReduceMotion.System };
+const DIALOG_FADE = { ...BASE, reduceMotion: ReduceMotion.System };
+const DIALOG_OUT = { ...EXIT, reduceMotion: ReduceMotion.System };
 const DIALOG_WIDTH = 320;
 
 function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClose: () => void; onGone: () => void; children: ReactNode }) {
@@ -1003,7 +1055,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
     if (material) {
       // Material's dialog fades in while it springs to its size.
       if (open) {
-        scale.value = 0.8;
+        scale.value = 0.9;
         scale.value = withSpring(1, M3.enter);
         shown.value = withSpring(1, M3.appear);
         return;
@@ -1074,20 +1126,21 @@ const MATERIAL_MENU_SHADOW = "0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,
  * Material's menu next to the control that opened it, springing out of the corner by that control and fading in, then fading
  * out quicker when it closes. Each group is a piece of its own, with a small gap between them.
  */
-function MaterialMenu({ open, onClose, onStage, children }: PopoverProps) {
+function MaterialMenu({ open, onClose, onStage, page, children }: PopoverProps) {
   const { present, shown, gone } = usePresence(open, children);
   const opening = useOpening(open);
   if (!present) return null;
   return (
     <Portal>
-      <MaterialPopup key={opening} open={open} onClose={onClose} onStage={onStage} onGone={gone}>
+      <MaterialPopup key={opening} open={open} onClose={onClose} onStage={onStage} page={page} onGone={gone}>
         {shown}
       </MaterialPopup>
     </Portal>
   );
 }
 
-function MaterialPopup({ open, onClose, onGone, onStage = false, children }: PopoverProps & { onGone: () => void }) {
+function MaterialPopup({ open, onClose, onGone, onStage = false, page, children }: PopoverProps & { onGone: () => void }) {
+  const turn = usePageTurn(open, page);
   const screen = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { still } = useLook();
@@ -1111,7 +1164,7 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
     });
   }, [open, measured]);
   const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH, height);
-  const grow = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: 0.7 + 0.3 * size.value }] }));
+  const grow = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: 0.9 + 0.1 * size.value }] }));
   const groups = groupRows(children);
   return (
     <OnStage value={onStage}>
@@ -1127,6 +1180,7 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
         {/* The gaps have a colour of their own, or slivers of the page's words show through them. */}
         <View style={[materialMenuStyles.clip, { backgroundColor: m.surfaceContainerHighest }]}>
           <InMaterialMenu value>
+            <Animated.View style={turn}>
             <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={materialMenuStyles.groups}>
               {groups.map((group, index) => (
                 <View key={group.heading?.key ?? index} style={[materialMenuStyles.group, { backgroundColor: m.surfaceContainerLow }, cornerStyle(rowCorners(index, groups.length, 16, 8))]}>
@@ -1135,6 +1189,7 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
                 </View>
               ))}
             </ScrollView>
+            </Animated.View>
           </InMaterialMenu>
         </View>
       </Animated.View>
@@ -1176,25 +1231,28 @@ function MenuGroups({ children }: { children: ReactNode }) {
 }
 
 /** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass and Material. */
-export function Menu({ open, onClose, onStage, children }: PopoverProps) {
+export function Menu({ open, onClose, onStage, page, children }: PopoverProps) {
   const { glass, material } = useLook();
+  const turn = usePageTurn(open, page);
   if (material) {
     return (
-      <MaterialMenu open={open} onClose={onClose} onStage={onStage}>
+      <MaterialMenu open={open} onClose={onClose} onStage={onStage} page={page}>
         {children}
       </MaterialMenu>
     );
   }
   if (glass) {
     return (
-      <Popover open={open} onClose={onClose} onStage={onStage}>
+      <Popover open={open} onClose={onClose} onStage={onStage} page={page}>
         <MenuGroups>{children}</MenuGroups>
       </Popover>
     );
   }
   return (
     <Sheet open={open} onClose={onClose} onStage={onStage}>
-      <SheetGroups>{children}</SheetGroups>
+      <Animated.View style={turn}>
+        <SheetGroups>{children}</SheetGroups>
+      </Animated.View>
     </Sheet>
   );
 }
@@ -1226,6 +1284,7 @@ export function ConfirmHost() {
 
   useEffect(() => {
     ask = (next) => {
+      triggerHaptic("stop");
       setQuestion(next);
       setOpen(true);
     };

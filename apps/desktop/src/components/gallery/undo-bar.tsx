@@ -114,7 +114,7 @@ function OwnUndoBar({ deletion, onUndo, onDismiss }: UndoBarProps) {
         <button
           type="button"
           onClick={onUndo}
-          className="h-control-sm flex-none rounded-sm px-2.5 font-medium text-link transition-colors duration-140 hover:bg-fill"
+          className="h-control-sm flex-none rounded-sm px-2.5 font-medium text-link transition-colors duration-press hover:bg-fill"
         >
           Undo
         </button>

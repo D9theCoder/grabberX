@@ -149,11 +149,10 @@ export function DriveSettingsForm({
       <Group>
         <SwitchRow
           label="Sync selected accounts to Google Drive"
-          info="While this is off, grabberX never contacts Google."
+          info="Backs up photos and videos in the background and opens files that are only on Drive when you ask for them. While this is off, grabberX never contacts Google."
           checked={settings.enabled}
           disabled={busy}
           onChange={(enabled) => save({ enabled })}
-          hint="Backs up photos and videos in the background and opens Drive-only files on demand."
         />
         {settings.enabled ? (
           <DriveSyncStatus status={status} busy={busy} starting={syncingNow} onPause={(paused) => save({ paused })} onSync={syncNow} />
@@ -262,7 +261,7 @@ export function DriveSettingsForm({
 
           <Group
             title="Accounts to sync"
-            info="Only photos and videos are uploaded, never archive.sqlite3. A file you delete in grabberX moves to Drive's trash a few minutes later, unless a phone still has it. Nothing on this PC is ever deleted by the sync."
+            info="Only photos and videos are uploaded, not the download history. A file you delete in grabberX moves to Drive's trash a few minutes later, unless a phone still has it. Nothing on this PC is ever deleted by the sync."
           >
             <Row
               label="Accounts"
@@ -282,7 +281,8 @@ export function DriveSettingsForm({
               min={DRIVE_UPLOADS_MIN}
               max={DRIVE_UPLOADS_MAX}
               value={String(settings.uploadConcurrency)}
-              hint={`${DRIVE_UPLOADS_MIN} to ${DRIVE_UPLOADS_MAX} files. Large ones go at most two at a time. When Google asks for a slower pace, fewer go for a while.`}
+              hint={`${DRIVE_UPLOADS_MIN} to ${DRIVE_UPLOADS_MAX} files.`}
+              info="At most two large files upload at a time. If Google asks for a slower pace, fewer files upload for a while."
               disabled={busy}
               onCommit={(text) => {
                 const value = Number(text);

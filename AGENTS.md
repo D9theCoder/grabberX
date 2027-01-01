@@ -70,6 +70,17 @@ a phone screen or its Liquid Glass, then make the pictures and **open them** (Cl
 
 - `npm run glass -w apps/mobile` draws the glass from the app's own shaders and Kotlin in a minute, with no emulator. Look at both types (`surface=liquid`).
 - `npm run screens -w apps/mobile -- glass dark album` photographs the real screens on the emulator of this PC.
+- `npm run snap -w apps/mobile -- glass album` photographs **every page on the user's own phone** in about two minutes a look, for when one is connected.
+  Use it before `screens` then, and always for a comparison of looks or of before and after:
+  1. Once, and after a change to native code: `$env:GRABBERX_VARIANT = "test"; npm run apk:debug -w apps/mobile`.
+  2. `npm run phone -w apps/mobile` in the background, until it says `Ready:`. Leave it running: it is what takes the time, and it empties `.artifacts`.
+  3. `npm run snap -w apps/mobile -- <looks> <parts> </address>`, as often as you like. Looks: `classic`, `glass`, `material`. Parts: `library`, `album`, `viewer`, `tabs`,
+     `settings`, `inner`. None means all. Open the sheets, `apps/mobile/e2e/.artifacts/snap/<look>-<part>.jpg`.
+
+  It asks the running app through Metro's debugger where things are and opens pages by their address (`e2e/lib/live.mjs`), so don't go back to `uiautomator`
+  or a restart for each page, which took 13 s a picture. Add a new page to `PARTS` in `e2e/snap.mjs`. Don't edit `apps/mobile/src` meanwhile (Fast Refresh), and
+  after stopping one halfway run `adb kill-server`, or the next `adb` hangs. It only ever drives grabberX Test: another app in front stops it, and it leaves
+  the phone's own settings alone, so it shows light or dark as the phone is.
 - `npm run screens:github -w apps/mobile -- glass dark album` does the same on GitHub, for a session without an emulator. It needs only git, never
   touches `main` and makes no release.
 
@@ -401,7 +412,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   file names). A shared link is read by `packages/shared/src/lib/shared-link.ts`; a run of one post is never what Update repeats
   (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
   route's shape without keeping the old one working.
-- **USB hot reload, mirroring, and capture on a real phone:** Never use Expo Go (it lacks the 6 local native modules).
+- **USB hot reload, mirroring, and capture on a real phone:** Look at the app on the user's phone with `npm run phone -w apps/mobile` (grabberX Test, a made-up library,
+  never their files), and photograph or film the screen only while that app is in front. Never use Expo Go (it lacks the 6 local native modules).
   Use a plain Debug APK (`assembleDebug` in `C:\gx\apps\mobile\android`, `-PreactNativeArchitectures=arm64-v8a`, matching
   root `package.json` `versionCode`/`versionName`; both debug and release sign with `debug.keystore`, so `adb install -r`
   swaps between debug and release while keeping pairing, Drive keys and offline cache). Point `$adb` at

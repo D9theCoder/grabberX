@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { chooseLook, expect, flipTwice, LOOKS, solidPng, test, visit, withAccount } from "./helpers";
+import { chooseLook, expect, expectNoCrash, flipTwice, LOOKS, solidPng, test, visit, withAccount } from "./helpers";
 
 const html = (page: Page) => page.locator("html");
 
@@ -116,6 +116,57 @@ for (const look of ["glass", "shadcn"] as const) {
       await question.getByRole("button", { name: "Cancel" }).click();
       await expect(question).toHaveCount(0);
       await expect(selection).toBeVisible();
+    });
+  });
+}
+
+for (const look of LOOKS) {
+  test(`the viewer covers the window, a button's menu hangs from it, and Search has no motion, in ${look}`, async ({ page }) => {
+    const account = `e2e_over_${look}`;
+    await withAccount(account, { "Image/1800000000000000101_1.png": solidPng(), "Image/1800000000000000102_1.png": solidPng(160, 120, [90, 130, 140]) }, async () => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await chooseLook(page, look);
+      await page.addInitScript(() => localStorage.setItem("gather-theme", "light"));
+
+      const hangs = async (button: Locator) => {
+        await button.click();
+        const menu = page.getByRole("menu");
+        await expect(menu).toBeVisible();
+        await expect(async () => {
+          const [from, to] = [(await button.boundingBox())!, (await menu.boundingBox())!];
+          const [left, right] = [Math.abs(from.x - to.x), Math.abs(from.x + from.width - to.x - to.width)];
+          expect(Math.min(left, right)).toBeLessThanOrEqual(1);
+        }).toPass();
+        await expect(button).toHaveAttribute("aria-expanded", "true");
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+      };
+      await visit(page, "/library");
+      await hangs(page.getByRole("button", { name: "More", exact: true }));
+      await page.keyboard.press("Control+k");
+      const search = page.getByRole("dialog", { name: "Search" });
+      await expect(search).toBeVisible();
+      expect(await search.evaluate((dialog) =>
+        [dialog, ...(dialog.previousElementSibling ? [dialog.previousElementSibling] : [])].every((part) => {
+          const { transitionDuration, animationName } = getComputedStyle(part);
+          return animationName === "none" && transitionDuration.split(", ").every((time) => time === "0s");
+        }),
+      )).toBe(true);
+      await page.keyboard.press("Escape");
+
+      await visit(page, `/library/${account}`);
+      await hangs(page.getByRole("button", { name: "More actions" }));
+      await page.locator("[data-index='0']").click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect.poll(() => page.evaluate(() => [[60, 30], [20, 400], [100, 700]].every(([x, y]) => document.elementFromPoint(x!, y!)?.closest("[role=dialog]")))).toBe(true);
+      // Dark over the dark viewer, in a light app too. The kit's glass has to be told.
+      await page.keyboard.press("Delete");
+      const question = page.getByRole("alertdialog");
+      await expect(question).toContainText("Delete this photo?");
+      const light = (name: string) => question.evaluate((element, of) => getComputedStyle(element).getPropertyValue(of).trim(), name);
+      expect(await light("--color-ink")).not.toBe(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-ink").trim()));
+      if (look === "glass") expect(await light("--glass-tint")).toBe("#1c1c1e");
+      await expectNoCrash(page);
     });
   });
 }
@@ -336,11 +387,17 @@ test("every control of a toolbar takes the mouse, and so does every choice of a 
     }
 
     await visit(page, "/library");
-    for (const [name, wanted] of [[/^Sort/, "Last opened"], [/per row|row/i, "4 per row"]] as const) {
-      const picker = page.locator("[data-toolbar]").getByRole("combobox", { name });
-      await picker.click();
-      await page.getByRole("option", { name: wanted }).click();
-      await expect(picker).toContainText(wanted);
+    const sort = page.locator("[data-toolbar]").getByRole("combobox", { name: /^Sort/ });
+    await sort.click();
+    await page.getByRole("option", { name: "Name" }).click();
+    await expect(sort).toContainText("Name");
+    const more = page.getByRole("button", { name: "More", exact: true });
+    for (const wanted of ["4 per row", "Fit window"]) {
+      await more.click();
+      await page.getByRole("menuitemradio", { name: wanted }).click();
+      await more.click();
+      await expect(page.getByRole("menuitemradio", { checked: true })).toHaveText(wanted);
+      await page.keyboard.press("Escape");
     }
   });
 });
@@ -371,7 +428,7 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await visit(page, "/settings");
   const reset = page.getByRole("button", { name: "Reset" });
   const limit = page.getByRole("switch", { name: "Limit glass to about 60 fps" });
-  const tempo = page.getByRole("radiogroup", { name: "Tempo" });
+  const tempo = page.getByRole("radiogroup", { name: "Motion speed" });
   const tint = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--glass-tint"));
   const standard = style.getByRole("radio", { name: "Standard" });
   await expect(standard).toBeChecked();

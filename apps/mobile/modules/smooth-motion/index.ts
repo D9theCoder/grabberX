@@ -61,6 +61,8 @@ interface Native {
   /** Absent in a build from before the phone kept the videos it smooths itself. */
   exportSmoothed?(uri: string, headers: Record<string, string>, key: string, options: SmoothOptions, chargingOnly: boolean, unmeteredOnly: boolean): Promise<ExportOutcome>;
   cancelExport?(): void;
+  /** Absent in a build from before the phone said why it smooths nothing. */
+  trouble?(): { engine: string | null; why: string | null };
   /** Absent in a build from before RIFE. */
   hasRife?(): boolean;
   /** Absent in a build from before the phone could read a Lossless.dll itself. */
@@ -69,6 +71,7 @@ interface Native {
   importedLsfgBytes?(): Promise<number>;
   removeImportedLsfg?(): Promise<void>;
   addListener(event: "onCopyProgress", listener: (event: { key: string; done: number; size: number }) => void): { remove(): void };
+  addListener(event: "onTrouble", listener: () => void): { remove(): void };
   addListener(event: "onExportProgress", listener: (event: { key: string; share: number }) => void): { remove(): void };
   addListener(event: "onLiveCaptured", listener: (event: { key: string; uri: string; persisted: boolean }) => void): { remove(): void };
 }
@@ -100,6 +103,18 @@ export const canSmooth = native !== null;
 
 /** Whether this phone can run RIFE. A build for an emulator hasn't got it. Asking loads its library, so not at the start. */
 export const hasRife = (): boolean => native?.hasRife?.() === true;
+
+/** Why the video on screen plays as it is although this phone should smooth it, as one word with the engine: `rife4 heavy`. */
+export const smoothTrouble = (): string | null => {
+  const { engine, why } = native?.trouble?.() ?? {};
+  return engine && why ? `${engine} ${why}` : null;
+};
+
+export function onSmoothTrouble(listener: () => void): () => void {
+  if (!native?.trouble) return () => {};
+  const watching = native.addListener("onTrouble", listener);
+  return () => watching.remove();
+}
 
 /** The fastest the screen can refresh. */
 export function screenFps(): number {

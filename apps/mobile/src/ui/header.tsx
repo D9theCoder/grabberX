@@ -12,30 +12,27 @@ import { ArrowBackIcon, BackIcon, CloseIcon, SettingsIcon } from "./icons";
 import { useLook } from "./look";
 import { IconButton, InTopBar } from "./material";
 import { useBarTitle, useNameBar } from "./bar-title";
-import { bars, space, TOUCH, type, useColors } from "./theme";
+import { bars, SEEN, space, type, useColors } from "./theme";
 import { Text } from "./text";
 
-/**
- * A screen's buttons with the one for Settings among them: before the menu of what is used less, which stays at the end.
- */
-function useActions(children: ReactNode, settings: boolean, deeper: boolean): ReactElement[] {
+/** A screen's buttons, with the one for Settings before the menu of what is used less, which stays at the end. */
+function useActions(children: ReactNode, settings: boolean): ReactElement[] {
   const colors = useColors();
   const navigation = useNavigation();
   const actions = Children.toArray(children).filter(isValidElement);
   if (!settings) return actions;
-  const gear = <TextButton key="settings" accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={() => openSettings(navigation, deeper)} />;
+  const gear = <TextButton key="settings" accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={() => openSettings(navigation)} />;
   const last = actions.at(-1) as ReactElement<{ menu?: boolean }> | undefined;
   return last?.props.menu ? [...actions.slice(0, -1), gear, last] : [...actions, gear];
 }
 
-/** The row at the top of every screen: a way back on the left, buttons and the way to Settings on the right. */
+/** The row at the top of every screen: a way back on the left, buttons on the right. The first screen of a tab has Settings among them. */
 export function Header({
   back,
   title,
   start,
   middle,
   quiet,
-  settings = true,
   children,
 }: {
   back?: { label: string; onPress: () => void };
@@ -47,13 +44,11 @@ export function Header({
   middle?: ReactNode;
   /** Leaves out "Detached" and "Offline", on a screen that says so itself. */
   quiet?: boolean;
-  /** Off on the screens of Settings itself. */
-  settings?: boolean;
   children?: ReactNode;
 }) {
   const colors = useColors();
   const { glass, material } = useLook();
-  const actions = useActions(children, settings, back !== undefined);
+  const actions = useActions(children, back === undefined);
   const connection = useConnectionLabel();
   const label = quiet ? null : connection;
   if (material) return <TopAppBar back={back} title={title} start={start} label={label}>{actions}</TopAppBar>;
@@ -77,8 +72,16 @@ export function Header({
           )}
           {middle || name || label ? (
             <View style={styles.middle} pointerEvents="box-none">
-              {middle ?? name ?? (label ? <ConnectionPill label={label} /> : null)}
-              {under}
+              {middle ??
+                (name ? (
+                  // On glass like the buttons beside it, as the page scrolls sharp under it.
+                  <Glass radius={SEEN / 2} style={styles.count}>
+                    {name}
+                    {label ? <ConnectionLabel label={label} style={styles.inName} /> : null}
+                  </Glass>
+                ) : label ? (
+                  <ConnectionPill label={label} />
+                ) : null)}
             </View>
           ) : null}
           {/* With nothing on the right, the name still needs the back button's width there to stay in the middle. */}
@@ -95,7 +98,7 @@ export function Header({
           {under}
         </View>
       ) : null}
-      {back ? <TextButton label={back.label} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} style={styles.back} /> : <View style={styles.start}>{start}</View>}
+      {back ? <TextButton label={back.label} accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} style={styles.back} /> : <View style={styles.start}>{start}</View>}
       {/* Between the buttons rather than in the middle of the screen, where an album's buttons reach. */}
       {label && !name ? (
         <View style={styles.between} pointerEvents="box-none">
@@ -184,7 +187,7 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
               <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} />} onPress={onCancel} />
             </Capsule>
           </View>
-          <Glass radius={TOUCH / 2} style={styles.count}>
+          <Glass radius={SEEN / 2} style={styles.count}>
             <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.label, styles.countText, { color: colors.ink }]}>
               {title}
             </Text>
@@ -215,14 +218,14 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
 
 /**
  * One body for buttons that belong together: a circle round a single icon, longer for more. A menu one of them opens
- * swells out of the whole of it.
+ * swells out of the whole of it. Another `height` is for one that stands by the tab bar.
  */
-export function Capsule({ children }: { children: ReactNode }) {
+export function Capsule({ height = SEEN, children }: { height?: number; children: ReactNode }) {
   const body = useAnchorBody();
   const buttons = <InToolbar value>{children}</InToolbar>;
   return (
     <MenuAnchor body={body}>
-      <Glass control radius={TOUCH / 2} style={styles.capsule}>
+      <Glass control radius={height / 2} style={[styles.capsule, { height, borderRadius: height / 2 }]}>
         {buttons}
       </Glass>
     </MenuAnchor>
@@ -287,17 +290,18 @@ const styles = StyleSheet.create({
   end: { flexDirection: "row" },
   centred: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" },
   name: { fontWeight: "600" },
-  balance: { width: TOUCH },
+  balance: { width: SEEN },
   middle: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
   between: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center", paddingHorizontal: space.tight },
   under: { position: "absolute", bottom: 0 },
+  inName: { alignSelf: "center", marginTop: -2 },
   buttons: { flexDirection: "row", gap: space.small },
   // The gap a chevron needs is in its own drawing.
   back: { gap: 2, flexShrink: 1 },
-  capsule: { flexDirection: "row", height: TOUCH, borderRadius: TOUCH / 2 },
+  capsule: { flexDirection: "row" },
   side: { width: 110, alignItems: "flex-start" },
   sideEnd: { alignItems: "flex-end" },
-  count: { height: TOUCH, justifyContent: "center", paddingHorizontal: space.screen, flexShrink: 1 },
+  count: { height: SEEN, justifyContent: "center", paddingHorizontal: space.screen, flexShrink: 1 },
   countText: { fontWeight: "600", fontVariant: ["tabular-nums"] },
   selectTitle: { flex: 1, textAlign: "center", fontWeight: "600", fontVariant: ["tabular-nums"] },
   titleBlock: { paddingBottom: space.medium },

@@ -37,7 +37,7 @@ const UNKNOWN: Partial<Record<ErrorKind, { kind: UnknownKind; reason: string }>>
   rateLimit: { kind: "rateLimit", reason: "The site is limiting requests. Check again later." },
   unsupported: { kind: "unsupported", reason: "No photos or videos were found on the page." },
   browserCheck: { kind: "browserCheck", reason: "The site checks for a real person. Download it once to pass the check." },
-  otherAccount: { kind: "other", reason: "This username is another account's now." },
+  otherAccount: { kind: "other", reason: "This username now belongs to another account." },
 };
 
 /** What gallery-dl's answer says of the account, as the PC's own check has it. */

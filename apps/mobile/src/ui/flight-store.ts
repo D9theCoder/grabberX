@@ -17,12 +17,16 @@ export interface FlightSpec {
   radiusFrom?: number;
   radiusTo?: number;
   spring?: keyof typeof SPRING;
+  /** How fast it sets off, in ways a second: a file thrown at its tile goes on at the finger's speed. */
+  velocity?: number;
 }
 
 export interface Flying extends FlightSpec {
   id: number;
   ending: boolean;
   landed: () => void;
+  /** Called back before it arrived: it goes to where it came from instead, from where it is and with its speed. */
+  back?: { landed: () => void };
   /** Set for a picture that waits where it is (`pin`) until it is told where to go; then `to` is filled in. */
   pinned?: { size: number; to: Rect | null };
 }
@@ -34,6 +38,11 @@ export interface Flight {
   end: (fade?: boolean) => void;
   /** Takes the copy away at once, wherever it is. */
   cancel: () => void;
+}
+
+export interface ReturningFlight extends Flight {
+  /** Turns it round on its way. Resolves when it is back where it set off. */
+  turnBack: () => Promise<void>;
 }
 
 export interface PinnedFlight extends Flight {
@@ -95,6 +104,15 @@ function handleOf(id: number, done: Promise<void>, landed: () => void): Flight {
   };
 }
 
+/** A finger's speed in px a second as part of the way from the middle of `from` to that of `to`, for a flight to set off with. */
+export function speedAlong(from: Rect, to: Rect, velocityX: number, velocityY: number): number {
+  const x = to.left + to.width / 2 - (from.left + from.width / 2);
+  const y = to.top + to.height / 2 - (from.top + from.height / 2);
+  const way = x * x + y * y;
+  // A tile right under the finger is no way at all, and any speed along it would be endless.
+  return way < 1 ? 0 : Math.min(10, Math.max(-4, (velocityX * x + velocityY * y) / way));
+}
+
 /** Where a pinned copy is at `progress`: a square box laid out `size` across around the middle of `from`. */
 export function pinnedFrame(from: Rect, to: Rect, size: number, progress: number) {
   "worklet";
@@ -131,12 +149,20 @@ export const removeFlight = (id: number) => publish(flights.filter((flight) => f
 const change = (id: number, patch: (flight: Flying) => Partial<Flying>) =>
   publish(flights.map((flight) => (flight.id === id ? { ...flight, ...patch(flight) } : flight)));
 
-export function fly(spec: FlightSpec): Flight {
+export function fly(spec: FlightSpec): ReturningFlight {
   const id = ++ids;
   const { done, landed, expect } = landing();
   expect();
   publish([...flights, { ...spec, id, ending: false, landed }]);
-  return handleOf(id, done, landed);
+  return {
+    ...handleOf(id, done, landed),
+    turnBack: () => {
+      const home = landing();
+      home.expect();
+      change(id, () => ({ back: { landed: home.landed } }));
+      return home.done;
+    },
+  };
 }
 
 // A flight into a grid ends where its tile was when it set off, so a grid that moves underneath it has to end it.

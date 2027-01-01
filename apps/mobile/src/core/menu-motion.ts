@@ -20,10 +20,13 @@ const GOOEY = {
   smallSoftness: 14,
   smallNeck: 0.6,
   smallNeckWide: 1.2,
-  /** How far open it is when its first row shows, and the seconds between two rows and for each. */
+  /**
+   * How far open it is when its first row shows, and the seconds between two rows and for each. Closer than the PC's (0.06 and 0.22):
+   * a finger is on its way to a row already, and the last ones of a long menu could be read only after almost a second.
+   */
   rowsAt: 0.85,
-  rowsGap: 0.06,
-  rowsFade: 0.22,
+  rowsGap: 0.02,
+  rowsFade: 0.18,
   /** Rows after this one come with it. */
   lastRow: 7,
 } as const;

@@ -146,8 +146,7 @@ export async function tour({ device, pc }, ask, results = []) {
 
   for (const look of ask.looks) {
     await home();
-    await device.tapOn("Settings");
-    await device.tapOn("General");
+    await device.openSettings("General");
     await press(isGlass(look) ? LOOKS.glass : LOOKS[look]);
     await sleep(1000);
     if (isGlass(look)) await press(look === "liquid" ? "Liquid" : "Hybrid");
@@ -166,18 +165,21 @@ export async function tour({ device, pc }, ask, results = []) {
         }
         if (!wants("library-list", "library-selected", "set-account")) return;
         await view("List");
-        await device.waitFor(/^Status/);
+        await device.waitFor(/^aurora, /);
         try {
           await shot("library-list", 1200);
           if (wants("library-selected")) {
-            await device.tapOn(`Select ${FIRST_ALBUM}`);
+            await device.tapOn("Library options");
+            await device.tapOn("Select accounts");
+            await device.tapOn(new RegExp(`^${FIRST_ALBUM}, `));
             await device.waitFor("1 selected");
             await shot("library-selected");
             await back();
           }
           if (!wants("set-account")) return;
           // No run says whose "meadow" is, so its menu asks for that in place of Update.
-          await open("More actions for meadow");
+          const row = await device.waitFor(/^meadow, /);
+          await open("meadow", () => device.swipe(row.x, row.y, row.x, row.y, 700));
           await device.tapOn(/^Set account…/);
           await device.waitFor("Set account of meadow");
           await shot("set-account", 1200);
@@ -300,17 +302,16 @@ export async function tour({ device, pc }, ask, results = []) {
 
       await go(SCREENS.download, async ({ shot, wants }) => {
         await device.tapOn("Download");
-        await device.waitFor("Download options");
+        await device.waitFor(/^More options/);
         await shot("download", 1500);
         if (wants("download-options")) {
-          await open(/^Options/);
+          await open(/^More options/);
           await sleep(600);
           await device.drag(0.4);
           await shot("download-options");
         }
         if (!wants("download-stories")) return;
         await device.shell(`am start -W -a android.intent.action.VIEW -d 'grabberx:///download?account=lumen&site=tiktok&asked=1' ${PACKAGE}`);
-        await device.waitFor("Stories");
         await shot("download-stories", 1500);
       });
 
@@ -330,19 +331,21 @@ export async function tour({ device, pc }, ask, results = []) {
       });
 
       await go(SCREENS.settings, async ({ shot, wants }) => {
-        await device.tapOn("Settings");
+        await device.openSettings();
+        await shot("settings", 1500);
         for (const section of ["General", "Downloads", "Motion", "Phone", "Storage", "Drive"]) {
           const name = `settings-${section.toLowerCase()}`;
-          if (section !== "General" && !wants(name) && !(section === "Storage" && wants("question"))) continue;
+          if (section !== "General" && !wants(name) && !(section === "Phone" && wants("question"))) continue;
           await device.tapOn(section);
           await shot(name, 1500);
           if (section === "General" && wants("settings-look")) {
             // The look and what belongs to it: in Liquid Glass down to the piece of glass over the stripes.
-            await device.scrollTo(isGlass(look) ? "Preview" : "Album transition");
+            await device.scrollTo(isGlass(look) ? "Preview" : "Haptics");
             await device.drag(0.2);
             await shot("settings-look", 1000);
           }
-          if (section === "Storage" && wants("question")) {
+          if (section === "Phone" && wants("question")) {
+            await device.scrollTo("Unpair this phone");
             await open("Unpair this phone", () => press("Unpair this phone"));
             await shot("question", 900);
             await back();
@@ -375,8 +378,7 @@ export async function tour({ device, pc }, ask, results = []) {
       });
 
       await go(SCREENS.tune, async ({ shot, wants }) => {
-        await device.tapOn("Settings");
-        await device.tapOn("General");
+        await device.openSettings("General");
         const choose = async (label) => {
           await surely(label, () => press(label), (nodes) => matching(nodes, label).some((node) => node.checked));
           // Back to where the pieces of glass over the stripes are in view.
@@ -408,8 +410,7 @@ export async function tour({ device, pc }, ask, results = []) {
               await device.waitFor(TILE);
               await shot("tune-album", 2200);
               await home();
-              await device.tapOn("Settings");
-              await device.tapOn("General");
+              await device.openSettings("General");
             }
             await press("Reset the glass");
             await device.scrollTo("Preview", { up: true });
@@ -438,8 +439,8 @@ export async function tour({ device, pc }, ask, results = []) {
       await go(SCREENS.new, async ({ shot }) => {
         // Only what came in after the first look at the library is new, so it comes now, and the Library is opened again for it.
         await pc.addPost();
-        await start(() => device.waitFor(/^New: \d/, 60_000));
-        await device.tapOn(/^New: \d/);
+        await start(() => device.waitFor(/^\d+ new posts?/, 60_000));
+        await device.tapOn(/^\d+ new posts?/);
         await device.waitFor("Mark all seen");
         await shot("new", 2200);
       });
@@ -449,7 +450,7 @@ export async function tour({ device, pc }, ask, results = []) {
         async ({ shot, wants }) => {
           await shot("away-library", 1500);
           if (!wants("away-offline")) return;
-          // The PC being away is one thing, no connection at all another: that has a tab of its own.
+          // The PC being away is one thing, no connection at all another: the Library says that beside its title.
           await device.shell("cmd connectivity airplane-mode enable");
           await start(() => device.waitFor(/^Offline/, 60_000));
           await shot("away-offline", 2500);
@@ -457,7 +458,7 @@ export async function tour({ device, pc }, ask, results = []) {
         async () => {
           await device.shell("cmd connectivity airplane-mode disable");
           pc.plug(false);
-          await start(() => device.waitFor(/^Detached/, 60_000));
+          await start(() => device.waitFor(/^PC away/, 60_000));
           // The notice about it leaves by itself.
           await sleep(4000);
         },

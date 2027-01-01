@@ -25,6 +25,11 @@ internal interface FrameMaker {
   val costs: List<Double>
   /** What was asked of it, to tell what was learned with other settings apart. */
   val asked: String
+  /**
+   * How many source frames a made frame may take to be drawn, 1 or 2. With 1 a card that is busy for most of the time between
+   * two source frames is late at the smallest hitch.
+   */
+  val hold: Int get() = 1
   /** The file with what the card's driver made of its programs. */
   val programs: String
 
@@ -34,8 +39,8 @@ internal interface FrameMaker {
   fun select(handle: Long, tier: Int)
   /** The textures of the shared pictures: [INPUTS] for source frames, then those of the frames made. */
   fun attach(handle: Long): IntArray
-  /** Waits until the card has read input `slot`, so it may be drawn into again. */
-  fun claim(handle: Long, slot: Int)
+  /** Waits until the card has read input `slot`, so it may be drawn into again; false when it is too far behind for that. */
+  fun claim(handle: Long, slot: Int): Boolean
   /** Takes in the frame drawn into input `slot`; `prime` starts afresh from it. Returns the frame's number. */
   fun push(handle: Long, slot: Int, prime: Boolean): Long
   /** Starts the frame `t` of the way between the last two; returns its output, or -1 when none is free. */
@@ -79,10 +84,11 @@ private class Opened(private val maker: FrameMaker, val handle: Long, val width:
     made = textures.copyOfRange(FrameMaker.INPUTS, textures.size)
   }
 
-  /** The input to draw the next source frame into, once the card is done with what it held. */
-  fun nextInput(): Pair<Int, GlTextureInfo> {
-    val slot = turn++ % FrameMaker.INPUTS
-    maker.claim(handle, slot)
+  /** The input to draw the next source frame into, once the card is done with what it held; null when it is too far behind. */
+  fun nextInput(): Pair<Int, GlTextureInfo>? {
+    val slot = turn % FrameMaker.INPUTS
+    if (!maker.claim(handle, slot)) return null
+    turn++
     return slot to fbos[slot]
   }
 
@@ -102,7 +108,7 @@ internal class MadeTick(source: Long, timeUs: Long, val slot: Int = -1, val numb
 /**
  * Smooth motion with LSFG, the frame generator in the user's own Lossless Scaling, or with RIFE. Every frame stays on the
  * graphics card: it is drawn into a buffer Vulkan reads, and the frames Vulkan makes are drawn from buffers it wrote. Frames go
- * out on a steady clock, a source frame behind, so the card has that long to draw them; one not drawn in time is left
+ * out on a steady clock, a source frame or two behind, so the card has that long to draw them; one not drawn in time is left
  * out rather than waited for, and a card that keeps missing steps down to lighter settings, as does a phone that gets hot.
  */
 @UnstableApi
@@ -121,7 +127,7 @@ internal class VulkanShaderProgram(
   override val alignWidth = 2
   override val alignHeight = 2
   override val threads = 1
-  override val heldSources = HOLD
+  override val heldSources get() = hold
   override val overflow = KEPT
 
   private var engine: Opened? = null
@@ -132,22 +138,25 @@ internal class VulkanShaderProgram(
   private val clock = FrameClock()
   /** How many frames are drawn after each source frame, on average. */
   private var madeEach = 0f
+  /** Source frames in a row that the card was too far behind to take. */
+  private var refused = 0
+  /** Slow motion makes so many frames of a source frame that there is no memory for two of them. */
+  private val hold get() = if ((maker.hold + 1) * ceil(1 / step).toInt() + 2 <= MOST_PLACES) maker.hold else 1
 
   override fun process(input: GlTextureInfo, timeUs: Long): Boolean {
     val current = readyEngine() ?: return false
     try {
-      feed(current, input, timeUs)
+      return feed(current, input, timeUs)
     } catch (e: IllegalStateException) {
       fail("${maker.name} couldn't take a frame", e)
-      emitCopy(input, timeUs)
+      return false
     }
-    return true
   }
 
   override fun sourceTick(index: Long, timeUs: Long) = MadeTick(index, timeUs)
 
   /** A source frame goes out once the next has arrived, by when the frames before it have been drawn. */
-  override fun neededSource(tick: MadeTick) = if (engine == null) null else tick.source + HOLD
+  override fun neededSource(tick: MadeTick) = if (engine == null) null else tick.source + hold
 
   override fun hasEngine() = engine != null
 
@@ -180,9 +189,9 @@ internal class VulkanShaderProgram(
 
   /**
    * Places for frames made and not yet shown. Those of one source frame still wait while the next one's are drawn, so
-   * twice as many as are made of a source frame, about 8 MB each at 1080p.
+   * twice as many as are made of a source frame, or three times with a longer [hold], about 8 MB each at 1080p.
    */
-  private fun places(): Int = (2 * ceil(1 / step).toInt() + 2).coerceIn(MIN_PLACES, 2 * MAX_PER_SOURCE + 2)
+  private fun places(): Int = ((hold + 1) * ceil(1 / step).toInt() + 2).coerceIn(MIN_PLACES, MOST_PLACES)
 
   private fun learnedKey(out: Double) = "$workWidth x $workHeight ${out.roundToInt()} ${maker.asked}"
 
@@ -239,7 +248,7 @@ internal class VulkanShaderProgram(
     val handle = result(pending)
     if (handle == null) {
       broken = true
-      if (offline) abort("${maker.name} didn't start")
+      if (offline) abort("${maker.name} didn't start") else trouble(SmoothTrouble.FAILED)
       return null
     }
     val opened = attached(Opened(maker, handle, workWidth, workHeight, pending.tier)) ?: return null
@@ -247,7 +256,43 @@ internal class VulkanShaderProgram(
     governor?.opened(opened.tier)
     adopt(WARM_NS)
     restart(resetTimestamps = false)
-    return opened
+    return opened.takeIf { fits(it, rate) }
+  }
+
+  /**
+   * Begins with what this card was just measured to manage. Finding that out while playing instead takes seconds, during which
+   * a card that is far too slow has no time left for the app's own screens.
+   */
+  private fun fits(engine: Opened, rate: Rate): Boolean {
+    val governor = governor ?: return true
+    val lightest = maker.costs.lastIndex
+    fun share(): Double {
+      val made = (1 / (step * stride) - 1).coerceAtLeast(0.0)
+      return maker.cost(engine.handle, lightest, made.toFloat()) * rate.fps * speed / 1e9
+    }
+    val share = share()
+    if (share <= 0) return true
+    val start = startTier(maker.costs, share)
+    if (start != null) {
+      if (start > engine.tier) {
+        engine.select(start)
+        governor.moved(start, late = true)
+        remember(start)
+      }
+      return true
+    }
+    if (engine.tier != lightest) engine.select(lightest)
+    governor.moved(lightest, late = true)
+    remember(lightest)
+    var part = share
+    while (part > LAST_SHARE && canThin(step)) {
+      thin(lightest)
+      part /= 2
+    }
+    if (part <= LAST_SHARE) return true
+    Log.w(tag, "${maker.name} is too heavy for this phone: it takes $part of the time there is")
+    enterPassthrough()
+    return false
   }
 
   /** Null, and no more tries, on a phone whose OpenGL can't share its frames with Vulkan. */
@@ -274,10 +319,19 @@ internal class VulkanShaderProgram(
     governor?.moved(tier, late = late)
   }
 
-  private fun feed(engine: Opened, input: GlTextureInfo, timeUs: Long) {
+  /** False when the card is too far behind to take the frame, which then goes through as it is. */
+  private fun feed(engine: Opened, input: GlTextureInfo, timeUs: Long): Boolean {
     val previous = kept.lastOrNull()
+    var free = engine.nextInput()
+    val until = System.nanoTime() + OFFLINE_WAIT_NS
+    while (free == null && offline && System.nanoTime() < until) free = engine.nextInput()
+    if (free == null) {
+      if (offline) abort("${maker.name} took too long over a frame") else fellBehind(engine)
+      return false
+    }
+    refused = 0
+    val (slot, target) = free
     val frame = keep(input, timeUs, queue = false)
-    val (slot, target) = engine.nextInput()
     draw(frame.texture, target)
     val number = maker.push(engine.handle, slot, starting)
 
@@ -286,7 +340,7 @@ internal class VulkanShaderProgram(
       starting = false
       clock.start(frame.index, step)
       if (ticks.isEmpty()) emitCopy(frame.texture, timeUs) else ticks.addLast(MadeTick(frame.index, timeUs, number = number))
-      return
+      return true
     }
     clock.follow(previous.index, step)
     var drawn = 0
@@ -306,7 +360,7 @@ internal class VulkanShaderProgram(
         } else if (offline) {
           // Never when a file is made, which takes no more source frames until the frames made are out.
           abort("${maker.name} had nowhere to draw a frame")
-          return
+          return true
         } else {
           miss()
         }
@@ -314,6 +368,22 @@ internal class VulkanShaderProgram(
     }
     madeEach += (drawn - madeEach) / 8
     pace(engine)
+    return true
+  }
+
+  /**
+   * The card couldn't take a source frame. One moment of that, as when a page opens over the video, is no reason to stop: the
+   * frame goes through as it is, smoothing starts afresh with the next, and only several in a row end it.
+   */
+  private fun fellBehind(engine: Opened) {
+    starting = true
+    miss()
+    if (++refused >= MOST_REFUSED) {
+      refused = 0
+      enterPassthrough()
+    } else if (engine.tier < maker.costs.lastIndex) {
+      change(engine, engine.tier + 1, late = true)
+    }
   }
 
   private fun remember(tier: Int) {
@@ -405,11 +475,12 @@ internal class VulkanShaderProgram(
   }
 
   private companion object {
-    const val HOLD = 1
     const val KEPT = 6
     const val MIN_PLACES = 8
     /** The most frames made of one source frame, which only slow motion reaches. */
     const val MAX_PER_SOURCE = 20
+    const val MOST_PLACES = 2 * MAX_PER_SOURCE + 2
+    const val MOST_REFUSED = 4
     const val SNAP = 1e-3f
     const val WARM_NS = 500_000_000L
     /** After a change of tier, until the frames started before it are out. */

@@ -38,7 +38,7 @@ import { Text } from "../../../ui/text";
 import { Loading } from "../../../ui/loading";
 import { ProgressRail } from "../../../ui/progress-rail";
 
-const OLD_PC = "Your PC's grabberX can't check for new posts from a phone yet. Update it on the PC to check from here.";
+const OLD_PC = "Update grabberX on the PC to check from here.";
 
 export default function UpdatesScreen() {
   const colors = useColors();
@@ -168,9 +168,7 @@ export default function UpdatesScreen() {
               <PrimaryButton label="Check" accessibilityLabel="Check for updates" busy={pc.busy === "check"} disabled={busy || checkBlocked !== null} onPress={() => void startCheck()} />
             )}
           </View>
-          {checking && fraction !== null ? (
-            <ProgressRail label="Accounts checked" fraction={fraction} />
-          ) : null}
+          <ProgressRail label="Accounts checked" fraction={checking ? fraction : null} />
         </View>
 
         {active.length > 0 ? (

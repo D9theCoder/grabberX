@@ -49,7 +49,7 @@ export function DeleteFolderDialog({
       const result = await deleteAccount(folder);
       if (!result.ok) return setError(result.error);
       const { onDrive } = result.data;
-      const kept = onDrive > 0 && !driveOnly ? `. ${onDrive === 1 ? "Its copy" : `Its ${formatCount(onDrive)} copies`} on Google Drive ${onDrive === 1 ? "goes" : "go"} too, unless a phone has the files` : "";
+      const kept = onDrive > 0 && !driveOnly ? `. ${onDrive === 1 ? "Its copy" : `Its ${formatCount(onDrive)} copies`} on Google Drive ${onDrive === 1 ? "moves" : "move"} to the trash there, unless a phone has the files` : "";
       offerUndo(`Deleted ${folder}${kept}`, async () => {
         const back = await restoreAccount(folder).catch(() => null);
         if (back?.ok) return `Brought back ${folder}`;

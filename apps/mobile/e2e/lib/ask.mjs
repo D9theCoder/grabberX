@@ -19,7 +19,7 @@ export const SCREENS = {
   download: ["download", "download-options", "download-stories"],
   history: ["history", "run"],
   search: ["search"],
-  settings: ["settings-general", "settings-look", "settings-downloads", "settings-motion", "settings-phone", "settings-storage", "settings-drive", "question"],
+  settings: ["settings", "settings-general", "settings-look", "settings-downloads", "settings-motion", "settings-phone", "settings-storage", "settings-drive", "question"],
   press: ["press-button", "press-tab"],
   tune: ["tune-frosted", "tune-clear", "tune-bezel", "tune-radial", "tune-library", "tune-menu", "tune-album"],
   motion: [

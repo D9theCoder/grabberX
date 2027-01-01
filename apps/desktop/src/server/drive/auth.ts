@@ -189,7 +189,7 @@ async function handleCallback(server: Server, request: SignInRequest, req: Incom
   const url = new URL(req.url || "/", request.redirectUri);
   if (!current() || url.pathname !== "/callback") {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    res.end(current() ? "Not found." : "Sign-in session ended.");
+    res.end(current() ? "Not found." : "This sign-in has ended. Start again in grabberX.");
     return;
   }
   if (url.searchParams.get("state") !== request.state) {
@@ -230,7 +230,7 @@ async function handleCallback(server: Server, request: SignInRequest, req: Incom
     request.onSignedIn?.();
   } catch (caught) {
     cancelDriveSignIn();
-    replyPage(res, 500, "Couldn't sign in", caught instanceof Error ? caught.message : "Could not finish signing in.");
+    replyPage(res, 500, "Couldn't sign in", caught instanceof Error ? caught.message : "The sign-in didn't finish. Try again.");
   }
 }
 
@@ -252,7 +252,7 @@ export async function startDriveSignIn(onSignedIn?: () => void): Promise<{ authU
   const address = server.address();
   if (!address || typeof address === "string") {
     server.close();
-    throw new Error("Could not open a local port for Google sign-in.");
+    throw new Error("Couldn't open a port on this PC for the Google sign-in. Try again.");
   }
   request.redirectUri = `http://127.0.0.1:${address.port}/callback`;
   const query = new URLSearchParams({
@@ -294,7 +294,7 @@ async function performRefresh(): Promise<string> {
   if (response.status === 400 || response.status === 401 || body.error === "invalid_grant") throw await expire();
   const accessToken = body.access_token;
   if (!response.ok || !accessToken) {
-    throw new DriveAuthError("other", body.error_description || body.error || `Token refresh failed (${response.status}).`);
+    throw new DriveAuthError("other", body.error_description || body.error || `Google didn't renew the sign-in (error ${response.status}).`);
   }
   await updateAuth((current) =>
     current.clientId === used.clientId && current.refreshToken === used.refreshToken

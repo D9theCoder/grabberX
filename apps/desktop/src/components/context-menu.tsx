@@ -2,7 +2,7 @@
 
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon, SearchIcon } from "@/components/icons";
+import { BackIcon, CheckIcon, CopyIcon, ForwardIcon, ReloadIcon, SearchIcon } from "@/components/icons";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@/components/shadcn/dropdown-menu";
 import { usePresence } from "@/components/use-presence";
@@ -18,28 +18,40 @@ export interface MenuItem {
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** One of several choices of which one is taken: it has a check mark, or the room for one. */
+  checked?: boolean;
   onSelect: () => void;
 }
 
 export type MenuEntry = MenuItem | "separator";
 
 interface MenuState {
-  x: number;
-  y: number;
+  /** What it hangs from: its button, or the point that was pressed, which has no size. */
+  from: DOMRect;
+  /** Opened over the viewer, which is dark in both themes. */
+  dark: boolean;
   label: string;
   entries: MenuEntry[];
+  /** The button it hangs from, if one opened it. */
+  button: HTMLElement | null;
 }
 
 type Point = { clientX: number; clientY: number; currentTarget?: EventTarget | null; target?: EventTarget | null };
 
 interface ContextMenuApi {
-  /** Opens the app menu at the pointer, or beside the element for a keyboard-opened menu. */
+  /**
+   * Opens the app menu at the pointer, or beside the element for a keyboard-opened menu. From a button with
+   * `aria-haspopup="menu"` it hangs under that button, and a second press closes it.
+   */
   open: (event: Point, label: string, entries: MenuEntry[]) => void;
 }
 
 const MenuContext = createContext<ContextMenuApi | null>(null);
 
 const EDGE = 8;
+/** Between a button and its menu. */
+const GAP = 4;
+const ITEM = '[role^="menuitem"]:not(:disabled)';
 
 /** Text fields keep the browser's own menu: cut, copy, paste and spelling belong there. */
 function keepsNativeMenu(target: EventTarget | null): boolean {
@@ -55,6 +67,11 @@ function anchorOf(event: Point): { x: number; y: number } {
     return { x: rect.left + Math.min(24, rect.width / 2), y: rect.top + Math.min(24, rect.height / 2) };
   }
   return { x: event.clientX, y: event.clientY };
+}
+
+function menuButtonOf(event: Point): HTMLElement | null {
+  const element = event.currentTarget;
+  return element instanceof HTMLElement && element.getAttribute("aria-haspopup") === "menu" ? element : null;
 }
 
 export function useContextMenu(): ContextMenuApi {
@@ -78,7 +95,7 @@ function pageEntries(): MenuEntry[] {
     { label: "Refresh", icon: <ReloadIcon />, shortcut: "F5", onSelect: requestRefresh },
   );
   if (window.location.pathname !== "/welcome") {
-    entries.push("separator", { label: "Go to…", icon: <SearchIcon />, shortcut: "Ctrl+K", onSelect: () => window.dispatchEvent(new Event(QUICK_JUMP_EVENT)) });
+    entries.push("separator", { label: "Search…", icon: <SearchIcon />, shortcut: "Ctrl+K", onSelect: () => window.dispatchEvent(new Event(QUICK_JUMP_EVENT)) });
   }
   return entries;
 }
@@ -99,16 +116,17 @@ function PointMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => v
   const [shown, setShown] = useState(menu);
   if (menu !== null && menu !== shown) setShown(menu);
   if (!shown) return null;
-  const { x, y, label, entries } = shown;
+  const { from, dark, button, label, entries } = shown;
   return (
     <DropdownMenu
       open={menu !== null}
       modal={false}
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(open, { event }) => {
+        // The button's own click closes it.
+        if (!open && !(event.target instanceof Node && menu?.button?.contains(event.target))) onClose();
       }}
     >
-      <DropdownMenuContent aria-label={label} anchor={{ getBoundingClientRect: () => new DOMRect(x, y, 0, 0) }} sideOffset={2} finalFocus={false} className="w-auto max-w-80 min-w-52" onContextMenu={(event) => event.preventDefault()}>
+      <DropdownMenuContent aria-label={label} data-theme={dark ? "dark" : undefined} anchor={{ getBoundingClientRect: () => from }} sideOffset={button ? GAP : 2} finalFocus={false} className="w-auto max-w-80 min-w-52" onContextMenu={(event) => event.preventDefault()}>
         {groupsOf(entries).map((group, index) => (
           <Fragment key={group[0]!.label}>
             {index > 0 ? <DropdownMenuSeparator /> : null}
@@ -116,6 +134,7 @@ function PointMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => v
               {group.map((entry) => (
                 <DropdownMenuItem
                   key={entry.label}
+                  {...(entry.checked === undefined ? null : { role: "menuitemradio", "aria-checked": entry.checked })}
                   variant={entry.danger ? "destructive" : "default"}
                   disabled={entry.disabled}
                   onClick={() => {
@@ -123,7 +142,7 @@ function PointMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => v
                     entry.onSelect();
                   }}
                 >
-                  {entry.icon ?? entry.glassIcon}
+                  {entry.checked === undefined ? (entry.icon ?? entry.glassIcon) : <CheckIcon className={cn(!entry.checked && "invisible")} />}
                   <span className="truncate">{entry.label}</span>
                   {entry.shortcut ? <DropdownMenuShortcut>{entry.shortcut}</DropdownMenuShortcut> : null}
                 </DropdownMenuItem>
@@ -138,7 +157,7 @@ function PointMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => v
 
 export function ContextMenuRoot({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [position, setPosition] = useState<{ left: number; top: number; origin: string } | null>(null);
   // The menu and where it stands, kept together so a closing menu fades out in place.
   const current = useMemo(() => (menu ? { menu, position } : null), [menu, position]);
   const shadcn = useShadcn();
@@ -153,13 +172,31 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
     if (target?.isConnected) target.focus({ preventScroll: true });
   }, []);
 
+  const openFor = useRef<HTMLElement | null>(null);
+
   const open = useCallback((event: Point, label: string, entries: MenuEntry[]) => {
     if (entries.length === 0) return;
+    const button = menuButtonOf(event);
+    if (button !== null && openFor.current === button) return close();
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const { x, y } = anchorOf(event);
+    const point = anchorOf(event);
+    const at = (event.currentTarget ?? event.target) as Element | null;
     setPosition(null);
-    setMenu({ x, y, label, entries });
-  }, []);
+    setMenu({
+      from: button?.getBoundingClientRect() ?? new DOMRect(point.x, point.y, 0, 0),
+      dark: at instanceof Element && at.closest("[data-viewer]") !== null,
+      label,
+      entries,
+      button,
+    });
+  }, [close]);
+
+  useEffect(() => {
+    const button = menu?.button ?? null;
+    openFor.current = button;
+    button?.setAttribute("aria-expanded", "true");
+    return () => button?.setAttribute("aria-expanded", "false");
+  }, [menu]);
 
   const api = useMemo(() => ({ open }), [open]);
 
@@ -177,22 +214,29 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     if (!menu || !panel.current) return;
-    const { width, height } = panel.current.getBoundingClientRect();
-    const left = menu.x + width + EDGE > window.innerWidth ? Math.max(EDGE, menu.x - width) : menu.x;
-    const top = menu.y + height + EDGE > window.innerHeight ? Math.max(EDGE, menu.y - height) : menu.y;
-    setPosition({ left, top });
+    // Its laid out size: it is still drawn smaller, at the start of its way in.
+    const { offsetWidth: width, offsetHeight: height } = panel.current;
+    const { from, button } = menu;
+    const gap = button ? GAP : 0;
+    const leftward = from.left + width + EDGE > window.innerWidth;
+    const upward = from.bottom + gap + height + EDGE > window.innerHeight;
+    setPosition({
+      left: leftward ? Math.max(EDGE, from.right - width) : from.left,
+      top: upward ? Math.max(EDGE, from.top - gap - height) : from.bottom + gap,
+      origin: `${upward ? "bottom" : "top"} ${leftward ? "right" : "left"}`,
+    });
   }, [menu]);
 
   // Focus moves in once the panel is placed and visible; a hidden element cannot take focus.
   useEffect(() => {
-    if (position) panel.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    if (position) panel.current?.querySelector<HTMLElement>(ITEM)?.focus({ preventScroll: true });
   }, [position]);
 
   useEffect(() => {
     // shadcn's menu closes itself, and is not in `panel`.
     if (!menu || shadcn) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!panel.current?.contains(event.target as Node)) close();
+      if (!panel.current?.contains(event.target as Node) && !menu.button?.contains(event.target as Node)) close();
     };
     const dismiss = () => close();
     const onKey = (event: KeyboardEvent) => {
@@ -213,7 +257,7 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
   }, [menu, close, shadcn]);
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
+    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>(ITEM) ?? []);
     const at = items.indexOf(document.activeElement as HTMLElement);
     let next: HTMLElement | undefined;
     if (event.key === "ArrowDown") next = items[(at + 1) % items.length];
@@ -231,6 +275,8 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
 
   const { shown } = usePresence(current, panel);
   const glass = useGlass();
+  // Without an icon or a check mark in the whole menu, its words start at the edge.
+  const marked = shown?.menu.entries.some((entry) => entry !== "separator" && (entry.icon || (glass && entry.glassIcon) || entry.checked !== undefined));
   const items = shown?.menu.entries.map((entry, index) =>
     entry === "separator" ? (
       <div key={`separator-${index}`} role="separator" className="mx-2.5 my-1.25 h-px bg-line" />
@@ -238,7 +284,8 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
       <button
         key={entry.label}
         type="button"
-        role="menuitem"
+        role={entry.checked === undefined ? "menuitem" : "menuitemradio"}
+        aria-checked={entry.checked}
         data-menu-item
         disabled={entry.disabled}
         onClick={() => {
@@ -246,7 +293,8 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
           entry.onSelect();
         }}
         className={cn(
-          "grid h-7 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm px-2 text-left text-label font-normal outline-none",
+          "grid h-7 items-center gap-x-2 rounded-sm px-2 text-left text-label font-normal outline-none",
+          marked ? "grid-cols-[14px_minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto]",
           "disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-3",
           "[&_svg]:size-3.5",
           "enabled:hover:bg-primary enabled:hover:text-on-primary enabled:focus-visible:bg-primary enabled:focus-visible:text-on-primary",
@@ -254,9 +302,7 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
           entry.danger ? "text-danger" : "text-ink",
         )}
       >
-        <span className="flex items-center">
-          {entry.icon ?? <span className="hidden glass:flex">{entry.glassIcon}</span>}
-        </span>
+        {marked ? <span className="flex items-center">{entry.checked ? <CheckIcon strokeWidth={2.5} /> : (entry.icon ?? (glass ? entry.glassIcon : null))}</span> : null}
         <span className="truncate">{entry.label}</span>
         {entry.shortcut ? <kbd className="font-mono text-log text-ink-2">{entry.shortcut}</kbd> : <span />}
       </button>
@@ -273,15 +319,17 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
           ref={panel}
           role="menu"
           aria-label={shown.menu.label}
+          data-theme={shown.menu.dark ? "dark" : undefined}
           onKeyDown={onKeyDown}
           onContextMenu={(event) => event.preventDefault()}
           style={{
-            left: shown.position?.left ?? shown.menu.x,
-            top: shown.position?.top ?? shown.menu.y,
+            left: shown.position?.left ?? shown.menu.from.left,
+            top: shown.position?.top ?? shown.menu.from.bottom,
+            transformOrigin: shown.position?.origin,
             visibility: shown.position ? "visible" : "hidden",
           }}
           className={cn(
-            "motion-menu-in fixed z-[60] flex min-w-52 max-w-80 origin-top-left flex-col bg-surface text-ink shadow-float",
+            "motion-menu-in fixed z-[60] flex min-w-52 max-w-80 flex-col bg-surface text-ink shadow-float",
             glass ? "rounded-[20px] p-1.5" : "rounded-[10px] p-1.25",
           )}
         >

@@ -1,4 +1,5 @@
 /** What History, the run screen and the Download screen say about runs, and what they let the phone do. */
+import { MEDIA_WORDS } from "@grabberx/shared/lib/update-take";
 import { formatBytes, formatCount, formatElapsed, formatRelative } from "@grabberx/shared/lib/format";
 import { dayGroupOf } from "@grabberx/shared/lib/history-groups";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
@@ -25,7 +26,6 @@ export const STATUS_WORD: Record<RunStatus, string> = {
   interrupted: "Interrupted",
 };
 
-const MEDIA_WORDS = { images: "Images", videos: "Videos", all: "Images and videos" } as const;
 
 /** What a run downloads and when, in one quiet line. */
 export function runLine(run: MobileRunSummary, now: number): string {
@@ -152,7 +152,7 @@ export const retriedMessage = (started = 0, skipped = 0) =>
     ? "Every failed account is already queued or running."
     : `Queued ${counted(started, "account")} again${skipped > 0 ? `, ${formatCount(skipped)} already active` : ""}.`;
 export const stoppedMessage = (count = 0) => `Stopped ${counted(count, "run")}.`;
-export const unqueuedMessage = (count = 0) => `Took ${counted(count, "run")} out of the queue.`;
+export const unqueuedMessage = (count = 0) => `Removed ${counted(count, "run")} from the queue.`;
 /** For updates the phone does itself. */
 export const updatedHereMessage = (started = 0, skipped = 0) =>
   started === 0

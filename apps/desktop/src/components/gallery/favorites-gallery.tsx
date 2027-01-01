@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { LinkButton } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { useMemo, useState } from "react";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
@@ -54,7 +56,11 @@ export function FavoritesGallery({ groups, grouped }: { groups: FavoriteGroup[];
       onResume={saveResume}
       onViewingChange={setViewing}
       notice={problem}
-      empty="No favorites yet. Press the star on a photo or video to keep it here."
+      empty={
+        <EmptyState title="No favorites yet" action={<LinkButton href="/library">Open the library</LinkButton>}>
+          Press the star on a photo or video to keep it here.
+        </EmptyState>
+      }
       sectionTitle={(section) => (
         <Link
           href={`/library/${encodeURIComponent(section.id)}`}

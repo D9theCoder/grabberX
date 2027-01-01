@@ -126,7 +126,7 @@ function flyPictures(pictures: readonly Picture[], find: (path: string) => HTMLE
         const rect = target ? rectOf(target) : null;
         if (!target || !rect || !onScreen(rect)) {
           layer.style.opacity = "0";
-          await finishedOf(animate(layer, [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.fast, easing: "linear" }));
+          await finishedOf(animate(layer, [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.press, easing: "linear" }));
           layer.remove();
           return;
         }
@@ -186,7 +186,7 @@ export function AlbumEnter({ account, children, className }: { account: string; 
     }
     const pictures = origin.current?.pictures ?? [];
     const tileOf = (path: string) => element.querySelector<HTMLElement>(`[data-tile-id="${CSS.escape(`${account}/${path}`)}"]`);
-    const content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
+    const content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.dialog, easing: EASE_OUT });
     const stop = pictures.length > 0 && !prefersReducedMotion() ? flyPictures(pictures, tileOf) : null;
     return () => {
       stop?.();
@@ -219,14 +219,14 @@ export function LibraryEnter({ children, className }: { children: ReactNode; cla
     const back = fresh(pendingReturn);
     pendingReturn = null;
     if (!element || !back) return;
-    const content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
+    const content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.dialog, easing: EASE_OUT });
     const card = () => element.querySelector<HTMLElement>(`[data-album-id="${CSS.escape(back.folder)}"]`);
     let stop: (() => void) | null = null;
     if (back.pictures.length > 0 && !prefersReducedMotion()) {
       stop = flyPictures(back.pictures, (path) => card()?.querySelector<HTMLElement>(`[data-cover-path="${CSS.escape(path)}"]`) ?? null);
     } else {
       const cover = card()?.querySelector<HTMLElement>("[data-album-cover]");
-      if (cover) animate(cover, [{ transform: "scale(1.06)" }, { transform: "none" }], { duration: DURATION.slow });
+      if (cover) animate(cover, [{ transform: "scale(1.06)" }, { transform: "none" }], { duration: DURATION.dialog });
     }
     return () => {
       content?.cancel();

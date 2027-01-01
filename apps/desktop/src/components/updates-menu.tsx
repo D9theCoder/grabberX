@@ -4,14 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
-import { pausedAccountList, setAccountPausedAction, stopRun } from "@/app/actions";
+import { clearQueuedRuns, pausedAccountList, setAccountPausedAction, stopAllRuns, stopRun } from "@/app/actions";
 import { updateAccount, updateAll, updateStale } from "@/app/library/actions";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { SetAccountDialog } from "@/components/library/set-account-dialog";
 import { FirstFilePrompt } from "@/components/first-file-prompt";
 import { PausedMark } from "@/components/paused-mark";
-import { ReloadIcon } from "@/components/icons";
-import { useTasks } from "@/components/task-bubble";
+import { ChevronIcon, ReloadIcon } from "@/components/icons";
+import { useShadcn } from "@/components/look-provider";
+import { SidebarMenuButton } from "@/components/shadcn/sidebar";
+import { useTasks } from "@/components/use-tasks";
 import { Button, Spinner } from "@/components/ui/button";
 import { FloatingPanel } from "@/components/ui/glass";
 import { useNow } from "@/components/use-now";
@@ -61,7 +63,7 @@ function ProgressBar({ task }: { task: TaskSummary }) {
   }
   return (
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={task.percent} className="h-1 w-full overflow-hidden rounded-full bg-line">
-      <div className="h-full w-full rounded-full bg-primary transition-transform duration-400 ease-linear" style={{ transform: `translateX(${task.percent - 100}%)` }} />
+      <div className="h-full w-full rounded-full bg-primary transition-transform duration-progress ease-linear" style={{ transform: `translateX(${task.percent - 100}%)` }} />
     </div>
   );
 }
@@ -83,8 +85,10 @@ function Section({ title, count, action, children }: { title: string; count?: nu
 
 const DIALOG = "[role='dialog'], [role='alertdialog']";
 const ROW = "flex items-center gap-2 rounded-sm px-2 py-1.5";
+/** Stop and its like: nothing is lost by them, so they are plain words. */
+const PLAIN_BUTTON = "rounded-sm px-2 py-1 text-small font-medium text-ink transition-colors duration-press hover:bg-fill disabled:text-ink-3";
 const ROW_BUTTON =
-  "flex-none rounded-sm px-2 py-1 text-small font-medium text-link transition-colors duration-120 hover:bg-fill disabled:text-ink-3";
+  "flex-none rounded-sm px-2 py-1 text-small font-medium text-link transition-colors duration-press hover:bg-fill disabled:text-ink-3";
 
 /** The accounts one thing kept from being checked, with what can be done about it. */
 function UnknownSection({
@@ -150,11 +154,33 @@ function UnknownSection({
   );
 }
 
+/** One run that is going or waiting, with its progress and Stop. */
+export function TaskRow({ task, disabled, onStop, onNavigate }: { task: TaskSummary; disabled: boolean; onStop: () => void; onNavigate: () => void }) {
+  const kind = task.simulate ? " · preview" : task.scheduled ? " · automatic" : "";
+  return (
+    <li className={cn(ROW, "flex-col items-stretch gap-1")}>
+      <div className="flex items-center gap-2">
+        <Link href={`/history/${encodeURIComponent(task.id)}`} onClick={onNavigate} className="min-w-0 flex-1 truncate font-medium hover:underline">
+          {task.folder}
+          {kind ? <span className="font-normal text-ink-2">{kind}</span> : null}
+        </Link>
+        {task.status !== "stopping" ? (
+          <button type="button" disabled={disabled} aria-label={`${task.status === "queued" ? "Cancel" : "Stop"} ${task.folder}`} onClick={onStop} className={cn(PLAIN_BUTTON, "flex-none")}>
+            {task.status === "queued" ? "Cancel" : "Stop"}
+          </button>
+        ) : null}
+      </div>
+      {task.status === "queued" ? null : <ProgressBar task={task} />}
+      <span className="truncate text-small tabular-nums">{task.status === "stopping" ? "Stopping" : taskDetail(task)}</span>
+    </li>
+  );
+}
+
 /**
- * The one place for updates (bottom of the sidebar): Check for updates, every account updating with its progress,
- * what the last check found, and the paused accounts. The Library keeps Update in each account's menu.
+ * The one place for what runs and what could be updated, behind a row of the sidebar: Check for updates, every run with
+ * its progress, those that wait, what the last check found, and the paused accounts.
  */
-export function UpdatesMenu() {
+export function UpdatesMenu({ className }: { className?: string }) {
   // Open on the page it was opened on: going to another page closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
   const pathname = usePathname();
@@ -197,14 +223,15 @@ export function UpdatesMenu() {
   }, [open]);
 
   const checking = check.state.status === "checking";
-  const updating = tasks.filter((task) => !task.simulate);
+  const goingOn = tasks.filter((task) => task.status !== "queued");
+  const inLine = tasks.filter((task) => task.status === "queued");
   const { waiting, pausedWithNew, unknown } = updatesOverview(
     check.state,
-    updating.map((task) => task.folder),
+    tasks.filter((task) => !task.simulate).map((task) => task.folder),
     paused,
   );
-  const running = updating.some((task) => task.status !== "queued");
-  const count = waiting.length + updating.length;
+  const running = goingOn.length > 0;
+  const count = waiting.length + tasks.length;
 
   function act(key: string, run: () => Promise<{ tone: "info" | "danger"; text: string } | null>) {
     setBusy(key);
@@ -254,6 +281,13 @@ export function UpdatesMenu() {
       return null;
     });
 
+  const batch = (key: string, run: () => Promise<unknown>) =>
+    act(key, async () => {
+      await run();
+      notifyRunsChanged();
+      return null;
+    });
+
   const startCheck = () =>
     act("check", async () => {
       await check.start();
@@ -274,9 +308,29 @@ export function UpdatesMenu() {
   const summary = check.state.status === "idle" ? "Look for new posts without downloading them." : checkSummary(check.state, now || undefined);
   const label = checking ? "Checking for updates" : count > 0 ? `Updates: ${formatCount(count)}` : "Updates";
 
+  const shadcn = useShadcn();
+  const mark = checking || running ? <Spinner /> : <ReloadIcon strokeWidth={shadcn ? undefined : 2.25} className={shadcn ? undefined : "size-3.75"} />;
+  const trigger = {
+    ref: button,
+    "aria-expanded": open,
+    "aria-controls": panelId,
+    "aria-label": label,
+    title: label,
+    onClick: () => setOpen((value) => !value),
+  };
+  const words = (
+    <>
+      <span className="max-md:sr-only">Updates</span>
+      {/* Its place is kept, so a count that comes and goes moves nothing beside it. */}
+      <span className="ml-auto text-right md:min-w-4 text-small font-semibold text-link tabular-nums">{count > 99 ? "99+" : count > 0 ? count : ""}</span>
+      {/* What tells it from the pages above it. */}
+      <ChevronIcon className="size-3! flex-none text-ink-3 max-md:hidden" />
+    </>
+  );
+
   return (
-    // Not positioned itself: the panel hangs off the row that holds this button, so it clears the whole sidebar.
-    <div ref={root} className="flex">
+    // In a narrow window the panel hangs from the whole bar instead, which it would run out of from here.
+    <div ref={root} className={cn("flex md:relative", className)}>
       <FirstFilePrompt tasks={tasks} />
       <DeleteFolderDialog folder={deleting} size={null} onClose={() => setDeleting(null)} onDeleted={() => router.refresh()} />
       <SetAccountDialog
@@ -287,28 +341,22 @@ export function UpdatesMenu() {
           void check.reload();
         }}
       />
-      <button
-        ref={button}
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        aria-label={label}
-        title={label}
-        onClick={() => setOpen((value) => !value)}
-        className={cn(
-          "flex h-7 min-w-7 flex-none items-center justify-center gap-1.5 rounded-sm px-1.5 text-small font-medium tabular-nums",
-          open ? "bg-fill-2" : "hover:bg-fill",
-        )}
-      >
-        <span className="flex size-4 flex-none items-center justify-center text-link">
-          {checking || running ? <Spinner /> : <ReloadIcon strokeWidth={2.25} className="size-3.5" />}
-        </span>
-        {count > 0 ? (
-          <span className="min-w-4.5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-4.5 font-semibold text-on-primary">
-            {count > 99 ? "99+" : count}
-          </span>
-        ) : null}
-      </button>
+      {shadcn ? (
+        <SidebarMenuButton {...trigger} type="button" data-updates-row className={cn(open && "bg-sidebar-accent/60")}>
+          <span className="flex size-4 flex-none items-center justify-center">{mark}</span>
+          {words}
+        </SidebarMenuButton>
+      ) : (
+        <button
+          {...trigger}
+          type="button"
+          data-updates-row
+          className={cn("flex h-8 flex-1 items-center gap-2.25 rounded-sm px-2.25 text-[13.5px] max-md:px-2", open ? "bg-fill" : "hover:bg-fill")}
+        >
+          <span className="flex size-4.25 flex-none items-center justify-center text-ink-2">{mark}</span>
+          {words}
+        </button>
+      )}
       {showPanel ? (
         <FloatingPanel
           ref={panelRef}
@@ -316,7 +364,7 @@ export function UpdatesMenu() {
           role="region"
           aria-label="Updates"
           data-glass="menu"
-          className="motion-menu-in absolute top-[calc(100%+8px)] right-0 z-50 flex max-h-[min(36rem,80vh)] w-[min(25rem,calc(100vw-16px))] origin-top-right flex-col md:top-auto md:right-auto md:bottom-0 md:left-[calc(100%+14px)] md:origin-bottom-left"
+          className="motion-menu-in absolute top-[calc(100%+8px)] right-2 z-50 flex max-h-[min(36rem,80dvh)] w-[min(25rem,calc(100vw-16px))] origin-top-right flex-col md:-top-1 md:right-auto md:max-h-[min(36rem,calc(100dvh-17rem))] md:left-[calc(100%+18px)] md:origin-top-left"
           plain="rounded-[10px] bg-surface p-1.25 text-ink shadow-float"
         >
           <div className="flex flex-col gap-2 px-2 pt-1.5 pb-2">
@@ -327,12 +375,12 @@ export function UpdatesMenu() {
                   Stop checking
                 </Button>
               ) : (
-                <Button size="sm" variant="primary" icon={<ReloadIcon />} loading={busy === "check"} disabled={busy !== null} onClick={startCheck}>
+                <Button size="sm" variant="primary" loading={busy === "check"} disabled={busy !== null} onClick={startCheck}>
                   Check for updates
                 </Button>
               )}
             </div>
-            <p role="status" className="m-0 text-small text-ink-2 tabular-nums">
+            <p role="status" className="m-0 text-small tabular-nums">
               {summary}
             </p>
             {checking && check.state.status === "checking" && check.state.total > 0 ? (
@@ -345,7 +393,7 @@ export function UpdatesMenu() {
                 className="h-1 w-full overflow-hidden rounded-full bg-line"
               >
                 <div
-                  className="h-full w-full rounded-full bg-primary transition-transform duration-400 ease-linear"
+                  className="h-full w-full rounded-full bg-primary transition-transform duration-progress ease-linear"
                   style={{ transform: `translateX(${(check.state.checked / check.state.total) * 100 - 100}%)` }}
                 />
               </div>
@@ -354,31 +402,36 @@ export function UpdatesMenu() {
           </div>
 
           <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto [scrollbar-gutter:stable]">
-            {updating.length > 0 ? (
-              <Section title="Updating" count={updating.length}>
-                {updating.map((task) => (
-                  <li key={task.id} className={cn(ROW, "flex-col items-stretch gap-1")}>
-                    <div className="flex items-center gap-2">
-                      <Link href={`/history/${encodeURIComponent(task.id)}`} onClick={() => setOpen(false)} className="min-w-0 flex-1 truncate font-medium hover:underline">
-                        {task.folder}
-                      </Link>
-                      {task.status !== "stopping" ? (
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          aria-label={`${task.status === "queued" ? "Cancel" : "Stop"} ${task.folder}`}
-                          onClick={() => stop(task)}
-                          className={cn(ROW_BUTTON, "text-danger")}
-                        >
-                          {task.status === "queued" ? "Cancel" : "Stop"}
-                        </button>
-                      ) : null}
-                    </div>
-                    <ProgressBar task={task} />
-                    <span className="truncate text-small text-ink-2 tabular-nums">
-                      {task.status === "stopping" ? "Stopping" : taskDetail(task)}
-                    </span>
-                  </li>
+            {goingOn.length > 0 ? (
+              <Section
+                title="Running"
+                count={goingOn.length}
+                action={
+                  tasks.length > 1 ? (
+                    <button type="button" disabled={busy !== null} onClick={() => batch("stop-all", stopAllRuns)} className={PLAIN_BUTTON}>
+                      Stop all
+                    </button>
+                  ) : undefined
+                }
+              >
+                {goingOn.map((task) => (
+                  <TaskRow key={task.id} task={task} disabled={busy !== null} onStop={() => stop(task)} onNavigate={() => setOpen(false)} />
+                ))}
+              </Section>
+            ) : null}
+
+            {inLine.length > 0 ? (
+              <Section
+                title="Waiting"
+                count={inLine.length}
+                action={
+                  <button type="button" disabled={busy !== null} onClick={() => batch("clear", clearQueuedRuns)} className={PLAIN_BUTTON}>
+                    Clear queue
+                  </button>
+                }
+              >
+                {inLine.map((task) => (
+                  <TaskRow key={task.id} task={task} disabled={busy !== null} onStop={() => stop(task)} onNavigate={() => setOpen(false)} />
                 ))}
               </Section>
             ) : null}
@@ -454,7 +507,7 @@ export function UpdatesMenu() {
               </details>
             ) : null}
 
-            {updating.length === 0 && waiting.length === 0 && paused.length === 0 && unknown.length === 0 ? (
+            {tasks.length === 0 && waiting.length === 0 && paused.length === 0 && unknown.length === 0 ? (
               <p className="m-0 px-2 py-2 text-small text-ink-2">
                 {check.state.status === "done" ? "Nothing is waiting for an update." : "Nothing is updating."}
               </p>
@@ -465,7 +518,7 @@ export function UpdatesMenu() {
             <Link
               href="/history"
               onClick={() => setOpen(false)}
-              className="rounded-sm px-1.5 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-fill hover:text-ink"
+              className="rounded-sm px-1.5 py-1.5 text-small text-ink-2 transition-colors duration-press hover:bg-fill hover:text-ink"
             >
               Open History
             </Link>
@@ -474,7 +527,7 @@ export function UpdatesMenu() {
               disabled={busy !== null}
               title="Updates every account that isn't paused, without checking first"
               onClick={() => updateMany("*", updateAll)}
-              className="rounded-sm px-2 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-fill hover:text-ink disabled:text-ink-3"
+              className="rounded-sm px-2 py-1.5 text-small text-ink-2 transition-colors duration-press hover:bg-fill hover:text-ink disabled:text-ink-3"
             >
               {busy === "*" ? "Queuing…" : "Update every account"}
             </button>

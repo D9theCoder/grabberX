@@ -54,7 +54,6 @@ import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
-import { openSettings } from "../../../../ui/go";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
@@ -129,7 +128,7 @@ export default function AccountScreen() {
     () => (listing ? accountView(listing, name, { filter, stories: stories.view, sort, grouped }) : null),
     [listing, name, filter, stories.view, sort, grouped],
   );
-  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
+  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top);
   const driveAhead = useDriveAhead(grid, view);
@@ -161,7 +160,7 @@ export default function AccountScreen() {
 
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const navigation = useNavigation<StackNavigation>();
-  useAlbumFlight(name, view, grid, navigation, top, from === undefined && prefs.albumTransition === "flight");
+  useAlbumFlight(name, view, grid, navigation, top, from === undefined);
   const goBack = useAlbumRoutes(name, from);
   // Rows off the screen wait for the way in, which the ones on it already make heavy.
   const settled = useSettled();
@@ -235,7 +234,7 @@ export default function AccountScreen() {
   ]).flatMap((item) => item ?? []);
   const barNote = blocked.transfer
     ? "These need your PC, and it can't be reached."
-    : lacking.length > 0
+    : !none && lacking.length > 0
       ? `For ${lacking.map((item) => item.action).join(" and ")}, turn on ${lacking.map((item) => `"${item.permission}"`).join(" and ")} for this phone on the PC.`
       : chosen.length > 1
         ? "Share sends one file at a time."
@@ -359,8 +358,8 @@ export default function AccountScreen() {
               onSelectAll={selection.selectAll}
             />
           ) : (
-            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill} settings={!glass && !material}>
-              {/* The glass toolbar has the month in its middle, so Update is an icon there and Settings is in the menu. Material's
+            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill}>
+              {/* The glass toolbar has the month in its middle, so Update is an icon there. Material's
                   bar has the account's name, once the title has scrolled away, and Update is under that title. */}
               {material ? null : <TextButton
                 label={glass ? undefined : updateLabel}
@@ -503,7 +502,6 @@ export default function AccountScreen() {
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
-        onSettings={glass || material ? () => openSettings(navigation, true) : null}
         onAddFiles={() => askAddFiles(name, actions.say)}
         onSetAccount={singles ? null : setAccount}
         updateBlocked={updateBlocked}

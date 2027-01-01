@@ -2,10 +2,11 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { CheckIcon, CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
+import { CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { mediaUrl } from "@/lib/media-url";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
+import { SelectMark, SELECTED_PICTURE } from "@/components/gallery/select-mark";
 import { useJustOn } from "@/components/gallery/use-just-on";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { cn } from "@/lib/cn";
@@ -208,11 +209,11 @@ export const Thumbnail = memo(function Thumbnail({
         onClick={(event) => onPress(index, event)}
         onFocus={() => onActivate(index)}
         className={cn(
-          "relative block size-full select-none overflow-hidden rounded-sm border bg-sunken p-0 [-webkit-touch-callout:none] transition-[color,background-color,border-color,scale] duration-120 data-holding:scale-96 data-holding:duration-400 data-holding:ease-linear motion-reduce:data-holding:scale-100",
-          selected ? "border-ink" : "border-line group-hover:border-ink",
+          "relative block size-full select-none overflow-hidden rounded-sm border bg-sunken p-0 [-webkit-touch-callout:none] transition-[color,background-color,border-color,scale] duration-press data-holding:scale-96 data-holding:duration-progress data-holding:ease-linear motion-reduce:data-holding:scale-100",
+          selected ? "border-transparent" : "border-line group-hover:border-ink",
         )}
       >
-        <span className={cn("block size-full transition-[scale] duration-200 ease-out", selected && "scale-90")}>
+        <span className={cn("block size-full overflow-hidden rounded-[inherit]", SELECTED_PICTURE, selected && "scale-94")}>
         {!loaded && (file.kind === "image" || !fallback) ? (
           <span aria-hidden="true" className="motion-loading pointer-events-none absolute inset-0 bg-ink/6" />
         ) : null}
@@ -226,27 +227,15 @@ export const Thumbnail = memo(function Thumbnail({
             draggable={false}
             onLoad={() => setLoaded(true)}
             onError={() => setFallback(true)}
-            className={cn("size-full object-cover", !instant && "transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
+            className={cn("size-full object-cover", !instant && "transition-opacity duration-press", loaded ? "opacity-100" : "opacity-0")}
           />
         ) : (
           <VideoFallback source={source} relative={file.path} account={account} onDuration={setMeasured} />
         )}
         </span>
-        {selected ? (
-          <span className="motion-fade-in pointer-events-none absolute inset-0 rounded-sm border-2 border-ink outline-2 -outline-offset-4 outline-paper" />
-        ) : null}
       </button>
-      {selecting ? (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "motion-fade-in pointer-events-none absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-sm border-[1.5px] transition-colors duration-120",
-            selected ? "border-ink bg-ink text-on-ink" : "border-on-stage bg-stage/40 text-on-stage",
-          )}
-        >
-          {selected ? <CheckIcon className="motion-pop-in size-3.5" strokeWidth={2.5} /> : null}
-        </span>
-      ) : file.remote ? (
+      {selecting ? <SelectMark selected={selected} corners="rounded-sm" /> : null}
+      {file.remote ? (
         <span title="On Google Drive" className={cn(BADGE, "top-1.5 left-1.5")}>
           <CloudIcon className="size-3" />
         </span>
@@ -276,7 +265,7 @@ export const Thumbnail = memo(function Thumbnail({
           tabIndex={active ? 0 : -1}
           onClick={() => onToggleFavorite(index)}
           className={cn(
-            "absolute right-1 bottom-1.5 flex size-7 items-center justify-center rounded-sm bg-stage/70 text-on-stage transition-opacity duration-120",
+            "absolute right-1 bottom-1.5 flex size-7 items-center justify-center rounded-sm bg-stage/70 text-on-stage transition-opacity duration-press",
             favorite
               ? "opacity-100"
               : "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",

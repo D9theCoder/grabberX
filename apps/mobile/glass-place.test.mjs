@@ -15,7 +15,7 @@ const MAY_DRAW_GLASS = {
   "gallery/stage-button.tsx": "over a photo or video",
   "gallery/video.tsx": "over a video",
   "gallery/viewer.tsx": "over a photo or video",
-  "settings/tabs.tsx": "tab bar",
+  "settings/tabs.tsx": "the tab bar of Settings",
   "ui/bars.tsx": "bars and notices that float",
   "ui/detached.tsx": "floats over the page",
   "ui/glass-options.tsx": "the sample of the Glass settings",
@@ -66,4 +66,32 @@ test("every painted button moves as glass does", () => {
     const from = controls.indexOf(`function ${name}(`);
     expect(controls.slice(from, controls.indexOf(end, from)), name).toContain("<FlatMotion");
   }
+});
+
+test("a page stays sharp under the floating bars, and its name there is on glass", () => {
+  const screen = read("ui/screen.tsx");
+  expect(screen).toMatch(/still \? null : solid \? <SolidEdges [^>]*\/> : <StatusEdge /);
+  expect(screen).not.toMatch(/blur/i);
+  expect(read("ui/header.tsx")).toMatch(/\(name \? \([\s\S]{0,140}<Glass /);
+});
+
+test("a gallery's own tools are glass, as on the PC", () => {
+  const tools = read("gallery/grid-tools.tsx");
+  const glass = tools.slice(tools.indexOf("function GlassTools"), tools.indexOf("function ChipTools"));
+  expect(glass).toContain("<GlassOnPage");
+  expect(glass).toContain("<Segmented");
+  expect(glass).toContain("<Capsule>");
+});
+
+test("a gallery's floating filter is the circle of Search, right above it", () => {
+  const tools = read("gallery/grid-tools.tsx");
+  expect(tools).toContain("<Capsule height={bars.floatingTabs}>");
+  expect(tools).toMatch(/floating: \{[^}]*right: space\.screen\b/);
+  expect(read("ui/tab-bar.tsx")).toMatch(/search: \{ width: HEIGHT, height: HEIGHT \}/);
+  expect(read("ui/lens-track.tsx")).toContain("LENS_HEIGHT = bars.floatingTabs");
+});
+
+test("a word in a toolbar's capsule is no taller than the capsule, or it hangs below its middle", () => {
+  expect(read("ui/header.tsx")).toContain("Capsule({ height = SEEN,");
+  expect(read("ui/controls.tsx")).toMatch(/toolbarWord: \{ minHeight: SEEN\b/);
 });

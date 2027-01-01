@@ -1,7 +1,26 @@
 // The motion numbers and geometry the PC's pages and the phone app share. Free of the DOM; functions marked
-// "worklet" also run on the phone's UI thread.
+// "worklet" also run on the phone's UI thread. A length of time, a curve or a spring of either app is written here and
+// nowhere else (motion-table.test.ts in the PC app).
 
-export const DURATION = { fast: 120, base: 250, slow: 400 } as const;
+/** How long what moves by itself takes, in milliseconds. */
+export const DURATION = {
+  /** What answers a finger or a pointer: a press, a hover, a color, a small fade. */
+  press: 120,
+  /** Menus, tips, bars and whatever changes in its place. */
+  menu: 150,
+  /** Dialogs, panels, and pages that fade. */
+  dialog: 220,
+  /** Everything that leaves. Nobody waits for it. */
+  exit: 110,
+  /** A bar that follows work which reports in steps. */
+  progress: 400,
+} as const;
+
+/** One way of something that swings to and fro while it waits. */
+export const SWING_MS = 700;
+
+/** The curve of all of these, as `cubic-bezier` takes it: fast at once, then a long landing. */
+export const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 export interface Rect {
   left: number;
@@ -18,13 +37,13 @@ export interface SpringSpec {
 }
 
 export const SPRINGS = {
-  // No overshoot: a picture that fills the window visibly shrinks back from even 1%.
-  hero: { damping: 1, response: 0.46 },
+  // Less than 0.1 % past its end: a picture that fills the window visibly shrinks back from even 1 %.
+  hero: { damping: 0.92, response: 0.24 },
   pop: { damping: 0.58, response: 0.34 },
   zoom: { damping: 0.86, response: 0.4 },
-  sheet: { damping: 0.9, response: 0.42 },
+  sheet: { damping: 0.92, response: 0.24 },
   release: { damping: 0.9, response: 0.32 },
-  /** Menus, popovers and dialogs; `--ease-spring-menu` in globals.css is the same curve. */
+  /** The lists of the Liquid Glass look; `--ease-spring-menu` in globals.css is the same curve. */
   menu: { damping: 0.78, response: 0.3 },
 } as const satisfies Record<string, SpringSpec>;
 

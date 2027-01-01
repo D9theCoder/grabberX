@@ -5,7 +5,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
-import { Pressable, ScrollView, StyleSheet, useColorScheme, View } from "react-native";
+import { ScrollView, StyleSheet, useColorScheme, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, TextStyle, ViewInstance, ViewStyle } from "react-native";
 import { HOLD_MS } from "@grabberx/shared/gallery/hold-select";
 import { HEALTH_COPY } from "@grabberx/shared/lib/account-health";
@@ -37,9 +37,10 @@ import { Glass, GlassOnPage, GlassRow } from "../ui/glass";
 import { openScreen } from "../ui/go";
 import { SelectPill } from "../ui/group";
 import { Capsule, LargeTitle } from "../ui/header";
-import { CloseIcon, MoreIcon } from "../ui/icons";
+import { CloseIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
+import { PressGround } from "../ui/motion";
 import { cornerStyle, evenly, PIECE_GAP, rowCorners } from "../core/expressive";
 import { FilterChip, IconButton } from "../ui/material";
 import { SplitButton } from "../ui/split-button";
@@ -48,7 +49,7 @@ import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { useHideTabs, useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { space, TOUCH, type, useColors, useMaterial, useShape, MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED } from "../ui/theme";
+import { SEEN, space, TOUCH, type, useColors, useMaterial, useShape, MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED } from "../ui/theme";
 import { NewBadge } from "./album-card";
 import { PausedBadge } from "./paused-badge";
 import { useAccountMenu } from "./account-menu";
@@ -75,13 +76,14 @@ const MATCHES: Record<StatusFilter, (state: AccountState) => boolean> = {
 const rowKey = (card: AlbumCard) => card.folder;
 const STAY_PUT = { disabled: true };
 export const COVER_RADIUS = 6;
-const COVER_SIZE = 40;
+const COVER_SIZE = 48;
 /** The covers of the rows on screen, for an album on its way back to one. */
 export const rowCovers = new Map<string, ViewInstance>();
-const EMPTY_STATUS: RowStatus = { text: " ", danger: false, paused: false };
+const EMPTY_STATUS: RowStatus = { text: null, danger: false, paused: false };
 
 interface RowStatus {
-  text: string;
+  /** Null when there is nothing to say, as for an account that is up to date. */
+  text: string | null;
   danger: boolean;
   /** Automatic updates skip it: the row says so with a badge beside the name. */
   paused: boolean;
@@ -95,11 +97,11 @@ function describeState(state: AccountState, now: Date): RowStatus {
   return { ...said, paused: state.paused };
 }
 
-function describeRun(state: AccountState, ran: string, health: string | null): { text: string; danger: boolean } {
+function describeRun(state: AccountState, ran: string, health: string | null): { text: string | null; danger: boolean } {
   if (state.needsAccount) return { text: "Account not set", danger: false };
   if (health) return { text: health, danger: true };
   if (state.lastRunFailed) return { text: ran ? `Failed ${ran}` : "Failed", danger: true };
-  if (state.upToDate) return { text: "Up to date", danger: false };
+  if (state.upToDate) return { text: null, danger: false };
   return { text: ran ? `Last run ${ran}` : "No runs yet", danger: false };
 }
 
@@ -108,7 +110,7 @@ interface RowSkin {
   dark: boolean;
   still: boolean;
   row: ViewStyle;
-  rowStriped: ViewStyle;
+  pressed: string;
   /** Material: every row is a piece of the list with a gap to the next, and a chosen one has its own shape and colour. */
   piece: ViewStyle | null;
   chosen: ViewStyle;
@@ -118,9 +120,6 @@ interface RowSkin {
   ink: TextStyle;
   ink2: TextStyle;
   danger: TextStyle;
-  ink3: TextStyle;
-  moreIcon: ReactElement;
-  chosenMoreIcon: ReactElement;
 }
 
 export function AccountList({
@@ -130,6 +129,8 @@ export function AccountList({
   top,
   empty,
   pc,
+  choosing,
+  onChoosing,
   onOpen,
   onPressIn,
   onScroll,
@@ -146,6 +147,9 @@ export function AccountList({
   /** Shown when the library has nothing to list. */
   empty: ReactElement | null;
   pc: ReturnType<typeof useAct>;
+  /** Accounts are being picked: every row has a box, and a tap ticks it. */
+  choosing: boolean;
+  onChoosing: (choosing: boolean) => void;
   /** Opens an album as the grid does, its cover flying in from `rect` when the row's cover could be measured. */
   onOpen: (card: AlbumCard, rect: Rect | null, radius: number) => void;
   /** The finger is down on a row: the album may start getting ready. */
@@ -187,7 +191,7 @@ export function AccountList({
       dark,
       still,
       row: { borderRadius: shape.segment },
-      rowStriped: { borderRadius: shape.segment, backgroundColor: colors.sunken },
+      pressed: colors.pressed,
       piece: material ? { backgroundColor: colors.sunken, marginTop: PIECE_GAP } : null,
       chosen: { backgroundColor: colors.segment, ...cornerStyle(evenly(MATERIAL_ROW_PRESSED)) },
       chosenInk: material ? { color: m.onSecondaryContainer } : null,
@@ -195,9 +199,6 @@ export function AccountList({
       ink: { color: colors.ink },
       ink2: { color: colors.ink2 },
       danger: { color: colors.danger },
-      ink3: { color: colors.ink3 },
-      moreIcon: <MoreIcon color={material ? colors.ink2 : colors.accent} />,
-      chosenMoreIcon: <MoreIcon color={material ? m.onSecondaryContainer : colors.accent} />,
     }),
     [dark, still, material, shape.segment, colors, m],
   );
@@ -310,8 +311,8 @@ export function AccountList({
 
   const busy = pc.busy !== null;
   const extraData = useMemo(
-    () => ({ runs, statusByFolder, metaByFolder, fresh, selected, skin }),
-    [runs, statusByFolder, metaByFolder, fresh, selected, skin],
+    () => ({ runs, statusByFolder, metaByFolder, fresh, choosing, selected, skin }),
+    [runs, statusByFolder, metaByFolder, fresh, choosing, selected, skin],
   );
 
   const renderRow = useCallback(
@@ -323,7 +324,6 @@ export function AccountList({
       return (
         <AccountRow
           card={card}
-          striped={index % 2 === 0}
           first={index === 0}
           last={index === visible.length - 1}
           meta={metaByFolder.get(card.folder) ?? ""}
@@ -331,13 +331,14 @@ export function AccountList({
           status={status.text}
           failed={status.danger}
           paused={status.paused}
+          choosing={choosing}
           selected={selected.has(card.folder)}
           skin={skin}
           actions={rowActions}
         />
       );
     },
-    [runs, statusByFolder, metaByFolder, fresh, selected, skin, rowActions, visible.length],
+    [runs, statusByFolder, metaByFolder, fresh, choosing, selected, skin, rowActions, visible.length],
   );
 
   const contentStyle = useMemo(() => ({ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }), [tabSpace]);
@@ -348,7 +349,10 @@ export function AccountList({
   const siteLabel = site ? siteDef(siteFilter).label : "All sites";
   const filters = [status && statusLabel, site && siteLabel].filter(Boolean).join(", ");
   const subtitle = filters ? `${formatCount(visible.length)} of ${counted(cards.length, "account")}: ${filters}` : summary;
-  const choosing = chosen.length > 0;
+  const stop = () => {
+    setSelected(new Set());
+    onChoosing(false);
+  };
 
   const header = useMemo(() => {
     const pickFrom = (what: "status" | "site") => () => setPicking({ what, open: true });
@@ -377,18 +381,17 @@ export function AccountList({
             {showSite ? <Tool menu icon={GlobeIcon} label={siteLabel} on={site} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} /> : null}
           </View>
         )}
-        {visible.length > 0 ? (
+        {choosing && visible.length > 0 ? (
           <View style={[styles.heading, { borderBottomColor: colors.line }, !glass && !material && styles.ruled]}>
-            <Checkbox label="Select all visible accounts" checked={allSelected} onChange={() => latest.current.toggleAll()} dark={dark} still={still} />
             <Text numberOfLines={1} style={[type.small, styles.fill, { color: colors.ink2 }]}>
               Select all
             </Text>
-            {/* What to do with the chosen ones is in the bar at the bottom; updating every account is on the Updates screen. */}
+            <Checkbox label="Select all visible accounts" checked={allSelected} onChange={() => latest.current.toggleAll()} dark={dark} still={still} />
           </View>
         ) : null}
       </View>
     );
-  }, [subtitle, aside, top, cards.length, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
+  }, [subtitle, aside, top, cards.length, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, choosing, allSelected, glass, material, colors, dark, still]);
 
   const closePicker = () => setPicking((current) => current && { ...current, open: false });
   const pick = afterClosing(closePicker);
@@ -415,13 +418,13 @@ export function AccountList({
         <ChosenBar
           count={chosen.length}
           busy={busy}
-          onUpdate={() => void update(chosen, () => setSelected(new Set()))}
+          onUpdate={() => void update(chosen, stop)}
           onLimits={() => {
             if (updateBlocked) return pc.say(updateBlocked, true);
             openScreen({ pathname: "/update-limits", params: { name: chosen.join(",") } });
-            setSelected(new Set());
+            stop();
           }}
-          onClear={() => setSelected(new Set())}
+          onClear={stop}
         />
       ) : null}
 
@@ -478,8 +481,10 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
   const { glass, material } = useLook();
   useHideTabs(true);
   useBackLayer(true, onClear);
-  const selected = `${formatCount(count)} selected`;
-  const label = `Update ${formatCount(count)}`;
+  const none = count === 0;
+  const selected = none ? "Select accounts" : `${formatCount(count)} selected`;
+  const label = none ? "Update" : `Update ${formatCount(count)}`;
+  const off = busy || none;
   const spoken = `Update ${counted(count, "selected account")}`;
   const words = (
     <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.label, styles.count, { color: colors.ink }]}>
@@ -491,12 +496,12 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
       <SelectionBar note={null} onLayout={NO_LAYOUT}>
         {material ? (
           <View style={styles.chosen}>
-            <IconButton label="Clear selection" icon={(color) => <CloseIcon color={color} />} onPress={onClear} />
+            <IconButton label="Cancel selection" icon={(color) => <CloseIcon color={color} />} onPress={onClear} />
             <View style={styles.fill}>{words}</View>
             <SplitButton
               label={label}
               accessibilityLabel={spoken}
-              disabled={busy}
+              disabled={off}
               onPress={onUpdate}
               menuLabel="More ways to update"
               menu={(choose) => <SheetRow label="Update settings…" icon={CalendarIcon} onPress={choose(onLimits)} />}
@@ -506,24 +511,24 @@ function ChosenBar({ count, busy, onUpdate, onLimits, onClear }: { count: number
           <GlassRow>
             <View style={[styles.chosen, styles.between]} pointerEvents="box-none">
               <Capsule>
-                <TextButton accessibilityLabel="Clear selection" icon={<CloseIcon color={colors.ink} />} onPress={onClear} />
+                <TextButton accessibilityLabel="Cancel selection" icon={<CloseIcon color={colors.ink} />} onPress={onClear} />
               </Capsule>
-              <Glass radius={TOUCH / 2} style={styles.countGlass}>
+              <Glass radius={SEEN / 2} style={styles.countGlass}>
                 {words}
               </Glass>
               <Capsule>
-                <TextButton accessibilityLabel="Update settings" icon={<CalendarIcon color={colors.ink} />} disabled={busy} onPress={onLimits} />
-                <TextButton label={label} accessibilityLabel={spoken} icon={<ReloadIcon color={colors.ink} />} disabled={busy} onPress={onUpdate} />
+                <TextButton accessibilityLabel="Update settings" icon={<CalendarIcon color={off ? colors.ink3 : colors.ink} />} disabled={off} onPress={onLimits} />
+                <TextButton label={label} accessibilityLabel={spoken} icon={<ReloadIcon color={off ? colors.ink3 : colors.ink} />} disabled={off} onPress={onUpdate} />
               </Capsule>
             </View>
           </GlassRow>
         ) : (
           <View style={[styles.chosen, styles.between]}>
-            <TextButton label="Clear" accessibilityLabel="Clear selection" onPress={onClear} />
+            <TextButton label="Cancel" accessibilityLabel="Cancel selection" onPress={onClear} />
             {words}
             <View style={styles.chosenActions}>
-              <TextButton accessibilityLabel="Update settings" icon={<CalendarIcon color={busy ? colors.ink3 : colors.accent} />} disabled={busy} onPress={onLimits} />
-              <TextButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
+              <TextButton accessibilityLabel="Update settings" icon={<CalendarIcon color={off ? colors.ink3 : colors.accent} />} disabled={off} onPress={onLimits} />
+              <TextButton label={label} accessibilityLabel={spoken} disabled={off} onPress={onUpdate} />
             </View>
           </View>
         )}
@@ -547,13 +552,9 @@ const PIECES = {
   last: cornerStyle(rowCorners(2, 3, 24, MATERIAL_ROW_CORNER)),
 };
 
-const accountStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.accountPressed : styles.account);
-const moreStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.morePressed : styles.more);
-
-/** One account, as a row of the PC's table. Uses plain pressables so scrolling rows hold no Reanimated or gesture work. */
+/** One account: its cover, its name, and one line. A tap opens it, or ticks it while accounts are picked; held, it opens its menu. */
 const AccountRow = memo(function AccountRow({
   card,
-  striped,
   first,
   last,
   meta,
@@ -561,26 +562,26 @@ const AccountRow = memo(function AccountRow({
   status,
   failed,
   paused,
+  choosing,
   selected,
   skin,
   actions,
 }: {
   card: AlbumCard;
-  striped: boolean;
   first: boolean;
   last: boolean;
   meta: string;
   /** Files came in since it was last opened. */
   fresh: boolean;
-  status: string;
+  status: string | null;
   failed: boolean;
   paused: boolean;
+  choosing: boolean;
   selected: boolean;
   skin: RowSkin;
   actions: RowActions;
 }) {
   const cover = useRef<ViewInstance>(null);
-  const more = useRef<ViewInstance>(null);
   const row = useRef<ViewInstance>(null);
   // Hidden while its copy flies into the album, as a grid card's cover is.
   const away = useAway(card.cover?.id ?? "");
@@ -597,29 +598,33 @@ const AccountRow = memo(function AccountRow({
     };
   }, [folder]);
   return (
-    <View ref={row} collapsable={false} style={[styles.row, skin.piece ? [styles.pieceRow, skin.piece, selected ? skin.chosen : PIECES[first ? (last ? "only" : "first") : last ? "last" : "middle"]] : striped ? skin.rowStriped : skin.row]}>
-      <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${spokenAlbum(card)}, ${meta}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}, ${status}`}
-        accessibilityHint="Touch and hold for more actions"
+    <View ref={row} collapsable={false} style={[styles.row, skin.piece ? [styles.pieceRow, skin.piece, selected ? skin.chosen : PIECES[first ? (last ? "only" : "first") : last ? "last" : "middle"]] : skin.row]}>
+      <PressGround
+        ground={skin.pressed}
+        accessibilityRole={choosing ? "checkbox" : "button"}
+        accessibilityState={choosing ? { checked: selected } : undefined}
+        accessibilityLabel={[spokenAlbum(card), meta, fresh && "new files", paused && "paused", status].filter(Boolean).join(", ")}
+        accessibilityHint={choosing ? undefined : "Touch and hold for more actions"}
         onPressIn={() => actions.ready(card)}
-        onPress={() => actions.open(card, cover.current)}
-        // The same menu as the row's More button and the PC's right click, opening from the row that was held.
-        onLongPress={() => {
-          tick();
-          rememberAnchor(row.current);
-          actions.more(folder);
-        }}
+        onPress={() => (choosing ? actions.toggle(folder) : actions.open(card, cover.current))}
+        onLongPress={
+          choosing
+            ? undefined
+            : () => {
+                tick();
+                rememberAnchor(row.current);
+                actions.more(folder);
+              }
+        }
         delayLongPress={HOLD_MS}
-        style={accountStyle}
+        style={[styles.account, skin.row]}
       >
         <View ref={cover} collapsable={false} style={[styles.cover, skin.cover, away && styles.away]}>
           {card.cover ? <Thumb file={card.cover} /> : null}
         </View>
         <View style={styles.names}>
           <View style={styles.nameLine}>
-            <Text numberOfLines={1} style={[type.label, styles.name, skin.ink, chosenInk]}>
+            <Text numberOfLines={1} style={[type.body, styles.name, skin.ink, chosenInk]}>
               {name === folder ? albumName(card) : name}
             </Text>
             <SiteTag album={card} />
@@ -627,25 +632,17 @@ const AccountRow = memo(function AccountRow({
             {fresh ? <NewBadge /> : null}
           </View>
           <Text numberOfLines={1} style={[type.small, styles.numbers, skin.ink2, chosenInk]}>
+            {/* First, so that a long line loses its end and never the trouble. */}
+            {status ? <Text style={[failed ? skin.danger : skin.ink2, chosenInk]}>{`${status} · `}</Text> : null}
             {meta}
           </Text>
-          <Text numberOfLines={1} style={[type.small, failed ? skin.danger : skin.ink2, chosenInk]}>
-            {status}
-          </Text>
         </View>
-      </Pressable>
-      <Pressable
-        ref={more}
-        accessibilityRole="button"
-        accessibilityLabel={`More actions for ${folder}`}
-        onPress={() => {
-          rememberAnchor(more.current);
-          actions.more(folder);
-        }}
-        style={moreStyle}
-      >
-        {selected ? skin.chosenMoreIcon : skin.moreIcon}
-      </Pressable>
+        {choosing ? (
+          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Checkbox label="" checked={selected} onChange={NO_LAYOUT} dark={skin.dark} still={skin.still} />
+          </View>
+        ) : null}
+      </PressGround>
     </View>
   );
 });
@@ -660,25 +657,21 @@ const styles = StyleSheet.create({
   chipRow: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },
   fill: { flex: 1 },
   // As tall as Material's icon button, so nothing moves as it goes while accounts are chosen.
-  heading: { minHeight: TOUCH + 4, flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight },
+  heading: { minHeight: TOUCH + 4, flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.small },
   ruled: { borderBottomWidth: StyleSheet.hairlineWidth },
   chosen: { minHeight: TOUCH, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.small },
   chosenActions: { flexDirection: "row", alignItems: "center" },
   between: { justifyContent: "space-between" },
   count: { fontWeight: "600", fontVariant: ["tabular-nums"] },
-  countGlass: { height: TOUCH, justifyContent: "center", paddingHorizontal: space.screen },
-  row: { flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight, paddingVertical: 6 },
-  pieceRow: { paddingVertical: 10 },
-  account: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
-  accountPressed: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium, opacity: 0.5 },
+  countGlass: { height: SEEN, justifyContent: "center", paddingHorizontal: space.screen },
+  row: { overflow: "hidden" },
+  pieceRow: { paddingVertical: 2 },
+  account: { minHeight: COVER_SIZE + 16, flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: space.small, paddingVertical: space.small },
   cover: { width: COVER_SIZE, height: COVER_SIZE, borderRadius: COVER_RADIUS, overflow: "hidden" },
   away: { opacity: 0 },
   names: { flex: 1 },
   nameLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { flexShrink: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
-  // Keeps its width while its word changes, so nothing beside it moves.
-  more: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center" },
-  morePressed: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center", opacity: 0.5 },
   none: { padding: space.medium },
 });

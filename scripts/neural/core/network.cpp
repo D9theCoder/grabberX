@@ -19,6 +19,16 @@ const char* const FEATURES[2] = {"153", "165"};
 const char* const MOMENT_PLANE = "140";
 const char* const FLOW = "572";
 const char* const MASK = "571";
+/// Planes on the way through the network's four blocks, in order. What lies between two of them is about the same work.
+constexpr int PIECES = 12;
+const char* const PLACES[PIECES - 1] = {"197", "flow0", "276", "308", "flow1", "388", "420", "flow2", "500", "532", "flow3"};
+
+/// How many of the twelve pieces go to the card at once. Each costs the time to hand it over and to hear that it is done, however
+/// small it is, so with twelve always a small picture took as long as a larger one.
+int pieces_together(int width, int height) {
+    constexpr double IN_TWELVE = 768 * 448;
+    return std::clamp(static_cast<int>(std::lround(IN_TWELVE / (width * height))), 1, PIECES / 3);
+}
 
 ncnn::VulkanDevice* opened(int gpu) {
     if (ncnn::create_gpu_instance() != 0 || ncnn::get_gpu_count() == 0) throw Failure{"there is no graphics card with Vulkan"};
@@ -108,19 +118,43 @@ ncnn::VkMat Network::features(const ncnn::VkMat& picture, ncnn::VkCompute& comma
     return found;
 }
 
-Motion Network::motion(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment, ncnn::VkCompute& command) const {
+ncnn::Extractor Network::looking_at(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment) const {
     ncnn::Extractor looking = extractor();
     for (int i = 0; i < 2; i++) {
         looking.input(PICTURES[i], pictures[i]);
         looking.input(FEATURES[i], features[i]);
     }
     looking.input(MOMENT_PLANE, moment);
+    return looking;
+}
+
+Motion Network::found(ncnn::Extractor& looking, ncnn::VkCompute& command) const {
     ncnn::VkMat flow, mask;
     if (looking.extract(FLOW, flow, command) != 0 || looking.extract(MASK, mask, command) != 0) throw Failure{"the network failed on a pair of pictures"};
-    Motion found;
-    device->convert_packing(flow, found.flow, 1, command, options);
-    device->convert_packing(mask, found.mask, 1, command, options);
-    return found;
+    Motion made;
+    device->convert_packing(flow, made.flow, 1, command, options);
+    device->convert_packing(mask, made.mask, 1, command, options);
+    return made;
+}
+
+Motion Network::motion(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment, ncnn::VkCompute& command) const {
+    ncnn::Extractor looking = looking_at(pictures, features, moment);
+    return found(looking, command);
+}
+
+Motion Network::motion_in_pieces(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment, const std::function<void(ncnn::VkCompute&)>& run) const {
+    ncnn::Extractor looking = looking_at(pictures, features, moment);
+    const int together = pieces_together(pictures[0].w, pictures[0].h);
+    for (int piece = together; piece < PIECES; piece += together) {
+        ncnn::VkCompute command(device);
+        ncnn::VkMat reached;
+        if (looking.extract(PLACES[piece - 1], reached, command) != 0) throw Failure{"the network failed on a pair of pictures"};
+        run(command);
+    }
+    ncnn::VkCompute command(device);
+    const Motion made = found(looking, command);
+    run(command);
+    return made;
 }
 
 }  // namespace neural

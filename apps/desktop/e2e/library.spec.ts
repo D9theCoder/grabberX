@@ -153,12 +153,12 @@ test("the duplicate finder finds a copy, Storage counts it, and Find posts reads
     await visit(page, "/library?view=storage");
     await expect(link(page)).toBeVisible();
     await expect(page.getByText(/2 photos, /).first()).toBeVisible();
-    await page.getByRole("link", { name: "Open Settings, Storage" }).click();
+    await page.getByRole("link", { name: "Open Settings → Storage" }).click();
     await expect(heading(page, "Storage")).toBeVisible();
 
     await visit(page, "/library");
-    await page.getByRole("searchbox", { name: "Find an account" }).fill("harbour");
-    await page.getByRole("link", { name: "Look for it in posts" }).click();
+    await page.getByRole("searchbox", { name: "Search accounts and posts" }).fill("harbour");
+    await page.getByRole("searchbox", { name: "Search accounts and posts" }).press("Enter");
     await expect(page.getByRole("status").filter({ hasText: /^1 post$/ })).toBeVisible();
     await expect(link(page)).toBeVisible();
     await page.getByRole("searchbox", { name: "Find posts" }).fill("nothing like it");

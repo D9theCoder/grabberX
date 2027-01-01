@@ -48,7 +48,7 @@ describe("phoneRuns", () => {
       ["phone-b", 2, undefined],
       ["phone-a", 1, "Waiting for internet"],
     ]);
-    expect(runLine(runs[1]!, at(5))).toBe("Images and videos · On this phone · Waiting for internet");
+    expect(runLine(runs[1]!, at(5))).toBe("Photos and videos · On this phone · Waiting for internet");
 
     const merge = (mine: MobileRunSummary[], jobs: PhoneJob[]) => mergeRuns(mine, phoneRuns({ jobs, hold: null }), jobs).map((run) => run.id);
     const going = job("now", { status: "running", startedAt: at(20), endedAt: 0 });

@@ -44,37 +44,9 @@ export type Columns = (typeof COLUMN_CHOICES)[number];
 export const HOME_COLUMN_CHOICES = [2, 4, 6] as const;
 export type HomeColumns = (typeof HOME_COLUMN_CHOICES)[number];
 
-/**
- * How a pinch changes a grid. `fade` waits until the fingers have spread or closed far enough, then fades the grid out
- * and the new one in, as Android's own screens do; it is the lighter of the two. `live` follows the fingers the whole
- * way, every tile moving with them.
- */
-export type PinchMode = "fade" | "live";
-export const PINCH_MODES: { value: PinchMode; label: string }[] = [
-  { value: "fade", label: "Fade" },
-  { value: "live", label: "Live" },
-];
-
-/** How an album opens from the Library or Offline: cover flight (default) or classic horizontal slide. */
-export type AlbumTransition = "flight" | "slide";
-export const ALBUM_TRANSITIONS: { value: AlbumTransition; label: string }[] = [
-  { value: "flight", label: "Zoom" },
-  { value: "slide", label: "Slide" },
-];
-
 /** A saved Library column count, or 2 when it is missing or not one of the choices. */
 export function parseHomeColumns(value: unknown): HomeColumns {
   return HOME_COLUMN_CHOICES.find((choice) => choice === value) ?? 2;
-}
-
-/** A saved pinch mode, or Live when it is missing or unknown. */
-export function parsePinchMode(value: unknown): PinchMode {
-  return value === "fade" ? "fade" : "live";
-}
-
-/** A saved album transition, or Zoom (cover flight) when missing or unknown. */
-export function parseAlbumTransition(value: unknown): AlbumTransition {
-  return value === "slide" ? "slide" : "flight";
 }
 
 const NO_FILES: readonly OfflineIndexFile[] = [];

@@ -627,7 +627,7 @@ export class RunQueue {
       if (active.storyErrors && !active.stopRequested && !active.lowSpace && !result.spawnError && (result.exitCode !== 0 || active.storyErrors.size > 0)) {
         run.storyError ??= pickErrorKind(active.storyErrors);
         // TikTok's stories: gallery-dl says what it couldn't read and ends as if all was well.
-        this.say(active, result.exitCode === 0 ? `Some of the ${step.label} couldn't be read.` : `The ${step.label} couldn't be read. The download goes on without them.`);
+        this.say(active, result.exitCode === 0 ? `Some of the ${step.label} couldn't be read.` : `The ${step.label} couldn't be read. The download continues without them.`);
         continue;
       }
       if (result.exitCode !== null) run.exitCode = result.exitCode;
@@ -692,7 +692,7 @@ export class RunQueue {
     run.counts.failed = 0;
     this.emitCounts(run);
     run.steps = run.steps.map((step) => stepById(step, run.spec));
-    this.say(active, `@${run.spec.account} isn't this account's username any more, so it is asked for by its number.`);
+    this.say(active, `@${run.spec.account} isn't this account's username anymore, so it is asked for by its number.`);
     return true;
   }
 
@@ -732,7 +732,7 @@ export class RunQueue {
     if (active.askedPerson || run.scheduled || run.remote || !active.wantsBrowser?.includes("ChallengeError")) return false;
     const { cookies } = run.spec.advanced;
     const label = browserLabel(cookies.browser);
-    if (cookies.browser !== "none") this.say(active, `The site checks for a real person. It opens in ${label}: pass the check there, and the download goes on.`);
+    if (cookies.browser !== "none") this.say(active, `The site checks for a real person. It opens in ${label}: pass the check there, and the download continues.`);
     const abort = new AbortController();
     const asking = this.deps.askPerson(run.spec.account, cookies, abort.signal);
     active.handle = { pid: undefined, done: asking.then((): ProcessResult => ({ exitCode: null })), stop: async () => abort.abort() };
@@ -794,7 +794,7 @@ export class RunQueue {
     if (!check) this.say(active, "The browser window couldn't read the page.");
     else if (active.askedPerson === "passed") this.say(active, "The check was passed, but the site still refuses grabberX. Some sites do.");
     else if (active.askedPerson === "waited") this.say(active, "The check wasn't passed in time. Pass it in Firefox, then press Run again.");
-    else if (active.askedPerson) this.say(active, "The site checks for a real person. Choose your browser at Cookies from in Settings, then press Run again.");
+    else if (active.askedPerson) this.say(active, "The site checks for a real person. Choose your browser at Settings → Cookies from, then press Run again.");
     else {
       const who = run.remote ? "a phone" : "the schedule";
       this.say(active, `The site checks for a real person. It wasn't opened, because ${who} started this download. Press Run again on this PC to pass the check.`);

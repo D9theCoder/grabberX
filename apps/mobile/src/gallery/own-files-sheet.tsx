@@ -171,7 +171,8 @@ function Contents({ request: { folder, say }, onBusy, onClose }: { request: Requ
               <FieldRow wide label="Folder name" value={form.name} error={check.name} onChange={(name) => change({ name })} />
               <SwitchRow
                 label="Linked to an account"
-                hint={form.linked ? "It is updated like any other account. Its first update reads the whole account, so a post you already have can be saved twice." : "Without one, this folder is never updated."}
+                hint={form.linked ? "It is updated like any other account." : "Without one, this folder is never updated."}
+                info="The first update reads the whole account, so a post you already have can be saved twice."
                 value={form.linked}
                 onChange={(linked) => change({ linked })}
               />

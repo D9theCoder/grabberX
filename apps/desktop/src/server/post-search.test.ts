@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { SNOWFLAKES } from "@grabberx/shared/lib/post-info";
 import { closeCaptions } from "@/server/caption-index";
 import { moveAccountFolder } from "@/server/library";
+import { phoneAccounts } from "@/server/phone-sync";
 import { searchPosts } from "@/server/post-search";
 import { saveRun } from "@/server/store";
 import { fileSandbox, jobSpec, put, runOf } from "@/test/kit";
@@ -33,6 +34,8 @@ describe("searchPosts", () => {
       await put(box.media, `${account}/archive.sqlite3`);
       await saveRun(runOf(`2026-01-01T00-00-00_${account}`, jobSpec({ account })));
     }
+    // A folder the app can't open by its name must not end the search in all the others.
+    await put(box.media, "old photos, 2019/archive.sqlite3");
     await post("ann", spring, "Golden sunset at the beach 50% off", 2);
     await post("ann", summer, null);
     await post("ben", summer, "夕焼けの写真");
@@ -52,5 +55,11 @@ describe("searchPosts", () => {
     await post("bob", spring, "A new sunset");
     expect(await found("sunset")).toEqual([["bob", `${spring}_1.jpg`]]);
     expect(await found("夕焼け")).toEqual([["bob", `${summer}_1.jpg`]]);
+
+    expect((await phoneAccounts()).map(({ folder }) => folder).sort()).toEqual(["ann", "bob"]);
+    await post("old photos, 2019", summer, "A last sunset");
+    await moveAccountFolder("old photos, 2019", "old_photos");
+    expect(await found("last sunset")).toEqual([["old_photos", `${summer}_1.jpg`]]);
+    for (const outside of ["../home", "a/b", "..", "C:x"]) await expect(moveAccountFolder(outside, "in")).rejects.toThrow("isn't a folder");
   }, 20_000);
 });

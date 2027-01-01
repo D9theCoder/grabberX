@@ -9,6 +9,7 @@ import { deleteSelection } from "@/components/gallery/file-actions";
 import { PlayIcon } from "@/components/icons";
 import { PageBar } from "@/components/page-bar";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/cn";
 import { duplicateWord } from "@grabberx/shared/lib/duplicates";
 import type { DuplicateGroup, DuplicateScan, Fingerprinted } from "@grabberx/shared/lib/duplicates";
@@ -90,16 +91,18 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
   return (
     <>
       <PageBar start={<BackToLibrary />}>
-        <Button variant={scan.state === "done" ? "secondary" : "primary"} loading={running} disabled={running} onClick={() => void start()}>
-          {scan.state === "idle" ? "Find duplicates" : "Look again"}
-        </Button>
+        {scan.state === "idle" ? null : (
+          <Button loading={running} disabled={running} onClick={() => void start()}>
+            Look again
+          </Button>
+        )}
       </PageBar>
       <div>
         <h1 className="m-0 text-display">Duplicates</h1>
         {/* One line whatever the state, so the groups below never move when it changes. */}
         <p className="m-0 min-h-[1lh] text-ink-2 tabular-nums" aria-live="polite">
             {scan.state === "idle"
-              ? "Finds files saved more than once, and photos and videos saved again at another size or quality, in every account."
+              ? ""
               : scan.state === "running"
                 ? scan.total === 0
                   ? "Listing the library…"
@@ -111,6 +114,19 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
                     : `${formatCount(groups.length)} ${groups.length === 1 ? "group" : "groups"} among ${files(scan.files)}. Deleting the spares frees ${formatBytes(spare)}.`}
         </p>
       </div>
+
+      {scan.state === "idle" ? (
+        <EmptyState
+          title="Find what is saved more than once"
+          action={
+            <Button variant="primary" onClick={() => void start()}>
+              Find duplicates
+            </Button>
+          }
+        >
+          Looks through every account for the same file, and for photos and videos saved again at another size or quality.
+        </EmptyState>
+      ) : null}
 
       <p role="status" className="m-0 min-h-[18px] text-small text-ink-2">
         {message}

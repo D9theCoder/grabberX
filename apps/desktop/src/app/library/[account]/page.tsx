@@ -3,7 +3,9 @@ import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
 import { GlassBar } from "@/components/ui/glass";
 import { AlbumEnter } from "@/components/gallery/album-transition";
+import { OddFolder } from "@/components/library/odd-folder";
 import { loadAccountPage } from "@/server/account-page";
+import { isOddFolder } from "@/server/library";
 import { MediaPathError } from "@/server/media";
 import { pageVersion } from "@/server/page-version";
 import { requireSetup } from "@/server/setup";
@@ -34,6 +36,8 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
     if (!(error instanceof MediaPathError)) console.error("grabberX: could not list a library account.", error);
   }
 
+  const odd = data === null && (await isOddFolder(account));
+
   return (
     <main>
       {data ? (
@@ -50,20 +54,24 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
         <>
           <AutoSync scope={`account:${account}`} version={await pageVersion(`account:${account}`)} />
           <AlbumEnter account={account}>
-            <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7 glass:pt-3.5">
-              <nav aria-label="Breadcrumb">
+            <div className="flex flex-col gap-3 px-5 pt-2 pb-4 sm:px-7 glass:pt-3.5">
+              <nav aria-label="Breadcrumb" className="-mb-1 flex min-h-13 items-center glass:mb-2.5 glass:min-h-10">
                 <GlassBar>
                   <BackToLibrary className="h-control glass:h-10" />
                 </GlassBar>
               </nav>
               <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
             </div>
-            <p className="px-5 text-body text-ink-2 sm:px-7">
-              {problem}{" "}
-              <Link href="/library" className="text-link hover:underline">
-                Back to the library
-              </Link>
-            </p>
+            {odd ? (
+              <OddFolder folder={account} />
+            ) : (
+              <p className="px-5 text-body text-ink-2 sm:px-7">
+                {problem}{" "}
+                <Link href="/library" className="text-link hover:underline">
+                  Back to the library
+                </Link>
+              </p>
+            )}
           </AlbumEnter>
         </>
       )}

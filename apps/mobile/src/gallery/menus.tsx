@@ -28,9 +28,9 @@ import {
   ReloadIcon,
   RenameIcon,
   ResumeIcon,
+  SelectIcon,
   ViewedIcon,
 } from "../ui/menu-icons";
-import { SettingsIcon } from "../ui/icons";
 import { SplitRow } from "./split-sheet";
 import { openScreen } from "../ui/go";
 import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
@@ -83,7 +83,6 @@ export function AccountMenu({
   onRename,
   onDelete,
   onLimits,
-  onSettings,
   onAddFiles,
   onSetAccount,
   updateBlocked,
@@ -112,8 +111,6 @@ export function AccountMenu({
   onDelete: () => void;
   /** Opens Update settings. */
   onLimits: () => void;
-  /** Null where the toolbar has a button for Settings. */
-  onSettings: (() => void) | null;
   onAddFiles: () => void;
   /** Null in Singles, which holds files of many. */
   onSetAccount: (() => void) | null;
@@ -163,7 +160,6 @@ export function AccountMenu({
         hint={noDelete}
         onPress={choose(onDelete)}
       />
-      {onSettings ? <SheetRow label="Settings" icon={SettingsIcon} onPress={choose(onSettings)} /> : null}
     </Menu>
   );
 }
@@ -192,12 +188,15 @@ export function LibraryMenu({
   busy,
   onUpdateAll,
   onNewFolder,
+  onSelect,
 }: {
   open: boolean;
   onClose: () => void;
   busy: boolean;
   onUpdateAll: () => void;
   onNewFolder: () => void;
+  /** Null where there is nothing to select, or the covers show. */
+  onSelect: (() => void) | null;
 }) {
   const { prefs, setSort, access, problem, listing } = useLibrary();
   const list = prefs.view === "list";
@@ -223,6 +222,7 @@ export function LibraryMenu({
         />
       ))}
       <SheetHeading>Library</SheetHeading>
+      {onSelect ? <SheetRow label="Select accounts" icon={SelectIcon} onPress={choose(onSelect)} /> : null}
       <SheetRow
         label="Update all"
         icon={ReloadIcon}

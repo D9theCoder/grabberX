@@ -5,7 +5,7 @@ import { ALGORITHM_CHOICES, ALGORITHMS, ENGINE_LABELS, engineOptions, interpolat
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { LSFG_LABELS } from "@grabberx/shared/lib/lsfg";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
-import { attachSmooth, hasRife, screenFps } from "../../modules/smooth-motion";
+import { attachSmooth, hasRife, onSmoothTrouble, screenFps, smoothTrouble } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
 import { lsfgShaders } from "./lsfg";
 import { readDocNow, writeDocNow } from "./storage";
@@ -50,6 +50,9 @@ function subscribe(listener: () => void) {
 }
 
 export const useSmooth = () => useSyncExternalStore(subscribe, read);
+
+/** Why this phone leaves the video on screen as it is, for `smoothTroubleLine`. */
+export const useSmoothTrouble = () => useSyncExternalStore(onSmoothTrouble, smoothTrouble);
 
 /** Players made before a change keep what they were made with, so the caller drops the waiting ones. */
 export function setSmooth(change: Partial<Smooth>) {

@@ -19,7 +19,7 @@ import { useAct, usePc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
-import { Disclosure, Group, Row } from "../../../ui/group";
+import { Disclosure, Group, Row, useHeadingColor } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon } from "../../../ui/icons";
 import { AlbumIcon, BinIcon, HaltIcon, ReloadIcon } from "../../../ui/menu-icons";
@@ -163,6 +163,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
   const tabSpace = useTabSpace();
   const top = useTopSpace();
   const onScroll = useTabScroll();
+  const headingColor = useHeadingColor();
   const [menu, setMenu] = useState(false);
   const log = useRef<ScrollViewInstance>(null);
   const back = () => router.dismissTo("/history");
@@ -275,7 +276,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, r
           ) : null}
 
           <View style={styles.titles}>
-            <Text accessibilityRole="header" style={[type.label, styles.logTitle, { color: colors.ink }]}>
+            <Text accessibilityRole="header" style={[type.label, styles.logTitle, { color: headingColor }]}>
               Log
             </Text>
             {detail.data!.log?.length ? (

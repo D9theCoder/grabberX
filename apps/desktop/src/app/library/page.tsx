@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { updateCheckState } from "@/app/library/actions";
 import { loadLibraryRows } from "@/app/library/library-data";
@@ -11,6 +10,7 @@ import { StorageView } from "@/components/storage-view";
 import { SimilarView } from "@/components/gallery/similar-view";
 import { PostSearchView } from "@/components/gallery/post-search-view";
 import { NewFolderHost, NewFolderLink } from "@/components/library/own-files-dialogs";
+import { FirstAccount } from "@/components/library/first-account";
 import { LibraryView } from "@/components/library-view";
 import { currentDuplicates } from "@/server/duplicates";
 import { MediaPathError } from "@/server/media";
@@ -95,7 +95,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
         ) : (
           <>
             <PageBar start={<BackToLibrary />} />
-            <p className="m-0 text-body text-ink-2">That album doesn&apos;t exist any more.</p>
+            <p className="m-0 text-body text-ink-2">That album doesn&apos;t exist anymore.</p>
           </>
         )}
       </main>
@@ -114,13 +114,10 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
           // An empty library only needs its two ways forward: a download, or files of the user's own.
           <>
             <h1 className="m-0 text-display">Library</h1>
-            <div className="text-body text-ink-2">
-              No accounts yet. Your first download will show up here.{" "}
-              <Link href="/" className="text-link hover:underline">
-                Start a download
-              </Link>{" "}
-              or <NewFolderLink>add your own photos and videos</NewFolderLink>.
-            </div>
+            <FirstAccount />
+            <p className="m-0 text-body text-ink-2">
+              Or <NewFolderLink>add your own photos and videos</NewFolderLink>.
+            </p>
           </>
         )}
       </NewFolderHost>

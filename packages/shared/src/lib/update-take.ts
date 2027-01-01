@@ -26,6 +26,10 @@ export interface AccountTake extends UpdateTake {
 
 export const MEDIA = ["all", "images", "videos"] as const satisfies readonly Media[];
 export const MEDIA_LABELS: Record<Media, string> = { all: "All", images: "Photos", videos: "Videos" };
+/** The one list of kinds for every picker in both apps, always in this order. */
+export const MEDIA_OPTIONS = MEDIA.map((value) => ({ value, label: MEDIA_LABELS[value] }));
+/** The kind in a sentence or a row, where "All" alone wouldn't say of what. */
+export const MEDIA_WORDS: Record<Media, string> = { ...MEDIA_LABELS, all: "Photos and videos" };
 
 /** Only what is to change, so several accounts with different choices keep the rest of theirs. */
 export const takePatchSchema = z.strictObject({

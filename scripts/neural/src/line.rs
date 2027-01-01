@@ -19,6 +19,8 @@ pub trait Painter: Send + 'static {
     /// Takes in the frame in `input`; true when it starts another shot than the one before it.
     fn push(&mut self, input: usize, prime: bool, tier: usize) -> Result<bool>;
     fn draw(&mut self, output: usize, t: f32) -> Result<()>;
+    /// How long it left the card alone on purpose since the last call, which is no part of what its work takes.
+    fn rested(&mut self) -> Duration;
     fn wait(fence: Self::Fence) -> Result<()>;
 }
 
@@ -121,16 +123,20 @@ impl<P: Painter> Line<P> {
         known
     }
 
-    /// Waits until nothing that was asked for looks at `input` any more.
-    pub fn claim(&mut self, input: usize, patience: Duration) -> Result<()> {
+    /// What `tier` was found to take over a source frame and over one drawn, before there was a player.
+    pub fn measured(&mut self, tier: usize, source: Duration, made: Duration) {
+        locked(&self.shared).times[tier] = Times { source: Some(source.as_nanos() as u64), made: Some(made.as_nanos() as u64) };
+    }
+
+    /// Waits until nothing that was asked for looks at `input` any more; false when something still does after `patience`.
+    pub fn claim(&mut self, input: usize, patience: Duration) -> Result<bool> {
         let until = self.uses[input];
         let state = self.state()?;
         let (state, _) =
             self.shared.1.wait_timeout_while(state, patience, |state| state.done < until && state.error.is_none()).unwrap_or_else(|poisoned| poisoned.into_inner());
         match &state.error {
             Some(error) => Err(error.clone()),
-            None if state.done < until => Err("the card stopped answering".into()),
-            None => Ok(()),
+            None => Ok(state.done >= until),
         }
     }
 
@@ -222,7 +228,7 @@ fn work<P: Painter>(mut painter: P, jobs: &Receiver<Job<P::Fence>>, shared: &Sha
                 fence.map_or(Ok(()), P::wait)?;
                 let started = Instant::now();
                 let cut = painter.push(input, prime, tier)?;
-                let took = started.elapsed().as_nanos() as u64;
+                let took = started.elapsed().saturating_sub(painter.rested()).as_nanos() as u64;
                 let mut state = locked(shared);
                 if last_tier == Some(tier) {
                     state.times[tier].source = Some(took);
@@ -244,8 +250,9 @@ fn work<P: Painter>(mut painter: P, jobs: &Receiver<Job<P::Fence>>, shared: &Sha
                 }
                 let started = Instant::now();
                 painter.draw(output, t)?;
+                let took = started.elapsed().saturating_sub(painter.rested()).as_nanos() as u64;
                 let mut state = locked(shared);
-                state.times[tier].made = Some(started.elapsed().as_nanos() as u64);
+                state.times[tier].made = Some(took);
                 if state.outputs[output] == Output::Left {
                     state.release(output)
                 } else {
@@ -278,6 +285,7 @@ mod tests {
         pair: (usize, usize),
         go: Option<Receiver<()>>,
         fails_at: Option<f32>,
+        rests: Duration,
     }
 
     impl Painter for Paper {
@@ -296,6 +304,9 @@ mod tests {
             self.drawn.lock().unwrap()[output] = Some((self.pair.0, self.pair.1, t));
             Ok(())
         }
+        fn rested(&mut self) -> Duration {
+            self.rests
+        }
         fn wait((): ()) -> Result<()> {
             Ok(())
         }
@@ -304,7 +315,7 @@ mod tests {
     fn line(outputs: usize, held: bool, fails_at: Option<f32>) -> (Line<Paper>, Drawn, SyncSender<()>) {
         let drawn: Drawn = Arc::new(Mutex::new(vec![None; outputs]));
         let (word, go) = sync_channel(1000);
-        let paper = Paper { drawn: Arc::clone(&drawn), pair: (0, 0), go: held.then_some(go), fails_at };
+        let paper = Paper { drawn: Arc::clone(&drawn), pair: (0, 0), go: held.then_some(go), fails_at, rests: Duration::ZERO };
         (Line::new(paper, 5, outputs, 3).unwrap(), drawn, word)
     }
 
@@ -315,6 +326,19 @@ mod tests {
         let (state, waited) = line.shared.1.wait_timeout_while(state, LONG, |state| state.done < line.asked && state.error.is_none()).unwrap();
         drop(state);
         assert!(!waited.timed_out());
+    }
+
+    #[test]
+    fn a_rest_is_no_part_of_what_the_work_takes() {
+        // This painter is done at once and says that it rested for longer than that.
+        let paper = Paper { drawn: Arc::new(Mutex::new(vec![None; 2])), pair: (0, 0), go: None, fails_at: None, rests: LONG };
+        let mut line = Line::new(paper, 5, 2, 1).unwrap();
+        for input in 0..3 {
+            line.push(input, None, input == 0).unwrap();
+        }
+        line.draw(0.5).unwrap();
+        settled(&line);
+        assert_eq!(line.cost(0, 1.0), Some(0));
     }
 
     #[test]
@@ -344,17 +368,17 @@ mod tests {
     fn an_input_is_free_only_after_the_last_job_that_looks_at_it() {
         let (mut line, _, word) = line(4, true, None);
         for input in 0..3 {
-            line.claim(input, LONG).unwrap();
+            assert!(line.claim(input, LONG).unwrap());
             line.push(input, None, input == 0).unwrap();
         }
         line.draw(0.5).unwrap();
         // The draw between 1 and 2 is held up, and 0 isn't part of it.
-        line.claim(0, LONG).unwrap();
-        assert!(line.claim(1, Duration::from_millis(20)).is_err());
-        assert!(line.claim(2, Duration::from_millis(20)).is_err());
+        assert!(line.claim(0, LONG).unwrap());
+        assert!(!line.claim(1, Duration::from_millis(20)).unwrap());
+        assert!(!line.claim(2, Duration::from_millis(20)).unwrap());
         word.send(()).unwrap();
-        line.claim(1, LONG).unwrap();
-        line.claim(2, LONG).unwrap();
+        assert!(line.claim(1, LONG).unwrap());
+        assert!(line.claim(2, LONG).unwrap());
     }
 
     #[test]
@@ -404,6 +428,8 @@ mod tests {
         assert!(line.cost(0, 1.0).is_none(), "nothing new was measured");
         assert!(line.cost(1, 1.0).is_none(), "another tier never ran");
         assert!(line.select(2) && !line.select(3));
+        line.measured(2, Duration::from_nanos(70), Duration::from_nanos(10));
+        assert_eq!(line.cost(2, 3.0), Some(100), "known before anything was drawn there");
     }
 
     #[test]

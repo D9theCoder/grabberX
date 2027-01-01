@@ -8,9 +8,7 @@ const source = (name) => readFileSync(folder + name, "utf8");
 // Android empties every RenderNode when the app leaves the screen (docs/postmortems/2026-12-22-glass-gone-on-return.md).
 // Only a phone can show the result, so this holds the code to asking.
 describe("glass that keeps a layer for later frames", () => {
-  // It records its layers again in every draw, so it keeps none.
-  const RECORDS_ALWAYS = ["GlassEdgeView.kt"];
-  const keepers = readdirSync(folder).filter((name) => /[^\w]RenderNode\("/.test(source(name)) && !RECORDS_ALWAYS.includes(name));
+  const keepers = readdirSync(folder).filter((name) => /[^\w]RenderNode\("/.test(source(name)));
 
   it("is where it was", () => expect(keepers.sort()).toEqual(["GlassBackdropView.kt", "LensLayers.kt", "PageBands.kt"]));
 

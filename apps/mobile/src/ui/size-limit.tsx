@@ -8,6 +8,7 @@ import { PrimaryButton, SecondaryButton, useCapsuleFill } from "./controls";
 import { FlatMotion } from "./glass";
 import { FieldRow, Group } from "./group";
 import { useHeadingCase, useLook } from "./look";
+import { PressScale } from "./motion";
 import { Chip as MaterialChip } from "./material";
 import { Sheet } from "./overlays";
 import { Slider } from "./slider";
@@ -136,9 +137,9 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
     );
   }
   return (
-    <Pressable {...answers} style={({ pressed }) => [styles.chip, face, pressed && styles.pressed]}>
+    <PressScale {...answers} style={[styles.chip, face]}>
       {word}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -150,7 +151,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.small, rowGap: space.medium },
   chip: { height: 32, paddingHorizontal: space.medium, justifyContent: "center", overflow: "hidden" },
   chipText: { fontWeight: "500" },
-  pressed: { opacity: 0.5 },
   note: { minHeight: 3 * type.small.lineHeight },
   buttons: { flexDirection: "row", gap: space.medium },
 });

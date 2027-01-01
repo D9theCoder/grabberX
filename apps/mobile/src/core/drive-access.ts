@@ -17,7 +17,7 @@ export interface DriveAccess {
   insecure: boolean;
 }
 
-const SWITCH = "“Can view Google Drive away from the PC”";
+const SWITCH = '"Can view Google Drive away from the PC"';
 
 const EXPIRED = "Google's sign-in expired. Sign in again on the PC, in Settings → Drive.";
 const LOCKED =

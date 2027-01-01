@@ -13,10 +13,6 @@ class GrabberxGlassModule : Module() {
       Prop("ghost") { view: GlassBackdropView, value: String? -> view.ghost = value }
     }
 
-    View(GlassEdgeView::class) {
-      Prop("blur") { view: GlassEdgeView, value: Float? -> view.blur = value ?: 0f }
-    }
-
     View(GlassSheenView::class) {
       Prop("cornerRadius") { view: GlassSheenView, value: Float? -> view.cornerRadius = value ?: 0f }
       Prop("dark") { view: GlassSheenView, value: Boolean? -> view.dark = value ?: false }

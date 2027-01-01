@@ -49,7 +49,7 @@ const UNUSED_FIRST = "Those not used for longest go first.";
 
 export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const library = useLibrary();
-  const { prefs, thumbs, saveThumbs, stopThumbs, setKeepUpThumbs, clearThumbs, keep, setKeep, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, unpair, waitingFavorites, access, session } = library;
+  const { prefs, thumbs, saveThumbs, stopThumbs, setKeepUpThumbs, clearThumbs, keep, setKeep, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, access, session } = library;
   const { setLook, setGlassSettings } = useLook();
   const drive = useDrive();
   const keepState = useKeepSnapshot(keep);
@@ -151,7 +151,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         read={sizes !== null}
         where="this phone"
         free={free}
-        footer="Files this phone downloaded itself aren't counted here, and nothing here deletes them."
+        info="Files this phone downloaded itself aren't counted here, and nothing here deletes them."
       />
 
       <Group title="What to save">
@@ -161,7 +161,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
 
       <Group
         title="Thumbnails"
-        footer="With them on this phone, albums show at once, at home and away. Those that aren't here come from Google Drive while you're away, if this phone may view it."
+        info="With them on this phone, albums show at once, at home and away. Those that aren't here come from Google Drive while you're away, if this phone may view it."
       >
         <Row label="On this phone" hint={sizes ? thumbsLine(saved, prefs.thumbs.saving, formatBytes(sizes.thumbs), prefs.saveInBackground) : "Reading…\n "}>
           {clearButton("thumbnails", !thumbs || !sizes?.thumbs, () =>
@@ -173,7 +173,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
             ),
           )}
         </Row>
-        <Row label="Save all thumbnails" hint="Starts now, on any network, and goes on where it stopped if you leave.">
+        <Row label="Save all thumbnails" info="Starts now, on any network, and continues where it stopped if you leave.">
           {prefs.thumbs.saving ? (
             <TextButton
               label="Stop"
@@ -189,7 +189,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         </Row>
         <SwitchRow
           label="Keep thumbnails up to date"
-          hint="Saves those of new files by itself, as When to save says."
+          info="Saves those of new files by itself, as When to save says."
           value={prefs.thumbs.keepUp === true}
           onChange={setKeepUpThumbs}
         />
@@ -201,7 +201,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         </Row>
       </Group>
 
-      <Group title="Cached" footer="Kept so things open faster. Each is fetched again when it is needed.">
+      <Group title="Cached" info="Kept so things open faster. Each is fetched again when it is needed.">
         {keepsCopies ? (
           <Row
             label="Smooth videos"
@@ -225,7 +225,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
             {clearButton("smooth videos", !sizes?.smooth, () =>
               ask(
                 "Clear smooth videos?",
-                `This frees ${formatBytes(sizes?.smooth ?? 0)}. The ones you cached to play without the PC go too, while played smooth videos stay. Your PC keeps its own, and each is fetched again when you play it at home.`,
+                `This frees ${formatBytes(sizes?.smooth ?? 0)}. The ones you cached to play without the PC are removed too. Played smooth videos stay. Your PC keeps its own, and each is fetched again when you play it at home.`,
                 async () => {
                   await emptyCopies();
                   await checkCopies();
@@ -238,7 +238,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         {keepsPlayedCopies ? (
           <Row
             label="Played smooth videos"
-            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed || keepPhoneLive ? "" : ". Not kept now: turn it on in Settings, Motion"}`}
+            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed || keepPhoneLive ? "" : ". Not kept now: turn it on in Settings → Motion"}`}
             onPress={
               sizes && playedLimitMB !== null
                 ? () =>
@@ -335,7 +335,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
       </Group>
 
       <Group title="App data">
-        <Row label="Library list" hint={`${used(sizes?.listing)}\n${away ? "What your albums hold, as the PC last told it." : "What your albums hold, so they open without the PC."}`}>
+        <Row label="Library list" hint={used(sizes?.listing)} info="What your albums hold, so they open without the PC.">
           {away
             ? null
             : clearButton("library list", !sizes?.listing, () =>
@@ -403,7 +403,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
           </Row>
         ) : null}
         {importsLsfg ? (
-          <Row label="LSFG from Lossless.dll" hint={!sizes ? "Reading…" : sizes.lsfg ? formatBytes(sizes.lsfg) : "Not here. Choose the file in Settings, Motion."}>
+          <Row label="LSFG from Lossless.dll" hint={!sizes ? "Reading…" : sizes.lsfg ? formatBytes(sizes.lsfg) : "Not here. Choose the file in Motion."}>
             {clearButton(
               "LSFG from Lossless.dll",
               !sizes?.lsfg,
@@ -422,9 +422,6 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
             )}
           </Row>
         ) : null}
-        <Row label="Pairing" hint="Signs this phone out of the PC and removes what it saved.">
-          {clearButton("this phone", false, () => confirmUnpair(waitingFavorites, unpair), "Unpair")}
-        </Row>
       </Group>
 
       <SizeSheet limit={limit} onClose={() => setLimit(null)} />
@@ -442,7 +439,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         <SheetRow
           danger
           label="Clear and stop keeping"
-          hint="Also forgets what you chose to keep: favorites, accounts and those kept by hand. Stars and opened files stay."
+          hint="Also forgets what you chose to keep. Stars stay."
           icon={EraseIcon}
           onPress={() => {
             setAskKept(false);
@@ -456,7 +453,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
 }
 
 /** In this order always, so each keeps its color. The app's own data comes last. */
-function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
+export function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
   return [
     { label: "Thumbnails", bytes: sizes?.thumbs ?? 0 },
     { label: "Kept files", bytes: kept },
@@ -471,7 +468,7 @@ function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
   ];
 }
 
-function confirmUnpair(waiting: number, unpair: () => Promise<void>) {
+export function confirmUnpair(waiting: number, unpair: () => Promise<void>) {
   const lost = waiting === 0 ? "" : ` ${formatCount(waiting)} ${waiting === 1 ? "favorite change hasn't" : "favorite changes haven't"} reached the PC yet and will be lost: connect to the PC first to keep ${waiting === 1 ? "it" : "them"}.`;
   confirm({
     title: "Unpair this phone?",

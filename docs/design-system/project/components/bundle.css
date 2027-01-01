@@ -7,7 +7,7 @@
 .g-demo--col { flex-direction: column; flex-wrap: nowrap; }
 
 /* Button */
-.g-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-md); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; transition: scale 140ms, background-color 140ms, filter 140ms, opacity 140ms; }
+.g-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-md); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; transition: scale 120ms, background-color 120ms, filter 120ms, opacity 120ms; }
 .g-btn svg { width: 14px; height: 14px; flex: none; }
 .g-btn--sm { height: 28px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 12px; }
 /* The main action of a page. */
@@ -148,7 +148,7 @@
 .g-marquee { position: absolute; border: 1px solid var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); pointer-events: none; }
 
 /* ThemeToggle */
-.g-theme { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); cursor: pointer; transition: scale 140ms, background-color 140ms; }
+.g-theme { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); cursor: pointer; transition: scale 120ms, background-color 120ms; }
 .g-theme:hover { background: var(--fill); color: var(--ink); }
 .g-theme:active { scale: 0.97; }
 .g-theme svg { width: 16px; height: 16px; }

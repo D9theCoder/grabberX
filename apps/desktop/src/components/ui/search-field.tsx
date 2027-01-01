@@ -9,8 +9,10 @@ import { ShadcnSearch } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface SearchFieldProps {
-  /** Accessible name; the box itself reads "Search". */
+  /** Accessible name. */
   label: string;
+  /** What the empty box reads, where it has the room: "Search" unless given. */
+  placeholder?: string;
   value: string;
   onChange: (value: string) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -21,7 +23,7 @@ export interface SearchFieldProps {
 
 /** The box that narrows a list as you type. */
 export function SearchField(props: SearchFieldProps) {
-  const { label, value, onChange, onKeyDown, shortcut, className, ref } = props;
+  const { label, placeholder = "Search", value, onChange, onKeyDown, shortcut, className, ref } = props;
   const glass = useGlass();
   const tint = useClearTint();
   const faced = tint === undefined;
@@ -34,7 +36,7 @@ export function SearchField(props: SearchFieldProps) {
         type="search"
         aria-label={label}
         aria-keyshortcuts={shortcut}
-        placeholder="Search"
+        placeholder={placeholder}
         clearLabel="Clear search"
         clearable
         start={<SearchIcon />}
@@ -52,7 +54,7 @@ export function SearchField(props: SearchFieldProps) {
         type="search"
         aria-label={label}
         aria-keyshortcuts={shortcut}
-        placeholder="Search"
+        placeholder={placeholder}
         clearLabel="Clear search"
         // Clear glass: it frosts and bends the thumbnails that scroll under it.
         material="clear"
@@ -80,7 +82,7 @@ export function SearchField(props: SearchFieldProps) {
         type="search"
         aria-label={label}
         aria-keyshortcuts={shortcut}
-        placeholder="Search"
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}

@@ -12,7 +12,7 @@ import { deleteFile, getFileDetails, getPostMetadata } from "@/app/library/[acco
 import type { FileDetails } from "@/app/library/[account]/actions";
 import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
-import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
+import { ConfirmDelete, deleteBody, deleteOneTitle } from "@/components/gallery/confirm-delete";
 import { ExpandIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { postLinkLabel } from "@grabberx/shared/lib/post-metadata";
@@ -51,6 +51,7 @@ import {
   ExternalIcon,
   FolderIcon,
   InfoIcon,
+  MoreIcon,
   PlayIcon,
   SmoothIcon,
   StarIcon,
@@ -60,6 +61,7 @@ import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@grabberx/shared/lib/format";
+import { dayLabel } from "@grabberx/shared/lib/history-groups";
 import type { ResumePoint } from "@grabberx/shared/lib/gallery";
 import { animate, DURATION, finishedOf } from "@/lib/motion";
 import { doubleTapScale, FIT_VIEW, mediaBoundsOf, zoomAt } from "@/components/gallery/zoom";
@@ -588,7 +590,7 @@ export function Lightbox({
     setScrubbing(on);
     // The thumbnail the scrub was showing stays until the file itself is ready.
     const shown = latest.current.current;
-    setGhost(!on && shown ? { src: thumbOf(shown), fill: true, natural: naturalOf(shown), fade: DURATION.fast } : null);
+    setGhost(!on && shown ? { src: thumbOf(shown), fill: true, natural: naturalOf(shown), fade: DURATION.press } : null);
   }
 
   const jumpRandom = useCallback(() => {
@@ -631,7 +633,7 @@ export function Lightbox({
     state.at = now;
     if (previousIndex === index || exiting.current || state.scrubbing || !painted.current) return;
     const ready = current?.item.kind === "image" && isWarm(viewUrl(current.account, current.item));
-    const fade = state.slideshow ? DISSOLVE_MS : rapid || ready ? 0 : DURATION.fast;
+    const fade = state.slideshow ? DISSOLVE_MS : rapid || ready ? 0 : DURATION.press;
     const { box } = painted.current;
     setGhost({ ...painted.current, box: box?.stageWidth === stage.current?.clientWidth ? box : undefined, fade });
     // Only a change of file replays it.
@@ -833,6 +835,15 @@ export function Lightbox({
   const smoothedItem =
     smoothed === null ? [] : [{ label: "Download smoothed video", icon: <SmoothIcon />, onSelect: () => downloadSmoothed(smoothed) }];
 
+  /** What has no button of its own in the bar, of what a right click offers. */
+  function moreEntries(shown: ViewerFile): MenuEntry[] {
+    const inBar = /favorites$|^Download|^Show in folder$|^Open account folder$|^Copy path$/;
+    return [
+      ...(file?.remote ? [] : [{ label: "Copy path", icon: <CopyIcon />, onSelect: () => void copyPath() }]),
+      ...(menuEntries?.(shown) ?? []).filter((entry) => entry !== "separator" && !inBar.test(entry.label)),
+    ];
+  }
+
   /** The file under the cover can be drawn: keep it as the next cover, and let this one go. */
   function onShown(painting: Omit<Cover, "fade">, pixels: [number, number]) {
     setLoadFailedId(null);
@@ -865,24 +876,20 @@ export function Lightbox({
             data-viewer-part="header"
             data-viewer-chrome=""
             className={cn(
-              "absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 px-2 py-1.5 transition-opacity duration-200",
+              "absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 px-2 py-1.5 transition-opacity duration-menu",
               glass ? "pointer-events-none [&>*]:pointer-events-auto" : `bg-linear-to-b from-stage/60 via-stage/25 to-transparent pb-3 ${LEGIBLE}`,
               framed && "roomy:relative roomy:bg-none roomy:pb-1.5",
               chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
             )}
           >
             <div className="flex min-w-0 items-center gap-3">
-              {glassGroup(
-                "Viewer",
-                <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
-                  <CrossIcon />
-                </ToolbarButton>,
-              )}
               <ViewerTitle glass={glass}>
-                <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
+                <span className="truncate text-label font-semibold" title={file.name}>
+                  {postDate ? `${dayLabel(postDate)} · ${account}` : account}
+                </span>
+                <span className="flex-none text-small text-on-stage/80 tabular-nums" aria-live="polite">
                   {index + 1} of {files.length}
                 </span>
-                <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
                 {file.remote ? (
                   <span title="On Google Drive" className="inline-flex flex-none items-center text-on-stage/75">
                     <CloudIcon className="size-3.5" />
@@ -922,45 +929,39 @@ export function Lightbox({
                 "View",
                 <>
                   {files.length > 1 ? (
-                    <ToolbarButton
-                      label={slideshow ? "Stop slideshow" : "Slideshow"}
-                      pressed={slideshow}
-                      onClick={() => setSlideshow((on) => !on)}
-                    >
+                    <ToolbarButton label={slideshow ? "Stop slideshow" : "Slideshow"} pressed={slideshow} onClick={() => setSlideshow((on) => !on)}>
                       {slideshow ? <StopIcon /> : <PlayIcon />}
                     </ToolbarButton>
                   ) : null}
                   <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
                     <InfoIcon />
                   </ToolbarButton>
-                </>,
-              )}
-              {glassGroup(
-                "More",
-                <>
-                  {file.remote ? null : (
-                    <>
-                      <ToolbarButton label="Show in folder" onClick={openInExplorer}>
-                        <FolderIcon />
-                      </ToolbarButton>
-                      <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
-                        <CopyIcon />
-                      </ToolbarButton>
-                    </>
-                  )}
                   <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
                     <ExpandIcon />
+                  </ToolbarButton>
+                  {file.remote ? null : (
+                    <ToolbarButton label="Show in folder" onClick={openInExplorer}>
+                      <FolderIcon />
+                    </ToolbarButton>
+                  )}
+                  <ToolbarButton label="More" aria-haspopup="menu" aria-expanded={false} onClick={(event) => menu.open(event, file.name, moreEntries(current))}>
+                    <MoreIcon strokeWidth={2.5} />
                   </ToolbarButton>
                 </>,
               )}
               {/* What removes stands apart from what doesn't. */}
               {glassGroup(
                 "Remove",
-                <>
-                  <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-                    <TrashIcon />
-                  </ToolbarButton>
-                </>,
+                <ToolbarButton label="Delete" onClick={() => setConfirming(true)} className={glass ? undefined : "mx-5"}>
+                  <TrashIcon />
+                </ToolbarButton>,
+                "mx-4",
+              )}
+              {glassGroup(
+                "Viewer",
+                <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()}>
+                  <CrossIcon />
+                </ToolbarButton>,
               )}
             </Toolbar>
           </div>
@@ -1098,7 +1099,7 @@ export function Lightbox({
         <div
           data-viewer-chrome=""
           className={cn(
-            "absolute inset-x-0 bottom-0 z-20 flex flex-col transition-opacity duration-200",
+            "absolute inset-x-0 bottom-0 z-20 flex flex-col transition-opacity duration-menu",
             glass
               ? "pointer-events-none [&>*]:pointer-events-auto"
               : shadcn
@@ -1168,7 +1169,7 @@ export function Lightbox({
             data-viewer-part="arrow"
             data-viewer-chrome=""
             className={cn(
-              "absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-200",
+              "absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-menu",
               side,
               chromeShown ? "opacity-100" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
             )}
@@ -1189,7 +1190,7 @@ export function Lightbox({
             <dl className="m-0 flex flex-col gap-3">
               <Detail
                 term="Posted"
-                value={postDate ? postDate.toLocaleDateString(undefined, { dateStyle: "long" }) : "Unknown"}
+                value={postDate ? dayLabel(postDate) : "Unknown"}
               />
               {saved?.caption ? (
                 <div>
@@ -1226,7 +1227,7 @@ export function Lightbox({
 
         <ConfirmDelete
           open={confirming}
-          title={`Delete ${file.name}?`}
+          title={deleteOneTitle(file.kind)}
           body={deleteBody(1, recycle, file.remote ? 1 : 0)}
           busy={busy}
           tone="viewer"
@@ -1254,7 +1255,7 @@ export function Lightbox({
 }
 
 /** The cover over a new file has left by then. */
-const AFTER_FADE_MS = DURATION.fast + 60;
+const AFTER_FADE_MS = DURATION.press + 60;
 
 const lookAgain = (root: HTMLElement) =>
   root.querySelectorAll("[data-glass-host]").forEach((host) => host.dispatchEvent(new Event("glass-measure")));

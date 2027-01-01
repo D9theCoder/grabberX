@@ -120,13 +120,13 @@ export function deleteWords({ onPc, onPhone }: DeletePlan, { reachesPc, later: w
   if (onPc.length > 0) {
     const when = waits ? " as soon as it's back" : "";
     const bin = one
-      ? `It goes to the Recycle Bin on the PC${when}, so you can restore it there.`
-      : `They go to the Recycle Bin on the PC${when}, so you can restore them there.`;
+      ? `It moves to the Recycle Bin on the PC${when}, so you can restore it there.`
+      : `They move to the Recycle Bin on the PC${when}, so you can restore them there.`;
     const unsent = onPhone.filter((file) => phoneOnly.has(file.id)).length;
     const gone = unsent > 0 ? ` ${unsent === 1 ? "One is" : `${unsent} are`} only on this phone and can't be brought back.` : "";
     return `${bin}${gone} ${later}`;
   }
   const stay = !reachesPc && onPhone.every((file) => !phoneOnly.has(file.id));
-  if (stay) return `Only the ${one ? "copy" : "copies"} on this phone ${one ? "goes" : "go"}. Your PC keeps ${one ? "its own" : "its own copies"}.`;
+  if (stay) return `Only the ${one ? "copy" : "copies"} on this phone ${one ? "is" : "are"} deleted. Your PC keeps ${one ? "its own" : "its own copies"}.`;
   return `${one ? "It is" : "They are"} deleted from this phone for good. ${later}`;
 }

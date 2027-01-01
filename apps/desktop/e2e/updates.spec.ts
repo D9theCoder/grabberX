@@ -9,7 +9,7 @@ test("the Updates menu follows an account to its new name, and lets go of one th
   for (const name of [old, gone]) await makeAccount(name);
   try {
     await visit(page, "/library");
-    const button = page.locator("button[aria-expanded][aria-label*='pdates']");
+    const button = page.locator("[data-updates-row]");
     const menu = page.getByRole("region", { name: "Updates" });
     await button.click();
     await menu.getByRole("button", { name: "Check for updates" }).click();

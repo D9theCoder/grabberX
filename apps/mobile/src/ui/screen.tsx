@@ -3,7 +3,8 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GlassEdgeView } from "../../modules/liquid-glass";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { useUnderBar } from "./bar-title";
 import { Backdrop } from "./glass";
 import { useLook } from "./look";
 import { useFullTabs, useTabSpace } from "./tab-space";
@@ -11,10 +12,11 @@ import { bars, space, useColors } from "./theme";
 
 /**
  * A screen's frame. Classic stacks the header over the content. Liquid Glass lets the content fill the screen and
- * scroll under the header, which floats over a fade of the paper colour.
+ * scroll under the header, which floats over it.
  *
  * `floating` is what lies over the content, and `keyboard` keeps the content clear of the keyboard. On a `still` screen
- * nothing scrolls under a bar, so nothing fades out there: its own buttons lie at the bottom.
+ * nothing scrolls under a bar, so nothing fades out there: its own buttons lie at the bottom. In Liquid Glass the page stays
+ * sharp under both bars, so whatever floats there needs glass or a ground of its own.
  */
 export function Screen({
   header,
@@ -53,12 +55,7 @@ export function Screen({
       </Backdrop>
       {glass ? (
         <>
-          {still ? null : (
-            <>
-              <TopEdge status={insets.top} height={insets.top + bars.header} />
-              <BottomEdge height={tabSpace} />
-            </>
-          )}
+          {still ? null : solid ? <SolidEdges top={insets.top + bars.header} bottom={tabSpace} /> : <StatusEdge height={insets.top} />}
           {header ? (
             <View style={[styles.header, { top: insets.top }]} pointerEvents="box-none">
               {header}
@@ -71,52 +68,40 @@ export function Screen({
   );
 }
 
-/** How far out of focus the page is at the very top, dp. */
-const EDGE_BLUR = 10;
+/** The ground goes on this far under the bar, and is gone this much further down. */
+const EDGE_UNDER = 8;
+const EDGE_FADE = 24;
 
-/**
- * What keeps the status bar and the floating header readable over whatever scrolls up under them: it goes out of focus on
- * its way up, under a thin wash of the paper. Where the phone can't blur, or shows high contrast text, the paper covers
- * the status bar completely instead and fades out across the header's row. Both end where the content starts, so a title
- * at rest is never touched.
- */
-function TopEdge({ status, height }: { status: number; height: number }) {
+/** With high contrast text nothing may show through round the floating controls, so the page ends on paper at both bars. */
+function SolidEdges({ top: bar, bottom }: { top: number; bottom: number }) {
   const { paper } = useColors();
-  const { solid } = useLook();
-  const solidTo = height > 0 ? Math.min(status / height, 1) : 0;
-  const fade = (at: number) => solidTo + (1 - solidTo) * at;
-  if (GlassEdgeView && !solid) {
-    return (
-      <View pointerEvents="none" style={[styles.edge, { top: 0, height }]}>
-        <GlassEdgeView blur={EDGE_BLUR} style={StyleSheet.absoluteFill} />
-        <LinearGradient
-          colors={[`${paper}b8`, `${paper}99`, `${paper}59`, `${paper}00`] as const}
-          locations={[0, solidTo, fade(0.55), 1] as const}
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
-    );
-  }
+  const seen = useUnderBarOpacity();
+  const height = bar + EDGE_UNDER + EDGE_FADE;
   return (
-    <LinearGradient
-      pointerEvents="none"
-      colors={[paper, paper, `${paper}cc`, `${paper}73`, `${paper}26`, `${paper}00`] as const}
-      locations={[0, solidTo, fade(0.3), fade(0.6), fade(0.85), 1] as const}
-      style={[styles.edge, { top: 0, height }]}
-    />
+    <>
+      <Animated.View pointerEvents="none" style={[styles.edge, { top: 0, height }, seen]}>
+        <LinearGradient colors={[paper, paper, `${paper}00`] as const} locations={[0, (bar + EDGE_UNDER) / height, 1] as const} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+      <LinearGradient pointerEvents="none" colors={[`${paper}00`, `${paper}b3`, `${paper}e6`] as const} style={[styles.edge, { bottom: 0, height: bottom + space.medium }]} />
+    </>
   );
 }
 
-/** The fade above the tab bar, which floats over the content. */
-function BottomEdge({ height }: { height: number }) {
+/** Keeps the clock readable over whatever scrolls under it, with nothing out of focus. */
+function StatusEdge({ height }: { height: number }) {
   const { paper } = useColors();
+  const seen = useUnderBarOpacity();
   return (
-    <LinearGradient
-      pointerEvents="none"
-      colors={[`${paper}00`, `${paper}b3`, `${paper}e6`] as const}
-      style={[styles.edge, { bottom: 0, height: height + space.medium }]}
-    />
+    <Animated.View pointerEvents="none" style={[styles.edge, { top: 0, height: height + space.small }, seen]}>
+      <LinearGradient colors={[`${paper}cc`, `${paper}99`, `${paper}00`] as const} locations={[0, 0.6, 1] as const} style={StyleSheet.absoluteFill} />
+    </Animated.View>
   );
+}
+
+/** There only while something is under the bar: a page at its top is never touched. */
+function useUnderBarOpacity() {
+  const under = useUnderBar();
+  return useAnimatedStyle(() => ({ opacity: under ? under.value : 1 }), [under]);
 }
 
 /** How much of the top of a screen's content the floating header covers. Nothing in Classic. */

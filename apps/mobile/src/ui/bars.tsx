@@ -2,18 +2,20 @@ import { useCallback, useEffect, useState, useRef, useSyncExternalStore } from "
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { ViewInstance, LayoutChangeEvent } from "react-native";
-import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
+import Animated, { SlideInDown, SlideOutDown, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
+import { triggerHaptic } from "../state/haptics";
 import { useLibrary } from "../state/library-context";
 import { CloseButton, Notice } from "./controls";
 import { Glass, GlassRow, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { MaterialTextButton, ripple } from "./material";
-import { EASE_OUT } from "./motion";
+import { BASE, EASE_OUT, EXIT, PressScale } from "./motion";
 import { rememberAnchor } from "./anchor";
 import { useTabSpace } from "./tab-space";
 import { Text } from "./text";
-import { materialType, space, TOUCH, useColors, type, useShape, radius, useMaterial } from "./theme";
+import { materialType, SEEN, space, TOUCH, useColors, type, useShape, radius, useMaterial } from "./theme";
 
 export interface Message {
   text: string;
@@ -36,7 +38,11 @@ export function useMessage(keep = false) {
     return () => clearTimeout(timer);
   }, [message, keep]);
 
-  const say = useCallback((text: string, danger?: boolean, action?: Message["action"]) => setMessage({ text, danger, action }), []);
+  const say = useCallback((text: string, danger?: boolean, action?: Message["action"]) => {
+    // "Saving…" is not an answer yet.
+    if (!text.endsWith("…")) triggerHaptic(danger ? "stop" : "done");
+    setMessage({ text, danger, action });
+  }, []);
   const clear = useCallback(() => setMessage(null), []);
   return { message, say, clear };
 }
@@ -55,8 +61,8 @@ export interface Action {
 }
 
 /**
- * The buttons under a selection and under the viewer. Classic: equal columns, icon over word. Liquid Glass: icons
- * in a shared capsule, with Delete on its own at the end.
+ * The buttons under a selection, each an icon over its word. Classic: equal columns. Liquid Glass: a shared capsule, with
+ * Delete on its own at the end.
  */
 export function ActionBar({ actions, onBlocked, onStage }: { actions: Action[]; onBlocked: (why: string) => void; onStage?: boolean }) {
   if (useLook().glass) {
@@ -69,7 +75,7 @@ export function ActionBar({ actions, onBlocked, onStage }: { actions: Action[]; 
             group.length > 0 ? (
               <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[actionBarStyles.capsule, group.length > 1 && actionBarStyles.joined, index === 1 && actionBarStyles.end]}>
                 {group.map((action) => (
-                  <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} iconOnly />
+                  <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} floating />
                 ))}
               </Glass>
             ) : null,
@@ -91,24 +97,25 @@ function ActionButton({
   action,
   onBlocked,
   onStage,
-  iconOnly,
+  floating,
 }: {
   action: Action;
   onBlocked: (why: string) => void;
   onStage?: boolean;
-  iconOnly?: boolean;
+  floating?: boolean;
 }) {
   const colors = useColors();
   const { material } = useLook();
   const button = useRef<ViewInstance>(null);
   // On a capsule of glass the capsule answers the press.
-  const onGlass = useRealGlass() && iconOnly;
+  const onGlass = useRealGlass() && floating;
   const off = action.disabled || Boolean(action.blocked);
   // Material's toolbar draws its actions in the variant colour, as icon buttons do.
-  const plain = iconOnly || material ? (material ? colors.ink2 : colors.ink) : colors.accent;
+  const plain = floating || material ? (material ? colors.ink2 : colors.ink) : colors.accent;
   const color = off ? (onStage ? "rgba(252,252,252,0.4)" : colors.ink3) : onStage ? "#fcfcfc" : action.danger ? colors.danger : plain;
+  const Item = onGlass || material ? Pressable : PressScale;
   return (
-    <Pressable
+    <Item
       ref={button}
       accessibilityRole="button"
       accessibilityLabel={action.label}
@@ -120,19 +127,17 @@ function ActionButton({
         if (action.blocked) onBlocked(action.blocked);
         else action.onPress();
       }}
-      style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && !onGlass && !material && { opacity: 0.5 }]}
+      style={floating ? actionBarStyles.floating : actionBarStyles.button}
     >
       <View style={actionBarStyles.icon}>{action.icon(color)}</View>
-      {iconOnly ? null : (
-        <Text numberOfLines={1} style={[material ? materialType.labelMedium : actionBarStyles.label, { color }]}>
-          {action.short ?? action.label}
-        </Text>
-      )}
-    </Pressable>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[material ? materialType.labelMedium : actionBarStyles.label, { color }]}>
+        {action.short ?? action.label}
+      </Text>
+    </Item>
   );
 }
 
-const GLASS_SIZE = TOUCH + 12;
+const GLASS_SIZE = SEEN + 12;
 
 const actionBarStyles = StyleSheet.create({
   bar: { flexDirection: "row" },
@@ -144,12 +149,12 @@ const actionBarStyles = StyleSheet.create({
   // Not round a single icon, which must stay a circle.
   joined: { paddingHorizontal: space.tight },
   end: { marginLeft: "auto" },
-  round: { width: GLASS_SIZE, height: GLASS_SIZE, alignItems: "center", justifyContent: "center" },
+  floating: { minWidth: GLASS_SIZE, height: GLASS_SIZE, alignItems: "center", justifyContent: "center", gap: 1, paddingHorizontal: 6 },
 });
 
 // It comes up as the tab bar goes down.
-const rise = SlideInDown.duration(250).easing(EASE_OUT);
-const sink = SlideOutDown.duration(250).easing(EASE_OUT);
+const rise = SlideInDown.duration(DURATION.dialog).easing(EASE_OUT);
+const sink = SlideOutDown.duration(DURATION.exit).easing(EASE_OUT);
 
 /** What lies at the bottom while items are chosen, in the tab bar's place. */
 export function SelectionBar({ note, onLayout, children }: { note: string | null; onLayout: (event: LayoutChangeEvent) => void; children: ReactNode }) {
@@ -279,37 +284,61 @@ export function ProblemNotice({ message, above }: { message?: Message | null; ab
     else if (trouble !== null) changeClosed(() => closedNotices.add(trouble));
   };
   if (!shown && trouble === null) return null;
-  // It floats because it arrives on its own, and nothing on the screen may move when it does.
-  const place = [problemNoticeStyles.float, { bottom: (above ?? tabs) + 12 }];
-  if (material) {
-    // Material's snackbar: the inverse surface, 4 dp corners, and its action in the inverse primary.
-    return (
-      <View accessibilityRole="alert" style={[place, problemNoticeStyles.snackbar, { backgroundColor: m.inverseSurface }]}>
-        <Text style={[materialType.bodyMedium, problemNoticeStyles.snackText, { color: m.inverseOnSurface }]}>{shown ? shown.text : trouble}</Text>
-        {shown?.action ? (
-          <MaterialTextButton label={shown.action.label} color={m.inversePrimary} onPress={shown.action.onPress} />
-        ) : shown ? null : (
-          <MaterialTextButton label={refreshing ? "Trying…" : "Try again"} color={m.inversePrimary} onPress={() => void refresh()} />
-        )}
-        <CloseButton onPress={close} color={m.inverseOnSurface} />
-      </View>
+  return <NoticeBox place={(above ?? tabs) + 12}>{draw()}</NoticeBox>;
+
+  function draw() {
+    if (material) {
+      // Material's snackbar: the inverse surface, 4 dp corners, and its action in the inverse primary.
+      return (
+        <View accessibilityRole="alert" style={[problemNoticeStyles.snackbar, { backgroundColor: m.inverseSurface }]}>
+          <Text style={[materialType.bodyMedium, problemNoticeStyles.snackText, { color: m.inverseOnSurface }]}>{shown ? shown.text : trouble}</Text>
+          {shown?.action ? (
+            <MaterialTextButton label={shown.action.label} color={m.inversePrimary} onPress={shown.action.onPress} />
+          ) : shown ? null : (
+            <MaterialTextButton label={refreshing ? "Trying…" : "Try again"} color={m.inversePrimary} onPress={() => void refresh()} />
+          )}
+          <CloseButton onPress={close} color={m.inverseOnSurface} />
+        </View>
+      );
+    }
+    const content = shown?.action ? (
+      <Notice bare text={shown.text} danger={shown.danger} action={shown.action.label} onAction={shown.action.onPress} onClose={close} />
+    ) : shown ? (
+      <Notice bare text={shown.text} danger={shown.danger} onClose={close} />
+    ) : (
+      <Notice bare={glass} text={trouble!} action={refreshing ? "Trying…" : "Try again"} onAction={() => void refresh()} onClose={close} />
     );
+    if (glass) {
+      return (
+        <Glass panel radius={shape.field}>
+          {content}
+        </Glass>
+      );
+    }
+    return <View style={[problemNoticeStyles.boxed, { backgroundColor: colors.sunken, borderColor: colors.line }]}>{content}</View>;
   }
-  const content = shown?.action ? (
-    <Notice bare text={shown.text} danger={shown.danger} action={shown.action.label} onAction={shown.action.onPress} onClose={close} />
-  ) : shown ? (
-    <Notice bare text={shown.text} danger={shown.danger} onClose={close} />
-  ) : (
-    <Notice bare={glass} text={trouble!} action={refreshing ? "Trying…" : "Try again"} onAction={() => void refresh()} onClose={close} />
+}
+
+const FROM = 12;
+const noticeIn = () => {
+  "worklet";
+  return { initialValues: { opacity: 0, transform: [{ translateY: FROM }] }, animations: { opacity: withTiming(1, BASE), transform: [{ translateY: withTiming(0, BASE) }] } };
+};
+const noticeOut = () => {
+  "worklet";
+  return { initialValues: { opacity: 1, transform: [{ translateY: 0 }] }, animations: { opacity: withTiming(0, EXIT), transform: [{ translateY: withTiming(FROM, EXIT) }] } };
+};
+
+/**
+ * It floats because it arrives on its own, and nothing on the screen may move when it does. It rises a little and leaves the
+ * same way; another message only changes the words in it.
+ */
+function NoticeBox({ place, children }: { place: number; children: ReactNode }) {
+  return (
+    <Animated.View entering={noticeIn} exiting={noticeOut} style={[problemNoticeStyles.float, { bottom: place }]}>
+      {children}
+    </Animated.View>
   );
-  if (glass) {
-    return (
-      <Glass panel radius={shape.field} style={place}>
-        {content}
-      </Glass>
-    );
-  }
-  return <View style={[place, problemNoticeStyles.boxed, { backgroundColor: colors.sunken, borderColor: colors.line }]}>{content}</View>;
 }
 
 const problemNoticeStyles = StyleSheet.create({

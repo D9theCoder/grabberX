@@ -22,7 +22,7 @@ import { flushMediaIndex, invalidateMediaIndex, moveMediaIndex } from "@/server/
 import { forgetTree, moveTree, readTree } from "@/server/media-tree";
 import type { Tree } from "@/server/media-tree";
 import { openInput } from "@/server/open-link";
-import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
+import { isReserved, isValidFolderName, resolveAccountDir, resolveOddFolder } from "@/server/paths";
 import { mapLimit, remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
@@ -217,19 +217,21 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
   const source = from.trim();
   const target = to.trim();
   if (source === target) throw new Error(`"${target}" is already this folder's name. Type a different name.`);
-  if (!isValidFolderName(source) || isReserved(source)) throw new Error(`"${source}" isn't a folder in the library.`);
+  if (isReserved(source)) throw new Error(`"${source}" isn't a folder in the library.`);
   if (!isValidFolderName(target)) throw new Error(FOLDER_NAME_MESSAGE);
   if (isReserved(target)) throw new Error(`"${target}" is used by the app itself. Choose a different folder name.`);
 
   const settings = await getSettings();
-  const sourceDir = resolveAccountDir(settings.mediaRoot, source);
+  // A folder with spaces or commas in its name can't be opened, but it can be given a name that works.
+  const sourceDir = resolveOddFolder(settings.mediaRoot, source);
+  if (sourceDir === null) throw new Error(`"${source}" isn't a folder in the library.`);
   const targetDir = resolveAccountDir(settings.mediaRoot, target);
 
   // A run writing into either name would strand its files, or reopen the old archive, on one side
   // of the move. A run caught between its enqueue claim and its queue registration could still slip
   // past this check; that window is a single request, not worth a cross-module lock yet.
   for (const folder of [source, target]) {
-    if (runQueue.findActive(folder)) throw new Error(`An update for ${folder} is queued or running. Wait for it to finish, then move again.`);
+    if (runQueue.findActive(folder)) throw new Error(`An update for ${folder} is queued or running. Wait for it to finish, then rename it again.`);
   }
   if (!(await isDirectory(sourceDir))) {
     const onDrive = async (folder: string) => (await isDriveEnabled()) && (await listDriveAccountFiles(folder, { includeHidden: true })).length > 0;
@@ -254,7 +256,7 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
     await retryTransient(() => rename(sourceDir, targetDir), { attempts: 3, delayMs: 200 });
   } catch (error) {
     console.error(`grabberX: could not move ${source} to ${target}.`, error);
-    throw new Error(`"${source}" couldn't be moved. Close anything using the folder and try again.`);
+    throw new Error(`"${source}" couldn't be renamed. Close anything using the folder and try again.`);
   } finally {
     // Both keys, in case an earlier folder held cached stats under the target's name.
     statsCache.delete(source);
@@ -272,6 +274,12 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
       await moveMediaIndex(folders.map(({ dir, prefix }) => [join(sourceDir, prefix), dir]));
     })
     .catch((error: unknown) => console.warn("grabberX: could not keep the folder listing of a renamed account.", error));
+}
+
+/** True for a folder in the library that can't be opened by its name, only renamed. */
+export async function isOddFolder(folder: string): Promise<boolean> {
+  const dir = isValidFolderName(folder) ? null : resolveOddFolder((await getSettings()).mediaRoot, folder);
+  return dir !== null && isDirectory(dir);
 }
 
 async function inspectFolder(dir: string): Promise<{ exists: boolean; lastRunAt?: string }> {

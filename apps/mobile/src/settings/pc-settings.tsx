@@ -23,9 +23,13 @@ type Status = { section: Section; text: string; danger?: boolean };
 export interface PcSettingsForm {
   shown: PcSettings | undefined;
   locked: boolean;
+  /** This phone was given the right to change them. */
+  mayChange: boolean;
   save: (section: Section, change: SettingsChange, done?: string) => void;
   saveNumber: (section: Section, raw: string, change: (value: number) => SettingsChange) => void;
   statusOf: (section: Section) => Status | null;
+  /** Of a group that holds several sections. */
+  statusIn: (sections: readonly Section[]) => Status | null;
   reload: () => Promise<void>;
   /** The PC can't be reached: its settings are the ones it told last, and changes wait for it. */
   away: boolean;
@@ -105,10 +109,12 @@ export function usePcSettings(): PcSettingsForm {
   return {
     shown,
     locked,
+    mayChange,
     away,
     save,
     saveNumber,
     statusOf: (section) => (status?.section === section ? status : null),
+    statusIn: (sections) => (status && sections.includes(status.section) ? status : null),
     reload: pc.reload,
     unread: away ? <Notice text="Your PC's settings show here once this phone has read them." /> : pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <Loading />,
     viewOnly: mayChange ? null : (

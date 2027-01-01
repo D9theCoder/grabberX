@@ -1,6 +1,8 @@
 // The viewer's geometry. Every function is a worklet, since gestures call them on the UI thread.
 // `x` and `y` are how far the picture's middle sits from the screen's middle.
 
+import { rubberBand } from "@grabberx/shared/lib/motion-core";
+
 export const MAX_SCALE = 4;
 const FLING_VELOCITY = 500;
 const SWIPE_FRACTION = 0.33;
@@ -20,6 +22,31 @@ export function clampPan(x: number, y: number, scale: number, aspect: number, wi
   const maxX = Math.max(0, (fitWidth * scale - width) / 2);
   const maxY = Math.max(0, (fitHeight * scale - height) / 2);
   return { x: Math.min(maxX, Math.max(-maxX, x)), y: Math.min(maxY, Math.max(-maxY, y)) };
+}
+
+/** How far a zoomed picture can be panned to each side before its edge shows. */
+export function panRoom(scale: number, aspect: number, width: number, height: number): { x: number; y: number } {
+  "worklet";
+  const far = Number.MAX_SAFE_INTEGER;
+  return clampPan(far, far, scale, aspect, width, height);
+}
+
+/** Where a panned picture shows for a finger that asked for (`x`, `y`): past an edge it follows less and less. */
+export function resistPan(x: number, y: number, scale: number, aspect: number, width: number, height: number): { x: number; y: number } {
+  "worklet";
+  const kept = clampPan(x, y, scale, aspect, width, height);
+  return { x: kept.x + rubberBand(x - kept.x, width), y: kept.y + rubberBand(y - kept.y, height) };
+}
+
+/** How far ahead a released finger's speed is counted, in seconds. */
+export const CARRY = 0.15;
+const DISMISS_LANDING = 140;
+const TURNED_BACK = -100;
+
+/** Whether a file let go of while pulled down leaves: by where it is headed, and never while it moves back up. */
+export function leavesDown(dragY: number, velocityY: number): boolean {
+  "worklet";
+  return velocityY > TURNED_BACK && dragY + velocityY * CARRY > DISMISS_LANDING;
 }
 
 /** Changes the scale while the point under (`focusX`, `focusY`), measured from the middle, stays put. */

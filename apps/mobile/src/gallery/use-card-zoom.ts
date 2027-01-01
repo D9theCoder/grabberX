@@ -1,8 +1,7 @@
 /**
- * A pinch on the Library's covers: two, four or six across (`HOME_COLUMN_CHOICES`). In the "live" mode every cover
+ * A pinch on the Library's covers: two, four or six across (`HOME_COLUMN_CHOICES`). Every cover
  * in sight moves and grows with the fingers, drawn over the list (`CardMorph`), and the list for the count it is let
- * go at takes over under them. In the "fade" mode the list fades out once the fingers have gone far enough and comes
- * back with the next count (`useFadeThrough`). Either way the cover under the fingers stays under them.
+ * go at takes over under them. The cover under the fingers stays under them.
  */
 import type { FlashListRef } from "@shopify/flash-list";
 import { triggerHaptic } from "../state/haptics";
@@ -12,23 +11,19 @@ import { GestureStateManager, usePinchGesture } from "react-native-gesture-handl
 import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { clamp } from "@grabberx/shared/lib/motion-core";
 import { cardLayouts, cardOpening, cardsInSight, heldCardOffset } from "../core/card-grid";
 import type { CardFrame, CardLayout } from "../core/card-grid";
 import { levelAt, snapLevel } from "../core/grid-geometry";
 import { HOME_COLUMN_CHOICES } from "../core/library";
-import type { AlbumCard, HomeColumns, PinchMode } from "../core/library";
-import { fadeStep } from "../core/pinch-fade";
+import type { AlbumCard, HomeColumns } from "../core/library";
 import { FAST, SPRING } from "../ui/motion";
 import { markDrawn, whenDrawn } from "./thumb";
-import { useFadeThrough } from "./use-fade-through";
 
 const AFTER_PINCH_MS = 400;
 // Marked once the covers' list has painted. No file id lacks a slash.
 const CARDS_PAINTED = "cards";
 // The longest the new list gets to show its covers before what is drawn over it goes anyway.
 const LIVE_PATIENCE_MS = 700;
-const FADE_PATIENCE_MS = 500;
 // More than a tall phone holds at six across, in all three layouts at once.
 const MOST_MOVING = 160;
 
@@ -53,7 +48,6 @@ export function useCardZoom({
   cards,
   columns,
   width,
-  mode,
   enabled,
   frame,
   offset,
@@ -62,7 +56,6 @@ export function useCardZoom({
   cards: readonly AlbumCard[];
   columns: HomeColumns;
   width: number;
-  mode: PinchMode;
   enabled: boolean;
   /** The title's height, the room under the last row, and the list's height. */
   frame: () => CardFrame;
@@ -78,15 +71,11 @@ export function useCardZoom({
   const latest = useRef({ cards, layouts, at, frame, offset, onColumns });
   latest.current = { cards, layouts, at, frame, offset, onColumns };
 
-  const fade = useFadeThrough();
-  const fading = useSharedValue(mode === "fade");
-  fading.value = mode === "fade";
   const pinchOn = useSharedValue(false);
   const began = useSharedValue(at);
   const across = useSharedValue(at);
   const level = useSharedValue(at);
-  const stepScale = useSharedValue(1);
-  /** The list itself, apart from the fade: hidden while a live pinch draws its covers over it. */
+  /** The list itself: hidden while a live pinch draws its covers over it. */
   const listShown = useSharedValue(1);
   const covers = useMemo(() => layouts.map((each) => each.cover), [layouts]);
 
@@ -97,8 +86,8 @@ export function useCardZoom({
   const morphs = useRef(0);
   /** True once uncover has started for the current morph, so a late rAF `onShown` can never re-hide the list. */
   const uncovering = useRef(false);
-  /** Where the list for the next column count starts, and how it is shown once it has painted. */
-  const pending = useRef<{ columns: HomeColumns; offset: number; then: "fade" | "live" } | null>(null);
+  /** Where the list for the next column count starts. */
+  const pending = useRef<{ columns: HomeColumns; offset: number } | null>(null);
   const waiting = useRef<(() => void) | null>(null);
 
   function show(next: CardMorph | null) {
@@ -174,25 +163,8 @@ export function useCardZoom({
       uncover();
       return;
     }
-    pending.current = { columns: next, offset: current.offsets[target]!, then: "live" };
+    pending.current = { columns: next, offset: current.offsets[target]! };
     latest.current.onColumns(next);
-  }
-
-  /** A fade pinch went far enough: out, the next count in place, and in once it has painted. */
-  function fadeTo(target: number, x: number, y: number) {
-    const { cards, layouts, at, frame, offset } = latest.current;
-    const next = HOME_COLUMN_CHOICES[target]!;
-    if (target === at || cards.length === 0) {
-      latest.current.onColumns(next);
-      fade.reset();
-      return;
-    }
-    triggerHaptic();
-    const goal = heldCardOffset(layouts[at]!, layouts[target]!, cards.length, offset(), { x, y }, frame());
-    fade.out(() => {
-      pending.current = { columns: next, offset: goal, then: "fade" };
-      latest.current.onColumns(next);
-    });
   }
 
   // Each column count gets a list of its own, made already scrolled to where it belongs.
@@ -214,16 +186,14 @@ export function useCardZoom({
     const ids = [CARDS_PAINTED];
     // The covers drawn over the list: a pinch that starts meanwhile draws its own, which this must leave alone.
     const landing = morphing.current?.id;
-    if (asked.then === "live") {
-      if (landing !== undefined) {
-        const shape = latest.current.frame();
-        for (const index of cardsInSight([layout], [asked.offset], cards.length, shape)) {
-          const cover = cards[index]?.cover;
-          if (cover) ids.push(cover.id);
-        }
+    if (landing !== undefined) {
+      const shape = latest.current.frame();
+      for (const index of cardsInSight([layout], [asked.offset], cards.length, shape)) {
+        const cover = cards[index]?.cover;
+        if (cover) ids.push(cover.id);
       }
     }
-    waiting.current = whenDrawn(ids, asked.then === "live" ? LIVE_PATIENCE_MS : FADE_PATIENCE_MS, () => {
+    waiting.current = whenDrawn(ids, LIVE_PATIENCE_MS, () => {
       waiting.current = null;
       // The list was told where to start. This is the second telling, by where it really has the row now.
       const shown = list.current;
@@ -231,8 +201,7 @@ export function useCardZoom({
         const top = shown.getLayout(opening.index);
         if (top) shown.scrollToOffset({ offset: top.y + shown.getFirstItemOffset() + opening.into, animated: false });
       }
-      if (asked.then === "fade") nextFrame(fade.fadeIn);
-      else nextFrame(() => morphing.current?.id === landing && uncover());
+      nextFrame(() => morphing.current?.id === landing && uncover());
     });
   }, [columns]);
 
@@ -253,11 +222,6 @@ export function useCardZoom({
     },
     onActivate: (event) => {
       pinchOn.value = true;
-      stepScale.value = 1;
-      if (fading.value) {
-        scheduleOnRN(hold, true);
-        return;
-      }
       cancelAnimation(level);
       began.value = across.value;
       level.value = across.value;
@@ -265,26 +229,11 @@ export function useCardZoom({
     },
     onUpdate: (event) => {
       if (!pinchOn.value || event.numberOfPointers < 2) return;
-      if (fading.value) {
-        if (fade.busy.value) return;
-        const step = fadeStep(event.scale, stepScale.value);
-        if (step === 0) return;
-        stepScale.value = event.scale;
-        const target = clamp(across.value + step, 0, covers.length - 1);
-        if (target === across.value) return;
-        across.value = target;
-        scheduleOnRN(fadeTo, target, event.focalX, event.focalY);
-        return;
-      }
       level.value = levelAt(covers, covers[began.value]! * event.scale);
     },
     onDeactivate: () => {
       if (!pinchOn.value) return;
       pinchOn.value = false;
-      if (fading.value) {
-        scheduleOnRN(hold, false);
-        return;
-      }
       const target = snapLevel(began.value, level.value, covers.length);
       across.value = target;
       if (target !== began.value) scheduleOnRN(tick);
@@ -294,10 +243,7 @@ export function useCardZoom({
     },
   });
 
-  const listStyle = useAnimatedStyle(() => ({
-    opacity: fade.opacity.value * listShown.value,
-    transform: [{ scale: fade.scale.value }],
-  }));
+  const listStyle = useAnimatedStyle(() => ({ opacity: listShown.value }));
 
   return {
     layout,

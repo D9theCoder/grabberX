@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { deleteAccounts, restoreAccounts } from "@/app/library/actions";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { ClockIcon, PauseIcon, PlayIcon, ReloadIcon } from "@/components/icons";
+import { PauseIcon, PlayIcon, ReloadIcon, TuneIcon } from "@/components/icons";
 import { offerUndo } from "@/components/library/folder-undo";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
 import { useClearTint, useGlass } from "@/components/look-provider";
@@ -63,18 +63,22 @@ export function AccountSelectionBar({
           <GlassButtonGroup material="clear" tint={tint}>
             <GlassButtonGroupItem aria-label="Update" title="Update" disabled={!canUpdate || busy} onClick={onUpdate}>
               <ReloadIcon />
+              <span className="max-lg:sr-only">Update</span>
             </GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label="Update settings" title="Update settings" disabled={!canUpdate || busy} onClick={onLimits}>
-              <ClockIcon />
+              <TuneIcon />
+              <span className="max-lg:sr-only">Update settings</span>
             </GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label={pause} title={pause} disabled={none || busy} onClick={onPause}>
               {allPaused && !none ? <PlayIcon /> : <PauseIcon />}
+              <span className="max-lg:sr-only">{pause}</span>
             </GlassButtonGroupItem>
           </GlassButtonGroup>
-          {/* What removes stands apart from what doesn't. */}
-          <GlassButtonGroup material="clear" tint={tint}>
+          {/* What removes stands apart from what doesn't, on solid ground: red is lost on glass over photos. */}
+          <GlassButtonGroup className="bg-surface">
             <GlassButtonGroupItem aria-label="Delete" title="Delete" disabled={!canDelete || busy} onClick={onDelete} className="text-danger">
               <TrashIcon />
+              <span className="max-lg:sr-only">Delete</span>
             </GlassButtonGroupItem>
           </GlassButtonGroup>
           <GlassButtonGroup className="bg-primary text-on-primary">
@@ -101,7 +105,7 @@ export function AccountSelectionBar({
         <Button size="sm" icon={<ReloadIcon />} disabled={!canUpdate || busy} onClick={onUpdate}>
           Update
         </Button>
-        <Button size="sm" icon={<ClockIcon />} disabled={!canUpdate || busy} onClick={onLimits}>
+        <Button size="sm" icon={<TuneIcon />} disabled={!canUpdate || busy} onClick={onLimits}>
           Update settings
         </Button>
         <Button size="sm" icon={allPaused && !none ? <PlayIcon /> : <PauseIcon />} disabled={none || busy} onClick={onPause}>

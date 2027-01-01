@@ -1,15 +1,22 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { animate, finishedOf } from "@/lib/motion";
+import { animate, DURATION, EASE_OUT, finishedOf } from "@/lib/motion";
 
-const EXIT_MS = 140;
+const GONE = { opacity: 0, scale: "0.97" };
+const HERE = { opacity: 1, scale: "1" };
+
+/** How it looks at this moment, halfway in or out. */
+function poseOf(element: HTMLElement) {
+  const { opacity, scale } = getComputedStyle(element);
+  return { opacity, scale: scale === "none" ? "1" : scale };
+}
 
 /**
  * Keeps a menu or dialog on screen for its exit: when `value` turns empty, the element in `ref` shrinks a little and
  * fades out, then goes. `shown` is the value to render, the last one while leaving, so the content does not blank
- * out mid-fade. Opening again during the exit takes the new value at once.
+ * out mid-fade. Opening again during the exit takes the new value at once. Both ways begin where the other one got to.
  */
 export function usePresence<V>(value: V | null | undefined | false, ref: RefObject<HTMLElement | null>): { shown: V | null; leaving: boolean } {
   const live = value ? value : null;
@@ -18,23 +25,29 @@ export function usePresence<V>(value: V | null | undefined | false, ref: RefObje
   if (live !== null && live !== kept) setKept(live);
   const leaving = live === null && kept !== null;
 
+  const leftAt = useRef<Keyframe | null>(null);
+
+  useLayoutEffect(() => {
+    if (leaving) return;
+    const from = leftAt.current;
+    leftAt.current = null;
+    if (from && ref.current) animate(ref.current, [from, HERE], { duration: DURATION.menu, easing: EASE_OUT });
+  }, [leaving, ref]);
+
   useLayoutEffect(() => {
     if (!leaving) return;
     const element = ref.current;
-    const exit = element
-      ? animate(element, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.96)" }], {
-          duration: EXIT_MS,
-          easing: "cubic-bezier(0.4, 0, 1, 1)",
-          fill: "forwards",
-        })
-      : null;
+    const exit = element ? animate(element, [poseOf(element), GONE], { duration: DURATION.exit, easing: EASE_OUT, fill: "forwards" }) : null;
     if (element) element.style.pointerEvents = "none";
     let alive = true;
-    void finishedOf(exit, EXIT_MS + 200).then(() => {
-      if (alive) setKept(null);
+    void finishedOf(exit, DURATION.exit + 200).then(() => {
+      if (!alive) return;
+      leftAt.current = null;
+      setKept(null);
     });
     return () => {
       alive = false;
+      leftAt.current = element?.isConnected ? poseOf(element) : null;
       exit?.cancel();
       if (element) element.style.pointerEvents = "";
     };

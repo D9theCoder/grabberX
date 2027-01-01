@@ -11,7 +11,7 @@ import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { SortToggle } from "@/components/gallery/sort-toggle";
 import { FilmIcon, GridIcon, PictureIcon, SelectIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
-import { Button, SwapLabel } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { coverChoices, GALLERY_FILTERS, ROW_HEIGHT, STORY_VIEWS, storyViewOf } from "@grabberx/shared/lib/gallery";
@@ -198,12 +198,12 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             {glass ? (
               // The word alone: no icon says "Select" by itself.
               <Button variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} onClick={toggle}>
-                <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
+                Select
               </Button>
             ) : (
               <Button size="sm" variant={selecting ? "primary" : "secondary"} aria-pressed={selecting} onClick={toggle} className="h-10 shadcn:h-8">
                 <SelectIcon />
-                <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
+                Select
               </Button>
             )}
           </div>

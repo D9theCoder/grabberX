@@ -268,7 +268,7 @@ export function SmoothSettingsForm({
     checked: boolean,
   ) => <SwitchRow label={label} hint={hint} saved={saved === key} checked={checked} onChange={(on) => patch(key, { [key]: on })} />;
 
-  const matchSpeed = toggle("matchSpeed", "Match playback speed", "Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth.", settings.matchSpeed);
+  const matchSpeed = toggle("matchSpeed", "Match playback speed", "More frames in slow motion, fewer when sped up.", settings.matchSpeed);
 
   return (
     <div ref={root} className="flex flex-col gap-5">
@@ -334,7 +334,7 @@ export function SmoothSettingsForm({
         </Row>
         <Row
           label="Picture size"
-          hint="A bigger video is scaled down first. 4K is too much to smooth while it plays."
+          info="A bigger video is scaled down first. 4K is too much to smooth while it plays."
           saved={saved === "size"}
         >
           <Select
@@ -376,7 +376,7 @@ export function SmoothSettingsForm({
           </Row>
         ) : (
           <>
-            <Row label="Motion detail" hint="How much of the picture motion is measured on. Lower is faster." saved={saved === "lsfgFlowScale"}>
+            <Row label="Motion detail" hint="Lower is faster." info="How much of the picture motion is measured on." saved={saved === "lsfgFlowScale"}>
               <Select
                 label="Motion detail"
                 value={String(quality.flowScale)}
@@ -411,14 +411,14 @@ export function SmoothSettingsForm({
       <Group title="Smoothed video cache">
         <SwitchRow
           label="Save smoothed videos to cache"
-          hint="Saves each video as it plays so it opens at once next time without smoothing again."
+          info="Saves each video as it plays, so it opens at once next time without smoothing again."
           saved={saved === "keep"}
           checked={cache.keep}
           onChange={(keep) => saveCache("keep", keep)}
         />
         <SwitchRow
           label="Finish skipped videos in the background"
-          hint="If you seek or close a video part way, finishes smoothing it after playback stops."
+          info="If you seek or close a video part way, grabberX finishes smoothing it after playback stops."
           saved={saved === "finishInBackground"}
           checked={cache.keep && cache.finishInBackground}
           disabled={!cache.keep}

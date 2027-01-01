@@ -37,7 +37,7 @@ function Copying({ progress, onStop }: { progress: AddProgress; onStop: () => vo
     <>
       <div className="flex flex-col gap-1.5">
         <div role="progressbar" aria-label="Files copied" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-1 w-full overflow-hidden rounded-full bg-line">
-          <div className="h-full w-full rounded-full bg-primary transition-transform duration-400 ease-linear" style={{ transform: `translateX(${percent - 100}%)` }} />
+          <div className="h-full w-full rounded-full bg-primary transition-transform duration-progress ease-linear" style={{ transform: `translateX(${percent - 100}%)` }} />
         </div>
         <p className="m-0 text-small text-ink-2 tabular-nums">
           Copying {formatCount(Math.min(progress.done + 1, progress.total))} of {formatCount(progress.total)}

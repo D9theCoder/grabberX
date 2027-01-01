@@ -1,4 +1,4 @@
-/** Asks the app to read everything from disk again: the Refresh button, F5 and the page menu all go through here. */
+/** Asks the app to read everything from disk again: F5 and the page menu both go through here. */
 export const REFRESH_EVENT = "gather-refresh";
 
 export function requestRefresh(): void {

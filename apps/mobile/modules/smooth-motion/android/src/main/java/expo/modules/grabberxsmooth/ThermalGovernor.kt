@@ -71,6 +71,19 @@ internal object HeatReader {
 /** What a program should do about the tier it runs. */
 internal enum class Move { LIGHTER, HEAVIER, STOP }
 
+/** The most of the time a card may be expected to need for smoothing when it begins. The app's own screens need the rest. */
+internal const val MOST_SHARE = 0.75
+
+/** The same for the lightest tier, which has none below it: less room for the rest, but better than no smoothing at all. */
+internal const val LAST_SHARE = 0.9
+
+/**
+ * The heaviest of the tiers that a card can begin with, when the lightest of them takes `share` of the time there is. Null
+ * when even that one is too much. `costs` are the tiers' beside each other, the heaviest first.
+ */
+internal fun startTier(costs: List<Double>, share: Double): Int? =
+  costs.indices.firstOrNull { share * costs[it] / costs.last() <= MOST_SHARE } ?: costs.lastIndex.takeIf { share <= LAST_SHARE }
+
 /**
  * Picks how much a smoothing program does, by the phone's heat and by how much of the time there is the frames take, so
  * it does less before frames come late, and more again once there is room. Down goes fast and up slowly, and a step up

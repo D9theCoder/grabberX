@@ -71,4 +71,4 @@ nsis:
 
 # Auto-update: there is deliberately no `publish` block here. CI passes the GitHub owner and repository on the
 # command line (see .github/workflows/build.yml), which makes the build write resources/app-update.yml and
-# latest.yml. A local `npm run dist` therefore produces an installer that never checks for updates.
+# latest.yml. An app from a local `npm run dist` has no such file and makes its own (updateConfigFile in electron/lib.cjs).

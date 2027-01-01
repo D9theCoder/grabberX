@@ -8,7 +8,7 @@ import { createContext, useEffect, useRef } from "react";
 import type { ReactNode, Ref } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { PressableAndroidRippleConfig, PressableProps, StyleProp, ViewInstance, ViewStyle } from "react-native";
-import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSpring, ZoomIn } from "react-native-reanimated";
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BUTTON, evenly, PIECE_GAP, pieceCorners, SPRINGS } from "../core/expressive";
 import type { Corners } from "../core/expressive";
@@ -17,6 +17,7 @@ import type { MaterialScheme } from "../core/material-color";
 import { rememberAnchor } from "./anchor";
 import { CheckIcon, DropDownIcon } from "./icons";
 import { useLook } from "./look";
+import { Pop } from "./motion";
 import { Text } from "./text";
 import { bars, materialType, TOUCH, useMaterial } from "./theme";
 
@@ -29,6 +30,9 @@ export function ripple(content: string, borderless = false, radius?: number): Pr
 
 /** A filled button that is off: its container is the text color at 12 % and its label at 38 %, whatever it was filled with. */
 export const offButton = (scheme: MaterialScheme) => ({ fill: withAlpha(scheme.onSurface, 0.12), ink: withAlpha(scheme.onSurface, 0.38) });
+
+/** The chosen one of several that are off: still told apart from the others. */
+const offChosen = (scheme: MaterialScheme) => ({ fill: withAlpha(scheme.onSurface, 0.38), ink: scheme.surface });
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -196,7 +200,7 @@ export function MaterialSegmented<T extends string>({
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.connected, stretch && styles.stretch]}>
       {options.map((option, index) => {
         const on = option.value === value;
-        const face = option.disabled ? offButton(m) : on ? { fill: m.primary, ink: m.onPrimary } : { fill: m.surfaceContainerHighest, ink: m.onSurfaceVariant };
+        const face = option.disabled ? (on ? offChosen(m) : offButton(m)) : on ? { fill: m.primary, ink: m.onPrimary } : { fill: m.surfaceContainerHighest, ink: m.onSurfaceVariant };
         return (
           <Morph
             key={option.value}
@@ -232,11 +236,7 @@ export function MaterialCheckboxMark({ checked, pressed, disabled }: { checked: 
   return (
     <View style={[styles.checkArea, pressed && { backgroundColor: withAlpha(checked ? m.primary : m.onSurface, PRESSED) }, disabled && styles.off]}>
       <View style={[styles.box, { borderColor: edge }, checked && { backgroundColor: m.primary }]}>
-        {checked ? (
-          <Animated.View entering={ZoomIn.springify().stiffness(800).damping(34)}>
-            <CheckIcon color={m.onPrimary} size={14} strokeWidth={3} />
-          </Animated.View>
-        ) : null}
+        <Pop on={checked}>{checked ? <CheckIcon color={m.onPrimary} size={14} strokeWidth={3} /> : null}</Pop>
       </View>
     </View>
   );
@@ -407,8 +407,12 @@ export interface NavItem {
   label: string;
   icon: (color: string) => ReactNode;
   current: boolean;
+  dim?: boolean;
   onPress: () => void;
 }
+
+/** A place that opens but has little to offer now. Its word can still be read. */
+const DIM = 0.75;
 
 /**
  * The navigation bar: 64 dp on the surface container, each destination an icon over its label, the current one with
@@ -449,9 +453,9 @@ function NavDestination({ item }: { item: NavItem }) {
       <View style={styles.indicatorSlot}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.indicator, { backgroundColor: m.secondaryContainer }, indicator]} />
         <Animated.View style={[StyleSheet.absoluteFill, styles.indicator, { backgroundColor: m.onSurface }, layer]} />
-        <Animated.View style={icon}>{item.icon(item.current ? m.onSecondaryContainer : m.onSurfaceVariant)}</Animated.View>
+        <Animated.View style={icon}>{item.icon(item.current ? m.onSecondaryContainer : item.dim ? withAlpha(m.onSurfaceVariant, DIM) : m.onSurfaceVariant)}</Animated.View>
       </View>
-      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[item.current ? materialType.labelMediumEmphasized : materialType.labelMedium, { color: item.current ? m.secondary : m.onSurfaceVariant }]}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[item.current ? materialType.labelMediumEmphasized : materialType.labelMedium, { color: item.current ? m.secondary : item.dim ? withAlpha(m.onSurfaceVariant, DIM) : m.onSurfaceVariant }]}>
         {item.label}
       </Text>
     </Pressable>
@@ -472,7 +476,7 @@ const styles = StyleSheet.create({
   handle: { position: "absolute", left: (TRACK.height - HANDLE.pressed) / 2, top: (TRACK.height - HANDLE.pressed) / 2, width: HANDLE.pressed, height: HANDLE.pressed, borderRadius: HANDLE.pressed / 2 },
   connected: { flexDirection: "row", gap: PIECE_GAP },
   stretch: { alignSelf: "stretch" },
-  piece: { minHeight: BUTTON.small.height, flexDirection: "row", alignItems: "center", justifyContent: "center", minWidth: TOUCH + 4, paddingHorizontal: 16 },
+  piece: { minHeight: BUTTON.small.height, flexDirection: "row", alignItems: "center", justifyContent: "center", minWidth: TOUCH, paddingHorizontal: 16 },
   densePiece: { minWidth: TOUCH, paddingHorizontal: 10 },
   share: { flex: 1, paddingHorizontal: 8 },
   checkArea: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },

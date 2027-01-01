@@ -12,7 +12,7 @@ export function BackLink({ href, label, className }: { href: string; label: stri
   const glass = useGlass();
   if (useShadcn()) {
     return (
-      <Link href={href} className={cn(buttonVariants({ variant: "ghost" }), "-ml-2.5 self-start")}>
+      <Link href={href} className={cn(buttonVariants({ variant: "ghost" }), "-ml-2.5")}>
         <BackIcon data-icon="inline-start" />
         {label}
       </Link>

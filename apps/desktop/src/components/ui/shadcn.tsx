@@ -150,7 +150,7 @@ export function ShadcnSelect<Value extends string>({ label, value, options, onCh
   );
 }
 
-export function ShadcnAlert({ open, onCancel, title, children, confirmLabel, onConfirm, busy = false }: AlertProps) {
+export function ShadcnAlert({ open, onCancel, title, children, confirmLabel, onConfirm, busy = false, dark }: AlertProps) {
   return (
     <AlertDialog
       open={open}
@@ -158,7 +158,7 @@ export function ShadcnAlert({ open, onCancel, title, children, confirmLabel, onC
         if (!next && !busy) onCancel();
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent data-theme={dark ? "dark" : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle className="break-words">{title}</AlertDialogTitle>
           {children ? <AlertDialogDescription render={<div />}>{children}</AlertDialogDescription> : null}
@@ -177,7 +177,7 @@ export function ShadcnAlert({ open, onCancel, title, children, confirmLabel, onC
 }
 
 /** A dialog whose content brings its own buttons, or, with `done`, one to leave it. */
-export function ShadcnDialog({ open, title, wide, listScrolls = false, onClose, done = false, children }: { open: boolean; title: ReactNode; wide?: boolean; listScrolls?: boolean; onClose: () => void; done?: boolean; children: ReactNode }) {
+export function ShadcnDialog({ open, title, wide, listScrolls = false, still = false, onClose, done = false, children }: { open: boolean; title: ReactNode; wide?: boolean; listScrolls?: boolean; still?: boolean; onClose: () => void; done?: boolean; children: ReactNode }) {
   return (
     <Dialog
       open={open}
@@ -185,7 +185,7 @@ export function ShadcnDialog({ open, title, wide, listScrolls = false, onClose, 
         if (!next) onClose();
       }}
     >
-      <DialogContent className={cn(wide && "sm:max-w-lg", listScrolls && "flex max-h-[calc(100dvh-2rem)] flex-col")}>
+      <DialogContent data-still={still ? "" : undefined} className={cn(wide && "sm:max-w-lg", listScrolls && "flex max-h-[calc(100dvh-2rem)] flex-col", still && "animate-none! duration-0!")}>
         <DialogHeader>
           <DialogTitle className="pr-8 break-words">{title}</DialogTitle>
         </DialogHeader>
@@ -320,7 +320,7 @@ export function ShadcnTextField({ label, tag, hint, error, prefix, mono, classNa
   );
 }
 
-export function ShadcnSearch({ label, value, onChange, onKeyDown, shortcut, className, ref }: SearchFieldProps) {
+export function ShadcnSearch({ label, placeholder = "Search", value, onChange, onKeyDown, shortcut, className, ref }: SearchFieldProps) {
   return (
     <InputGroup data-search className={className}>
       <InputGroupInput
@@ -328,7 +328,7 @@ export function ShadcnSearch({ label, value, onChange, onKeyDown, shortcut, clas
         type="search"
         aria-label={label}
         aria-keyshortcuts={shortcut}
-        placeholder="Search"
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}

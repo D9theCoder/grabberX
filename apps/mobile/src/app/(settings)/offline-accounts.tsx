@@ -1,20 +1,23 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
+import { MEDIA_OPTIONS } from "@grabberx/shared/lib/update-take";
 import { keptAccountOf, ORIGINALS } from "../../core/keep";
 import type { KeepAccount, KeepMedia } from "../../core/keep";
 import { useLibrary } from "../../state/library-context";
 import { rememberAnchor } from "../../ui/anchor";
+import { useBarScroll } from "../../ui/bar-title";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { TextButton } from "../../ui/controls";
 import { Group, Segmented, SelectRow, StackedRow } from "../../ui/group";
-import { Header, LargeTitle } from "../../ui/header";
+import { Header } from "../../ui/header";
 import { ChevronIcon } from "../../ui/icons";
+import { PressGround } from "../../ui/motion";
 import { Sheet } from "../../ui/overlays";
 import { Screen, useTopSpace } from "../../ui/screen";
 import { useHideTabs, useTabSpace } from "../../ui/tab-space";
@@ -32,11 +35,7 @@ type KeepChoice = (typeof KEEP_CHOICES)[number]["value"];
 
 const QUALITIES = OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label }));
 
-const MEDIA: { value: KeepMedia; label: string }[] = [
-  { value: "both", label: "All" },
-  { value: "images", label: "Photos" },
-  { value: "videos", label: "Videos" },
-];
+const MEDIA: { value: KeepMedia; label: string }[] = MEDIA_OPTIONS.map(({ value, label }) => ({ value: value === "all" ? "both" : value, label }));
 
 function keepChoiceOf(rule: KeepAccount | null): KeepChoice {
   if (!rule) return "off";
@@ -57,29 +56,25 @@ export default function OfflineAccountsScreen() {
   const shape = useShape();
   const top = useTopSpace();
   const tabSpace = useTabSpace();
+  const under = useBarScroll();
   useHideTabs(true);
   const [open, setOpen] = useState<string | null>(null);
   const folders = useMemo(() => (listing?.accounts ?? []).map((account) => account.folder).sort(compareNames), [listing]);
-
-  const header = (
-    <View style={[styles.head, { paddingTop: top }]}>
-      <LargeTitle title="Each account" subtitle={`${formatCount(folders.length)} ${folders.length === 1 ? "account" : "accounts"}`} />
-    </View>
-  );
 
   const kept = open ? keptAccountOf(prefs.keep, open) : null;
   const quality = kept?.quality ?? ORIGINALS;
 
   return (
     <Screen
-      header={<Header settings={false} back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
+      header={<Header title="By account" back={{ label: "Kept files", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
       floating={<ProblemNotice />}
     >
       <FlashList
+        onScroll={(event) => under?.(event.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
         data={folders}
         keyExtractor={(folder) => folder}
-        ListHeaderComponent={header}
-        contentContainerStyle={{ paddingBottom: tabSpace + NOTICE_SPACE }}
+        contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }}
         renderItem={({ item }) => (
           <AccountRow
             folder={item}
@@ -104,7 +99,7 @@ export default function OfflineAccountsScreen() {
               <TextButton label="Done" onPress={() => setOpen(null)} />
             </View>
 
-            <Group title="On this phone" footer="From the PC at home, or Google Drive while away. Smaller sizes come from the PC only.">
+            <Group title="On this phone" info="From the PC at home, or Google Drive while away. Smaller sizes come from the PC only.">
               <SelectRow
                 label="Keep here"
                 value={keepChoiceOf(kept)}
@@ -148,12 +143,13 @@ function AccountRow({
   const colors = useColors();
   const row = useRef<ViewInstance>(null);
   return (
-    <Pressable
+    <PressGround
+      ground={colors.pressed}
       ref={row}
       accessibilityRole="button"
       accessibilityLabel={[folder, phone].filter(Boolean).join(", ")}
       onPress={() => onPress(row.current)}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.fill : fill, borderRadius: radius }]}
+      style={[styles.row, { backgroundColor: fill, borderRadius: radius }]}
     >
       <View style={styles.names}>
         <Text numberOfLines={1} style={[type.body, { color: colors.ink }]}>
@@ -166,12 +162,11 @@ function AccountRow({
         ) : null}
       </View>
       <ChevronIcon color={colors.ink3} size={14} />
-    </Pressable>
+    </PressGround>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { gap: space.section, paddingBottom: space.medium },
   sheet: { paddingHorizontal: 16, paddingTop: 8, gap: space.section },
   titleRow: { flexDirection: "row", alignItems: "center" },
   title: { flex: 1 },

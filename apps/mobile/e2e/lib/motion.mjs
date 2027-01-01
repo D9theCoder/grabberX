@@ -90,8 +90,7 @@ export async function motion({ device, pc, go, home, look }) {
     });
   };
   const settings = async () => {
-    await device.tapOn("Settings");
-    await device.tapOn("General");
+    await device.openSettings("General");
     await sleep(1000);
   };
   const album = async () => {
@@ -252,7 +251,6 @@ export async function motion({ device, pc, go, home, look }) {
 
   await go(["motion-picker"], async ({ film }) => {
     await device.tapOn("Download");
-    await device.waitFor("Download options");
     await sleep(1200);
     const picker = await find(/^Site, /);
     await film("motion-picker", { x: 0.2, y: Math.max(0, picker.y / device.height - 0.3), w: 0.8, h: 0.6 }, async () => {
@@ -277,8 +275,7 @@ export async function motion({ device, pc, go, home, look }) {
   });
 
   await go(["motion-dialog"], async ({ film }) => {
-    await device.tapOn("Settings");
-    await device.tapOn("Storage");
+    await device.openSettings("Phone");
     await sleep(1000);
     const button = await device.scrollTo("Unpair this phone");
     await film("motion-dialog", band(0.25, 0.5), async () => {
@@ -290,15 +287,8 @@ export async function motion({ device, pc, go, home, look }) {
   });
 
   await go(["motion-pages"], async ({ film }) => {
-    const [gear] = await all("Settings");
     await film("motion-pages", ALL, async () => {
-      await device.taps([gear]);
-      await device.waitFor("Downloads");
-      await sleep(1500);
-      const [downloads, general] = await all("Downloads", "General");
-      await device.taps([downloads]);
-      await sleep(1500);
-      await device.taps([general]);
+      await device.openSettings("Storage");
       await sleep(1500);
       await device.back();
       await sleep(1500);

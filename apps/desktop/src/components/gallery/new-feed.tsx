@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markAllSeenAction, markPostsSeenAction, newPostsAction, undoAllSeenAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import type { PostRef } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
 import { PageBar } from "@/components/page-bar";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
+import { useTasks } from "@/components/use-tasks";
 import { favoriteSections, fileIdOf, tilesOfGroups, timeSections } from "@grabberx/shared/gallery/sections";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { ROW_HEIGHT, toPosts } from "@grabberx/shared/lib/gallery";
+import { newerPosts } from "@/lib/new-posts";
 import type { FavoriteGroup } from "@grabberx/shared/lib/gallery";
 import type { NewPosts } from "@/server/gallery-media";
 
@@ -78,19 +82,37 @@ interface NewFeedProps {
   now: number;
 }
 
+/** A run that ended may have brought posts. The page keeps its own until they are asked for (`NewFeed`). */
+function useReadAfterRuns() {
+  const router = useRouter();
+  const going = useTasks().length;
+  const before = useRef(0);
+  useEffect(() => {
+    if (going < before.current) startTransition(() => router.refresh());
+    before.current = going;
+  }, [going, router]);
+}
+
 /**
  * What came in and nobody saw yet, from every account in one stream. A post counts as seen once it was opened in the viewer,
  * became a favorite or was marked as seen; scrolling past it says nothing. It stays where it is until the page is opened
  * again, which then lists only what is still new.
  */
 export function NewFeed({ first, ...rest }: NewFeedProps) {
+  useReadAfterRuns();
   // Kept from the first render on: what the server lists later leaves out what was just seen. An empty page has nothing to keep.
   const [kept, setKept] = useState(first);
+  const [shown, setShown] = useState(0);
   if (kept.total === 0 && first.total > 0) setKept(first);
-  return <Feed key={kept.total === 0 ? "empty" : "posts"} first={kept} {...rest} />;
+  function showNewer() {
+    setKept(first);
+    setShown(shown + 1);
+    window.scrollTo(0, 0);
+  }
+  return <Feed key={kept.total === 0 ? "empty" : shown} first={kept} newer={newerPosts(kept, first)} onShowNewer={showNewer} {...rest} />;
 }
 
-function Feed({ first, grouped, now }: NewFeedProps) {
+function Feed({ first, grouped, now, newer, onShowNewer }: NewFeedProps & { newer: number; onShowNewer: () => void }) {
   const [groups, setGroups] = useState(first.groups);
   const [starred, setStarred] = useState(first.favorites);
   const [next, setNext] = useState(first.next);
@@ -140,7 +162,7 @@ function Feed({ first, grouped, now }: NewFeedProps) {
   async function undoAll() {
     if (cleared === null) return;
     const undone = await undoAllSeenAction(cleared).catch(() => false);
-    if (!undone) return setProblem("That can't be undone any more.");
+    if (!undone) return setProblem("That can't be undone anymore.");
     setCleared(null);
   }
 
@@ -166,7 +188,15 @@ function Feed({ first, grouped, now }: NewFeedProps) {
   return (
     <>
       {first.total > 0 ? (
-        <PageBar>
+        <PageBar
+          start={
+            newer > 0 ? (
+              <Button variant="primary" onClick={onShowNewer}>
+                Show {formatCount(newer)} newer {newer === 1 ? "post" : "posts"}
+              </Button>
+            ) : undefined
+          }
+        >
           <Segmented
             label="Arrange by"
             size="sm"
@@ -193,7 +223,7 @@ function Feed({ first, grouped, now }: NewFeedProps) {
               </button>
             </>
           ) : left === 0 ? (
-            "You have seen everything."
+            ""
           ) : (
             `${formatCount(left)} new ${left === 1 ? "post" : "posts"} from ${formatCount(accounts)} ${accounts === 1 ? "account" : "accounts"}`
           )}
@@ -217,12 +247,9 @@ function Feed({ first, grouped, now }: NewFeedProps) {
         named={arranged === "date"}
         notice={problem || favoriteProblem}
         empty={
-          <>
-            Posts that your updates bring in show up here until you have seen them.{" "}
-            <Link href="/library" className="text-link hover:underline">
-              Open the library
-            </Link>
-          </>
+          <EmptyState title="Nothing new" action={<LinkButton href="/library">Open the library</LinkButton>}>
+            Posts that your updates bring in show up here until you have seen them.
+          </EmptyState>
         }
         sectionTitle={(section) =>
           arranged === "account" ? (

@@ -47,7 +47,7 @@ export default function NewScreen() {
       const undo = await seeEverything();
       actions.say("Everything is marked as seen.", false, {
         label: "Undo",
-        onPress: () => void undo().catch((error: unknown) => actions.say(error instanceof Error ? error.message : "That can't be undone any more.", true)),
+        onPress: () => void undo().catch((error: unknown) => actions.say(error instanceof Error ? error.message : "That can't be undone anymore.", true)),
       });
     } catch (error) {
       actions.say(error instanceof Error ? error.message : "The posts couldn't be marked as seen.", true);
@@ -104,7 +104,7 @@ export default function NewScreen() {
               ? "Your PC says what is new, and it can't be reached right now."
               : "Your PC hasn't said what is new. If this stays, update grabberX on the PC."
             : total === 0
-              ? "Nothing new. Posts that your updates bring in show up here until you have seen them."
+              ? "Nothing new. What your updates bring in shows here until you have seen it."
               : query === ""
                 ? `No new ${filter === "videos" ? "videos" : "photos"}.`
                 : "No account with new posts has that name."}

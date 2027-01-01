@@ -72,7 +72,7 @@ export function AppUpdate({ shell, version }: { shell: GrabberXShell | undefined
         </Button>
       ) : (
         <Button className="min-w-37" loading={busy} disabled={state?.state === "unavailable"} onClick={() => void check()}>
-          Check for update
+          Check for updates
         </Button>
       )}
     </Row>

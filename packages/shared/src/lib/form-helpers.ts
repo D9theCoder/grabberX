@@ -1,5 +1,5 @@
 import { DEFAULT_ADVANCED } from "./spec";
-import type { Advanced, Layout, Media } from "./spec";
+import type { Advanced, Layout } from "./spec";
 
 export type DatePreset = "all" | "30d" | "year" | "custom";
 
@@ -32,8 +32,6 @@ export const LAYOUT_LABELS: Record<Layout["kind"], string> = {
   flat: "Flat",
   custom: "Custom",
 };
-
-export const MEDIA_LABELS: Record<Media, string> = { images: "Images", videos: "Videos", all: "All" };
 
 /** Advanced keys whose value differs from the default, in a stable order. */
 export function changedAdvancedKeys(advanced: Advanced, cookiesDefault: Advanced["cookies"]): (keyof Advanced)[] {

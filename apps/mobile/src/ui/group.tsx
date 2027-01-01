@@ -1,5 +1,5 @@
 import { Children, createContext, isValidElement, use, useContext, useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } from "react-native";
 import type { GestureResponderEvent, KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -14,15 +14,17 @@ import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
 import { GlassItem, InGroup, InToolbar, PILL_HEIGHT, PillBody, useFieldFill } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useHybrid, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
-import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
+import { ChevronIcon, DropDownIcon, InfoIcon, UpDownIcon } from "./icons";
+import type { IconProps } from "./icons";
 import { usePressedInto } from "./lens-track";
+import { PressGround } from "./motion";
 import { useLook } from "./look";
 import { MaterialSegmented, MaterialSwitch, ripple, usePress } from "./material";
 import { Menu } from "./overlays";
 import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
 import { Slider } from "./slider";
 import type { SliderProps } from "./plain-slider";
-import { MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import { MATERIAL_ROW_CORNER, MATERIAL_ROW_PRESSED, SEEN, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 import { Text, TextInput } from "./text";
 
 export type Tone = "quiet" | "warn" | "danger";
@@ -63,30 +65,38 @@ export function Group({
   title,
   status,
   footer,
+  info,
   children,
 }: {
   title?: string;
   status?: { text: string; danger?: boolean } | null;
+  /** What has to be seen. What only explains goes in `info`. */
   footer?: string;
+  /** Background, behind an ⓘ beside the title. */
+  info?: string;
   children: ReactNode;
 }) {
   const colors = useColors();
   const shape = useShape();
   const { glass, material } = useLook();
+  const headingColor = useHeadingColor();
+  const [told, setTold] = useState(false);
   const rows = Children.toArray(children).filter(isValidElement);
   return (
     <View style={styles.group}>
       {title ? (
         <View style={[styles.heading, { paddingHorizontal: shape.rowPadding }]}>
           {/* Material's list subheader is in primary. */}
-          <Text accessibilityRole="header" style={[type.label, styles.title, { color: material ? colors.accent : colors.ink }]}>
+          <Text accessibilityRole="header" style={[type.label, styles.title, { color: headingColor }]}>
             {glass ? titleCase(title) : title}
           </Text>
+          {info ? <InfoButton about={title} open={told} onPress={() => setTold(!told)} /> : null}
           <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[type.small, styles.status, { color: status?.danger ? colors.danger : colors.ink2 }]}>
             {status?.text ?? ""}
           </Text>
         </View>
       ) : null}
+      {info && told ? <Text style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{info}</Text> : null}
       {material ? (
         // Android's own settings: each row its own rounded piece of the group, a small gap between them.
         <View style={styles.pieces}>
@@ -117,9 +127,21 @@ function Hint({ text, tone }: { text: string; tone?: Tone }) {
   return <Text style={[type.small, { color: tone === "danger" ? colors.danger : tone === "warn" ? colors.warn : colors.ink2 }]}>{text}</Text>;
 }
 
+/** Shows or hides what explains a setting, under its name. */
+function InfoButton({ about, open, onPress }: { about: string; open: boolean; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`About ${about}`} accessibilityState={{ expanded: open }} hitSlop={14} onPress={onPress} style={styles.info}>
+      <InfoIcon color={open ? colors.accent : colors.ink2} size={18} />
+    </Pressable>
+  );
+}
+
 interface RowText {
   label: string;
   hint?: string | null;
+  /** Background, behind an ⓘ beside the label. */
+  info?: string;
   tone?: Tone;
   /** Puts the row back to its default; shown only while it differs. */
   onReset?: (() => void) | null;
@@ -136,18 +158,31 @@ function Reset({ label, onReset }: { label: string; onReset: () => void }) {
   );
 }
 
-function Labels({ label, hint, tone, onReset }: RowText) {
+function Labels({ label, hint, info, tone, onReset, place = "alone" }: RowText & { place?: "alone" | "beside" | "above" }) {
   const colors = useColors();
+  const [told, setTold] = useState(false);
+  const name = <Text style={[type.body, info !== undefined && styles.word, { color: colors.ink }]}>{label}</Text>;
   return (
-    <View style={styles.labels}>
-      <Text style={[type.body, { color: colors.ink }]}>{label}</Text>
+    <View style={place === "beside" ? styles.besideControl : place === "alone" ? styles.labels : null}>
+      {info ? (
+        <View style={styles.named}>
+          {name}
+          <InfoButton about={label} open={told} onPress={() => setTold(!told)} />
+        </View>
+      ) : (
+        name
+      )}
+      {info && told ? <Hint text={info} /> : null}
       {hint ? <Hint text={hint} tone={tone} /> : null}
       {onReset ? <Reset label={label} onReset={onReset} /> : null}
     </View>
   );
 }
 
-/** A label with its control at the end. With `onPress` the row opens something, and a control beside it still has its own press. */
+/**
+ * A label with its control at the end; one that would take over 40% of the row goes on a line of its own under the words. With `onPress` the row opens something, and a control beside it
+ * still has its own press.
+ */
 export function Row({ children, onPress, ...text }: RowText & { children?: ReactNode; onPress?: () => void }) {
   const colors = useColors();
   const { material } = useLook();
@@ -161,20 +196,21 @@ export function Row({ children, onPress, ...text }: RowText & { children?: React
     );
   }
   return (
-    <View style={[styles.row, shape]}>
+    <View style={[styles.row, !onPress && children ? styles.wraps : null, shape]}>
       {onPress ? (
-        <Pressable
+        <PressGround
+          ground={material ? "transparent" : colors.pressed}
           accessibilityRole="button"
           accessibilityLabel={spoken(text)}
           android_ripple={material ? ripple(colors.ink, true) : undefined}
           onPress={onPress}
-          style={({ pressed }) => [styles.opens, pressed && !material && styles.dimmed]}
+          style={styles.opens}
         >
           <Labels {...text} />
           <ChevronIcon color={colors.ink3} size={16} />
-        </Pressable>
+        </PressGround>
       ) : (
-        <Labels {...text} />
+        <Labels {...text} place={children ? "beside" : "alone"} />
       )}
       {children}
     </View>
@@ -197,7 +233,7 @@ function useRowShape() {
 }
 
 /** A row that is itself the button. */
-function PressRow({ style, ...props }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle> }) {
+function PressRow({ style, children, ...props }: Omit<PressableProps, "style" | "children"> & { style?: StyleProp<ViewStyle>; children?: ReactNode }) {
   const colors = useColors();
   const rowShape = useRowShape();
   const { material } = useLook();
@@ -215,28 +251,42 @@ function PressRow({ style, ...props }: Omit<PressableProps, "style"> & { style?:
         onPressIn={finger(piece?.onPressIn, props.onPressIn)}
         onPressOut={finger(piece?.onPressOut, props.onPressOut)}
         style={[styles.row, rowShape, style]}
-      />
+      >
+        {children}
+      </Pressable>
     );
   }
   return (
-    <Pressable
-      accessibilityRole="button"
-      {...props}
-      style={({ pressed }) => [styles.row, rowShape, style, pressed && { backgroundColor: colors.fill }]}
-    />
+    <PressGround ground={colors.pressed} accessibilityRole="button" {...props} style={[styles.row, rowShape, style]}>
+      {children}
+    </PressGround>
+  );
+}
+
+/** A row that leads to a page of its own: what it is, how it stands now, and the way in. */
+export function PageRow({ icon: Icon, label, value, onPress }: { icon?: ComponentType<IconProps>; label: string; value: string; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <PressRow accessibilityLabel={value ? `${label}, ${value}` : label} onPress={onPress}>
+      {Icon ? <Icon color={colors.ink2} size={22} /> : null}
+      <Text numberOfLines={1} style={[type.body, { color: colors.ink }]}>
+        {label}
+      </Text>
+      <Text numberOfLines={1} style={[type.body, styles.present, { color: colors.ink2 }]}>
+        {value}
+      </Text>
+      <ChevronIcon color={colors.ink3} size={16} />
+    </PressRow>
   );
 }
 
 /** A label with its control on the line below, for controls that need the width. */
-export function StackedRow({ children, label, hint, tone, onReset }: RowText & { children: ReactNode }) {
-  const colors = useColors();
+export function StackedRow({ children, ...text }: RowText & { children: ReactNode }) {
   const shape = useShape();
   return (
     <View style={[styles.stacked, { paddingHorizontal: shape.rowPadding }]}>
-      <Text style={[type.body, { color: colors.ink }]}>{label}</Text>
+      <Labels {...text} place="above" />
       {children}
-      {hint ? <Hint text={hint} tone={tone} /> : null}
-      {onReset ? <Reset label={label} onReset={onReset} /> : null}
     </View>
   );
 }
@@ -316,6 +366,7 @@ export function SwitchRow({
         <GlassSwitch label={text.label} value={value} disabled={disabled} onChange={onChange} />
       ) : (
         <Switch
+          style={disabled && styles.offSwitch}
           accessibilityLabel={text.label}
           value={value}
           disabled={disabled}
@@ -356,12 +407,18 @@ export function SelectPill({ value, accessibilityLabel, disabled, onPress }: { v
       style={styles.pickerTarget}
     >
       <MenuAnchor body={chosen}>
-        <Glass control radius={TOUCH / 2}>
+        <Glass control radius={SEEN / 2}>
           {shown}
         </Glass>
       </MenuAnchor>
     </GlassItem>
   );
+}
+
+/** The colour of a heading over a list: the accent in Material, as over its groups. */
+export function useHeadingColor() {
+  const colors = useColors();
+  return useLook().material ? colors.accent : colors.ink;
 }
 
 /** Shows the choice made; a tap lists the others. */
@@ -404,12 +461,13 @@ export function SelectRow<T extends string>({
         accessibilityLabel={`${text.label}, ${current}`}
         accessibilityState={{ disabled }}
         disabled={disabled}
+        style={styles.wraps}
         onPress={() => {
           rememberAnchor(null, chosen);
           setOpen(true);
         }}
       >
-        <Labels {...text} />
+        <Labels {...text} place="beside" />
         <View style={styles.value}>
           <MenuAnchor body={chosen} painted>
             {material ? (
@@ -588,7 +646,7 @@ const segmentFace = (option: SegmentOption<string>, color: string, glass = false
   );
 
 /** An option of a segmented control, and the space around them in Liquid Glass (`p-1` in glass-tabs.tsx). */
-const SEGMENT_HEIGHT = TOUCH - 8;
+const SEGMENT_HEIGHT = SEEN - 8;
 const SEGMENT_INSET = 4;
 const SEGMENT_RADIUS = SEGMENT_HEIGHT / 2 + SEGMENT_INSET;
 
@@ -754,7 +812,7 @@ export function FieldRow({
         onDone?.();
       }}
       placeholder={placeholder}
-      placeholderTextColor={colors.ink3}
+      placeholderTextColor={colors.ink2}
       keyboardType={keyboard}
       autoCapitalize="none"
       autoCorrect={false}
@@ -832,7 +890,6 @@ const styles = StyleSheet.create({
   title: { fontWeight: "600" },
   status: { flex: 1, textAlign: "right" },
   opens: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.small, alignSelf: "stretch" },
-  dimmed: { opacity: 0.5 },
   opened: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   line: { borderTopWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },
@@ -840,14 +897,21 @@ const styles = StyleSheet.create({
   sliderRow: { paddingVertical: 8, gap: 2 },
   sliderHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.medium },
   sliderValue: { fontVariant: ["tabular-nums"] },
+  offSwitch: { opacity: 0.4 },
   labels: { flex: 1 },
+  // What a control over 40% of the row doesn't leave room for: it then has the next line to itself.
+  wraps: { flexWrap: "wrap", alignContent: "center", rowGap: 6 },
+  besideControl: { flexGrow: 1, flexShrink: 1, flexBasis: "56%" },
+  named: { flexDirection: "row", alignItems: "center", gap: 6 },
+  info: { width: 18, height: 18 },
+  present: { flex: 1, textAlign: "right" },
   picker: { flexDirection: "row", alignItems: "center", gap: 4 },
   glassPicker: { minHeight: PILL_HEIGHT, paddingHorizontal: 14, paddingVertical: 6, gap: 8 },
   tonalPicker: { minHeight: 40, paddingLeft: 16, paddingRight: 12, paddingVertical: 6, gap: 8 },
   tonal: { borderRadius: 20 },
-  value: { maxWidth: "65%" },
+  value: { maxWidth: "100%" },
   word: { flexShrink: 1 },
-  tallPicker: { minHeight: TOUCH },
+  tallPicker: { minHeight: SEEN },
   glassWord: { fontWeight: "600" },
   arrows: { opacity: 0.6 },
   summary: { maxWidth: "45%", flexShrink: 1 },
@@ -858,12 +922,12 @@ const styles = StyleSheet.create({
   glassSegmented: { padding: SEGMENT_INSET, borderRadius: SEGMENT_RADIUS },
   glassSegment: { borderRadius: SEGMENT_HEIGHT / 2 },
   glassSegmentWord: { fontSize: 14, fontWeight: "600" },
-  segment: { minHeight: SEGMENT_HEIGHT, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-  dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
+  segment: { minHeight: SEGMENT_HEIGHT, minWidth: SEEN, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  dense: { minWidth: SEEN - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
-  input: { minHeight: TOUCH, paddingHorizontal: 10 },
+  input: { minHeight: SEEN, paddingHorizontal: 10 },
   pickerTarget: { minHeight: TOUCH, justifyContent: "center", flexShrink: 1 },
-  glassInput: { borderRadius: TOUCH / 2, paddingHorizontal: 14 },
+  glassInput: { borderRadius: SEEN / 2, paddingHorizontal: 14 },
   wide: { alignSelf: "stretch" },
   narrow: { width: 120 },
 });

@@ -78,7 +78,7 @@ export function passNotification({ saved, accounts, failed, authFailed }: PassRe
   const whole = (value: number) => Math.max(0, Math.floor(value));
   if (whole(failed) > 0) {
     const text = `Update failed for ${countNoun("account", whole(failed))}`;
-    return authFailed > 0 ? `${text}: sign in to x.com again` : `${text}.`;
+    return authFailed > 0 ? `${text}: the site asks you to sign in again` : `${text}.`;
   }
   if (whole(saved) === 0) return null;
   return `${countNoun("new file", whole(saved))} from ${countNoun("account", whole(accounts))}`;

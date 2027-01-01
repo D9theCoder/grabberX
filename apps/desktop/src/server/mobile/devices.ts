@@ -164,7 +164,7 @@ export function describeUserAgent(userAgent: string): string {
 
 export class DeviceLimitError extends Error {
   constructor() {
-    super(`${MAX_DEVICES} phones are already paired. Revoke one in Settings first.`);
+    super(`${MAX_DEVICES} phones are already paired. Remove one in Settings → Phones first.`);
   }
 }
 

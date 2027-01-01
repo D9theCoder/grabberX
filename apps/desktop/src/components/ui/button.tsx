@@ -34,7 +34,7 @@ const SIZES = {
 function buttonClass(variant: keyof typeof VARIANTS, size: keyof typeof SIZES): string {
   return cn(
     "inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap select-none",
-    "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97]",
+    "transition-[scale,background-color,filter,opacity] duration-press ease-out active:scale-[0.97]",
     "[&_svg]:size-3.5 [&_svg]:flex-none",
     SIZES[size],
     VARIANTS[variant],

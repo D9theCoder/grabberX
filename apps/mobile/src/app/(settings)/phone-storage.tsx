@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { counted } from "../../core/look";
@@ -15,10 +15,12 @@ import { deletePhoneFiles } from "../../../modules/phone-downloads";
 import { useLibrary } from "../../state/library-context";
 import { openAlbumFrom } from "../../gallery/album-origin";
 import { rememberAnchor } from "../../ui/anchor";
+import { useBarScroll } from "../../ui/bar-title";
 import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../ui/bars";
 import { Group, SwitchRow } from "../../ui/group";
-import { Header, LargeTitle } from "../../ui/header";
+import { Header } from "../../ui/header";
 import { ChevronIcon } from "../../ui/icons";
+import { PressGround } from "../../ui/motion";
 import { AlbumIcon, BinIcon, EraseIcon, KeepIcon } from "../../ui/menu-icons";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../ui/overlays";
 import { Screen, useTopSpace } from "../../ui/screen";
@@ -38,6 +40,7 @@ export default function PhoneStorageScreen() {
   const shape = useShape();
   const top = useTopSpace();
   const tabSpace = useTabSpace();
+  const under = useBarScroll();
   useHideTabs(true);
   const { message, say } = useMessage(false);
   // Files come and go while this is open, so the counts follow them.
@@ -89,28 +92,33 @@ export default function PhoneStorageScreen() {
   }
 
   const header = (
-    <View style={[styles.head, { paddingTop: top }]}>
-      <LargeTitle title="On this phone" subtitle={`${counted(total.files, "file")}, ${formatBytes(total.bytes)}`} />
-      <Group footer="Tap an account to free up space on this phone or keep more of it.">
-        <SwitchRow
-          label="Mark photos on this phone"
-          hint="A small phone shows on tiles whose file is kept here, and a small clock on those only cached because you opened them. Cached ones go when their limit is reached."
-          value={prefs.phoneBadge}
-          onChange={setPhoneBadge}
-        />
-      </Group>
+    <View style={[styles.head, { paddingTop: top + space.medium }]}>
+      <View style={styles.inset}>
+        <Group>
+          <SwitchRow
+            label="Mark photos on this phone"
+            info="A phone icon marks files kept on this phone. A clock icon marks files cached because you opened them, which are removed when their limit is reached."
+            value={prefs.phoneBadge}
+            onChange={setPhoneBadge}
+          />
+        </Group>
+      </View>
       {entries.length === 0 ? (
         <Text style={[type.body, styles.none, { color: colors.ink2 }]}>Nothing from your library is saved on this phone.</Text>
-      ) : null}
+      ) : (
+        <Text style={[type.small, styles.none, styles.numbers, { color: colors.ink2 }]}>{`${counted(total.files, "file")}, ${formatBytes(total.bytes)}`}</Text>
+      )}
     </View>
   );
 
   return (
     <Screen
-      header={<Header settings={false} back={{ label: "Settings", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
+      header={<Header title="By account" back={{ label: "Phone", onPress: () => (router.canGoBack() ? router.back() : router.replace("/settings")) }} />}
       floating={<ProblemNotice message={message} />}
     >
       <FlashList
+        onScroll={(event) => under?.(event.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
         data={entries}
         keyExtractor={keyOf}
         ListHeaderComponent={header}
@@ -182,12 +190,13 @@ function AccountRow({ entry, fill, radius, onPress }: { entry: AccountOnPhone; f
   const row = useRef<ViewInstance>(null);
   const summary = onPhoneSummary(entry);
   return (
-    <Pressable
+    <PressGround
+      ground={colors.pressed}
       ref={row}
       accessibilityRole="button"
       accessibilityLabel={`${entry.folder}, ${summary}, ${formatBytes(entry.bytes)}`}
       onPress={() => onPress(row.current)}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.fill : fill, borderRadius: radius }]}
+      style={[styles.row, { backgroundColor: fill, borderRadius: radius }]}
     >
       <View style={styles.names}>
         <Text numberOfLines={1} style={[type.body, { color: colors.ink }]}>
@@ -199,12 +208,13 @@ function AccountRow({ entry, fill, radius, onPress }: { entry: AccountOnPhone; f
       </View>
       <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>{formatBytes(entry.bytes)}</Text>
       <ChevronIcon color={colors.ink3} size={14} />
-    </Pressable>
+    </PressGround>
   );
 }
 
 const styles = StyleSheet.create({
   head: { gap: space.section, paddingBottom: space.medium },
+  inset: { marginHorizontal: space.screen },
   none: { paddingHorizontal: space.screen },
   row: { flexDirection: "row", alignItems: "center", gap: space.small, marginHorizontal: space.screen, marginBottom: 2, paddingHorizontal: space.medium, paddingVertical: 10 },
   names: { flex: 1, gap: 2 },

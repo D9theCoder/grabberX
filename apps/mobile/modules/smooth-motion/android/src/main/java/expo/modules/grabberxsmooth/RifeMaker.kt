@@ -26,6 +26,7 @@ internal class RifeMaker(options: SmoothOptions, cacheDir: File, offline: Boolea
 
   override val name = "RIFE"
   override val costs = tiers.map(::rifeCost)
+  override val hold get() = 2
   override val asked = "rife ${tiers.first()}"
   override val programs = File(cacheDir, "rife-programs.bin").path
 

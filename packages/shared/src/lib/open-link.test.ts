@@ -83,7 +83,7 @@ describe("a share link", () => {
     expect(await openLink(TT, tools({ [TT]: { location: "https://www.tiktok.com/?_r=1" } }).all)).toEqual({ ok: false, reason: "gone" });
     expect(await openLink(IG, tools({ [IG]: { status: 404 } }).all)).toEqual({ ok: false, reason: "gone" });
     expect(await openLink(IG, tools({}).all)).toEqual({ ok: false, reason: "unreachable" });
-    expect(linkProblem(IG, "unreachable")).toContain("Instagram didn't say");
+    expect(linkProblem(IG, "unreachable")).toContain("Instagram didn't open");
     const signedIn = tools({ [IG]: {} }, { [IG]: { leads: "https://www.instagram.com/reel/AbC/" }, "https://www.instagram.com/reel/AbC/": { owner: "some.one" } });
     expect(await openLink(IG, signedIn.all)).toMatchObject({ ok: true, link: { account: { input: "some.one" }, post: { url: "https://www.instagram.com/some.one/reel/AbC/" } } });
   });

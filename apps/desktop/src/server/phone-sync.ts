@@ -28,7 +28,7 @@ import { invalidateAccountStats, listAccounts } from "@/server/library";
 import { markWhole } from "@/server/caption-index";
 import { claimForPhone } from "@/server/library-commands";
 import { invalidateMediaPathCache, MediaPathError, mediaTargetPath } from "@/server/media";
-import { resolveAccountDir } from "@/server/paths";
+import { isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { hasSite, holdForPhone, releasePhone } from "@/server/phone-hold";
 import { requestBudget } from "@/server/request-budget";
@@ -59,7 +59,7 @@ export async function phoneAccounts(): Promise<PhoneAccount[]> {
   const paused = new Set(settings.pausedAccounts.map(folderKey));
   const sources = await settleFolderSources(settings.mediaRoot, accounts.filter((entry) => !entry.remote).map((entry) => entry.folder), runs);
   const found = await mapLimit(accounts, 8, async (entry): Promise<PhoneAccount | null> => {
-    if (entry.remote) return null;
+    if (entry.remote || !isValidFolderName(entry.folder)) return null;
     const stamp = await archiveStamp(join(resolveAccountDir(settings.mediaRoot, entry.folder), "archive.sqlite3"));
     if (stamp === null) return null;
     const archiveTip = await readArchiveTip(settings.mediaRoot, entry.folder);

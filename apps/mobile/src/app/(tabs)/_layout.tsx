@@ -7,7 +7,7 @@ import { FirstFileWatch } from "../../gallery/first-file-watch";
 import { useLibrary } from "../../state/library-context";
 import { useShare } from "../../state/share";
 import { useAppCovered } from "../../state/viewing";
-import { ClockIcon, DownloadCircleIcon, OfflineIcon, PhotosIcon, StarIcon } from "../../ui/icons";
+import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { tabScreen } from "../../ui/held-screens";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
@@ -18,30 +18,36 @@ const TABS: Record<string, { label: string; icon: (color: string) => ReactNode }
   "(library)": { label: "Library", icon: (color) => <PhotosIcon color={color} /> },
   favorites: { label: "Favorites", icon: (color) => <StarIcon color={color} /> },
   download: { label: "Download", icon: (color) => <DownloadCircleIcon color={color} /> },
-  offline: { label: "Offline", icon: (color) => <OfflineIcon color={color} /> },
   history: { label: "History", icon: (color) => <ClockIcon color={color} /> },
 };
 
 type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
-function Bar({ state, emitter, navigateToTab }: BarProps) {
+function Bar({ state, emitter, navigateToTab, front }: BarProps & { front: boolean }) {
+  const { offline } = useLibrary();
   const hidden = useTabsHidden();
   const { small, expand } = useFloatingTabs();
-  const { offline } = useLibrary();
-  // The two share one place: there is nothing to download without a connection, and no need for Offline with one.
-  // A link shared from another app still opens Download without one, and it keeps its place while it is in front.
-  const out = offline && state.routes[state.index]?.name !== "download" ? "download" : "offline";
-  const tabs = state.routes.flatMap((route, index) => {
-    const tab = TABS[route.name];
-    if (!tab || route.name === out) return [];
-    const current = state.index === index;
+  // Settings lies over the tabs with the bar in view, so choosing a tab first takes that away and leaves each tab as it was.
+  const uncover = () => {
+    if (!front) router.dismissAll();
+  };
+  const shown = state.routes[state.index]!;
+  const tabs = state.routes.flatMap((named) => {
+    const tab = TABS[named.name];
+    if (!tab) return [];
+    // What this phone holds is the Library with its Offline tag on.
+    const route = named.name === "(library)" && shown.name === "offline" ? shown : named;
+    const current = route === shown;
     return [
       {
         key: route.key,
         ...tab,
         current,
+        dim: named.name === "download" && offline,
         // Pressing the tab in front takes its screens back to the first one.
         onPress: () => {
+          uncover();
+          if (current && !front) return;
           const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
           if (!current && !event.defaultPrevented) navigateToTab(route.key);
         },
@@ -57,13 +63,16 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
         small={small}
         onExpand={expand}
         searching={state.routes[state.index]?.name === "search"}
-        onSearch={() => router.navigate("/search")}
+        onSearch={() => {
+          uncover();
+          router.navigate("/search");
+        }}
       />
     </Portal>
   );
 }
 
-/** Opens Offline when the connection goes and the Library when it is back, once nothing covers the app. */
+/** Turns the Library's Offline tag with the connection, once nothing covers the app. */
 function useOfflineTab(share: string | null) {
   const { offline } = useLibrary();
   const path = usePathname();
@@ -92,10 +101,11 @@ export default function TabsLayout() {
     if (shared !== null) router.dismissTo("/download");
   }, [shared]);
   useOfflineTab(shared);
+  const front = useIsFocused();
   return (
     <>
       <FirstFileWatch />
-      <Tabs tabBar={(props) => <Bar {...props} />} screenLayout={tabScreen} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
+      <Tabs tabBar={(props) => <Bar {...props} front={front} />} screenLayout={tabScreen} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
         <Tabs.Screen name="(library)" />
         <Tabs.Screen name="favorites" />
         <Tabs.Screen name="download" />

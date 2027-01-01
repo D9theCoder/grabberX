@@ -20,9 +20,9 @@ test("Settings: a longer tab and a saved field move nothing, and a field refuses
   expect(await boxOf(tab)).toEqual(tabBefore);
 
   await visit(page, "/settings?tab=downloads");
-  await expect(page.getByText("grabberX must be running (in the tray) for updates to happen.")).toBeVisible();
+  await expect(page.getByText("Only while grabberX runs. The tray is enough.")).toBeVisible();
   const below = page.getByRole("switch", { name: "Update quiet accounts less often" });
-  const field = page.getByLabel("History retention (runs)");
+  const field = page.getByRole("spinbutton", { name: "Runs kept in History" });
   const initial = await field.inputValue();
   const before = await boxOf(below);
   const save = async (value: string) => {

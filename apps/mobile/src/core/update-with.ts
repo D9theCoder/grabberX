@@ -1,4 +1,4 @@
-/** Which of the two updates accounts when it is asked for on this phone (Settings → Phone). */
+/** Which of the two updates accounts when it is asked for on this phone (Settings → Downloads). */
 export type UpdateWith = "auto" | "pc" | "phone";
 
 export const UPDATE_WITH: { value: UpdateWith; label: string }[] = [

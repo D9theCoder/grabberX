@@ -10,6 +10,7 @@ import type { ThumbEngine } from "../core/thumb-engine";
 import { keptCopyOf, subscribeKept } from "../state/keep";
 import { useMedia } from "../state/library-context";
 import { PlayIcon } from "../ui/icons";
+import { SWING_MS } from "@grabberx/shared/lib/motion-core";
 import { useLook } from "../ui/look";
 import { Text } from "../ui/text";
 import { useColors } from "../ui/theme";
@@ -142,7 +143,7 @@ const LOADING_AFTER_MS = 250;
 const breath = new Animated.Value(0);
 const breathOpacity = breath.interpolate({ inputRange: [0, 1], outputRange: [0, 0.08] });
 const STILL_OPACITY = 0.04;
-const BREATH = { duration: 700, easing: Easing.inOut(Easing.ease), useNativeDriver: true };
+const BREATH = { duration: SWING_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: true };
 let breathing = 0;
 let loop: Animated.CompositeAnimation | null = null;
 

@@ -39,7 +39,7 @@ export function RunAgainButton({
         </Button>
         {offerFreshCutoff ? (
           <Button variant="secondary" disabled={pending} onClick={() => trigger(true)}>
-            Update from latest
+            Get only new posts
           </Button>
         ) : null}
       </div>

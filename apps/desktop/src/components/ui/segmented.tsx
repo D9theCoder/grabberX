@@ -124,7 +124,7 @@ function ClassicSegmented({
         ref={thumb}
         data-thumb
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 -z-10 rounded-sm bg-thumb opacity-0 shadow-lift transition-[translate,width] duration-250 ease-slide"
+        className="pointer-events-none absolute top-0 left-0 -z-10 rounded-sm bg-thumb opacity-0 shadow-lift transition-[translate,width] duration-dialog ease-slide"
       />
       {normalized.map((option, index) => {
         const on = option.value === value;
@@ -143,7 +143,7 @@ function ClassicSegmented({
               "relative inline-flex self-stretch flex-none items-center gap-1.5 rounded-sm font-medium whitespace-nowrap",
               // Stretch the hit area to a 44px touch target without changing the visual height.
               "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
-              "justify-center transition-colors duration-120 disabled:cursor-not-allowed disabled:text-ink-3",
+              "justify-center transition-colors duration-press disabled:cursor-not-allowed disabled:text-ink-3",
               size === "sm" ? "px-3 text-small" : "px-4 text-label",
               on ? "text-ink" : "text-ink hover:bg-fill",
               // Until the thumb is measured, the checked option carries its own fill.

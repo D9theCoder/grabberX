@@ -48,7 +48,7 @@ function revalidate(...paths: string[]): void {
   for (const path of paths) revalidatePath(path);
 }
 
-/** Reads the library from disk again and redraws the open page, for the Refresh button and F5. */
+/** Reads the library from disk again and redraws the open page, for F5 and the page menu. */
 export async function refreshLibrary(): Promise<void> {
   forgetWalks();
   forgetAccountStats();
@@ -167,7 +167,7 @@ const cookieCheckInput = z.object({
  */
 export async function checkCookies(input?: unknown): Promise<ActionResult<{ kind: CookieCheckKind }>> {
   const parsed = cookieCheckInput.safeParse(input ?? {});
-  if (!parsed.success) return refuse("That check isn't valid.");
+  if (!parsed.success) return refuse("The cookie check couldn't start. Try again.");
   const settings = await getSettings().catch(() => undefined);
   if (!settings) return refuse("Those settings couldn't be read.");
   const cookies = parsed.data.cookies ?? settings.cookies;

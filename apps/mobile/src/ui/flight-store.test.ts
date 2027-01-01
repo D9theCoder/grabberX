@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fc, holds } from "@grabberx/shared/testing/property";
 import {
   currentFlights,
   flightFrame,
@@ -8,6 +9,7 @@ import {
   holdAway,
   interruptLandings,
   isAway,
+  speedAlong,
   watchAway,
   whileLanding,
 } from "./flight-store";
@@ -128,5 +130,15 @@ describe("flight geometry", () => {
       expect(picture.width).toBeGreaterThanOrEqual(box.width - 1e-6);
       expect(picture.height).toBeGreaterThanOrEqual(box.height - 1e-6);
     }
+  });
+});
+
+describe("speedAlong", () => {
+  const side = fc.integer({ min: -2000, max: 2000 });
+  holds("a throw at the tile sets off ahead, one away from it back, and none is ever endless", [side, side, side, side], (left, top, velocityX, velocityY) => {
+    const to = { ...tile, left, top };
+    const speed = speedAlong(full, to, velocityX, velocityY);
+    const ahead = velocityX * (left + 60 - 200) + velocityY * (top + 60 - 350);
+    return speed >= -4 && speed <= 10 && (speed === 0 || Math.sign(speed) === Math.sign(ahead)) && speedAlong(to, to, velocityX, velocityY) === 0;
   });
 });

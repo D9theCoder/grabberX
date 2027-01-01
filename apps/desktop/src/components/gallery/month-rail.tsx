@@ -47,7 +47,7 @@ export function MonthRail({
               aria-current={on ? "true" : undefined}
               onClick={() => onPick(month.id)}
               className={cn(
-                "group flex h-6 w-full items-center gap-1.5 rounded-sm px-1.5 text-left text-xs transition-colors duration-120 hover:bg-sunken hover:text-ink",
+                "group flex h-6 w-full items-center gap-1.5 rounded-sm px-1.5 text-left text-xs transition-colors duration-press hover:bg-sunken hover:text-ink",
                 on ? "font-bold text-ink" : "text-ink-2",
               )}
             >

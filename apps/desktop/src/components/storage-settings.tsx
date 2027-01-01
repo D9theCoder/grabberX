@@ -67,12 +67,13 @@ export function StorageSettings({ limits }: { limits: Record<PcLimited, number> 
   }
 
   const asked = pcItem(storage, asking)?.bytes ?? 0;
+  const parts = storageParts(PC_STORAGE_IDS.map((id) => ({ label: PC_STORAGE_TEXT[id].label, bytes: pcItem(storage, id)?.bytes ?? 0 })));
   return (
     <section ref={root} className="flex flex-col gap-5" aria-labelledby="storage-title">
       <h2 id="storage-title" className="m-0 px-3.5 text-title glass:px-4.5">
         Storage
       </h2>
-      <StorageOverview storage={storage} unread={unread} onRetry={() => void load()} />
+      <StorageOverview storage={storage} parts={parts} unread={unread} onRetry={() => void load()} />
       {error ? (
         <Notice tone="danger" onClose={() => setError(null)}>
           {error}
@@ -83,8 +84,20 @@ export function StorageSettings({ limits }: { limits: Record<PcLimited, number> 
         {PC_STORAGE_IDS.map((id) => {
           const text = PC_STORAGE_TEXT[id];
           const item = pcItem(storage, id);
+          const part = parts.find(({ label }) => label === text.label);
           return (
-            <Row key={id} label={text.label} hint={text.hint} className="min-h-14">
+            <Row
+              key={id}
+              label={
+                <span className="flex items-center gap-2">
+                  {text.label}
+                  {/* Its colour in the bar above, once it has a part of it. */}
+                  {part ? <span aria-hidden="true" className="size-2 flex-none rounded-full bg-(--part) dark:bg-(--part-dark)" style={{ "--part": part.light, "--part-dark": part.dark } as CSSProperties} /> : null}
+                </span>
+              }
+              hint={text.hint}
+              className="min-h-14"
+            >
               <span data-storage={id} className="min-w-16 text-right text-ink-2 tabular-nums">
                 {item ? formatBytes(item.bytes) : ""}
               </span>
@@ -117,7 +130,7 @@ export function StorageSettings({ limits }: { limits: Record<PcLimited, number> 
             </Row>
           );
         })}
-        <Row label="Library" hint="Your downloads aren't part of the sizes above, and nothing here deletes them.">
+        <Row label="Library" hint="Not in the sizes above. Nothing here deletes it.">
           <Link href="/library?view=storage" className="text-small text-link hover:underline">
             Size by account
           </Link>
@@ -131,9 +144,7 @@ export function StorageSettings({ limits }: { limits: Record<PcLimited, number> 
   );
 }
 
-function StorageOverview({ storage, unread, onRetry }: { storage: PcStorage | null; unread: boolean; onRetry: () => void }) {
-  const items = PC_STORAGE_IDS.map((id) => ({ label: PC_STORAGE_TEXT[id].label, bytes: pcItem(storage, id)?.bytes ?? 0 }));
-  const parts = storageParts(items);
+function StorageOverview({ storage, parts, unread, onRetry }: { storage: PcStorage | null; parts: ReturnType<typeof storageParts>; unread: boolean; onRetry: () => void }) {
   return (
     <Group>
       <div data-group-text className="flex flex-col gap-3 px-3.5 py-3.5 glass:px-4.5">
@@ -154,22 +165,6 @@ function StorageOverview({ storage, unread, onRetry }: { storage: PcStorage | nu
             <span key={part.label} title={`${part.label}, ${formatBytes(part.bytes)}`} className="min-w-1 bg-(--part) dark:bg-(--part-dark)" style={{ flexGrow: part.share, "--part": part.light, "--part-dark": part.dark } as CSSProperties} />
           ))}
         </div>
-        {/* Every name has its place from the start, so the sizes that arrive move nothing. */}
-        <ul className="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-1 p-0 text-small text-ink-2">
-          {items.map(({ label }) => {
-            const part = parts.find((entry) => entry.label === label);
-            return (
-              <li key={label} className={`flex min-w-0 items-center gap-1.5 ${storage && !part ? "opacity-50" : ""}`}>
-                <span
-                  aria-hidden="true"
-                  className="size-2 flex-none rounded-full bg-(--part) dark:bg-(--part-dark)"
-                  style={{ "--part": part?.light ?? "var(--color-fill-2)", "--part-dark": part?.dark ?? "var(--color-fill-2)" } as CSSProperties}
-                />
-                <span className="truncate">{label}</span>
-              </li>
-            );
-          })}
-        </ul>
       </div>
     </Group>
   );

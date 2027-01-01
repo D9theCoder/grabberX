@@ -15,8 +15,8 @@ import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIST_SORTS, COLUMN_CHOICES, parseAlbumTransition, parseHomeColumns, parsePinchMode, parseSeenAlbums, parseViews } from "../core/library";
-import type { AlbumTransition, LibrarySort, Columns, HomeColumns, PinchMode, SeenAlbum } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parseSeenAlbums, parseViews } from "../core/library";
+import type { LibrarySort, Columns, HomeColumns, SeenAlbum } from "../core/library";
 import { changesSince, parseListing, serializeChanges, serializeListing, withChanges } from "../core/listing";
 import type { Listing } from "../core/listing";
 import { parseLook } from "../core/look";
@@ -99,10 +99,6 @@ export interface Prefs {
   columns: Columns;
   /** How many album covers across the Library's grid. */
   homeColumns: HomeColumns;
-  /** How a pinch changes a grid's column count (Settings → General). */
-  pinchMode: PinchMode;
-  /** How an album opens from the Library or Offline (Settings → General). */
-  albumTransition: AlbumTransition;
   historyFilter: HistoryFilter;
   videoAutoplay: boolean;
   videoMuted: boolean;
@@ -124,7 +120,7 @@ export interface Prefs {
   mayFavorite: boolean | null;
   /** All it let this phone do then, for changes that wait for it. Null before it ever answered this version. */
   mayDo: readonly PhonePermission[] | null;
-  /** Which of the two updates accounts when asked on this phone (Settings → Phone). */
+  /** Which of the two updates accounts when asked on this phone (Settings → Downloads). */
   updateWith: UpdateWith;
   /** Whether this phone keeps the PC's schedule while the PC is away, and over which network. */
   awayUpdates: AwayUpdates;
@@ -141,8 +137,6 @@ export const DEFAULT_PREFS: Prefs = {
   thumbs: NO_THUMBS,
   columns: 3,
   homeColumns: 2,
-  pinchMode: "live",
-  albumTransition: "flight",
   historyFilter: "all",
   videoAutoplay: false,
   videoMuted: false,
@@ -365,8 +359,6 @@ export function parsePrefs(text: string): Prefs {
     },
     columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
     homeColumns: parseHomeColumns(value.homeColumns),
-    pinchMode: parsePinchMode(value.pinchMode),
-    albumTransition: parseAlbumTransition(value.albumTransition),
     historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
     videoAutoplay: value.videoAutoplay === true,
     videoMuted: value.videoMuted === true,

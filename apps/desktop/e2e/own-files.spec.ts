@@ -10,8 +10,14 @@ const choose = (dialog: Locator, files: ReturnType<typeof png>[]) => dialog.loca
 
 async function openForm(page: Page): Promise<Locator> {
   await visit(page, "/library");
-  // An empty library offers it in its own words.
-  await page.getByRole("button", { name: /^(New folder|add your own photos and videos)$/ }).click();
+  // An empty library offers it in its own words, and any other in its menu.
+  const offered = page.getByRole("button", { name: "add your own photos and videos" });
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await expect(offered.or(more)).toBeVisible();
+  if (await more.isVisible()) {
+    await more.click();
+    await page.getByRole("menuitem", { name: "New folder…" }).click();
+  } else await offered.click();
   const dialog = page.getByRole("dialog", { name: "New folder" });
   await expect(dialog).toBeVisible();
   return dialog;

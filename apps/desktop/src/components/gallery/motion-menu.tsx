@@ -25,7 +25,7 @@ import { cn } from "@/lib/cn";
 const PANEL = [
   "z-30 w-72 max-w-[calc(100vw-1.5rem)] max-h-[min(var(--available-height),28rem)] overflow-y-auto overscroll-contain",
   "!text-on-stage",
-  "origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none",
+  "origin-(--transform-origin) transition-[opacity,scale] duration-menu ease-out motion-reduce:transition-none",
   "data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
 ].join(" ");
 

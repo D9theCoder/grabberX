@@ -112,6 +112,7 @@ function ClassicRow({ label, info, hint, hintTone = "default", htmlFor, children
 
 export interface InputRowProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "className" | "id"> {
   label: string;
+  info?: ReactNode;
   hint?: ReactNode;
   error?: string;
   /** For paths and addresses, which need the room: the field goes under the name. */
@@ -122,11 +123,12 @@ export interface InputRowProps extends Omit<InputHTMLAttributes<HTMLInputElement
 }
 
 /** A row whose control is one text or number field. */
-export function InputRow({ label, hint, error, wide, saved, after, type = "text", ...rest }: InputRowProps) {
+export function InputRow({ label, info, hint, error, wide, saved, after, type = "text", ...rest }: InputRowProps) {
   const id = useId();
   return (
     <Row
       label={label}
+      info={info}
       htmlFor={id}
       saved={saved}
       stacked={wide}

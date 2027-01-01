@@ -1170,7 +1170,7 @@ which on many made-up inputs, with the bug each one would have caught.
   old pieces away. The videos either side, and a tile a finger goes down on, get their first 8 MB ahead
   (`pc-copies.ts`). A saved copy buffers 1.5 s before it starts and after it runs dry, 30 s ahead up to 96 MB in memory;
   a live stream 0.5 s; anything else 0.1 s, 20 s ahead up to 48 MB. Unpairing empties it.
-- **Copies cached by choice** (**Cache locally**): the same store holds all of a copy and pins it, so it never goes to
+- **Copies cached by choice** (**Cache on phone**): the same store holds all of a copy and pins it, so it never goes to
   make room and plays without asking the PC. Pinned copies count against the same limit, and one that doesn't fit is
   refused. The phone notes what each is of in `smooth-copies.json` (`state/smooth-copies.ts`), which is checked against
   the store: it is in Android's cache folder, which the system may empty when space is short. **Save to Photos** is apart
@@ -2063,13 +2063,15 @@ which on many made-up inputs, with the bug each one would have caught.
   - **Phone:** 432, 360, 288 and 224 pixels, moved between by the `ThermalGovernor` and `Pacing` of ADR-23. A file is made at the first of them.
   - **Motion detail** sets the largest. A copy kept while it played can have been made with less than its name allows; asking for the same settings plays that copy.
 - **On the phone** it shares pictures with OpenGL as LSFG does, through the same `VulkanShaderProgram.kt` (`FrameMaker` is what the two engines have in common). A thread of the library does the work (`line.rs`), so the
-  player's thread never waits for the network. Engines aren't kept for the next player: that crashed (post-mortem of 2026-12-27). The driver's compiled programs are kept in the cache folder instead.
+  player's thread waits 40 ms at most. The network runs in three to twelve pieces, fewer for a smaller picture, with a short rest after each, on a queue of low priority, and begins at the size the card was measured to
+  manage. A frame has two source frames' time to be drawn. When even 224 is too much the video plays as it is, smoothing is tried again later, and the viewer says so (`SmoothTrouble`). The pieces are there because a phone draws its
+  screen with the same card, and stood still otherwise (post-mortem of 2027-01-01). Engines aren't kept for the next player: that crashed (post-mortem of 2026-12-27). The driver's compiled programs are kept in the cache folder instead.
 - **ncnn's `MemoryData` is replaced** (`constant.cpp`): it copied the same constants again for every frame, into memory another frame could still be reading. Vulkan's validation showed it.
 - **Measured** on the PC (RTX 4060 Laptop). Time to draw a frame of 1080p, by detail: 1080 34 ms, 720 14, 540 9, 360 4, 288 3. Live, 24 fps to 60: 1080p at detail 540, 720p at 720; to 120 both at 432.
   - Every other frame left out and drawn again, brightness PSNR: two frames mixed / open-svpflow Balanced / RIFE at 1080, 720, 540.
     A crowd: 24.3 / 28.5 / 28.5, 27.0, 25.5 dB. A camera moving past trees: 21.0 / 25.2 / 27.6, 26.7, 25.7 dB. Two of three left out of a talking head at 720p: 37.4 / 43.0 / 43.6 at 720, 43.5 at 540, 42.0 at 288.
   - So it is better where much moves far, the same or worse on fine detail that moves a little, and at the detail a weak card can afford it can be worse than open-svpflow. That is why open-svpflow stays the standard.
-- **Not measured:** speed and heat on a phone. The phone's drawing ran on the PC's card only, with ordinary pictures in place of shared ones, and gave the PC's frames within 0.05 dB.
+- **On a phone** with an Adreno 750 it is too slow for real time: 42 to 57 ms for a new frame at 224, where a video of 30 fps leaves 33 ([issue #95](https://github.com/D9theCoder/grabberX/issues/95)). Heat isn't measured. The phone's drawing gave the PC's frames within 0.05 dB on the PC's card.
 - **Consequences:** building needs CMake too. ncnn has every layer but the network's left out; a network with others needs them in `LAYERS` (`build.mjs`). Another network or other weights need another `RIFE_MODEL`, or old
   copies pass for new ones. A cut inside one scene isn't noticed and is drawn over, as with LSFG.
 - **Revisit if:** a phone can't hold even the smallest size at 60 fps, or a lighter network with an MIT licence takes any moment.

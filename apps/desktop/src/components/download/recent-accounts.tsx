@@ -15,7 +15,7 @@ function Tile({ account, now }: { account: LibraryAccount; now: number }) {
   const updated = account.lastRunAt ? formatRelative(account.lastRunAt, new Date(now)) : "";
   return (
     <>
-      <span data-recent-cover className="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken shadow-[0_0_0_0.5px_var(--color-line-strong)] transition-[scale] duration-220 ease-out group-active:scale-[0.97]">
+      <span data-recent-cover className="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken shadow-[0_0_0_0.5px_var(--color-line-strong)] transition-[scale] duration-dialog ease-out group-active:scale-[0.97]">
         {account.cover ? <CoverPicture account={account.folder} item={account.cover} size={480} /> : null}
       </span>
       <span className="mt-1.75 flex min-w-0 items-center gap-1.5 font-medium">
@@ -43,7 +43,7 @@ export function RecentAccounts({
 }) {
   if (accounts.length === 0) return null;
   return (
-    <section aria-label="Recent" className="mx-auto mt-4 w-full max-w-190">
+    <section aria-label="Recent" className="mt-4 w-full">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="m-0 text-title">Recent</h2>
         <Link href="/library" className="text-link hover:underline">

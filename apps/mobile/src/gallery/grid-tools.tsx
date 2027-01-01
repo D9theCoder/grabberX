@@ -2,25 +2,25 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { LayoutChangeEvent, ViewInstance } from "react-native";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import Animated, { withTiming } from "react-native-reanimated";
 import { STORY_VIEWS } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GallerySort, StoryView } from "@grabberx/shared/lib/gallery";
-import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { SORTS } from "../core/library";
 import { rememberAnchor } from "../ui/anchor";
 import { InToolbar, TextButton } from "../ui/controls";
 import { GlassOnPage, GlassRow } from "../ui/glass";
 import { Segmented, SelectPill } from "../ui/group";
-import type { SegmentOption } from "../ui/group";
 import { Capsule } from "../ui/header";
 import { UpDownIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { Chip, FilterChip, IconButton } from "../ui/material";
+import { FilterChip, IconButton } from "../ui/material";
+import { BASE, EXIT } from "../ui/motion";
 import { AllFilesIcon, FavoriteIcon, FilmIcon, FilterIcon, NewestIcon, OldestIcon, PhotoIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { space, TOUCH, type, useColors, useMaterial } from "../ui/theme";
+import { bars, SEEN, space, type, useColors, useMaterial } from "../ui/theme";
+import { WordChip } from "../ui/word-chip";
 import type { useGrid } from "./use-grid";
 
 const ICON = 20;
@@ -53,13 +53,105 @@ export interface GridAction {
   onPress: () => void;
 }
 
+type ToolsProps<T extends GalleryFilter> = Props<T> & { actions?: readonly GridAction[] };
+
 /**
  * What a grid shows and in which order, on one line under its title. An album with stories has its posts or stories first,
- * as one button with a menu, and the rest as icons. It scrolls away with the title; `useGridFilter` stands in for it then.
+ * as one button with a menu. The line scrolls away with the title; `useGridFilter` stands in for it then.
  */
-export function GridTools<T extends GalleryFilter>(props: Props<T> & { actions?: readonly GridAction[] }) {
+export function GridTools<T extends GalleryFilter>(props: ToolsProps<T>) {
+  const { glass } = useLook();
+  return glass ? <GlassTools {...props} /> : <ChipTools {...props} />;
+}
+
+const turnOver = ({ sort, onSort }: Pick<Props<GalleryFilter>, "sort" | "onSort">): GridAction => ({
+  label: `${sortName(sort)} first`,
+  icon: (color) => sortIcon(sort, color),
+  onPress: () => onSort(other(sort)),
+});
+
+/**
+ * The PC's toolbar over an album, in the same glass: the filters as icons under a lens that slides to the chosen one, and a round
+ * button that turns the order over. What can be done with all of it has its words where they fit between the two.
+ */
+function GlassTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort, actions }: ToolsProps<T>) {
+  const colors = useColors();
+  const [fit, setFit] = useState({ row: 0, show: 0, words: 0 });
+  const measure = (key: keyof typeof fit) => (event: LayoutChangeEvent) => {
+    const value = Math.ceil(event.nativeEvent.layout.width);
+    setFit((current) => (current[key] === value ? current : { ...current, [key]: value }));
+  };
+  const named = fit.words > 0 && fit.show + fit.words + SEEN + 2 * space.small <= fit.row;
+  const button = ({ label, icon, disabled, onPress }: GridAction, word: boolean) => (
+    <TextButton key={label} label={word ? label : undefined} accessibilityLabel={label} icon={word ? undefined : icon(disabled ? colors.ink3 : colors.ink)} disabled={disabled} onPress={onPress} />
+  );
+  return (
+    <GlassOnPage ground={colors.paper}>
+      <GlassRow>
+        <InToolbar value>
+          <View style={[styles.row, styles.glassRow]} onLayout={measure("row")}>
+            <View style={styles.show} onLayout={measure("show")}>
+              {stories ? (
+                <View style={styles.shrink}>
+                  <StoryPicker {...stories} />
+                </View>
+              ) : null}
+              <Segmented<T> label="Show" value={filter} options={filters.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] }))} onChange={onFilter} dense />
+            </View>
+            {actions?.length ? (
+              <>
+                {/* The words are measured out of sight, so that they are used only where they fit. */}
+                <View style={styles.names} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={measure("words")}>
+                  {actions.map(({ label }) => (
+                    <Text key={label} numberOfLines={1} style={[type.label, styles.name]}>
+                      {label}
+                    </Text>
+                  ))}
+                </View>
+                <View style={styles.actions}>
+                  {named ? actions.map((action) => <Capsule key={action.label}>{button(action, true)}</Capsule>) : <Capsule>{actions.map((action) => button(action, false))}</Capsule>}
+                </View>
+              </>
+            ) : null}
+            <Capsule>{button(turnOver({ sort, onSort }), false)}</Capsule>
+          </View>
+        </InToolbar>
+      </GlassRow>
+    </GlassOnPage>
+  );
+}
+
+/** A word for each filter, which scroll sideways where they don't fit, and icon buttons for the rest. */
+function ChipTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort, actions }: ToolsProps<T>) {
   const { material } = useLook();
-  return material ? <MaterialTools {...props} /> : <SegmentedTools {...props} />;
+  const colors = useColors();
+  return (
+    <View style={styles.row}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Show"
+        style={styles.fill}
+        contentContainerStyle={styles.chips}
+      >
+        {stories ? <StoryPicker {...stories} /> : null}
+        {filters.map(({ value, label }) => (
+          <WordChip key={value} label={label} on={value === filter} onPress={() => onFilter(value)} />
+        ))}
+      </ScrollView>
+      <View style={styles.buttons}>
+        {[...(actions ?? []), turnOver({ sort, onSort })].map(({ label, icon, disabled, onPress }) =>
+          material ? (
+            <IconButton key={label} tone="tonal" label={label} icon={icon} disabled={disabled} onPress={onPress} />
+          ) : (
+            <TextButton key={label} accessibilityLabel={label} icon={icon(disabled ? colors.ink3 : colors.accent)} disabled={disabled} onPress={onPress} />
+          ),
+        )}
+      </View>
+    </View>
+  );
 }
 
 const storyName = (view: StoryView) => STORY_VIEWS.find((option) => option.value === view)!.label;
@@ -106,6 +198,16 @@ function StoryPicker({ view, onView }: NonNullable<Props<GalleryFilter>["stories
     </>
   );
 }
+
+const SMALL = 0.9;
+const buttonIn = () => {
+  "worklet";
+  return { initialValues: { opacity: 0, transform: [{ scale: SMALL }] }, animations: { opacity: withTiming(1, BASE), transform: [{ scale: withTiming(1, BASE) }] } };
+};
+const buttonOut = () => {
+  "worklet";
+  return { initialValues: { opacity: 1, transform: [{ scale: 1 }] }, animations: { opacity: withTiming(0, EXIT), transform: [{ scale: withTiming(SMALL, EXIT) }] } };
+};
 
 /** The bottom of the tools' line is this far under the screen's top bar when the button takes over. */
 const TAKES_OVER = 8;
@@ -160,13 +262,14 @@ function FilterButton<T extends GalleryFilter>({ store, stories, filters, filter
       accessibilityLabel={`Filter and sort. ${[stories && storyName(stories.view), name, `${sortName(sort)} first`].filter(Boolean).join(", ")}`}
       icon={on ? FILTER_ICONS[filter](color) : <FilterIcon color={color} size={ICON} />}
       onPress={() => setOpen(true)}
+      style={glass && styles.asSearch}
     />
   );
   return (
     <>
-      <Animated.View entering={FadeIn.duration(DURATION.base)} exiting={FadeOut.duration(DURATION.fast)} style={[styles.floating, { bottom: tabs + space.medium }]}>
+      <Animated.View entering={buttonIn} exiting={buttonOut} style={[styles.floating, { bottom: tabs + space.medium }]}>
         {glass ? (
-          <Capsule>{button}</Capsule>
+          <Capsule height={bars.floatingTabs}>{button}</Capsule>
         ) : (
           <View style={[styles.round, material ? { borderRadius: 24, backgroundColor: m.primaryContainer } : { backgroundColor: colors.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}>{button}</View>
         )}
@@ -187,112 +290,20 @@ function FilterButton<T extends GalleryFilter>({ store, stories, filters, filter
   );
 }
 
-/** The sort shares the filter's row, so it is drawn as icons; the words are what a screen reader says. */
-const SORT_ICONS: SegmentOption<GallerySort>[] = SORTS.map((option) => ({
-  ...option,
-  spoken: `${option.label} first`,
-  icon: (color) => sortIcon(option.value, color),
-}));
-
-/**
- * Apple's segmented controls. In Liquid Glass the filter has the lens that slides to the chosen one, and the order is one
- * round button of glass that turns it over.
- */
-function SegmentedTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort, actions }: Props<T> & { actions?: readonly GridAction[] }) {
-  const { glass } = useLook();
-  const colors = useColors();
-  // The filter keeps its words while they fit beside the sort; past that it turns to icons too.
-  const [fit, setFit] = useState({ row: 0, words: 0, filter: 0, sort: 0, named: 0 });
-  const measure = (key: keyof typeof fit) => (event: LayoutChangeEvent) => {
-    const value = Math.ceil(event.nativeEvent.layout.width);
-    setFit((current) => (current[key] === value ? current : { ...current, [key]: value }));
-  };
-  // Beside Posts and stories the words never fit, and Liquid Glass has icons always.
-  const icons = glass || stories !== undefined || (fit.row > 0 && fit.words > 0 && fit.words + space.small + fit.sort + (actions ? actions.length * TOUCH + space.small : 0) > fit.row);
-  const named = fit.named > 0 && fit.filter + fit.named + fit.sort + 2 * space.small <= fit.row;
-  const options: readonly SegmentOption<T>[] = icons ? filters.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] })) : filters;
-  const buttons = actions?.map(({ label, icon, disabled, onPress }) => (
-    <TextButton key={label} label={named ? label : undefined} accessibilityLabel={label} icon={named ? undefined : icon(disabled ? colors.ink3 : colors.accent)} disabled={disabled} onPress={onPress} />
-  ));
-  const line = (
-    <View style={[styles.row, styles.inset]} onLayout={measure("row")}>
-      <View style={styles.show} onLayout={measure("filter")}>
-        {stories ? <View style={styles.shrink}><StoryPicker {...stories} /></View> : null}
-        {/* Measured in words only, so the width they need is still known while icons stand in for them. */}
-        <View onLayout={icons ? undefined : measure("words")}>
-          <Segmented<T> label="Show" value={filter} options={options} onChange={onFilter} dense={icons} />
-        </View>
-      </View>
-      {actions ? (
-        // Its words are measured out of sight, so that they are used only where they fit.
-        <View style={styles.names} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={measure("named")}>
-          {actions.map(({ label }) => (
-            <Text key={label} numberOfLines={1} style={[type.label, styles.name]}>
-              {label}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-      {buttons ? <View style={styles.actions}>{!glass ? buttons : named ? buttons.map((button) => <Capsule key={button.key}>{button}</Capsule>) : <Capsule>{buttons}</Capsule>}</View> : null}
-      <View onLayout={measure("sort")}>
-        {glass ? (
-          <Capsule>
-            <TextButton accessibilityLabel={`${sortName(sort)} first`} icon={sortIcon(sort, colors.ink)} onPress={() => onSort(other(sort))} />
-          </Capsule>
-        ) : stories ? (
-          <TextButton accessibilityLabel={`${sortName(sort)} first`} icon={sortIcon(sort, colors.ink)} onPress={() => onSort(other(sort))} />
-        ) : (
-          <Segmented<GallerySort> label="Sort by" value={sort} options={SORT_ICONS} onChange={onSort} dense />
-        )}
-      </View>
-    </View>
-  );
-  if (!glass) return line;
-  return (
-    <GlassOnPage ground={colors.paper}>
-      <GlassRow>
-        <InToolbar value>{line}</InToolbar>
-      </GlassRow>
-    </GlassOnPage>
-  );
-}
-
-/** Material: filter chips, which scroll sideways where they don't fit, and an icon button for the order. */
-function MaterialTools<T extends GalleryFilter>({ stories, filters, filter, onFilter, sort, onSort, actions }: Props<T> & { actions?: readonly GridAction[] }) {
-  return (
-    <View style={styles.row}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        accessibilityRole="radiogroup"
-        accessibilityLabel="Show"
-        style={styles.fill}
-        contentContainerStyle={styles.chips}
-      >
-        {stories ? <StoryPicker {...stories} /> : null}
-        {filters.map(({ value, label }) => (
-          <Chip key={value} tick label={label} on={value === filter} onPress={() => onFilter(value)} />
-        ))}
-      </ScrollView>
-      {actions?.map(({ label, icon, disabled, onPress }) => <IconButton key={label} tone="tonal" label={label} icon={icon} disabled={disabled} onPress={onPress} />)}
-      <IconButton tone="tonal" style={styles.sort} label={`${sortName(sort)} first`} icon={(color) => sortIcon(sort, color)} onPress={() => onSort(other(sort))} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.medium, gap: space.small },
-  inset: { marginHorizontal: space.screen },
+  glassRow: { marginHorizontal: space.screen, paddingVertical: space.small },
   show: { flexDirection: "row", alignItems: "center", flexShrink: 1, gap: space.small },
   shrink: { flexShrink: 1 },
   actions: { flexDirection: "row", gap: space.small, marginLeft: "auto" },
   names: { position: "absolute", flexDirection: "row", gap: space.small, opacity: 0 },
-  name: { paddingHorizontal: 18 },
-  pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: 20 },
+  name: { fontWeight: "600", paddingHorizontal: 14 },
+  pill: { height: 34, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: 17 },
   floating: { position: "absolute", right: space.screen },
-  round: { borderRadius: TOUCH / 2, boxShadow: "0 4px 14px rgba(0,0,0,0.18)" },
+  // The circle of Search, which it stands right above in Liquid Glass.
+  asSearch: { width: bars.floatingTabs, height: bars.floatingTabs },
+  round: { borderRadius: SEEN / 2, boxShadow: "0 4px 14px rgba(0,0,0,0.18)" },
   fill: { flex: 1 },
   chips: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },
-  sort: { marginRight: space.small },
+  buttons: { flexDirection: "row", alignItems: "center", marginRight: space.small },
 });

@@ -19,9 +19,9 @@ export function StorageView({ overview }: { overview: StorageOverview }) {
       </div>
 
       <Group>
-        <Row label="What grabberX itself stores" hint="Copies for phones, thumbnails, processed videos and opened Drive files.">
+        <Row label="What grabberX itself stores" info="Copies for phones, thumbnails, processed videos and opened Drive files.">
           <Link href="/settings?tab=storage" className="text-small text-link hover:underline">
-            Open Settings, Storage
+            Open Settings → Storage
           </Link>
         </Row>
       </Group>

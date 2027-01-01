@@ -52,7 +52,7 @@ export const usePane = () => useContext(PaneContext) ?? undefined;
 
 /** The kit's shape and sizes for a button, without its glass. */
 export const CAPSULE = "inline-flex flex-none items-center justify-center rounded-full border text-[13px] font-semibold whitespace-nowrap select-none [&_svg]:size-3.5 [&_svg]:flex-none";
-export const PRESSES = "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
+export const PRESSES = "transition-[scale,background-color,filter,opacity] duration-press ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100";
 /** Its fill is its edge. A line comes only where Windows asks for more contrast (glass.css). */
 export const QUIET = "border-transparent bg-button text-ink contrast-more:border-line";
 const FILLED = "border-transparent bg-primary text-on-primary enabled:hover:brightness-108";
@@ -231,7 +231,7 @@ export function PaintedField({ start, clearable = false, clearLabel = "Clear", c
   return (
     <span
       className={cn(
-        "inline-flex h-8 cursor-text items-center gap-2 rounded-full border border-line-strong bg-surface px-3 text-[13px] text-ink transition-[border-color,box-shadow] duration-120 [&_svg]:size-3.5",
+        "inline-flex h-8 cursor-text items-center gap-2 rounded-full border border-line-strong bg-surface px-3 text-[13px] text-ink transition-[border-color,box-shadow] duration-press [&_svg]:size-3.5",
         "focus-within:border-link focus-within:shadow-[0_0_0_3px_var(--color-focus)] has-[[aria-invalid=true]]:border-danger has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-40",
         clearable && "pr-1",
         className,
@@ -282,10 +282,19 @@ export function BarGlass() {
  * What opens or arrives over the page by itself: the Updates panel, a tip, Undo. It holds words, so in every type of glass it is
  * the milky one. `plain` is its look where there is no glass.
  */
-export function FloatingPanel({ className, plain, ...rest }: ComponentProps<"div"> & { plain: string }) {
-  if (!useGlass()) return <div {...rest} className={cn(className, plain)} />;
+export function FloatingPanel({ className, plain, children, ...rest }: ComponentProps<"div"> & { plain: string }) {
+  if (!useGlass())
+    return (
+      <div {...rest} className={cn(className, plain)}>
+        {children}
+      </div>
+    );
   // The tint comes from `tuneGlass`: through --glass-tint a dark one would turn the panel dark under dark words.
-  return <GlassCard {...rest} surface="frosted" tintAmount="tinted" className={cn("rounded-[20px] text-ink shadow-float [--glass-tint:initial]", className)} />;
+  return <GlassCard {...rest} surface="frosted" tintAmount="tinted" className={cn("rounded-[20px] text-ink shadow-float [--glass-tint:initial]", className)}>
+      {/* Words are read on it, whatever picture lies behind: a ground of its own over the glass, which shows at its rim. */}
+      <span aria-hidden="true" data-panel-ground className="pointer-events-none absolute inset-px -z-1 rounded-[inherit] bg-white/82 dark:bg-[rgb(36_36_38/0.86)]" />
+      {children}
+    </GlassCard>
 }
 
 export function GlassSegmented({ label, options, value, onChange, className }: { label: string; options: SegmentedOption[]; value: string; onChange: (value: string) => void; className?: string }) {
@@ -302,7 +311,7 @@ export function GlassSegmented({ label, options, value, onChange, className }: {
       // The track of Hybrid and Frosted is glass. On a page every type has Liquid's, a flat fill, and its lens, drawn only while held, is the same one.
       surface={bar ? undefined : "liquid"}
       // The lens keeps the colour a label has the moment it is chosen, so that colour must not fade in.
-      className={cn("[&_[role=radio]]:transition-none", under ? "w-full bg-transparent [&_[role=radio]]:text-ink" : width)}
+      className={cn("[&_[role=radio]]:transition-none!", under ? "w-full bg-transparent [&_[role=radio]]:text-ink" : width)}
       highlightClassName={under ? LIQUID_CHOSEN : undefined}
       options={options.map((option) => ({
         value: option.value,
@@ -382,14 +391,18 @@ export function GlassSwitch({ label, checked, onChange, disabled }: { label: str
   );
 }
 
+/** The motion of the app's dialogs, over the kit's own, which comes from further away and past its end. */
+const PANE_MOTION =
+  "[transition:opacity_var(--transition-duration-dialog)_var(--ease-out),scale_var(--transition-duration-dialog)_var(--ease-out)]! data-[starting-style]:scale-[0.97]! motion-reduce:data-[starting-style]:scale-100! data-[ending-style]:[transition-duration:var(--transition-duration-exit)]!";
+
 /**
- * A dialog of the kit, with its edge, buttons and motion, on solid ground: it holds text to read, so nothing of the page
+ * A dialog of the kit, with its edge and buttons, on solid ground: it holds text to read, so nothing of the page
  * shows through, whatever Settings → Glass says. It hangs from the body: in the
  * viewer it would take the viewer's light words. The pane never scrolls, or its glass would go with it: what is in it does,
  * clipped so that the focus rings round its buttons don't count as something to scroll to;
  * or with `listScrolls` only the list in it, which then gives way in a low window.
  */
-export function PaneDialog({ open, onClose, width = "form", listScrolls = false, children }: { open: boolean; onClose: () => void; width?: "alert" | "form" | "wide"; listScrolls?: boolean; children: ReactNode }) {
+export function PaneDialog({ open, onClose, width = "form", listScrolls = false, still = false, dark = false, children }: { open: boolean; onClose: () => void; width?: "alert" | "form" | "wide"; listScrolls?: boolean; still?: boolean; dark?: boolean; children: ReactNode }) {
   const [pane, setPane] = useState<HTMLElement | null>(null);
   return (
     <GlassDialog
@@ -403,8 +416,11 @@ export function PaneDialog({ open, onClose, width = "form", listScrolls = false,
       <GlassDialogContent
         tint={1}
         data-whole-pixels
-        style={{ "--pane-width": width === "wide" ? "32rem" : width === "alert" ? "20rem" : "28rem", "--pixel": typeof window === "undefined" ? "1px" : `${1 / window.devicePixelRatio}px` } as CSSProperties}
-        className="z-[56] text-ink"
+        style={{ "--pane-width": width === "wide" ? "32rem" : width === "alert" ? "20rem" : "28rem", "--pixel": typeof window === "undefined" ? "1px" : `${1 / window.devicePixelRatio}px`, ...(dark ? { "--glass-tint": "#1c1c1e" } : null) } as CSSProperties}
+        // The kit takes light or dark from the page behind, which is light round a dark viewer: `--glass-tint` tells it, as in the viewer.
+        data-theme={dark ? "dark" : undefined}
+        data-still={still ? "" : undefined}
+        className={cn("z-[56] text-ink", still ? "[transition:none]! data-[starting-style]:scale-100! data-[starting-style]:opacity-100!" : PANE_MOTION)}
       >
         <span data-pane-ground aria-hidden className="pointer-events-none absolute inset-px -z-1 rounded-[inherit] bg-surface" />
         <div data-pane-scroll className={cn("relative -mx-[22px] flex min-h-0 flex-col gap-4 px-[22px]", listScrolls ? "-my-1.5 py-1.5" : "-my-3.5", listScrolls ? "" : "overflow-x-hidden overflow-y-auto")}>
@@ -419,9 +435,9 @@ export function PaneDialog({ open, onClose, width = "form", listScrolls = false,
   );
 }
 
-export function GlassAlert({ open, onCancel, title, children, confirmLabel, onConfirm, busy = false }: AlertProps) {
+export function GlassAlert({ open, onCancel, title, children, confirmLabel, onConfirm, busy = false, dark }: AlertProps) {
   return (
-    <PaneDialog width="alert" open={open} onClose={() => !busy && onCancel()}>
+    <PaneDialog dark={dark} width="alert" open={open} onClose={() => !busy && onCancel()}>
       <GlassDialogTitle className="break-words">{title}</GlassDialogTitle>
       {children ? <GlassDialogDescription className="break-words">{children}</GlassDialogDescription> : null}
       <GlassPane>

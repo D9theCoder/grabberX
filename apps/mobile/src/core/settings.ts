@@ -45,6 +45,13 @@ export function cookiesPatch(browser: PhoneSettings["cookies"]["browser"], profi
 
 const DEFAULT_HOURS = 24;
 
+/** The schedule in the few words a row has room for. */
+export function scheduleWords({ enabled, frequency }: PhoneSettings["schedule"]): string {
+  if (!enabled) return "Updates off";
+  if (frequency.kind === "daily") return `Daily at ${frequency.time}`;
+  return frequency.hours === 1 ? "Every hour" : `Every ${frequency.hours} hours`;
+}
+
 /** The other kind of frequency starts from its own default. */
 export function frequencyOfKind(kind: ScheduleFrequency["kind"]): ScheduleFrequency {
   return kind === "daily" ? DEFAULT_SCHEDULE.frequency : { kind: "everyHours", hours: DEFAULT_HOURS };

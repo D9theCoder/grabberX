@@ -9,10 +9,13 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const sharp = createRequire(new URL("../../../desktop/package.json", import.meta.url))("sharp");
-export const PACKAGE = "com.grabberx.mobile";
+export const TEST_PACKAGE = "com.grabberx.mobile.test";
+export const PACKAGE = process.env.GRABBERX_VARIANT === "test" ? TEST_PACKAGE : "com.grabberx.mobile";
 /** An emulator without a graphics card (E2E_SLOW) can take ten seconds over a screen, so every wait there may last longer. */
 const PATIENCE = process.env.E2E_SLOW === "1" ? 3 : 1;
 const FILM_WIDTH = 540;
+const IN_FRONT = `dumpsys window | grep mCurrentFocus | grep -q '${PACKAGE}/'`;
+const NOT_IN_FRONT = "grabberX Test isn't in front, so the screen is left alone.";
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SDK = process.env.ANDROID_HOME ?? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk");
@@ -37,7 +40,7 @@ export async function findOrStartDevice(log, emulatorLog) {
   const serial = process.env.E2E_SERIAL ?? attached.find((name) => name.startsWith("emulator-"));
   if (serial) {
     // The tests erase the app's data, which on a real phone is the pairing and every kept file.
-    if (!serial.startsWith("emulator-") && process.env.E2E_ALLOW_PHONE !== "1") {
+    if (!serial.startsWith("emulator-") && PACKAGE !== TEST_PACKAGE && process.env.E2E_ALLOW_PHONE !== "1") {
       throw new Error(`${serial} is not an emulator. These tests erase the app's data; set E2E_ALLOW_PHONE=1 to run them on it anyway.`);
     }
     return new Device(serial, false);
@@ -200,7 +203,11 @@ export class Device {
     return adbRaw(["-s", this.serial, ...args]);
   }
 
-  async shell(command) {
+  async shell(asked) {
+    // Somebody's own phone keeps its settings, whatever a test would like.
+    if (this.#isOwnPhone && /\bsettings put\b|\bcmd (connectivity|uimode)\b|\bsvc\b|\bwm (size|density) \w/.test(asked)) return "";
+    const looksOrTouches = /\binput (tap|swipe|text|key(?!event KEYCODE_WAKEUP))|\buiautomator\b/.test(asked);
+    const command = this.#isOwnPhone && looksOrTouches ? `if ${IN_FRONT}; then ${asked}\nelse echo "${NOT_IN_FRONT}"; false; fi` : asked;
     if (!this.#shellReady) return this.adb("shell", command);
     try {
       return await this.#shell.run(command);
@@ -211,6 +218,23 @@ export class Device {
       }
       throw error;
     }
+  }
+
+  /** On somebody's own phone nothing but the test app is ever touched, read or pictured. */
+  async #onlyOurs() {
+    if (this.#isOwnPhone && !(await this.inFront())) throw new Error(NOT_IN_FRONT);
+  }
+
+  async inFront() {
+    return (await this.shell(`if ${IN_FRONT}; then echo yes; fi`)).trim() === "yes";
+  }
+
+  async locked() {
+    return /isKeyguardShowing=true|mDreamingLockscreen=true/.test(await this.shell("dumpsys window | grep -E 'isKeyguardShowing|mDreamingLockscreen' || true"));
+  }
+
+  get #isOwnPhone() {
+    return !this.serial.startsWith("emulator-") && PACKAGE === TEST_PACKAGE;
   }
 
   async ready() {
@@ -225,6 +249,8 @@ export class Device {
     }
     // adbd is now settled (and rooted on emulator): enable the persistent shell for all subsequent commands.
     this.#shellReady = true;
+    // The phone is somebody's own: its settings stay as they are.
+    if (this.#isOwnPhone) return this.#measure(await this.shell("input keyevent KEYCODE_WAKEUP; wm size; wm density"));
     // Wake, enable animations, and read screen geometry in one adb shell round-trip.
     const info = await this.shell(
       "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; " +
@@ -321,6 +347,13 @@ export class Device {
     return node;
   }
 
+  /** Opens Settings from the button at the top of a tab, on the section named by `section`. */
+  async openSettings(section) {
+    await this.tapOn("Settings");
+    await this.waitFor(/^Back to /);
+    if (section) await this.tapOn(section);
+  }
+
   /** Scrolls down (or up) until `wanted` sits clear of the bars at both ends of the screen. */
   async scrollTo(wanted, { up = false, swipes = 14 } = {}) {
     let before;
@@ -362,6 +395,7 @@ export class Device {
   }
 
   async screenshot(file) {
+    await this.#onlyOurs();
     // Raw screencap + host-side libvips PNG encoding is ~10-40x faster than emulator CPU zlib compression.
     let png = null;
     try {
@@ -384,17 +418,21 @@ export class Device {
     if (!png) {
       png = (await run(ADB, ["-s", this.serial, "exec-out", "screencap", "-p"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 })).stdout;
     }
+    await this.#onlyOurs();
     if (file) await writeFile(file, png);
     return png;
   }
 
   /** Until the screen looks the same twice in a row: an emulator without a graphics card takes seconds over a menu or a push. */
   async still(timeout = 12_000) {
+    await this.#onlyOurs();
     const end = Date.now() + timeout;
     for (let before = null; Date.now() < end; ) {
       const { stdout } = await run(ADB, ["-s", this.serial, "exec-out", "screencap"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
-      if (before?.equals(stdout)) return;
-      before = stdout;
+      // The clock and the network speed in the phone's own status bar never rest.
+      const below = stdout.subarray(Math.round(this.height * 0.05) * this.width * 4);
+      if (before?.equals(below)) return;
+      before = below;
       await sleep(350);
     }
   }
@@ -491,6 +529,7 @@ export class Device {
    * The commands that `action` sends go through the other connection, so they don't wait for the film to end.
    */
   async film(file, action) {
+    await this.#onlyOurs();
     const there = "/sdcard/gx-film.mp4";
     const size = `${FILM_WIDTH}x${Math.round((this.height * FILM_WIDTH) / this.width / 2) * 2}`;
     const filming = this.adb("shell", `screenrecord --size ${size} --bit-rate 16000000 --time-limit 120 ${there}`);
@@ -502,8 +541,12 @@ export class Device {
       await this.shell("pkill -INT screenrecord || true");
       await filming.catch(() => {});
     }
-    await this.adb("pull", there, file);
-    await this.shell(`rm -f ${there}`);
+    try {
+      await this.#onlyOurs();
+      await this.adb("pull", there, file);
+    } finally {
+      await this.shell(`rm -f ${there}`);
+    }
   }
 
   /** How long the phone's animations last, against normal; 0 is its "Remove animations". An app reads it as it starts. */
@@ -607,6 +650,7 @@ export class Device {
   }
 
   async clearLog() {
+    if (this.#isOwnPhone) return;
     // Room for a whole run: Android keeps a few minutes unless told otherwise, and what went wrong is often older.
     await this.adb("logcat", "-G", "16M").catch(() => {});
     await this.adb("logcat", "-b", "all", "-c").catch(() => {});
@@ -614,7 +658,10 @@ export class Device {
 
   /** Crashes, native crashes, "not responding" and uncaught JavaScript errors of the app since the log was cleared. */
   async faults() {
-    const log = await this.adb("logcat", "-d", "-b", "main,system,crash");
+    // What other apps on somebody's own phone say is nobody's business here.
+    const own = this.#isOwnPhone ? await this.pid() : "";
+    if (this.#isOwnPhone && !own) return { faults: ["The app isn't running."], log: "" };
+    const log = await this.adb("logcat", "-d", "-b", "main,system,crash", ...(own ? [`--pid=${own}`] : []));
     const lines = log.split(/\r?\n/);
     const faults = lines.filter(
       (line, i) =>

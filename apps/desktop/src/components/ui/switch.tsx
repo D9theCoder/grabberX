@@ -94,9 +94,9 @@ function OwnSwitch({
           onClick={() => onChange(!checked)}
           className={cn(
             "relative h-5.5 w-9.5 flex-none cursor-pointer rounded-full bg-switch-off p-0",
-            "transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40",
+            "transition-colors duration-menu disabled:cursor-not-allowed disabled:opacity-40",
             "after:absolute after:top-0.5 after:left-0.5 after:size-4.5 after:rounded-full after:bg-knob after:shadow-lift after:content-['']",
-            "after:transition-transform after:duration-240 after:ease-slide",
+            "after:transition-transform after:duration-dialog after:ease-slide",
             "aria-checked:bg-primary aria-checked:after:translate-x-4 aria-checked:after:bg-knob-on",
           )}
         />

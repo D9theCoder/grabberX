@@ -103,6 +103,25 @@ internal object ScreenEngines {
   }
 }
 
+/** Why the video on screen plays as it is although smoothing is on, for the viewer to say. Null while nothing is wrong. */
+internal object SmoothTrouble {
+  data class Trouble(val engine: String, val why: String)
+
+  const val HEAVY = "heavy"
+  const val HOT = "hot"
+  const val FAILED = "failed"
+
+  @Volatile var now: Trouble? = null
+    private set
+  @Volatile var listener: ((Trouble?) -> Unit)? = null
+
+  fun set(trouble: Trouble?) {
+    if (now == trouble) return
+    now = trouble
+    listener?.invoke(trouble)
+  }
+}
+
 /** When a player last had a frame smoothed on this phone, so making a smooth copy waits while one plays. */
 internal object LiveSmoothing {
   @Volatile private var lastFrameNs = 0L
@@ -375,6 +394,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   /** Source frames processed since the last start, seek, or loop — used to ramp up buffering without a startup stall. */
   protected var framesSinceStart = 0
   private var passTracked = false
+  private var wasActive = false
   private var lastInputUs = Long.MIN_VALUE
   private var wanting = false
   protected var ending = false
@@ -434,7 +454,10 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
-    if (!offline && gate.active) {
+    val onScreen = !offline && gate.active
+    if (onScreen && !wasActive && !broken && !pacing.resting) SmoothTrouble.set(null)
+    wasActive = onScreen
+    if (onScreen) {
       LiveSmoothing.mark()
       governor?.feel(heat())
     }
@@ -756,11 +779,16 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     }
   }
 
+  protected fun trouble(why: String) {
+    if (!offline && gate.active) SmoothTrouble.set(SmoothTrouble.Trouble(options.engine, why))
+  }
+
   /** Lets frames through as they are: until a rest is over, or while the governor says it is too hot. */
   protected fun enterPassthrough(tooHot: Boolean = false) {
     recorder?.taint()
     drainToSourceTicks()
     close()
+    trouble(if (tooHot) SmoothTrouble.HOT else SmoothTrouble.HEAVY)
     if (!tooHot) pacing.rest()
   }
 
@@ -768,7 +796,10 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected fun tooHot(): Boolean {
     val governor = governor ?: return false
     if (governor.stopped || (!hasEngine() && governor.critical)) governor.next()
-    if (governor.stopped) close()
+    if (governor.stopped) {
+      close()
+      trouble(SmoothTrouble.HOT)
+    }
     return governor.stopped
   }
 
@@ -810,6 +841,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
       abort(what, cause)
       return
     }
+    trouble(SmoothTrouble.FAILED)
     Log.w(tag, "$what; playing the video as it is", cause)
   }
 
@@ -826,7 +858,9 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected fun resetPacing() = pacing.reset()
 
   protected fun hit() {
-    if (!ending) pacing.hit()
+    if (ending) return
+    pacing.hit()
+    if (gate.active && !offline) SmoothTrouble.set(null)
   }
 
   protected fun miss() {

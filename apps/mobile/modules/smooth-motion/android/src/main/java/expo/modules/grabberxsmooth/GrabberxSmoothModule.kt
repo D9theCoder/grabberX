@@ -72,6 +72,13 @@ class GrabberxSmoothModule : Module() {
     /** Whether RIFE's library came with this build: there is one for 64-bit ARM only. */
     Function("hasRife") { -> RifeNative.present }
 
+    /** Why the video on screen plays as it is although smoothing is on: `engine` and `why`, both null when nothing is wrong. */
+    Function("trouble") { -> asMap(SmoothTrouble.now) }
+
+    OnCreate { SmoothTrouble.listener = { sendEvent("onTrouble", asMap(it)) } }
+
+    OnDestroy { SmoothTrouble.listener = null }
+
     Function("attach") { player: VideoPlayer, options: SmoothOptions ->
       attach(player, options)
     }
@@ -120,7 +127,7 @@ class GrabberxSmoothModule : Module() {
       onDisk { runCatching { Copies.of(context).warm(CopyOrigin(url, headers, key)) }.isSuccess }
     }
 
-    Events("onCopyProgress", "onExportProgress", "onLiveCaptured")
+    Events("onCopyProgress", "onExportProgress", "onLiveCaptured", "onTrouble")
 
     /** Fetches the whole of a copy and holds on to it, so it plays without the PC. False when it was cancelled. */
     AsyncFunction("cacheCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
@@ -214,6 +221,8 @@ class GrabberxSmoothModule : Module() {
       onDisk { Copies.of(context).export(key, File(Uri.parse(uri).path!!)) }
     }
   }
+
+  private fun asMap(trouble: SmoothTrouble.Trouble?) = mapOf("engine" to trouble?.engine, "why" to trouble?.why)
 
   private suspend fun <T> onDisk(work: () -> T): T = withContext(Dispatchers.IO) { work() }
 

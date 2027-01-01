@@ -1,6 +1,7 @@
 // RIFE 4.22 lite on ncnn: from two small pictures and a moment to where every pixel comes from.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,6 +49,9 @@ public:
     /// A picture's own features, looked at once however many frames are drawn from it.
     ncnn::VkMat features(const ncnn::VkMat& picture, ncnn::VkCompute& command) const;
     Motion motion(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment, ncnn::VkCompute& command) const;
+    /// The same in short pieces of work, for a card that also has a screen to draw. `run` is given each piece recorded, and
+    /// comes back once the card is done with it.
+    Motion motion_in_pieces(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment, const std::function<void(ncnn::VkCompute&)>& run) const;
     /// Writes the compiled programs down when there are more than were read.
     void remember() const;
 
@@ -57,6 +61,8 @@ public:
 
 private:
     ncnn::Extractor extractor() const;
+    ncnn::Extractor looking_at(const ncnn::VkMat pictures[2], const ncnn::VkMat features[2], const ncnn::VkMat& moment) const;
+    Motion found(ncnn::Extractor& looking, ncnn::VkCompute& command) const;
 
     ncnn::Net net_;
     std::unique_ptr<ncnn::PipelineCache> compiled_;

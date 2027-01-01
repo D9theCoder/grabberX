@@ -49,7 +49,10 @@ internal class LsfgMaker(options: SmoothOptions, cacheDir: File, offline: Boolea
 
   override fun select(handle: Long, tier: Int) = LsfgNative.select(handle, tier)
   override fun attach(handle: Long) = LsfgNative.attach(handle)
-  override fun claim(handle: Long, slot: Int) = LsfgNative.claim(handle, slot)
+  override fun claim(handle: Long, slot: Int): Boolean {
+    LsfgNative.claim(handle, slot)
+    return true
+  }
   override fun push(handle: Long, slot: Int, prime: Boolean) = LsfgNative.push(handle, slot, prime)
   override fun draw(handle: Long, t: Float) = LsfgNative.draw(handle, t)
   override fun cost(handle: Long, tier: Int, made: Float) = LsfgNative.cost(handle, tier, made)

@@ -5,7 +5,7 @@ import { chooseLook, expect, expectNoCrash, heading, OTHER_LOOKS, solidPng, stor
 const idOf = (n: number) => String(1800000000000009300n + BigInt(n) * 2n ** 32n);
 const posts = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, n) => [`Image/${idOf(n)}_1.png`, solidPng(160, 120, [(40 + n * 20) % 256, 90, 140])]));
 const tile = (page: Page, n: number) => page.locator(`[data-tile-id*="${idOf(n)}"]`);
-const status = (page: Page) => page.getByRole("status").filter({ hasText: /new posts? from|marked as seen|seen everything/ });
+const status = (page: Page) => page.getByRole("status").filter({ hasText: /new posts? from|marked as seen/ });
 /** What is kept of an account's posts: which were seen, and which are favorites. */
 const kept = async (account: string, what: "seenPosts" | "favorites") => JSON.stringify((await stored("gallery.json")).accounts[account]?.[what] ?? null);
 
@@ -19,7 +19,7 @@ test.describe.configure({ mode: "serial" });
 async function begin(page: Page) {
   await visit(page, "/library");
   await visit(page, "/new");
-  if (await page.getByText("You have seen everything.").isVisible()) return;
+  if (await page.getByText("Nothing new", { exact: true }).isVisible()) return;
   await page.getByRole("button", { name: "Mark all seen" }).click();
   await expect(status(page)).toContainText("Everything is marked as seen.");
 }
@@ -48,7 +48,8 @@ test("scrolling to the end of New marks nothing, and Mark all seen can be undone
     await page.getByRole("button", { name: "Mark all seen" }).click();
     await expect(status(page)).toContainText("Everything is marked as seen.");
     await visit(page, "/new");
-    await expect(status(page)).toHaveText("You have seen everything.");
+    await expect(page.getByText("Nothing new", { exact: true })).toBeVisible();
+    await expect(status(page)).toHaveCount(0);
     await expectNoCrash(page);
   });
 });

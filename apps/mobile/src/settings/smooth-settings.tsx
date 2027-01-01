@@ -36,6 +36,7 @@ import { stopKeepingPlayedSmoothed } from "../state/smooth-copies";
 import type { KeepPhoneSmoothed, KeepPlayedOn, Smooth } from "../state/storage";
 import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
+import { openScreen } from "../ui/go";
 import { confirm } from "../ui/overlays";
 import { CommitRow, Disclosure, Group, Row, Segmented, SelectRow, SheetFieldRow, SwitchRow } from "../ui/group";
 
@@ -49,19 +50,19 @@ const EXTRA_FIELDS = [
 
 const KEEP_PHONE: { value: KeepPhoneSmoothed; label: string; hint: string }[] = [
   { value: "off", label: "Off", hint: "Only videos captured cleanly while playing are saved." },
-  { value: "charging", label: "Only while charging", hint: "Finishes missed videos while plugged in, so it costs no battery." },
-  { value: "always", label: "Always", hint: "Finishes missed videos on battery too. Uses GPU and battery while it runs." },
+  { value: "charging", label: "While charging", hint: "Finishes missed videos while plugged in, so it costs no battery." },
+  { value: "always", label: "Always", hint: "Finishes missed videos on battery too." },
 ];
 
 const COPY_WINNERS: { value: CopyWinner; label: string; hint: string }[] = [
-  { value: "pc", label: "Prefer PC copy", hint: "Your PC's copy replaces this phone's, and the phone doesn't make one of a video your PC smoothed." },
-  { value: "phone", label: "Prefer phone copy", hint: "This phone's copy replaces your PC's, and a played video your PC smoothed isn't kept when the phone has its own." },
+  { value: "pc", label: "Prefer PC copy", hint: "The PC's copy replaces this phone's." },
+  { value: "phone", label: "Prefer phone copy", hint: "This phone's copy replaces the PC's." },
   { value: "newest", label: "Newest", hint: "Whichever was made last replaces the other." },
 ];
 
 const KEEP_PLAYED_ON: { value: KeepPlayedOn; label: string; hint: string }[] = [
-  { value: "any", label: "Wi-Fi and mobile data", hint: "As soon as it plays, on any network." },
-  { value: "wifi", label: "Wi-Fi only", hint: "Only on a network that isn't metered. A video played on mobile data is kept the next time it plays on Wi-Fi." },
+  { value: "any", label: "Any network", hint: "As soon as it plays, on any network." },
+  { value: "wifi", label: "Wi-Fi only", hint: "One played on mobile data is kept the next time on Wi-Fi." },
 ];
 
 function choiceText(field: OptionField, value: OptionValue): string {
@@ -106,8 +107,8 @@ function LibraryRow({ imported }: { imported: boolean }) {
   );
 }
 
-/** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
-export function SmoothSettings() {
+/** Smooth motion on this phone: whether, where and how well on Motion itself, and with `advanced` everything else, on its page. */
+export function SmoothSettings({ advanced = false }: { advanced?: boolean }) {
   const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn, keepPhoneLive, keepPhone, copyWinner } = useSmooth();
   const phoneCopiesLine = usePhoneCopiesLine();
   // The long list is built once the slide is over.
@@ -196,10 +197,24 @@ export function SmoothSettings() {
     );
   }
 
-  return (
-    <>
+  // LSFG's own parts are looked for here while they are missing, as nothing is smoothed until then.
+  const lossless = (
+    <Row
+      label="Lossless Scaling"
+      hint={
+        shaders.path
+          ? `Ready. It runs your own copy of Lossless Scaling, prepared ${shaders.imported ? "on this phone" : "by your PC"}.`
+          : ((away ? null : shaders.error) ?? (shaders.fetching && !away ? "Getting it ready on your PC…" : LSFG_WAITS))
+      }
+    >
+      {shaders.path || shaders.fetching || !session || away ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session, lsfgVersion).then(() => videoPlayers.drain())} />}
+    </Row>
+  );
+  if (!advanced) {
+    return (
       <Group
-        footer={
+        title="Smooth motion"
+        info={
           pc
             ? "The PC makes the video with its own Motion settings, sends it here and keeps a copy of it at 1× speed. It has to be reachable."
             : "A change applies the next time a video is opened. A video already this smooth plays as it is."
@@ -220,12 +235,47 @@ export function SmoothSettings() {
         {pc ? (
           <SelectRow
             label="Algorithm"
-            hint={pcProblem ?? ALGORITHM_CHOICES.find((entry) => entry.id === pcMethod)?.hint}
+            hint={pcProblem ?? undefined}
             value={pcMethod}
             options={ALGORITHM_CHOICES.map((entry) => ({ value: entry.id, label: entry.label, hint: entry.hint }))}
             onChange={(value) => changeWho({ pcMethod: value })}
           />
+        ) : lsfg ? (
+          <SelectRow
+            label="Quality"
+            hint="How much of the picture motion is measured on. Lower is faster."
+            value={String(quality.flowScale)}
+            options={LSFG_FLOW_SCALES.map((value) => ({ value: String(value), label: value === 1 ? "Full" : `${value * 100}%` }))}
+            onChange={(value) => change({ lsfgFlowScale: Number(value) })}
+          />
+        ) : rife ? (
+          <SelectRow
+            label="Quality"
+            hint={RIFE_DETAIL_HINT}
+            value={String(settings.rifeDetail ?? "auto")}
+            options={[...RIFE_DETAIL_CHOICES]}
+            onChange={(value) => change({ rifeDetail: rifeDetailOf(value) })}
+          />
         ) : (
+          <Row label="Quality">
+            <Segmented
+              label="Quality"
+              value={settings.preset}
+              options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
+              onChange={(value) => change({ preset: value })}
+            />
+          </Row>
+        )}
+        {lsfg && !shaders.path ? lossless : null}
+        <Row label="Advanced" hint="Engine, frame rate, playback speed and cache." onPress={() => openScreen("/settings/advanced")} />
+      </Group>
+    );
+  }
+
+  return (
+    <>
+      <Group title="Making frames">
+        {pc ? null : (
           <SelectRow
             label="Engine"
             hint={rife ? RIFE_PHONE_HINT : undefined}
@@ -235,59 +285,24 @@ export function SmoothSettings() {
           />
         )}
         {lsfg ? (
-          <>
-            <Row label="LSFG version" hint={LSFG_HINTS[lsfgVersion]}>
-              <Segmented
-                label="LSFG version"
-                value={lsfgVersion}
-                options={LSFG_VERSIONS.map((value) => ({ value, label: value }))}
-                onChange={(value) => change({ lsfgVersion: value })}
-              />
-            </Row>
-            <Row
-              label="Lossless Scaling"
-              hint={
-                shaders.path
-                  ? `Ready. It runs your own copy of Lossless Scaling, prepared ${shaders.imported ? "on this phone" : "by your PC"}.`
-                  : ((away ? null : shaders.error) ?? (shaders.fetching && !away ? "Getting it ready on your PC…" : LSFG_WAITS))
-              }
-            >
-              {shaders.path || shaders.fetching || !session || away ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session, lsfgVersion).then(() => videoPlayers.drain())} />}
-            </Row>
-            {importsLsfg ? <LibraryRow imported={shaders.imported} /> : null}
-            <SelectRow
-              label="Motion detail"
-              hint="How much of the picture motion is measured on. Lower is faster."
-              value={String(quality.flowScale)}
-              options={LSFG_FLOW_SCALES.map((value) => ({ value: String(value), label: value === 1 ? "Full" : `${value * 100}%` }))}
-              onChange={(value) => change({ lsfgFlowScale: Number(value) })}
-            />
-            {lsfgVersion === "3.1" ? (
-              <SwitchRow
-                label="Performance mode"
-                hint="The lighter network: faster, a little less exact."
-                value={quality.performance}
-                onChange={(lsfgPerformance) => change({ lsfgPerformance })}
-              />
-            ) : null}
-          </>
-        ) : rife ? (
-          <SelectRow
-            label="Motion detail"
-            hint={RIFE_DETAIL_HINT}
-            value={String(settings.rifeDetail ?? "auto")}
-            options={[...RIFE_DETAIL_CHOICES]}
-            onChange={(value) => change({ rifeDetail: rifeDetailOf(value) })}
-          />
-        ) : searching ? (
-          <Row label="Quality">
+          <Row label="LSFG version" hint={LSFG_HINTS[lsfgVersion]}>
             <Segmented
-              label="Quality"
-              value={settings.preset}
-              options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
-              onChange={(value) => change({ preset: value })}
+              label="LSFG version"
+              value={lsfgVersion}
+              options={LSFG_VERSIONS.map((value) => ({ value, label: value }))}
+              onChange={(value) => change({ lsfgVersion: value })}
             />
           </Row>
+        ) : null}
+        {lsfg ? lossless : null}
+        {lsfg && importsLsfg ? <LibraryRow imported={shaders.imported} /> : null}
+        {lsfg && lsfgVersion === "3.1" ? (
+          <SwitchRow
+            label="Performance mode"
+            hint="The lighter network: faster, a little less exact."
+            value={quality.performance}
+            onChange={(lsfgPerformance) => change({ lsfgPerformance })}
+          />
         ) : null}
         <SelectRow
           label="Frame rate"
@@ -307,14 +322,14 @@ export function SmoothSettings() {
         )}
         <SwitchRow
           label="Match playback speed"
-          hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
+          info="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
           value={settings.matchSpeed}
           onChange={(matchSpeed) => change({ matchSpeed })}
         />
         {settings.matchSpeed ? (
           <SelectRow
             label="Slow motion limit"
-            hint="The most frames made for each second of video. A higher limit stays smooth at slower speeds."
+            info="The most frames made for each second of video. A higher limit stays smooth at slower speeds."
             value={String(speedLimit)}
             options={PHONE_SPEED_LIMITS.map((limit) => ({ value: String(limit), label: `${limit} fps` }))}
             onChange={(value) => changeWho({ speedLimit: Number(value) as PhoneSpeedLimit })}
@@ -342,11 +357,11 @@ export function SmoothSettings() {
       {keepsPlayedCopies ? (
         <Group
           title="Smoothed video cache"
-          footer="Played and saved videos share the limit in Settings, Storage, where they can be cleared. Videos you cache yourself stay until you remove them."
+          info="Played and saved videos share the limit in Settings → Storage, where they can be cleared. Videos you cache yourself stay until you remove them."
         >
           <SwitchRow
             label="Cache PC-smoothed videos"
-            hint="Keeps each video your PC smoothed on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
+            info="Keeps each video your PC smoothed on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
             value={keepPlayed}
             onChange={(next) => {
               setSmooth({ keepPlayed: next });
@@ -357,7 +372,7 @@ export function SmoothSettings() {
           {keepPlayed || (savesPhoneCopies && keepPhoneLive && keepPhone !== "off") ? (
             <SelectRow
               label="Download over"
-              hint="Which networks the rest of a played video is fetched over."
+              info="Which networks the rest of a played video is fetched over."
               value={keepPlayedOn}
               options={KEEP_PLAYED_ON}
               onChange={(next) => {
@@ -373,7 +388,7 @@ export function SmoothSettings() {
           {savesPhoneCopies ? (
             <SwitchRow
               label="Cache videos smoothed on this phone"
-              hint="Saves each video as it plays using hardware encoding, without smoothing it a second time."
+              hint="Saves each video as it plays, so it is smoothed once."
               value={keepPhoneLive}
               onChange={(next) => {
                 setSmooth({ keepPhoneLive: next });
@@ -384,8 +399,8 @@ export function SmoothSettings() {
           ) : null}
           {savesPhoneCopies && keepPhoneLive ? (
             <SelectRow
-              label="Finish incomplete copies in background"
-              hint="When a video isn't played cleanly from start to end, smooths it in the background after playback stops."
+              label="Finish in background"
+              info="When a video isn't played cleanly from start to end, smooths it in the background after playback stops."
               value={keepPhone}
               options={KEEP_PHONE}
               onChange={(next) => {
@@ -404,7 +419,7 @@ export function SmoothSettings() {
           {savesPhoneCopies ? (
             <SelectRow
               label="Which copy wins"
-              hint="When your PC and this phone each have a smoothed copy of a video, one is kept. Videos you cache yourself always stay."
+              info="When your PC and this phone each have a smoothed copy of a video, one is kept. Videos you cache yourself always stay."
               value={copyWinner}
               options={COPY_WINNERS}
               onChange={(next) => {
@@ -426,7 +441,7 @@ export function SmoothSettings() {
             ))}
           </Group>
 
-          <Group title="Extra parameters" footer={'Written as open-svpflow reads them, for example {"mask": {"cover": 80}}. They override everything above.'}>
+          <Group title="Extra parameters" info={'Written as open-svpflow reads them, for example {"mask": {"cover": 80}}. They override everything above.'}>
             {EXTRA_FIELDS.map(({ key, label }) => (
               <SheetFieldRow
                 key={key}
@@ -443,14 +458,14 @@ export function SmoothSettings() {
           </Group>
 
           <Group>
-            <Row label="Start over" hint="Back to how they came, except the target.">
+            <Row label="Start over" hint="Back to the standard settings, except the target.">
               <TextButton
                 label="Reset"
                 accessibilityLabel="Reset all smooth motion settings"
                 onPress={() =>
                   confirm({
                     title: "Reset smooth motion settings?",
-                    body: "Every smooth motion setting on this phone goes back to how it came, except the target frame rate.",
+                    body: "Every smooth motion setting on this phone returns to its standard value, except the target frame rate.",
                     action: "Reset",
                     onConfirm: () => {
                       setErrors({});

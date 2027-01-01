@@ -39,12 +39,12 @@ export interface HealthCopy {
 
 export const HEALTH_COPY: Record<AccountHealth, HealthCopy> = {
   private: {
-    short: "Went private",
+    short: "Now private",
     long: "Its posts are protected now. Updates find nothing until the account signed in on the PC follows it.",
   },
   missing: {
-    short: "Not found, renamed?",
-    long: "The site couldn't find this handle. The account may have a new name, or it was deleted.",
+    short: "Not found",
+    long: "The site couldn't find this username. The account may have a new name, or it was deleted.",
   },
   suspended: {
     short: "Suspended or removed",
@@ -52,7 +52,7 @@ export const HEALTH_COPY: Record<AccountHealth, HealthCopy> = {
   },
   reused: {
     short: "Username now someone else's",
-    long: "This username belongs to another account by now, so nothing of theirs was added here. If the account has a new username, set it with Set account in the album's menu.",
+    long: "This username now belongs to another account, so nothing of theirs was added here. If the account has a new username, set it with Set account in the album's menu.",
   },
   signIn: {
     short: "Needs sign-in",

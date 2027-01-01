@@ -67,7 +67,7 @@ for (const look of OTHER_LOOKS) {
 }
 
 for (const look of LOOKS) {
-  test(`what updates get is chosen for an account and kept, in ${look}`, async ({ page }) => {
+  test(`what updates get is chosen for an account and sent with its update, in ${look}`, async ({ page }) => {
     const album = `e2e_take_${look}_${nth}`;
     await chooseLook(page, look);
     await makeAccount(album, file);
@@ -84,16 +84,19 @@ for (const look of LOOKS) {
       await expect(dialog.getByText("What to get")).toBeVisible();
       await dialog.getByRole("checkbox", { name: /^Stories/ }).click();
       await dialog.getByText("Photos", { exact: true }).click();
-      await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(page.getByText(`Updates of ${album} take posts and stories, photos only from now on.`)).toBeVisible();
-      expect((await stored("gallery.json")).accounts[album].take).toMatchObject({ content: ["stories", "posts"], media: "images" });
-
-      // It opens on what was kept, and offers to use a change for this update only.
-      await choose(page, album, "Update settings…");
-      await expect(dialog.getByRole("checkbox", { name: /^Stories/ })).toBeChecked();
-      await dialog.getByRole("checkbox", { name: /^Stories/ }).click();
-      await expect(dialog.getByRole("button", { name: "Update once" })).toBeEnabled();
-      await expect(dialog.getByRole("button", { name: "Save and update" })).toBeEnabled();
+      await expect(dialog.getByRole("switch", { name: "Use this for later updates too" })).toBeChecked();
+      // It would ask the site, so the request is held here: what matters is that it carries the choice.
+      let asked = "";
+      await page.route("**/library", (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        asked += route.request().postData() ?? "";
+        return route.abort();
+      });
+      await dialog.getByRole("button", { name: "Update", exact: true }).click();
+      await expect(dialog.getByText("That didn't work. Try again.")).toBeVisible();
+      expect(asked).toContain('"stories":true');
+      expect(asked).toContain('"media":"images"');
+      expect(asked).not.toContain('"once"');
       await dialog.getByRole("button", { name: "Cancel" }).click();
     } finally {
       await removeAccount(album);
@@ -121,7 +124,7 @@ test("the search, status and site of the list are as they were after an album wa
       await set.getByRole("button", { name: "Save" }).click();
       await expect(set).toBeHidden();
     }
-    const search = page.getByRole("searchbox", { name: "Find an account" });
+    const search = page.getByRole("searchbox", { name: "Search accounts and posts" });
     await search.fill(`e2e_back_${nth}`);
     await pick("Site", "Instagram");
     await pick("Status", "Needs update");

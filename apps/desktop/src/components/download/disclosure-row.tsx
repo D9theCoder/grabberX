@@ -31,7 +31,7 @@ export function DisclosureRow({ label, summary, children }: DisclosureRowProps) 
           {summary}
           <ChevronIcon
             strokeWidth={2}
-            className={cn("size-3 transition-transform duration-220 ease-slide", open && "rotate-90")}
+            className={cn("size-3 transition-transform duration-dialog ease-slide", open && "rotate-90")}
           />
         </span>
       </button>

@@ -10,6 +10,7 @@ import { AtOnceRow, Group, Row, SwitchRow } from "./group";
 
 /** Google Drive on the PC, set from the phone. Signing in stays on the PC. */
 export function DriveGroup({
+  title,
   drive,
   locked,
   status,
@@ -17,6 +18,7 @@ export function DriveGroup({
   onSync,
   onStorage,
 }: {
+  title: string;
   drive: PhoneDrive;
   locked: boolean;
   status: { text: string; danger?: boolean } | null;
@@ -31,9 +33,9 @@ export function DriveGroup({
   return (
     <>
       <Group
-        title="Google Drive"
+        title={title}
         status={status}
-        footer="Experimental. Only photos and videos are uploaded, and nothing is deleted. Sign in on the PC, in Settings → Drive."
+        info="Experimental. Only photos and videos are uploaded, and nothing is deleted. Sign in on the PC, in Settings → Drive."
       >
         <SwitchRow
           label="Sync selected accounts to Google Drive"
@@ -53,7 +55,7 @@ export function DriveGroup({
         {drive.enabled && drive.uploadConcurrency !== undefined ? (
           <AtOnceRow
             label="Uploads at once"
-            hint="Large files go at most two at a time. When Google asks for a slower pace, fewer go for a while."
+            info="At most two large files upload at a time. If Google asks for a slower pace, fewer files upload for a while."
             choices={atOnceChoices(drive.uploadsMax ?? DRIVE_UPLOADS_MAX_BEFORE)}
             value={drive.uploadConcurrency}
             disabled={locked}
@@ -61,7 +63,7 @@ export function DriveGroup({
           />
         ) : null}
         {drive.enabled ? (
-          <Row label="Opened Drive files" hint={`${formatBytes(drive.cacheBytes)} on the PC. Their limit and Clear are in Storage.`} onPress={onStorage} />
+          <Row label="Opened Drive files" hint={`${formatBytes(drive.cacheBytes)} on the PC. Limit and Clear are in Storage.`} onPress={onStorage} />
         ) : null}
       </Group>
       <DriveAccountPicker open={picking} accounts={drive.accounts} disabled={locked} onSave={(accounts) => onSave({ accounts })} onClose={() => setPicking(false)} />

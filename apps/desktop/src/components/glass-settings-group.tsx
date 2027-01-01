@@ -44,12 +44,12 @@ const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "fol
   {
     key: "followSystem",
     label: "Follow Windows' transparency",
-    hint: "While Transparency effects are off in Windows, glass is nearly solid.",
+    hint: "Glass is nearly solid while Windows has them off.",
   },
   {
     key: "limitFrames",
     label: "Limit glass to about 60 fps",
-    hint: "Less work for the graphics card while glass moves. Off, it moves at your screen's own rate.",
+    hint: "Less work for the graphics card. Off, glass moves smoother.",
   },
 ];
 
@@ -101,8 +101,8 @@ export function GlassSettingsGroup() {
           <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
         </Row>
       )}
-      <Row label="Tempo" info="How fast menus, lists and labels move. Quick plays the same motion in less time.">
-        <Segmented label="Tempo" size="sm" value={settings.tempo} onChange={(value) => set({ tempo: value as GlassSettings["tempo"] })} options={[...GLASS_TEMPOS]} />
+      <Row label="Motion speed" info="How fast menus, lists and labels move. Quick plays the same motion in less time.">
+        <Segmented label="Motion speed" size="sm" value={settings.tempo} onChange={(value) => set({ tempo: value as GlassSettings["tempo"] })} options={[...GLASS_TEMPOS]} />
       </Row>
       {SWITCHES.map(({ key, label, hint }) => (
         <SwitchRow key={key} label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />

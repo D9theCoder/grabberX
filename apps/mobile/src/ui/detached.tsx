@@ -35,8 +35,8 @@ export function useConnectionLabel(): { text: string; spoken: string; retry: () 
   }, []);
   if (!detached) return null;
   return {
-    text: trying ? "Retrying…" : offline ? "Offline" : "Detached",
-    spoken: offline ? "Offline. There is no connection. Tap to try again." : "Detached. The PC isn't answering. Tap to try again.",
+    text: trying ? "Retrying…" : offline ? "Offline" : "PC away",
+    spoken: offline ? "Offline. There is no connection. Tap to try again." : "PC away. Your PC isn't answering. Tap to try again.",
     retry: () => {
       setTrying(true);
       void refresh().finally(() => mounted.current && setTrying(false));
@@ -68,8 +68,8 @@ export function ConnectionPill({ label }: { label: Label }) {
 }
 
 /**
- * Says "Running in detached mode" with Try again each time the phone loses its PC, the app's opening included, and
- * takes it away after 3 s. The Detached label stays after it. Without any connection Offline opens instead, and the
+ * Says that the PC can't be reached, with Try again each time the phone loses its PC, the app's opening included, and
+ * takes it away after 3 s. The PC away label stays after it. Without any connection Offline opens instead, and the
  * notice would only be in its way.
  */
 export function DetachedNotice() {
@@ -90,7 +90,7 @@ export function DetachedNotice() {
   if (!showing || offline) return null;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <ProblemNotice message={{ text: "Running in detached mode", action: { label: "Try again", onPress: () => void refresh() } }} />
+      <ProblemNotice message={{ text: "Your PC can't be reached", action: { label: "Try again", onPress: () => void refresh() } }} />
     </View>
   );
 }

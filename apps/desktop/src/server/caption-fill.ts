@@ -206,7 +206,7 @@ export class CaptionFiller {
           if (files % POSTS_PER_PAGE === 0) void this.deps.budget.spend(site, 1);
         } else if (event.t === "wait") {
           void this.deps.budget.limited(site, event.seconds);
-          this.now.waiting = `${siteName(site)} limits requests. It goes on by itself.`;
+          this.now.waiting = `${siteName(site)} limits requests. It continues by itself.`;
         } else if (event.t === "log" && event.level === "error" && !isFailedTry(event.line)) {
           errorKind = classifyError(event.line) ?? errorKind ?? "unknown";
         }

@@ -20,7 +20,7 @@ import { gatherHome } from "@/server/store";
 export const LSFG_HELPER = "grabberx-lsfg.exe";
 const TRANSLATOR = "grabberx-lsfg-translate.exe";
 
-export const LSFG_MISSING = "Lossless Scaling wasn't found. Install it, or set where Lossless.dll is under Settings, Motion.";
+export const LSFG_MISSING = "Lossless Scaling wasn't found. Install it, or set where Lossless.dll is in Settings → Motion.";
 
 /** The folder with `grabberx-lsfg`, or null when this build has none. */
 export function lsfgToolsDir(): string | null {

@@ -19,7 +19,7 @@ import { BadgeWord } from "../../../ui/badge";
 import { Notice, PrimaryButton, SecondaryButton } from "../../../ui/controls";
 import { Header } from "../../../ui/header";
 import { Screen, useTopSpace } from "../../../ui/screen";
-import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
+import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { Text } from "../../../ui/text";
 import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Loading } from "../../../ui/loading";
@@ -37,9 +37,9 @@ const groupKey = (group: DuplicateGroup) => group.files.map((file) => file.id).j
 export default function DuplicatesScreen() {
   const top = useTopSpace();
   const tabSpace = useTabSpace();
+  const onScroll = useTabScroll();
   const colors = useColors();
   const { access, listing } = useLibrary();
-  useHideTabs(true);
   const pc = usePc("duplicates", fetchDuplicates, (data) => (data?.state === "running" ? RUNNING_POLL_MS : null));
   const { busy, message, perform, away } = useAct();
   const actions = useFileActions();
@@ -122,7 +122,7 @@ export default function DuplicatesScreen() {
 
   return (
     <Screen header={<Header title="Duplicates" back={back} />} floating={<ProblemNotice message={actions.message} />}>
-      <ScrollView contentContainerStyle={[styles.page, { paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }]}>{body}</ScrollView>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={[styles.page, { paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }]}>{body}</ScrollView>
     </Screen>
   );
 }

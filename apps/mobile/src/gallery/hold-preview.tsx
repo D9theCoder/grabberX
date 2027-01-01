@@ -3,14 +3,15 @@ import { useLayoutEffect, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { useMedia } from "../state/library-context";
 import { videoClipOf, videoPlayers } from "../state/media-ready";
 import { space } from "../ui/theme";
 import { copyFor, shapeOf, Thumb } from "./thumb";
 import { VideoSurface } from "./video";
 
-const IN = FadeIn.duration(150).reduceMotion(ReduceMotion.System);
-const OUT = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+const IN = FadeIn.duration(DURATION.menu).reduceMotion(ReduceMotion.System);
+const OUT = FadeOut.duration(DURATION.exit).reduceMotion(ReduceMotion.System);
 
 /**
  * A video's muted preview for as long as the finger stays on its tile (docs/DESIGN.md §6.5). It takes no touches:

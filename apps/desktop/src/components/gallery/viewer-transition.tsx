@@ -143,7 +143,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
         setSharpSrc(drawable(viewerImage(stageElement)));
         setHero({ src: target.src, fit: fitOf(stageElement, target.aspect, latest.current.getNaturalSize?.()), tile: target.rect, phase: "open" });
         // Eased out so the page behind is covered early, before the bars arrive over its own controls.
-        if (backdrop.current) animate(backdrop.current, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
+        if (backdrop.current) animate(backdrop.current, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.dialog, easing: EASE_OUT });
         for (const { ref, from } of latest.current.bars) {
           if (!ref.current) continue;
           animate(
@@ -152,11 +152,11 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
               { opacity: 0, transform: `translate3d(0, ${from * BAR_SHIFT}px, 0)` },
               { opacity: 1, transform: "none" },
             ],
-            { duration: DURATION.base, delay: 120, fill: "backwards" },
+            { duration: DURATION.menu, delay: 60, fill: "backwards", easing: EASE_OUT },
           );
         }
       } else if (root.current) {
-        animate(root.current, [{ opacity: 0, transform: "scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: DURATION.base });
+        animate(root.current, [{ opacity: 0, transform: "scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: DURATION.dialog });
       }
     }
     return () => {
@@ -230,7 +230,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
         return;
       }
       element.style.opacity = "0";
-      void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.fast, easing: "linear" })).then(() => {
+      void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.press, easing: "linear" })).then(() => {
         // A close that started meanwhile owns the layer and the tile now.
         if (exiting.current) return;
         setHero(null);
@@ -269,7 +269,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
         });
         if (dim) {
           dim.style.opacity = "0";
-          animate(dim, [{ opacity: from }, { opacity: 0 }], { duration: DURATION.base, easing: "linear" });
+          animate(dim, [{ opacity: from }, { opacity: 0 }], { duration: DURATION.dialog, easing: "linear" });
         }
         for (const { ref, from: side } of latest.current.bars) {
           if (!ref.current) continue;
@@ -282,7 +282,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
               { opacity: shown, transform: "none" },
               { opacity: 0, transform: `translate3d(0, ${side * BAR_SHIFT}px, 0)` },
             ],
-            { duration: DURATION.fast, easing: "linear" },
+            { duration: DURATION.press, easing: "linear" },
           );
         }
         await Promise.race([finished, new Promise<void>((done) => setTimeout(done, 1500))]);
@@ -292,7 +292,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
       const element = root.current;
       if (element) {
         element.style.opacity = "0";
-        await finishedOf(animate(element, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.97)" }], { duration: DURATION.base }));
+        await finishedOf(animate(element, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.97)" }], { duration: DURATION.dialog }));
       }
     },
     [backdrop, hideTile, root, stage],

@@ -104,8 +104,8 @@ export const openingText = (link: string): string => `Asking ${nameOf(link)} whe
 export const OWNER_TEXT = "Looking up whose post this is…";
 export const linkProblem = (link: string, reason: "gone" | "unreachable"): string =>
   reason === "gone"
-    ? `${nameOf(link)} has nothing behind this link. It may have been deleted.`
-    : `${nameOf(link)} didn't say where this link goes. Check the connection and press Download to try again.`;
+    ? `${nameOf(link)} has nothing at this link.`
+    : `${nameOf(link)} didn't open this link. Press Download to retry.`;
 
 const MOST_HOPS = 5;
 

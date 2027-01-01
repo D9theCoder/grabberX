@@ -4,31 +4,20 @@ import { useSyncExternalStore } from "react";
 import { nativeHaptic } from "../../modules/system";
 import { readDocNow, writeDocNow } from "./storage";
 
-export type HapticFeel = "soft" | "light" | "medium" | "firm";
+/** What a vibration can say: something was chosen or passed, something is done, or no. */
+export type HapticMeaning = "tick" | "done" | "stop";
 
 export interface HapticSettings {
   on: boolean;
-  feel: HapticFeel;
 }
 
-export const HAPTIC_FEELS: ReadonlyArray<{ value: HapticFeel; label: string }> = [
-  { value: "soft", label: "Soft" },
-  { value: "light", label: "Light" },
-  { value: "medium", label: "Medium" },
-  { value: "firm", label: "Firm" },
-];
-
-const FEELS = new Set<HapticFeel>(["soft", "light", "medium", "firm"]);
+const FEEL: Record<HapticMeaning, string> = { tick: "light", done: "medium", stop: "firm" };
 
 export function parseHaptics(text: string | null): HapticSettings {
   try {
-    const value = JSON.parse(text ?? "{}") as Partial<HapticSettings>;
-    return {
-      on: value.on !== false,
-      feel: typeof value.feel === "string" && FEELS.has(value.feel as HapticFeel) ? (value.feel as HapticFeel) : "light",
-    };
+    return { on: (JSON.parse(text ?? "{}") as Partial<HapticSettings>).on !== false };
   } catch {
-    return { on: true, feel: "light" };
+    return { on: true };
   }
 }
 
@@ -55,19 +44,16 @@ export function setHaptics(change: Partial<HapticSettings>): void {
   for (const listener of listeners) listener();
 }
 
-/** Fires a haptic pulse matching the user's chosen strength, or does nothing when haptics are off. */
-export function triggerHaptic(feelOverride?: HapticFeel): void {
-  const settings = read();
-  if (!feelOverride && !settings.on) return;
-  const feel = feelOverride ?? settings.feel;
+/** Says one thing once, when it is certain, or nothing when haptics are off. */
+export function triggerHaptic(meaning: HapticMeaning = "tick"): void {
+  if (!read().on) return;
+  const feel = FEEL[meaning];
   if (nativeHaptic(feel)) return;
   const pulse =
-    feel === "soft"
-      ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft)
-      : feel === "medium"
-        ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-        : feel === "firm"
-          ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
-          : Haptics.selectionAsync();
+    meaning === "done"
+      ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      : meaning === "stop"
+        ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+        : Haptics.selectionAsync();
   void pulse.catch(() => {});
 }

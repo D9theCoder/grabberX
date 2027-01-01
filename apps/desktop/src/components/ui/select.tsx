@@ -55,7 +55,7 @@ export function Select<Value extends string>(props: SelectProps<Value>) {
             ? cn(CAPSULE, PRESSES, QUIET, "h-8 max-w-full gap-2 px-3 enabled:hover:bg-button-2 data-popup-open:bg-button-2")
             : cn(
                 "inline-flex h-control-sm max-w-full flex-none cursor-default items-center gap-2 rounded-sm bg-surface pr-1.5 pl-3 text-label font-normal text-ink shadow-lift select-none",
-                "transition-[scale,background-color] duration-140 ease-out active:scale-[0.98] data-disabled:opacity-40",
+                "transition-[scale,background-color] duration-press ease-out active:scale-[0.98] data-disabled:opacity-40",
               ),
           className,
         )}
@@ -139,7 +139,7 @@ function Choices({ options, anchor }: { options: ReadonlyArray<SelectOption>; an
           className={cn(
             "max-h-[min(var(--available-height),360px)] min-w-[max(var(--anchor-width),176px)] origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-surface p-1.25 text-ink shadow-float outline-none",
             // In Liquid Glass it springs open at the chosen tempo (`data-picker-list` in glass.css).
-            !glass && "transition-[scale,opacity] duration-180 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120",
+            !glass && "transition-[scale,opacity] duration-menu ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-press",
           )}
         >
           <Base.List>

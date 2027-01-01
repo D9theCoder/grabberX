@@ -25,10 +25,12 @@ import { containRect } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { canSmooth, hasRife, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
 import { resolveVideoSmooth } from "../core/playback-smooth";
 import { copyOfFile, stepsAside, whoCanSmooth } from "../core/smooth-copies";
+import { smoothTroubleLine } from "../core/smooth-trouble";
 import { onScreenCopy } from "../core/on-screen-copy";
 import type { OnScreenCopy } from "../core/on-screen-copy";
 import { driveWaitWords } from "../core/drive-access";
@@ -46,19 +48,19 @@ import { triggerHaptic } from "../state/haptics";
 import type { VideoClip } from "../state/media-ready";
 import { usePhoneSmoothed } from "../state/phone-copies";
 import { useCachedCopies, useCopyState, useKeepPlayed } from "../state/smooth-copies";
-import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
+import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth, useSmoothTrouble } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
 import type { Resume } from "../state/use-pc-smooth";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
 import { CloseButton, HoldMenu } from "../ui/controls";
-import { fly, holdAway, whileLanding } from "../ui/flight";
-import type { Flight } from "../ui/flight";
+import { fly, holdAway, speedAlong, whileLanding } from "../ui/flight";
+import type { Flight, ReturningFlight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, PhoneIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { openScreen } from "../ui/go";
 import { useLook, useMaterialSchemes } from "../ui/look";
 import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, PhotoIcon, RateIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
-import { BASE, EASE_OUT, FAST, M3, Pop, SPRING } from "../ui/motion";
+import { BASE, FAST, M3, Pop, QUICK, SPRING } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SHEET_EXIT, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
@@ -79,13 +81,13 @@ import { useReadAhead, viewerTitle, ViewerDetails } from "./viewer-info";
 const PAGE_GAP = 16;
 /** Behind the controls of a full screen video, whose picture can be any color. */
 const OVER_VIDEO = "rgba(0,0,0,0.6)";
-const BARS = { duration: 200, easing: EASE_OUT };
+const BARS = QUICK;
 /** Zoomed past this, the screen-sized picture starts to look soft. */
 const SHARP_AT = 1.8;
 /** As on the PC: each photo of a slideshow stays this long. */
 const SLIDESHOW_INTERVAL_MS = 4000;
 /** Half the dissolve between two slides: out, then the next one in. */
-const SLIDE_FADE_MS = 250;
+const SLIDE_FADE_MS = DURATION.dialog;
 const SHARPEN_MS = 80;
 // How long the filmstrip has to rest on a photo before it is decoded. A finger passing by loads nothing.
 const REST_MS = 100;
@@ -93,6 +95,10 @@ const REST_MS = 100;
 const KEEP_AFTER_MS = 1500;
 /** A speed change settles before remaking the smoothed player for it. */
 const SPEED_SETTLE_MS = 400;
+
+/** The lists of the ⋯ menu, each one deeper than those before it. */
+const MENU_ORDER = ["main", "download", "madeOn", "method", "rate"] as const;
+type MenuView = (typeof MENU_ORDER)[number];
 
 /** Whether a copy held on this phone was deleted, such as a kept file saved again in another quality. Only files can be asked. */
 function fileGone(uri: string): boolean {
@@ -158,7 +164,13 @@ export function Viewer({
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
   const [speeds, setSpeeds] = useState(false);
-  const [menuView, setMenuView] = useState<"main" | "method" | "rate" | "madeOn" | "download">("main");
+  /** The list the menu showed before, which says from which side the next one comes. */
+  const menuBefore = useRef<MenuView>("main");
+  const [menuView, setView] = useState<MenuView>("main");
+  const setMenuView = (next: MenuView) => {
+    menuBefore.current = menuView;
+    setView(next);
+  };
   /** Videos with a cached PC smoothed copy that the user explicitly opted to smooth on this phone instead. */
   const [phoneSmoothIds, setPhoneSmoothIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loop, setLoop] = useState(false);
@@ -194,7 +206,7 @@ export function Viewer({
   const opened = useRef(!entrance);
   const leaving = useRef(false);
   const mounted = useRef(true);
-  const enterFlight = useRef<Flight | null>(null);
+  const enterFlight = useRef<ReturningFlight | null>(null);
   const closeFlight = useRef<Flight | null>(null);
   const fading = useRef<ReturnType<typeof setTimeout> | null>(null);
   const releaseAway = useRef<(() => void) | null>(null);
@@ -253,7 +265,7 @@ export function Viewer({
     },
     onSkip: skip,
     onToggle: () => togglePlay(),
-    onDismiss: () => {
+    onDismiss: (velocityX, velocityY) => {
       if (fullOn) {
         leaveFull();
         motion.restore();
@@ -261,7 +273,7 @@ export function Viewer({
         setDetails(false);
         motion.restore();
       } else {
-        void close();
+        void close({ x: velocityX, y: velocityY });
       }
     },
     onSwipeUp: () => {
@@ -279,6 +291,7 @@ export function Viewer({
   const away = offline || problem?.kind === "unreachable";
   const drive = useDrive();
   const smooth = useSmooth();
+  const smoothTrouble = useSmoothTrouble();
   const method = methodOf(smooth.settings);
   const lsfg = smooth.settings.engine === "lsfg";
   const rife = smooth.settings.engine === "rife4";
@@ -414,26 +427,26 @@ export function Viewer({
   useEffect(() => {
     if (full && !isVideo) leaveFull();
   }, [full, isVideo]);
-  // Auto-hide viewer chrome after inactivity for both photos and videos (all themes), keeping controls up while a video
-  // is paused or while the user is interacting with a menu, details sheet, speed picker, or filmstrip.
+  // A playing video's controls leave by themselves, but not while a menu, the details, the speeds or the filmstrip are in
+  // use. A photo's stay until it is tapped: nothing goes on under them that they would be in the way of.
   useEffect(() => {
-    if (!bars || menu || speeds || details || scrubbing) return;
+    if (!isVideo || !bars || menu || speeds || details || scrubbing) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const hideAfterMs = compact ? 2000 : 3000;
+    const hideAfterMs = fullOn ? 2000 : 3000;
     const wait = () => {
       clearTimeout(timer);
-      if (isVideo && player && !player.playing) return;
+      if (!player?.playing) return;
       timer = setTimeout(() => {
-        if (!isVideo || player?.playing) setBars(false);
+        if (player.playing) setBars(false);
       }, hideAfterMs);
     };
     wait();
-    const started = isVideo ? player?.addListener("playingChange", wait) : undefined;
+    const started = player?.addListener("playingChange", wait);
     return () => {
       clearTimeout(timer);
       started?.remove();
     };
-  }, [bars, menu, speeds, details, scrubbing, touched, player, isVideo, compact, index]);
+  }, [bars, menu, speeds, details, scrubbing, touched, player, isVideo, fullOn, index]);
 
   playerRef.current = player;
   const videoSourceRef = useRef<VideoClip | null>(null);
@@ -675,19 +688,31 @@ export function Viewer({
     fading.current = setTimeout(onClose, timing.duration);
   }
 
-  /** The picture flies back into its tile from wherever the finger left it. */
-  async function close() {
+  /** The picture flies back into its tile from wherever the finger left it, and as fast as it left the finger. */
+  async function close(thrown = { x: 0, y: 0 }) {
     if (leaving.current || !mounted.current) return;
     leaving.current = true;
     setMenu(false);
     setDetails(false);
     player?.pause();
     arrived.value = withTiming(0, FAST);
-    // Closed while still opening: there is no picture at rest to fly back, so it just fades.
+    // Closed while still opening: the picture in the air turns round.
     if (!opened.current) {
-      enterFlight.current?.cancel();
+      const flight = enterFlight.current;
+      if (!flight) {
+        fadeOut(FAST);
+        return;
+      }
+      setPhase("closing");
+      shown.value = withTiming(0, BASE);
+      const stop = whileLanding(flight.cancel);
+      await Promise.race([flight.turnBack(), flight.landed.then(() => new Promise(() => {}))]);
+      stop();
+      if (!mounted.current) return;
       enterFlight.current = null;
-      fadeOut(FAST);
+      claimAway(null);
+      flight.end(false);
+      onClose();
       return;
     }
     const box = stageBox.current;
@@ -711,7 +736,7 @@ export function Viewer({
     shown.value = shown.value * (1 - motion.pulled.value * 0.9);
     motion.pulled.value = 0;
     claimAway(found.key);
-    const flight = fly({ source, placeholder, from, to: found.rect, spring: "close" });
+    const flight = fly({ source, placeholder, from, to: found.rect, spring: "close", velocity: speedAlong(from, found.rect, thrown.x, thrown.y) });
     closeFlight.current = flight;
     // The grid takes touches from here on. If one moves it, the tile gets its picture back there and then.
     const stop = whileLanding(() => {
@@ -803,7 +828,9 @@ export function Viewer({
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
   const blocked = actions.blockedFor([data]);
   // A note about the file stays while it holds, so it can be closed; the result of an action leaves by itself.
-  const fileNote = actions.message ? null : (note ?? (bars ? (pc?.note ?? null) : null));
+  const methodName = lsfg ? LSFG_LABELS[lsfgVersion] : rife ? ENGINE_LABELS.rife4 : (ALGORITHMS.find((entry) => entry.value === method)?.label ?? "Smooth motion");
+  const phoneNote = isVideo && onPhone ? smoothTroubleLine(smoothTrouble, smooth.settings.engine, methodName) : null;
+  const fileNote = actions.message ? null : (note ?? (bars ? (pc?.note ?? phoneNote) : null));
   const noteKey = fileNote === null ? null : `${file.id}|${fileNote}`;
   const shownNote = noteKey !== null && !closedNotes.has(noteKey) ? fileNote : null;
   const message = actions.message?.text ?? shownNote;
@@ -869,7 +896,7 @@ export function Viewer({
   const showingPhoneMethods = !smooth.pc || smoothPlan.smoothOnPhone;
   const madeOnHint = smooth.pc
     ? smoothPlan.fallbackToPhone
-      ? "This phone (PC detached)"
+      ? "This phone (PC away)"
       : "Your PC"
     : "This phone";
   const methods = !showingPhoneMethods
@@ -1128,7 +1155,7 @@ export function Viewer({
       </View>
 
       {menuUsed.current ? (
-        <Menu onStage open={menu} onClose={() => setMenu(false)}>
+        <Menu onStage open={menu} onClose={() => setMenu(false)} page={{ name: menuView, first: MENU_ORDER.indexOf(menuView) < MENU_ORDER.indexOf(menuBefore.current) }}>
           {menuView === "download" ? (
             <>
               <SheetHeading>Download</SheetHeading>
@@ -1141,14 +1168,14 @@ export function Viewer({
               <SheetHeading>Made on</SheetHeading>
               <SheetRow
                 label="This phone"
-                hint="Smooths videos locally on this phone."
+                hint="Works anywhere. Uses its battery."
                 icon={PhoneIcon}
                 checked={!smooth.pc}
                 onPress={choose(() => changeSmooth({ on: true, pc: false }))}
               />
               <SheetRow
                 label="Your PC"
-                hint="Uses your PC's Motion settings. Falls back to this phone when detached."
+                hint="With the PC's settings. This phone does it while away."
                 icon={MonitorIcon}
                 checked={smooth.pc}
                 onPress={choose(() => changeSmooth({ on: true, pc: true }))}
@@ -1242,13 +1269,13 @@ export function Viewer({
                       ) : null}
                       <SheetRow
                         label={showingPhoneMethods ? "Method" : "Algorithm"}
-                        hint={showingPhoneMethods ? (lsfg ? LSFG_LABELS[lsfgVersion] : rife ? ENGINE_LABELS.rife4 : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
+                        hint={showingPhoneMethods ? methodName : pcChoice?.label}
                         icon={TuneIcon}
                         onPress={() => setMenuView("method")}
                       />
                       <SheetRow
                         label="Frame rate"
-                        hint={heldId === null ? TARGET_LABELS[smooth.settings.target] : "The cached copy plays at its own rate."}
+                        hint={heldId === null ? TARGET_LABELS[smooth.settings.target] : "The cached copy keeps the rate it was made at."}
                         icon={RateIcon}
                         onPress={() => setMenuView("rate")}
                       />

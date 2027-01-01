@@ -279,18 +279,38 @@ fn bytes_of(blob: &ID3DBlob) -> Vec<u8> {
     unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()).to_vec() }
 }
 
-/// How many constant buffers, samplers, inputs and outputs a compiled shader declares.
-pub fn layout_of(code: &[u8]) -> Result<[usize; 4]> {
-    // SAFETY: the slice is the whole shader.
-    let text = unsafe { D3DDisassemble(code.as_ptr().cast(), code.len(), 0, PCSTR::null()) }.map_err(fail("cannot read a shader"))?;
-    let text = String::from_utf8_lossy(&bytes_of(&text)).into_owned();
+/// How many places a shader's listing has for `[constant buffers, samplers, inputs, outputs]`: one more than the last it
+/// uses, as a shader may leave out the ones before (three of LSFG 4 use only the second sampler).
+fn places(listing: &str) -> [usize; 4] {
     let mut layout = [0; 4];
-    for line in text.lines().map(str::trim) {
-        for (slot, prefix) in ["dcl_constantbuffer", "dcl_sampler", "dcl_resource", "dcl_uav"].iter().enumerate() {
-            if line.starts_with(prefix) {
-                layout[slot] += 1;
+    for line in listing.lines().map(str::trim) {
+        for (kind, (declares, letters)) in [("dcl_constantbuffer", "cb"), ("dcl_sampler", "s"), ("dcl_resource", "t"), ("dcl_uav", "u")].iter().enumerate() {
+            let Some(rest) = line.strip_prefix(declares) else { continue };
+            let slot = rest.split([' ', ',', '[']).find_map(|word| word.to_ascii_lowercase().strip_prefix(letters)?.parse::<usize>().ok());
+            if let Some(slot) = slot {
+                layout[kind] = layout[kind].max(slot + 1);
             }
         }
     }
-    Ok(layout)
+    layout
+}
+
+/// How many places a compiled shader has for its constant buffers, samplers, inputs and outputs.
+pub fn layout_of(code: &[u8]) -> Result<[usize; 4]> {
+    // SAFETY: the slice is the whole shader.
+    let text = unsafe { D3DDisassemble(code.as_ptr().cast(), code.len(), 0, PCSTR::null()) }.map_err(fail("cannot read a shader"))?;
+    Ok(places(&String::from_utf8_lossy(&bytes_of(&text))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::places;
+
+    #[test]
+    fn counts_the_places_before_the_only_one_a_shader_uses() {
+        let listing = "cs_5_0\n  dcl_globalFlags refactoringAllowed\n  dcl_constantbuffer CB0[2], immediateIndexed\n  dcl_sampler s1, mode_default\n  \
+                       dcl_resource_texture2d (float,float,float,float) t0\n  dcl_resource_texture2d (float,float,float,float) t1\n  \
+                       dcl_uav_typed_texture2d (unorm,unorm,unorm,unorm) u0\n  dcl_temps 4\n";
+        assert_eq!(places(listing), [1, 2, 2, 1]);
+    }
 }

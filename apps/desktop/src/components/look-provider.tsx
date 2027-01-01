@@ -38,7 +38,7 @@ export function LookProvider({ initial, initialGlass, children }: { initial: Loo
         {look === "glass" ? <GlassTuning settings={settings} /> : null}
         {/* Mounted in every look, so choosing another keeps the page it is chosen on. */}
         <GlassSurfaceProvider surface={settings.surface}>
-          <TooltipProvider>{children}</TooltipProvider>
+          <TooltipProvider delay={400}>{children}</TooltipProvider>
         </GlassSurfaceProvider>
         {look === "shadcn" ? <Toaster /> : null}
       </Settings.Provider>

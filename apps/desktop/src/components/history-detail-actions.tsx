@@ -102,18 +102,18 @@ export function DeleteRunButton({ runId }: { runId: string }) {
   return (
     <div className="flex flex-col items-end gap-2">
       <Button variant="danger" onClick={() => setConfirming(true)}>
-        Remove
+        Delete
       </Button>
       {error ? <Notice tone="danger">{error}</Notice> : null}
       <Alert
         open={confirming}
-        title="Remove this run?"
-        confirmLabel="Remove"
+        title="Delete this run?"
+        confirmLabel="Delete"
         busy={pending}
         onCancel={() => setConfirming(false)}
         onConfirm={onConfirm}
       >
-        Its log goes too. Downloaded files stay.
+        Its log is deleted too. Downloaded files stay.
       </Alert>
     </div>
   );

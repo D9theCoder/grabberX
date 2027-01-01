@@ -3,11 +3,12 @@
 //   node scripts/neural/build.mjs --android   the phone's library, into the smooth-motion module
 //   … --prepare                               only what `cargo test --features ncnn` needs: ncnn and the weights
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pinned, sha256 } from "../download.mjs";
+import { lowerPriority, PRIORITY } from "./priority.mjs";
 import { ANDROID_TARGET, androidEnv, androidLinker, buildOnce, fetchPinned, inputsOf, installJniLibs, read, root, run, windows } from "../native/build.mjs";
 
 const NCNN = "https://github.com/Tencent/ncnn.git";
@@ -93,11 +94,13 @@ function buildNcnn() {
     // The C++ runtime goes into the program, so a PC needs nothing installed for it.
     options.push("-A", "x64", "-DNCNN_BUILD_WITH_STATIC_CRT=ON");
   }
-  const inputs = createHash("sha256").update(JSON.stringify([NCNN_COMMIT, options])).digest("hex");
+  const inputs = createHash("sha256").update(JSON.stringify([NCNN_COMMIT, options, ...(android ? [PRIORITY] : [])])).digest("hex");
   const stamp = join(folder, "inputs.sha256");
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === inputs) return join(folder, "out");
-  fetchPinned(source, NCNN, NCNN_COMMIT);
+  fetchNcnn();
   run("git", ["submodule", "update", "-q", "--init", "--depth", "1", "glslang"], { cwd: source });
+  // CMake remembers every option of the build before, also those that this one no longer has.
+  rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
   const quiet = { stdio: ["ignore", "ignore", "inherit"] };
   run(tool, ["-S", source, "-B", folder, ...options], quiet);
@@ -109,6 +112,7 @@ function buildNcnn() {
 /** The sources are read for their list of layers before the build, so they have to be there. */
 function fetchNcnn() {
   fetchPinned(source, NCNN, NCNN_COMMIT);
+  lowerPriority(join(source, "src", "gpu.cpp"));
 }
 
 const environment = (ncnn) => ({

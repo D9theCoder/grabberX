@@ -273,7 +273,7 @@ export async function renameAccountFolder(from: string, to: string): Promise<Act
     await rememberRename(source, target).catch((error: unknown) => console.warn("grabberX: could not note the new name for phones.", error));
   } catch (error) {
     // Refusals throw messages written for inline display; the rename failure itself is logged in the library.
-    return { ok: false, error: error instanceof Error ? error.message : "The folder couldn't be moved." };
+    return { ok: false, error: error instanceof Error ? error.message : "The folder couldn't be renamed." };
   } finally {
     release();
   }

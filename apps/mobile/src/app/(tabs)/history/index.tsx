@@ -27,6 +27,7 @@ import { useAct, useKeptPc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
+import { useHeadingColor } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon } from "../../../ui/icons";
 import { AllRunsIcon, BinIcon, DequeueIcon, FailedIcon, FinishedIcon, HaltIcon, ReloadIcon, RunningIcon } from "../../../ui/menu-icons";
@@ -51,6 +52,7 @@ export default function HistoryScreen() {
   const top = useTopSpace();
   const onScroll = useTabScroll();
   const heading = useHeadingCase();
+  const headingColor = useHeadingColor();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
   const history = useKeptPc("history", fetchHistory, (data) => (data?.runs.some((run) => isActiveStatus(run.status)) ? 3000 : 15_000));
@@ -154,7 +156,7 @@ export default function HistoryScreen() {
         }
         renderItem={({ item }) =>
           item.type === "day" ? (
-            <Text accessibilityRole="header" style={[type.label, styles.day, { color: colors.ink }]}>
+            <Text accessibilityRole="header" style={[type.label, styles.day, { color: headingColor }]}>
               {heading(item.title)}
             </Text>
           ) : (

@@ -2,7 +2,7 @@
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
@@ -22,6 +22,7 @@ import { TextButton, Notice } from "../ui/controls";
 import { openScreen } from "../ui/go";
 import { Group, Row } from "../ui/group";
 import { ChevronIcon } from "../ui/icons";
+import { PressGround } from "../ui/motion";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { SmoothedPlayer } from "./smoothed-player";
@@ -93,9 +94,9 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
       <Group title={title} status={message} footer={footer}>
         {items.length === 0 ? (
           away ? (
-            <Row key="none" label="No cached videos" hint="Cache a processed video while your PC can be reached, and it plays here without it." />
+            <Row key="none" label="No cached videos" hint="Cache one while the PC is near to play it here later." />
           ) : (
-            <Row key="none" label="No videos yet" hint="Turn smooth motion on for a video on the PC, and it is listed here." />
+            <Row key="none" label="No videos yet" hint="Videos the PC has smoothed are listed here." />
           )
         ) : null}
         {session
@@ -139,14 +140,14 @@ function MoreRow({ count }: { count: number }) {
   const colors = useColors();
   const shape = useShape();
   return (
-    <Pressable
+    <PressGround
       accessibilityRole="button"
       onPress={() => openScreen("/processed")}
-      style={({ pressed }) => [styles.more, { minHeight: shape.row, paddingHorizontal: shape.rowPadding }, pressed && styles.pressed]}
+      ground={colors.pressed} style={[styles.more, { minHeight: shape.row, paddingHorizontal: shape.rowPadding }]}
     >
       <Text style={[type.body, styles.fill, { color: colors.accent }]}>View all {count} videos</Text>
       <ChevronIcon color={colors.ink3} size={16} />
-    </Pressable>
+    </PressGround>
   );
 }
 
@@ -177,12 +178,12 @@ function VideoRow({
   return (
     <View style={[styles.row, { paddingHorizontal: shape.rowPadding }]}>
       <View style={styles.line}>
-        <Pressable
+        <PressGround
           accessibilityRole={onPlay ? "button" : undefined}
           accessibilityLabel={`${onPlay ? "Play " : ""}${item.account}, ${nameOf(item)}. ${item.madeWith}. ${smoothStateText(item)}`}
           disabled={!onPlay}
           onPress={onPlay}
-          style={({ pressed }) => [styles.video, pressed && styles.pressed]}
+          ground={colors.pressed} style={[styles.video]}
         >
           <View style={[styles.poster, { backgroundColor: colors.fill }]}>
             {/* A video has no poster until the PC has made one from it. */}
@@ -206,7 +207,7 @@ function VideoRow({
               {smoothStateText(item)}
             </Text>
           </View>
-        </Pressable>
+        </PressGround>
         {onRemove ? (
           <TextButton label={label} accessibilityLabel={`${label} ${nameOf(item)}`} disabled={locked} onPress={onRemove} style={styles.remove} />
         ) : null}
@@ -245,5 +246,4 @@ const styles = StyleSheet.create({
   // As wide as the longest of its words, so a change of word moves nothing.
   remove: { minWidth: 88, minHeight: TOUCH, justifyContent: "center" },
   action: { flex: 1, minHeight: TOUCH, justifyContent: "center" },
-  pressed: { opacity: 0.6 },
 });

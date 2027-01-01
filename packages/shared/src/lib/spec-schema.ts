@@ -133,7 +133,7 @@ export const jobSpecSchema = z.strictObject({
   postId: digits("Post id must be digits."),
   /** Overrides the <acct> folder name (reserved names, renames). */
   folder: folderName.optional(),
-  media: z.enum(["images", "videos", "all"], "Pick images, videos or both."),
+  media: z.enum(["images", "videos", "all"], "Choose photos, videos or both."),
   /** Absent: only the posts. */
   content: z.array(z.enum(CONTENT, "Pick posts, stories or highlights.")).min(1, "Turn on posts or stories.").max(CONTENT.length).optional(),
   /** Only on an update that the setting for stories changed: what the person chose for the account. */

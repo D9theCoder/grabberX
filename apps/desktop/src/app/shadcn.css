@@ -173,3 +173,9 @@
     color: inherit;
   }
 }
+
+/* A dialog without motion (Ctrl+K): its dim comes and goes at once too. */
+:root[data-look="shadcn"] [data-slot="dialog-overlay"]:has(+ [data-still]) {
+  animation: none;
+  transition-duration: 0s;
+}

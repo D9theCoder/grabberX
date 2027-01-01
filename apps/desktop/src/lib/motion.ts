@@ -1,9 +1,9 @@
-import { clamp, DURATION } from "@grabberx/shared/lib/motion-core";
+import { clamp, DURATION, EASE_OUT as EASE_OUT_POINTS } from "@grabberx/shared/lib/motion-core";
 import type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
 
 export { clamp, containRect, DURATION, rubberBand, SPRINGS } from "@grabberx/shared/lib/motion-core";
 export type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
-export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+export const EASE_OUT = `cubic-bezier(${EASE_OUT_POINTS.join(", ")})`;
 
 interface SpringCurve {
   /** CSS `linear()` easing that rises 0 to 1 along the spring. */
@@ -32,7 +32,7 @@ export function springCurve(spec: SpringSpec): SpringCurve {
   for (let ms = 0; ms <= 3000; ms += 4) {
     if (Math.abs(1 - springAt(spec, ms / 1000)) > SETTLE_BAND) settled = ms + 4;
   }
-  const duration = Math.max(DURATION.fast, settled);
+  const duration = Math.max(DURATION.press, settled);
   const points = Array.from({ length: SPRING_SAMPLES + 1 }, (_, step) => {
     const value = step === SPRING_SAMPLES ? 1 : springAt(spec, (duration * step) / SPRING_SAMPLES / 1000);
     return Number(value.toFixed(4));
@@ -232,13 +232,13 @@ interface AnimateOptions {
 export function animate(element: Element, keyframes: Keyframe[], options: AnimateOptions = {}): Animation | null {
   if (typeof element.animate !== "function") return null;
   let frames = keyframes;
-  let { duration = DURATION.base, easing = EASE_OUT } = options;
+  let { duration = DURATION.dialog, easing = EASE_OUT } = options;
   if (prefersReducedMotion()) {
     frames = keyframes.flatMap(({ opacity, offset }) =>
       opacity === undefined ? [] : [{ opacity, ...(offset === undefined ? {} : { offset }) }],
     );
     if (frames.length < 2) return null;
-    duration = Math.min(duration, DURATION.fast);
+    duration = Math.min(duration, DURATION.press);
     easing = "linear";
   }
   const { delay = 0, fill = "none" } = options;

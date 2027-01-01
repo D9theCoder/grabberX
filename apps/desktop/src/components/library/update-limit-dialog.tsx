@@ -1,27 +1,29 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { readTakes, saveTakesOf, updateAccount, updateSelected } from "@/app/library/actions";
+import { readTakes, saveTakesOf, updateAccount, updateCheckState, updateSelected } from "@/app/library/actions";
 import type { LibraryMessage } from "@/components/library-table";
 import { GlassDateReel } from "@/components/liquid-glass/glass-date-reel";
 import { useGlass } from "@/components/look-provider";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LookDialog } from "@/components/ui/look-dialog";
 import { Segmented } from "@/components/ui/segmented";
 import { TextField } from "@/components/ui/text-field";
+import { Switch } from "@/components/ui/switch";
+import { staleResults } from "@/lib/update-check";
+import type { UpdateCheckState } from "@/lib/update-check";
 import { addFirstFileAsk } from "@/lib/first-file-ask";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { NEWEST_FILE_CHOICES, describeUpdateLimit, updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
-import { contentOffered, describeTake, isSameTake, MEDIA, MEDIA_LABELS, NOTHING_TAKEN, patchedTake, sharedTake, TAKE_HINTS } from "@grabberx/shared/lib/update-take";
+import { contentOffered, describeTake, isSameTake, MEDIA_OPTIONS, NOTHING_TAKEN, patchedTake, sharedTake, TAKE_HINTS } from "@grabberx/shared/lib/update-take";
 import type { AccountTake, TakePatch } from "@grabberx/shared/lib/update-take";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { Media } from "@grabberx/shared/lib/spec";
 import { CONTENT_LABELS, contentChoices } from "@grabberx/shared/lib/stories";
 import { updateAllMessage } from "@/lib/update-messages";
 
-const MEDIA_OPTIONS = MEDIA.map((value) => ({ value, label: MEDIA_LABELS[value] }));
 
 /** "all" is no limit: everything new. "now" leaves accounts with different limits as they are. */
 type Kind = UpdateLimit["kind"] | "all" | "now";
@@ -144,10 +146,30 @@ function TakeFields({ takes, patch, onPatch }: { takes: readonly AccountTake[]; 
   );
 }
 
+/** The last check looked at every one of these accounts and found nothing new. */
+function useNothingNew(folders: readonly string[]): boolean {
+  const [state, setState] = useState<UpdateCheckState | null>(null);
+  useEffect(() => {
+    let live = true;
+    updateCheckState().then(
+      (next) => live && setState(next),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (state?.status !== "done" || state.cancelled) return false;
+  const notCurrent = new Set([...staleResults(state), ...state.results.filter((result) => result.state === "unknown")].map(({ folder }) => folder.toLowerCase()));
+  return folders.every((folder) => !notCurrent.has(folder.toLowerCase()));
+}
+
 function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[]; onDone: (done: boolean) => void; onMessage: (message: LibraryMessage) => void }) {
   const [take, setTake] = useState<TakePatch>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const [later, setLater] = useState(true);
+  const nothingNew = useNothingNew(folders);
   const takes = useTakes(folders);
   const known = Array.isArray(takes) ? takes : [];
   const saved = sharedTake(known).limit;
@@ -165,6 +187,9 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
     setError(null);
     setDraft((current) => ({ ...(current ?? draft), ...next }));
   };
+  /** Another kind of file, or an older time, can hold more than the check looked for. */
+  const wider = take.media !== undefined || Object.values(take.content ?? {}).some(Boolean) || !open;
+  const onlySave = later && changed && nothingNew && !wider;
   const one = folders.length === 1 ? folders[0]! : null;
   const whom = one ?? `${formatCount(folders.length)} accounts`;
 
@@ -223,7 +248,8 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        update(false);
+        if (onlySave) save();
+        else update(!later);
       }}
       className="flex flex-col gap-4"
     >
@@ -252,7 +278,7 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
             <TextField label="Files" type="number" inputMode="numeric" min={1} max={100000} value={draft.other} autoFocus onChange={(event) => patch({ other: event.target.value })} />
           ) : null}
           <p className="m-0 text-small text-ink-2">
-            Counts the newest files on the account, including ones already here. Images and videos are fetched in separate steps, so each step can take this many.
+            Counts the newest files on the account, including ones already here. Photos and videos are counted separately.
           </p>
         </div>
       ) : open ? (
@@ -285,20 +311,14 @@ function LimitForm({ folders, onDone, onMessage }: { folders: readonly string[];
         </p>
       ) : null}
 
-      <p className="m-0 text-small text-ink-2">Save sets this for later updates, automatic ones too. Update once uses it now and leaves later updates as they were.</p>
+      <Switch label="Use this for later updates too" hint="Automatic updates included." checked={later} onChange={setLater} />
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button disabled={saving} onClick={() => onDone(false)}>
           Cancel
         </Button>
-        <Button disabled={saving || known.length === 0 || !changed} onClick={save}>
-          Save
-        </Button>
-        <Button disabled={saving} onClick={() => update(true)}>
-          Update once
-        </Button>
         <Button type="submit" variant="primary" loading={saving}>
-          Save and update
+          <SwapLabel others={["Update", "Save"]}>{onlySave ? "Save" : "Update"}</SwapLabel>
         </Button>
       </div>
     </form>

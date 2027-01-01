@@ -6,19 +6,19 @@ import {
   useSimultaneousGestures,
   useTapGesture,
 } from "react-native-gesture-handler";
-import { useSharedValue, withSpring } from "react-native-reanimated";
+import { cancelAnimation, useSharedValue, withDecay, withSpring } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { rubberBand } from "@grabberx/shared/lib/motion-core";
 import { SPRING } from "../ui/motion";
-import { clampPan, doubleTapTarget, MAX_SCALE, pageAfterSwipe, pinchStep } from "./zoom";
+import { clampPan, doubleTapTarget, leavesDown, MAX_SCALE, pageAfterSwipe, panRoom, pinchStep, resistPan } from "./zoom";
 import type { Fingers } from "./zoom";
 
 const DOUBLE_TAP_SCALE = 2.5;
 const PAGE_GAP = 16;
 const VERTICAL_SWIPE = 60;
-const DISMISS_DISTANCE = 110;
-const DISMISS_VELOCITY = 600;
+/** Slower than this a released picture has no way left to glide, in px a second. */
+const GLIDE_FROM = 50;
 export const DISMISS_SHRINK = 0.2;
 const SETTLE = { damping: 32, stiffness: 320, mass: 1, overshootClamping: true };
 
@@ -74,7 +74,8 @@ export function useViewerGestures({
   onTap: () => void;
   onSkip: (direction: -1 | 1) => void;
   onToggle: () => void;
-  onDismiss: () => void;
+  /** The file was pulled or thrown down, and left the finger at this speed in px a second. */
+  onDismiss: (velocityX: number, velocityY: number) => void;
   onSwipeUp: () => void;
   /** A pinch or double tap has come to rest at this scale. */
   onZoomSettled: (scale: number) => void;
@@ -98,11 +99,32 @@ export function useViewerGestures({
   const { width, height } = size;
   const stride = width + PAGE_GAP;
 
-  const settleBack = () => {
+  // What the finger asked for, which past an edge is more than what shows, and whether it is being followed now.
+  const askedX = useSharedValue(0);
+  const askedY = useSharedValue(0);
+  const following = useSharedValue(false);
+  /** A thrown picture is still on its way: a finger put down holds it where it is. */
+  const gliding = useSharedValue(false);
+
+  const settleBack = (velocityX = 0, velocityY = 0) => {
     "worklet";
-    dragX.value = withSpring(0, SPRING.release);
-    dragY.value = withSpring(0, SPRING.release);
-    pulled.value = withSpring(0, SPRING.release);
+    dragX.value = withSpring(0, { ...SPRING.release, velocity: velocityX });
+    dragY.value = withSpring(0, { ...SPRING.release, velocity: velocityY });
+    pulled.value = withSpring(0, { ...SPRING.release, velocity: velocityY / (height * 0.5) });
+  };
+
+  /** A zoomed picture that was let go of runs on with the finger's speed, and comes back from past an edge. */
+  const glide = (velocityX: number, velocityY: number) => {
+    "worklet";
+    const settled = Math.min(MAX_SCALE, Math.max(1, scale.value));
+    const room = panRoom(settled, aspect, width, height);
+    const run = (at: number, limit: number, velocity: number) =>
+      limit > 0 && Math.abs(at) <= limit && Math.abs(velocity) > GLIDE_FROM
+        ? withDecay({ velocity, clamp: [-limit, limit], rubberBandEffect: true, rubberBandFactor: 0.6 })
+        : withSpring(Math.min(limit, Math.max(-limit, at)), { ...SPRING.release, velocity });
+    gliding.value = true;
+    x.value = run(x.value, room.x, velocityX);
+    y.value = run(y.value, room.y, velocityY);
   };
 
   const pan = usePanGesture({
@@ -111,6 +133,15 @@ export function useViewerGestures({
     onBegin: (event) => {
       downX.value = event.absoluteX;
       downY.value = event.absoluteY;
+      if (gliding.value) {
+        cancelAnimation(x);
+        cancelAnimation(y);
+      }
+    },
+    // A finger that only held a gliding picture and lifted again: it stays, unless it was past its edge.
+    onFinalize: () => {
+      if (gliding.value && !following.value && mode.value === "idle" && !pinching.value) glide(0, 0);
+      following.value = false;
     },
     onActivate: (event) => {
       pagerStart.value = pager.value;
@@ -134,12 +165,20 @@ export function useViewerGestures({
     onUpdate: (event) => {
       if (mode.value === "zoom") {
         if (pinching.value) {
+          following.value = false;
           // With two fingers down the pinch moves the picture; adding the pan's movement would move it twice.
           if (event.numberOfPointers >= 2) return;
           x.value += event.changeX;
           y.value += event.changeY;
         } else {
-          const next = clampPan(x.value + event.changeX, y.value + event.changeY, scale.value, aspect, width, height);
+          if (!following.value) {
+            following.value = true;
+            askedX.value = x.value;
+            askedY.value = y.value;
+          }
+          askedX.value += event.changeX;
+          askedY.value += event.changeY;
+          const next = resistPan(askedX.value, askedY.value, scale.value, aspect, width, height);
           x.value = next.x;
           y.value = next.y;
         }
@@ -164,18 +203,20 @@ export function useViewerGestures({
         pager.value = withSpring(to, { ...SETTLE, velocity: -event.velocityX / stride });
         if (to !== from) {
           active.value = to;
+          gliding.value = false;
           scale.value = 1;
           x.value = 0;
           y.value = 0;
           scheduleOnRN(onIndex, to);
         }
       } else if (mode.value === "dismiss") {
-        const far = dragY.value >= DISMISS_DISTANCE || (dragY.value >= VERTICAL_SWIPE && event.velocityY >= DISMISS_VELOCITY);
-        if (!event.canceled && far) scheduleOnRN(onDismiss);
-        else settleBack();
+        if (!event.canceled && leavesDown(dragY.value, event.velocityY)) scheduleOnRN(onDismiss, event.velocityX, event.velocityY);
+        else settleBack(event.velocityX, event.velocityY);
       } else if (mode.value === "up") {
         if (!event.canceled && event.translationY <= -VERTICAL_SWIPE) scheduleOnRN(onSwipeUp);
-        settleBack();
+        settleBack(0, event.velocityY);
+      } else if (mode.value === "zoom" && !pinching.value) {
+        glide(event.canceled ? 0 : event.velocityX, event.canceled ? 0 : event.velocityY);
       }
       mode.value = "idle";
     },
@@ -183,6 +224,7 @@ export function useViewerGestures({
 
   const zoomTo = (next: { x: number; y: number; scale: number }, spring: typeof SPRING.zoom) => {
     "worklet";
+    gliding.value = false;
     scale.value = withSpring(next.scale, spring, (done) => {
       "worklet";
       if (done) scheduleOnRN(onZoomSettled, next.scale);
@@ -194,6 +236,9 @@ export function useViewerGestures({
   const pinch = usePinchGesture({
     onActivate: (event) => {
       pinching.value = true;
+      gliding.value = false;
+      cancelAnimation(x);
+      cancelAnimation(y);
       fingers.value = { x: event.focalX - width / 2, y: event.focalY - height / 2, count: event.numberOfPointers };
       // The first finger may have started a swipe before the second one landed: the pinch takes over.
       if (mode.value === "page") pager.value = withSpring(active.value, SETTLE);
@@ -248,6 +293,7 @@ export function useViewerGestures({
   const gesture = useCompetingGestures(moving, taps);
 
   const show = (index: number) => {
+    gliding.value = false;
     active.value = index;
     pager.value = index;
     scale.value = 1;
@@ -259,5 +305,5 @@ export function useViewerGestures({
     zoomTo({ x: 0, y: 0, scale: 1 }, SPRING.zoom);
   };
 
-  return { gesture, pager, active, x, y, scale, dragX, dragY, pulled, show, restore: settleBack, unzoom };
+  return { gesture, pager, active, x, y, scale, dragX, dragY, pulled, show, restore: () => settleBack(), unzoom };
 }

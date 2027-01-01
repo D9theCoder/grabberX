@@ -10,8 +10,8 @@ import { Group, Row, SelectRow, SwitchRow } from "../ui/group";
 
 const NOTIFY_OPTIONS: { value: ServiceChoices["notify"]; label: string; hint?: string }[] = [
   { value: "off", label: "Off" },
-  { value: "failed", label: "When one fails", hint: "Failed or cut off downloads and scheduled updates, and files that couldn't be downloaded." },
-  { value: "all", label: "When one ends", hint: "Also finished downloads, and scheduled updates that found something new." },
+  { value: "failed", label: "When one fails", hint: "Downloads and updates that failed or were cut off." },
+  { value: "all", label: "When one ends", hint: "Also finished downloads and updates with something new." },
 ];
 
 const LOCK_AFTER_OPTIONS = [
@@ -88,17 +88,17 @@ export function PhoneServicesSettings() {
     <>
       <Group
         title="Notifications"
-        footer="The phone asks the PC about every 15 minutes, and about every minute while a download runs. Android may wait longer while the phone sleeps, and what happens on the PC comes only while the phone can reach it."
+        info="The phone asks the PC about every 15 minutes, and about every minute while a download runs. Android may wait longer while the phone sleeps, and what happens on the PC comes only while the phone can reach it."
       >
         <SelectRow label="Tell me about downloads" value={choices.notify} options={NOTIFY_OPTIONS} onChange={(value) => void changeNotify("notify", value)} />
         <SwitchRow
           label="Tell me about new posts"
-          hint="After Check for updates on the PC, with Update all in the notification. With your PC away, this phone looks itself when the PC's schedule would, or once a day."
+          info="After Check for updates on the PC, with Update all in the notification. With your PC away, this phone looks itself when the PC's schedule would, or once a day."
           value={choices.notifyNew === "on"}
           onChange={(on) => void changeNotify("notifyNew", on ? "on" : "off")}
         />
       </Group>
-      <Group title="App lock" footer="Asks for your fingerprint, face or the phone's screen lock when grabberX opens.">
+      <Group title="App lock" info="Asks for your fingerprint, face or the phone's screen lock when grabberX opens.">
         <SwitchRow label="Lock grabberX" value={choices.lock === "on"} onChange={(on) => void changeLock(on)} />
         {choices.lock === "on" ? (
           <SelectRow
@@ -112,7 +112,7 @@ export function PhoneServicesSettings() {
           />
         ) : null}
       </Group>
-      <Group title="Home screen widget" footer="Pictures saved on this phone show anywhere; the rest only while the phone can reach the PC or Google Drive.">
+      <Group title="Home screen widget" info="Pictures saved on this phone show anywhere; the rest only while the phone can reach the PC or Google Drive.">
         <SelectRow label="Shows" value={choices.widgetMode} options={WIDGET_MODES} onChange={(value) => changeWidget("widgetMode", value)} />
         <SelectRow label="From" value={account} options={accountOptions} onChange={(value) => changeWidget("widgetAccount", value)} />
         <Row label="Add to home screen">

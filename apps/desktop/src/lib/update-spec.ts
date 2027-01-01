@@ -224,7 +224,7 @@ function updateBase(
     if (!source?.account) {
       return {
         ok: false,
-        error: `grabberX doesn't know which site ${folder} came from. Say it with Set account in its menu in the Library.`,
+        error: `grabberX doesn't know which site ${folder} came from. Choose Set account… in the album's menu in the Library.`,
       };
     }
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };

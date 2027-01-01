@@ -2,7 +2,7 @@ import { describe } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { formatBytes, formatElapsed, formatRelative, truncateMiddle } from "./format";
 import { datePresetRange } from "./form-helpers";
-import { dayGroupOf, timeLabel } from "./history-groups";
+import { dayGroupOf, dayLabel, momentLabel, timeLabel } from "./history-groups";
 import { formatDuration, compareNames } from "./post-info";
 import { formatEta, formatSpeed } from "./progress";
 import { clockTime } from "./request-site";
@@ -59,6 +59,14 @@ describe("most viewed", () => {
   holds("what is saved is read back, and anything else is no score", [score, fc.nat(1e9), fc.jsonValue()], (value, at, junk) => {
     const read = parseViewScore(junk);
     return JSON.stringify(parseViewScore({ score: value, at, lastAt: at })) === JSON.stringify({ score: value, at, lastAt: at }) && (read === undefined || read.score >= 0);
+  });
+});
+
+describe("one day and one moment in words", () => {
+  holds("a day always has its year, and a moment has it only when the year is another one", [moment, moment], (at, now) => {
+    const words = momentLabel(at, now);
+    const year = String(at.getFullYear());
+    return dayLabel(at).endsWith(`, ${year}`) && words.includes(`, ${year},`) === (at.getFullYear() !== now.getFullYear()) && /, \d\d:\d\d$/.test(words);
   });
 });
 

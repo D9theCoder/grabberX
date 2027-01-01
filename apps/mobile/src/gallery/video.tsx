@@ -4,12 +4,13 @@ import type { VideoPlayer } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import type { ViewInstance } from "react-native";
+import type { ViewInstance, ViewStyle } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
-import Animated, { Keyframe, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, SPEED_PRESETS, speedIndex } from "@grabberx/shared/gallery/video-player";
+import { EXIT, FAST, QUICK } from "../ui/motion";
 import { evenly } from "../core/expressive";
 import { withAlpha } from "../core/material-color";
 import { MaterialSegmented, Morph } from "../ui/material";
@@ -494,7 +495,6 @@ const KNOB = 16;
 /** Material's handle, and the gap it keeps from the track on either side of it. */
 const HANDLE = 4;
 const HANDLE_GAP = 6;
-const HOLDING = { duration: 120 };
 
 /**
  * The track of Classic and Material. `done` is true when the finger lifts. While it is held the handle follows the
@@ -535,7 +535,7 @@ function Scrubber({
   const drag = usePanGesture({
     minDistance: 2,
     onBegin: () => {
-      press.value = withTiming(1, HOLDING);
+      press.value = withTiming(1, FAST);
     },
     onActivate: () => {
       held.value = true;
@@ -554,7 +554,7 @@ function Scrubber({
     },
     onFinalize: () => {
       held.value = false;
-      press.value = withTiming(0, HOLDING);
+      press.value = withTiming(0, FAST);
     },
   });
   const tap = useTapGesture({
@@ -662,21 +662,36 @@ export function Buffering({ player, seeking }: { player: VideoPlayer; seeking: b
   );
 }
 
-const flashIn = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.6 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }] },
-}).duration(180);
+type Skip = { id: number; direction: -1 | 1; seconds: number };
 
-/** The cue shown on the side a skip went to. `id` changes with every skip, so it pops again. */
-export function SkipFlash({ flash }: { flash: { id: number; direction: -1 | 1; seconds: number } | null }) {
-  if (!flash) return null;
+/** The cue on the side a skip went to. It stays through a row of skips and only its number changes. */
+export function SkipFlash({ flash }: { flash: Skip | null }) {
   return (
-    <View pointerEvents="none" style={[styles.flash, flash.direction < 0 ? styles.flashLeft : styles.flashRight]}>
-      <Animated.View key={flash.id} entering={flashIn}>
+    <>
+      <SkipSide sign="−" seconds={flash && flash.direction < 0 ? flash.seconds : null} place={styles.flashLeft} />
+      <SkipSide sign="+" seconds={flash && flash.direction > 0 ? flash.seconds : null} place={styles.flashRight} />
+    </>
+  );
+}
+
+function SkipSide({ sign, seconds, place }: { sign: string; seconds: number | null; place: ViewStyle }) {
+  const on = seconds !== null;
+  // Kept while it fades out.
+  const [last, setLast] = useState(seconds);
+  if (on && seconds !== last) setLast(seconds);
+  const shown = useSharedValue(0);
+  useEffect(() => {
+    shown.value = withTiming(on ? 1 : 0, on ? QUICK : EXIT);
+  }, [on, shown]);
+  const look = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: 0.9 + 0.1 * shown.value }] }));
+  if (last === null) return null;
+  return (
+    <View pointerEvents="none" style={[styles.flash, place]}>
+      <Animated.View style={look} accessibilityElementsHidden={!on} importantForAccessibility={on ? "auto" : "no-hide-descendants"}>
         <StageSign radius={18} ground="rgba(14,14,14,0.7)" style={styles.flashPill}>
           <Text style={[type.label, styles.flashText]}>
-            {flash.direction < 0 ? "−" : "+"}
-            {flash.seconds}s
+            {sign}
+            {last}s
           </Text>
         </StageSign>
       </Animated.View>
@@ -747,5 +762,5 @@ const styles = StyleSheet.create({
   flashLeft: { left: 0 },
   flashRight: { right: 0 },
   flashPill: { height: 36, justifyContent: "center", paddingHorizontal: 16 },
-  flashText: { color: ON_STAGE },
+  flashText: { color: ON_STAGE, fontVariant: ["tabular-nums"] },
 });

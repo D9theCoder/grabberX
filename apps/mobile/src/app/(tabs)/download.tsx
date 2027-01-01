@@ -1,9 +1,12 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { PC_LIMITS_BEFORE } from "@grabberx/shared/lib/at-once";
 import type { SiteId } from "@grabberx/shared/lib/spec";
-import { useEffect, useRef, useState } from "react";
+import { MEDIA_OPTIONS } from "@grabberx/shared/lib/update-take";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
+import type { TextInputInstance } from "react-native";
 import { DATE_OPTIONS } from "@grabberx/shared/lib/form-helpers";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { linkProblem, openingText, OWNER_TEXT, shareLinkIn } from "@grabberx/shared/lib/open-link";
@@ -51,12 +54,11 @@ import { useAct, useKeptPc, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { PrimaryButton, SecondaryButton, TextButton, useFieldFill } from "../../ui/controls";
 import { openScreen } from "../../ui/go";
-import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
+import { FieldRow, Group, PageRow, Row, Segmented, SelectRow, SwitchRow, useHeadingColor } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
-import { MoreIcon, SearchIcon } from "../../ui/icons";
-import { EraseIcon } from "../../ui/menu-icons";
+import { SearchIcon } from "../../ui/icons";
 import { useHeadingCase, useLook } from "../../ui/look";
-import { Menu, SheetHeading, SheetRow } from "../../ui/overlays";
+import { Sheet } from "../../ui/overlays";
 import { Screen, useTopSpace } from "../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../ui/theme";
@@ -67,7 +69,7 @@ const HINT_DEBOUNCE_MS = 300;
 const UNKNOWN_DEFAULTS: RunDefaults = { defaultMedia: "all", cookies: { browser: "firefox" } };
 
 export default function DownloadScreen() {
-  const { session, access, listing } = useLibrary();
+  const { session, access, listing, offline } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const tabSpace = useTabSpace();
@@ -75,13 +77,16 @@ export default function DownloadScreen() {
   const { glass } = useLook();
   const onScroll = useTabScroll();
   const heading = useHeadingCase();
+  const headingColor = useHeadingColor();
   const pc = useAct();
   const phone = usePhone();
   /** Where it runs, once chosen by hand; until then this phone does it when the PC can't be reached. */
   const [chosen, setChosen] = useState<"pc" | "phone" | null>(null);
   const where = phoneDownloadsAvailable ? (chosen ?? (pc.away ? "phone" : "pc")) : "pc";
   const here = where === "phone";
-  const [menu, setMenu] = useState(false);
+  const [more, setMore] = useState(false);
+  const field = useRef<TextInputInstance>(null);
+  const [barHeight, setBarHeight] = useState(0);
   const [form, setForm] = useState(() => newForm(UNKNOWN_DEFAULTS));
   const [remoteHint, setRemoteHint] = useState<{ key: string; hint: AccountHint } | null>(null);
   /** How the last press of Preview or Download went, until the form changes. */
@@ -106,7 +111,7 @@ export default function DownloadScreen() {
   }, [settings.data]);
 
   // "Download with options" from the Library's list starts the form for that account, as the PC's does.
-  const { account: wanted, site: wantedSite, asked } = useLocalSearchParams<{ account?: string; site?: SiteId; asked?: string }>();
+  const { account: wanted, site: wantedSite, asked, type: toType } = useLocalSearchParams<{ account?: string; site?: SiteId; asked?: string; type?: string }>();
   useEffect(() => {
     if (!asked || !wanted) return;
     setSaid(false);
@@ -203,18 +208,36 @@ export default function DownloadScreen() {
       : blockedReason(form, derived, hint, canDownload, tooOld);
   const off = reason !== null || linkBlocks !== null || loadError !== null || pc.busy !== null;
   const signIn = here && derived.account && !derived.accountError ? missingSignIn(derived.spec) : null;
-  const found = noSite
+  const folderProblem = derived.folderError ? `Folder name: ${derived.folderError}` : null;
+  const found = folderProblem
+    ? ({ text: folderProblem, tone: "danger" } as const)
+    : offline
+    ? ({ text: phoneDownloadsAvailable && here ? "You're offline. It starts once you're back online." : "You're offline. Downloads need a connection.", tone: "quiet" } as const)
+    : noSite
     ? ({ text: `${site.label} only downloads on the PC.`, tone: "warn" } as const)
     : linkLine
       ? linkLine
     : signIn
-      ? ({ text: `This phone isn't signed in to ${signIn.label} yet. Download opens its sign-in page first.`, tone: "quiet" } as const)
+      ? ({ text: `Not signed in to ${signIn.label}. Download opens sign-in.`, tone: "quiet" } as const)
       : hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
   const recent = recentRuns(mergeRuns(downloads.data && runsAsLastSeen(downloads.data.runs, pc.away), phone.state ? phoneRuns(phone.state, phone.cleared) : [], phone.state?.jobs ?? []));
   let notice = said && pc.message ? pc.message : loadError ? { text: loadError, danger: true } : null;
   if (unread) notice = { text: "Nothing in what was shared looks like a link.", danger: true };
-  // What the form's own lines don't say while Options is closed.
-  const folderProblem = derived.folderError ? `Folder name: ${derived.folderError}` : null;
+  const typed = form.accountInput.trim() !== "";
+  const moreSummary = derived.changed > 0 ? `${derived.changed} changed` : "";
+
+  // "Download an account" on the empty Library comes here to type. Anyone else sees the whole form first, with no keyboard over it.
+  const wantsKeyboard = useRef<string | undefined>(undefined);
+  useFocusEffect(
+    useCallback(() => {
+      if (toType && wantsKeyboard.current !== toType) {
+        wantsKeyboard.current = toType;
+        field.current?.focus();
+      }
+      const input = field.current;
+      return () => input?.blur();
+    }, [toType]),
+  );
 
   const change = (next: (current: typeof form) => typeof form) => {
     setSaid(false);
@@ -247,13 +270,14 @@ export default function DownloadScreen() {
       keyboard
       header={
         <Header>
-          <TextButton menu accessibilityLabel="Download options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+          {typed || derived.changed > 0 ? <TextButton label="Clear" accessibilityLabel="Clear the form" onPress={() => change((current) => newForm(defaults, current.spec.site))} /> : null}
         </Header>
       }
-      floating={<ProblemNotice message={notice} />}
+      floating={<ProblemNotice message={notice} above={turnedOff ? undefined : barHeight} />}
     >
+      <View style={styles.fill}>
       <ScrollView
-        contentContainerStyle={[styles.page, { paddingTop: top, paddingBottom: tabSpace + NOTICE_SPACE }]}
+        contentContainerStyle={[styles.page, { paddingTop: top, paddingBottom: (turnedOff ? tabSpace : barHeight) + NOTICE_SPACE }]}
         keyboardShouldPersistTaps="handled"
         onScroll={onScroll}
         scrollEventThrottle={16}
@@ -262,7 +286,7 @@ export default function DownloadScreen() {
 
         {phoneDownloadsAvailable ? (
           <Group>
-            <Row label="Run on" hint={here ? "Saved here, then sent to your PC when it's in reach." : "Your PC downloads it, whether or not this phone is on."}>
+            <Row label="Run on" hint={here ? "Saved here, then sent to your PC." : "Your PC downloads it, whether or not this phone is on."}>
               <Segmented
                 label="Run on"
                 value={where}
@@ -286,11 +310,25 @@ export default function DownloadScreen() {
           </View>
         ) : (
           <>
-            <View style={styles.account}>
-              <FieldBox danger={found?.tone === "danger"}>
+              <FieldBox
+                danger={found?.tone === "danger"}
+                message={
+                  /* One line is kept inside the box from the first letter: the answer arrives after typing stops, and must not push the form down. */
+                  typed || found ? (
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      numberOfLines={2}
+                      style={[type.small, styles.hint, { color: found?.tone === "danger" ? colors.danger : found?.tone === "warn" ? colors.warn : colors.ink2 }]}
+                    >
+                      {found?.text ?? " "}
+                    </Text>
+                  ) : null
+                }
+              >
                 <SearchIcon color={colors.ink2} size={18} />
                 {site.prefix && form.accountInput && !form.accountInput.includes("/") ? <Text style={[type.body, { color: colors.ink2 }]}>{site.prefix}</Text> : null}
                 <TextInput
+                  ref={field}
                   accessibilityLabel={meant.spec.site === "url" ? "Page URL" : "Account"}
                   placeholder={meant.spec.site === "url" ? "Link" : "Username or link"}
                   placeholderTextColor={colors.ink2}
@@ -306,19 +344,25 @@ export default function DownloadScreen() {
                 />
                 {site.beta ? <Text style={[type.small, { color: colors.ink2 }]}>beta</Text> : null}
               </FieldBox>
-              {/* Two lines are kept: the PC's answer arrives after typing stops, and must not push the form down. */}
-              <Text
-                accessibilityLiveRegion="polite"
-                numberOfLines={2}
-                style={[
-                  type.small,
-                  styles.hint,
-                  { paddingHorizontal: shape.rowPadding, color: found?.tone === "danger" ? colors.danger : found?.tone === "warn" ? colors.warn : colors.ink2 },
-                ]}
-              >
-                {found?.text ?? ""}
-              </Text>
-            </View>
+
+            {meant.link ? (
+              <Group>
+                {meant.link.account ? (
+                  <SwitchRow
+                    label="Only this post"
+                    hint={
+                      form.onlyPost
+                        ? `Downloads this post only, into ${derived.folderName}/.`
+                        : `Downloads every post from ${personOf(meant.link.account)}.`
+                    }
+                    value={form.onlyPost}
+                    onChange={(onlyPost) => change((current) => ({ ...current, onlyPost }))}
+                  />
+                ) : (
+                  <Row label="One post" hint={`Downloads this post only, into ${derived.folderName}/.`} />
+                )}
+              </Group>
+            ) : null}
 
             <Group>
               <SelectRow
@@ -331,11 +375,7 @@ export default function DownloadScreen() {
                 <Segmented
                   label="Media"
                   value={form.spec.media}
-                  options={[
-                    { value: "all", label: "All" },
-                    { value: "images", label: "Photos" },
-                    { value: "videos", label: "Videos" },
-                  ]}
+                  options={MEDIA_OPTIONS}
                   onChange={(media) => change((current) => ({ ...current, spec: { ...current.spec, media } }))}
                 />
               </Row>
@@ -376,59 +416,15 @@ export default function DownloadScreen() {
                     />
                   ))
                 : null}
-              <DownloadOptions form={form} derived={derived} defaults={defaults} here={here} mostParallel={(access.limits ?? PC_LIMITS_BEFORE).parallel} onChange={change} />
+              <PageRow label="More options" value={moreSummary} onPress={() => setMore(true)} />
             </Group>
 
-            {meant.link ? (
-              <Group>
-                {meant.link.account ? (
-                  <SwitchRow
-                    label="Only this post"
-                    hint={
-                      form.onlyPost
-                        ? `Downloads this post only, into ${derived.folderName}/.`
-                        : `Downloads every post from ${personOf(meant.link.account)}.`
-                    }
-                    value={form.onlyPost}
-                    onChange={(onlyPost) => change((current) => ({ ...current, onlyPost }))}
-                  />
-                ) : (
-                  <Row label="One post" hint={`Downloads this post only, into ${derived.folderName}/.`} />
-                )}
-              </Group>
-            ) : null}
-
-            <View style={styles.actions}>
-              <View style={styles.buttons}>
-                <SecondaryButton
-                  main
-                  label="Preview files"
-                  busy={pc.busy === "preview"}
-                  disabled={off}
-                  onPress={() => void submit(true)}
-                  style={styles.preview}
-                />
-                <PrimaryButton
-                  main
-                  label={hint?.kind === "active" ? "Queue" : "Download"}
-                  busy={pc.busy === "download"}
-                  disabled={off}
-                  onPress={() => void submit(false)}
-                  style={styles.download}
-                />
-              </View>
-              {folderProblem ? (
-                <Text accessibilityLiveRegion="polite" style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.danger }]}>
-                  {folderProblem}
-                </Text>
-              ) : null}
-            </View>
           </>
         )}
 
         <View>
           <View style={[styles.recentHeading, glass && styles.recentUnderGlass]}>
-            <Text accessibilityRole="header" style={[type.label, styles.strong, { paddingLeft: shape.rowPadding, color: colors.ink }]}>
+            <Text accessibilityRole="header" style={[type.label, styles.strong, { paddingLeft: shape.rowPadding, color: headingColor }]}>
               {heading(recent.active ? "Running now" : "Recent runs")}
             </Text>
             <TextButton label="See all" onPress={() => router.navigate("/history")} style={{ paddingRight: shape.rowPadding }} />
@@ -449,18 +445,26 @@ export default function DownloadScreen() {
           )}
         </View>
       </ScrollView>
+      {turnedOff ? null : (
+        <View style={[styles.bar, { paddingBottom: tabSpace + space.small }]} onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)} pointerEvents="box-none">
+          <LinearGradient pointerEvents="none" colors={[`${colors.paper}00`, colors.paper] as const} style={styles.fade} />
+          <View pointerEvents="none" style={[styles.ground, { backgroundColor: colors.paper }]} />
+          <View style={styles.buttons}>
+            <SecondaryButton main label="Preview files" busy={pc.busy === "preview"} disabled={off} onPress={() => void submit(true)} style={styles.preview} />
+            <PrimaryButton main label={hint?.kind === "active" ? "Queue" : "Download"} busy={pc.busy === "download"} disabled={off} onPress={() => void submit(false)} style={styles.download} />
+          </View>
+        </View>
+      )}
+      </View>
 
-      <Menu open={menu} onClose={() => setMenu(false)}>
-        <SheetHeading>Form</SheetHeading>
-        <SheetRow
-          label="Clear the form"
-          icon={EraseIcon}
-          onPress={() => {
-            setMenu(false);
-            change((current) => newForm(defaults, current.spec.site));
-          }}
-        />
-      </Menu>
+      <Sheet open={more} onClose={() => setMore(false)}>
+        <Text accessibilityRole="header" style={[type.title, styles.sheetTitle, { paddingHorizontal: space.screen + shape.rowPadding, color: colors.ink }]}>
+          More options
+        </Text>
+        <View style={styles.sheet}>
+          <DownloadOptions form={form} derived={derived} defaults={defaults} here={here} mostParallel={(access.limits ?? PC_LIMITS_BEFORE).parallel} onChange={change} />
+        </View>
+      </Sheet>
     </Screen>
   );
 }
@@ -471,28 +475,40 @@ const DATE_FIELDS = [
   ["dateTo", "To"],
 ] as const;
 
-/** The box round the account: a fill, with a hairline edge in Liquid Glass. */
-function FieldBox({ danger, children }: { danger: boolean; children: ReactNode }) {
+/** The box round the account and what is said about it: a fill, with a hairline edge in Liquid Glass. */
+function FieldBox({ danger, message, children }: { danger: boolean; message: ReactNode; children: ReactNode }) {
   const colors = useColors();
   const shape = useShape();
   const { glass } = useLook();
   const painted = useFieldFill();
   const edge = glass && !danger ? painted : { backgroundColor: colors.sunken, borderColor: danger ? colors.danger : "transparent", borderWidth: FIELD_BORDER };
-  return <View style={[styles.field, { borderRadius: shape.field, paddingHorizontal: shape.rowPadding - edge.borderWidth }, edge]}>{children}</View>;
+  // The thicker edge of an error grows outwards, so that nothing in the box or under it moves.
+  const rest = glass ? painted.borderWidth : FIELD_BORDER;
+  return (
+    <View style={[{ borderRadius: shape.field, paddingHorizontal: shape.rowPadding - edge.borderWidth, marginVertical: rest - edge.borderWidth }, edge]}>
+      <View style={styles.line}>{children}</View>
+      {message}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.screen },
   off: { paddingVertical: space.screen, gap: space.tight },
-  account: { gap: 6 },
-  field: { height: 52, flexDirection: "row", alignItems: "center", gap: space.small },
+  fill: { flex: 1 },
+  line: { height: 52, flexDirection: "row", alignItems: "center", gap: space.small },
   input: { flex: 1, height: "100%", padding: 0 },
-  // Two lines, less what the page's gap already gives: the empty second line must not read as a hole.
-  hint: { height: 36, marginBottom: -space.small },
-  actions: { gap: space.small },
+  // The field above it already has room under its words.
+  hint: { marginTop: -space.tight, marginBottom: space.medium },
+  fade: { position: "absolute", left: 0, right: 0, top: 0, height: space.screen },
+  // Whole under the buttons: one that is off is see-through.
+  ground: { position: "absolute", left: 0, right: 0, top: space.screen, bottom: 0 },
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: space.screen, paddingHorizontal: space.screen },
   buttons: { flexDirection: "row", gap: space.medium },
   preview: { flex: 2, paddingHorizontal: space.small },
   download: { flex: 3 },
+  sheetTitle: { paddingBottom: space.medium },
+  sheet: { paddingHorizontal: space.screen, gap: space.screen },
   recentHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   // Room for the shadow of the glass button.
   recentUnderGlass: { marginBottom: space.small },

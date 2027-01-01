@@ -32,11 +32,11 @@ function failureOf(job: PhoneJob): string {
   if (lines.some((line) => line.includes("A browser has to"))) return "This page has a video player. Press Open the site to get its video.";
   switch (pickErrorKind(new Set(lines.flatMap((line) => classifyError(line) ?? [])))) {
     case "auth":
-      return `${site} asked for a login. Sign in again in Settings → Phone, then run it again.`;
+      return `${site} asked for a login. Sign in again in Settings → Downloads, then run it again.`;
     case "notFound":
       return "This account doesn't exist or its posts are protected.";
     case "otherAccount":
-      return `@${job.spec.account} is another account by now, so nothing was added to this album. If the account has a new username, set it in the Library with Set account.`;
+      return `@${job.spec.account} now belongs to another account, so nothing was added to this album. If the account has a new username, set it in the Library with Set account.`;
     case "rateLimit":
       return `${site} is limiting requests. Wait about 15 minutes, then run it again.`;
     case "diskFull":

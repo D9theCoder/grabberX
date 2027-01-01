@@ -140,7 +140,7 @@ export function useFlip(
       running.current.set(id, flight);
       flight.addEventListener("finish", () => running.current.delete(id), { once: true });
     }
-    for (const node of entering) animate(node, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base });
+    for (const node of entering) animate(node, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.dialog });
   });
 
   useEffect(() => {

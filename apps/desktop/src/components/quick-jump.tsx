@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { jumpTargets } from "@/app/library/actions";
+import { PostHits, postSearchHref, SearchMiss, usePostHits } from "@/components/gallery/post-hits";
 import { LookDialog } from "@/components/ui/look-dialog";
 import { SearchField } from "@/components/ui/search-field";
 import { cn } from "@/lib/cn";
@@ -28,6 +29,7 @@ function JumpForm({ onClose }: { onClose: () => void }) {
   }, []);
 
   const matches = jumpMatches(targets ?? [], query);
+  const hits = usePostHits(query);
   const active = Math.min(at, matches.length - 1);
 
   function open(target: JumpTarget | undefined) {
@@ -42,14 +44,16 @@ function JumpForm({ onClose }: { onClose: () => void }) {
       if (matches.length > 0) setAt((active + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      open(matches[active]);
+      if (matches.length > 0) open(matches[active]);
+      else if (hits && hits.total > 0) open({ name: "Posts", detail: "", href: postSearchHref(query) });
     }
   }
 
   return (
     <div className="flex flex-col gap-2">
       <SearchField
-        label="Account or album"
+        label="Search accounts and posts"
+        placeholder="Search accounts and posts"
         value={query}
         onChange={(next) => {
           setQuery(next);
@@ -60,7 +64,8 @@ function JumpForm({ onClose }: { onClose: () => void }) {
         className="w-full"
       />
       {/* As high as a full list from the start, so nothing moves while it is typed in. */}
-      <ul aria-label="Accounts and albums" className="m-0 flex h-72 list-none flex-col gap-px overflow-y-auto p-0">
+      <div className="flex h-96 flex-col gap-4 overflow-y-auto">
+      <ul aria-label="Accounts and albums" className="m-0 flex list-none flex-col gap-px p-0">
         {matches.map((target, index) => (
           <li key={target.href}>
             <button
@@ -75,13 +80,15 @@ function JumpForm({ onClose }: { onClose: () => void }) {
             </button>
           </li>
         ))}
-        {targets !== null && matches.length === 0 ? <li className="px-2.5 py-2 text-ink-2">Nothing in the library has that name.</li> : null}
       </ul>
+      {targets !== null && matches.length === 0 && query.trim() !== "" ? <SearchMiss query={query} found={hits} /> : null}
+      {query.trim() === "" ? null : <PostHits query={query} found={hits} onOpen={onClose} />}
+      </div>
     </div>
   );
 }
 
-/** Ctrl+K on any page: type part of a name, and Enter opens that account or album. */
+/** Ctrl+K on any page: accounts and albums by name, with the posts found by caption or date under them. Enter opens the first. */
 export function QuickJump() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -104,7 +111,7 @@ export function QuickJump() {
   }, [off]);
 
   return (
-    <LookDialog open={open} title="Go to" wide onClose={() => setOpen(false)}>
+    <LookDialog still open={open} title="Search" wide onClose={() => setOpen(false)}>
       {open ? <JumpForm onClose={() => setOpen(false)} /> : null}
     </LookDialog>
   );

@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Page } from "@playwright/test";
 import { clip, expect, makeAccount, mediaPath, removeAccount, solidPng, test, visit } from "./helpers";
 
 const LINKS = [
@@ -34,16 +35,21 @@ test.afterAll(async () => {
   for (const folder of ["Singles", "example_two", ...LINKS.map(([name]) => name)]) await removeAccount(folder);
 });
 
+const tidyUp = async (page: Page) => {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Tidy up single files…" }).click();
+};
+
 test("Tidy up shows the list first, then puts the single files in Singles", async ({ page }) => {
   await visit(page, "/library");
-  await page.getByRole("button", { name: "Tidy up" }).click();
+  await tidyUp(page);
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("first clip")).toBeVisible();
   await expect(dialog.getByText("example_two")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(page.locator('[data-album-id="example.com_first-clip"]')).toBeVisible();
 
-  await page.getByRole("button", { name: "Tidy up" }).click();
+  await tidyUp(page);
   await dialog.getByRole("button", { name: "Move 2 files" }).click();
   await expect(page.getByText("2 files are in Singles now.")).toBeVisible();
   await expect(page.locator('[data-album-id="Singles"]')).toBeVisible();

@@ -1,3 +1,4 @@
+import { MEDIA_WORDS } from "@grabberx/shared/lib/update-take";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -60,7 +61,7 @@ export function summarizeTasks(runs: Run[], positionOf: (id: string) => number, 
   });
 }
 
-const STEP_WORDS: Record<Step["label"], string> = { images: "Images", videos: "Videos", all: "All media", stories: "Stories", highlights: "Highlights" };
+const STEP_WORDS: Record<Step["label"], string> = { ...MEDIA_WORDS, stories: "Stories", highlights: "Highlights" };
 
 /** The quiet detail beside a task's status. */
 export function taskDetail(task: TaskSummary): string {
@@ -77,14 +78,7 @@ export function taskDetail(task: TaskSummary): string {
   return parts.join(" · ");
 }
 
-/** "2 running, 3 queued" for the bubble's label. */
-export function taskCountLabel(tasks: TaskSummary[]): string {
-  const queued = tasks.filter((task) => task.status === "queued").length;
-  const running = tasks.length - queued;
-  return [running > 0 && `${running} running`, queued > 0 && `${queued} queued`].filter(Boolean).join(", ");
-}
-
-/** Tells the task bubble to refresh now instead of at its next poll. */
+/** Tells the Updates row to refresh now instead of at its next poll. */
 export function notifyRunsChanged(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(RUNS_CHANGED_EVENT));
 }

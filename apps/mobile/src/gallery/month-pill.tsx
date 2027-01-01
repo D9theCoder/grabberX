@@ -68,7 +68,7 @@ function MonthPill({ store, quiet }: { store: ReturnType<typeof createStore>; qu
   const label = quiet ? null : connection;
   if (title === null) return label ? <ConnectionPill label={label} /> : null;
   return (
-    <Animated.View entering={FadeIn.duration(DURATION.base)} exiting={FadeOut.duration(DURATION.fast)} pointerEvents={label ? "box-none" : "none"}>
+    <Animated.View entering={FadeIn.duration(DURATION.dialog)} exiting={FadeOut.duration(DURATION.exit)} pointerEvents={label ? "box-none" : "none"}>
       <Glass radius={(label ? TWO_LINES : HEIGHT) / 2} style={[styles.pill, label && styles.twoLines]}>
         <Text numberOfLines={1} style={[type.label, styles.text, { color: colors.ink }]}>
           {width < WHOLE_MONTH_FROM ? shortMonth(title) : title}

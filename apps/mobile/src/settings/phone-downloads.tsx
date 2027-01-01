@@ -50,7 +50,7 @@ export function PhoneDownloadsSettings() {
     <>
       <Group
         title="Updates"
-        footer="Update accounts with is for updates you start on this phone. With your PC away, this phone can keep its schedule: Android picks the exact moment and gives it about 10 minutes at a time, so many accounts take a few rounds."
+        info="Update accounts with is for updates you start on this phone. With your PC away, this phone can keep its schedule: Android picks the exact moment and gives it about 10 minutes at a time, so many accounts take a few rounds."
       >
         <StackedRow label="Update accounts with" hint={UPDATE_WITH_HINTS[prefs.updateWith]}>
           <Segmented label="Update accounts with" value={prefs.updateWith} options={UPDATE_WITH} onChange={setUpdateWith} stretch />
@@ -58,7 +58,7 @@ export function PhoneDownloadsSettings() {
         {awayWorkAvailable ? (
           <SelectRow
             label="Automatic updates while your PC is away"
-            hint={scheduled ? undefined : schedule ? "Automatic updates are off on your PC. Turn them on in Settings → Downloads first." : "This phone learns the schedule from your PC the next time it is in reach."}
+            hint={scheduled ? undefined : schedule ? "Turn on Update on a schedule on your PC first." : "Your PC tells its schedule once it is in reach."}
             value={prefs.awayUpdates}
             options={AWAY_UPDATES}
             disabled={!scheduled && prefs.awayUpdates === "off"}
@@ -68,12 +68,12 @@ export function PhoneDownloadsSettings() {
       </Group>
       <Group
         title="Sign in on this phone"
-        footer="You sign in on the site's own page. grabberX keeps the session, encrypted, on this phone only and never sees your password."
+        info="You sign in on the site's own page. grabberX keeps the session, encrypted, on this phone only and never sees your password."
       >
         {(Object.entries(PHONE_SIGN_IN) as [keyof typeof PHONE_SIGN_IN, string][]).map(([site, label]) => {
           const on = state.signedIn.includes(site);
           return (
-            <Row key={site} label={label} {...hinted(site, on ? "Signed in" : signInIsOptional(site) ? "Not signed in. Only posts and stories that aren't open to everyone need it." : "Not signed in")}>
+            <Row key={site} label={label} {...hinted(site, on ? "Signed in" : signInIsOptional(site) ? "Not signed in. Public posts don't need it." : "Not signed in")}>
               <TextButton
                 label={on ? "Sign out" : "Sign in"}
                 accessibilityLabel={`${on ? "Sign out of" : "Sign in to"} ${label}`}
@@ -86,7 +86,7 @@ export function PhoneDownloadsSettings() {
       </Group>
       <Group
         title="Downloads on this phone"
-        footer="This phone downloads at full quality and keeps what it gets, and your PC gets the files when it can be reached. Deleting here never deletes on the PC by itself."
+        info="This phone downloads at full quality and keeps what it gets, and your PC gets the files when it can be reached. Deleting here never deletes on the PC by itself."
       >
         <Row label="Sync with your PC" hint={line.text} tone={line.danger ? "danger" : undefined}>
           {away ? null : <TextButton label="Sync now" disabled={state.sync.running} onPress={() => wakePhone(true)} />}
@@ -118,14 +118,14 @@ export function PhoneDownloadsSettings() {
                 ? "Moving the files…"
                 : working
                   ? "Wait until this phone's downloads are done."
-                  : "Keeps them in Pictures/grabberX, where every app sees them. Off, only grabberX does.",
+                  : "In Pictures/grabberX, where every app sees them.",
             )}
             value={state.open}
             disabled={busy !== null || working}
             onChange={(on) => void run("open", () => setPhoneFilesOpen(on))}
           />
         ) : null}
-        <Row label="gallery-dl" {...hinted("engine", state.engine ? `Version ${state.engine}. It looks for a newer one every few days.` : "Fetched with your first download, about 1 MB.")}>
+        <Row label="gallery-dl" {...hinted("engine", state.engine ? `Version ${state.engine}. Kept up to date by itself.` : "Fetched with your first download, about 1 MB.")}>
           <TextButton
             label={state.engine ? "Update" : "Get it"}
             accessibilityLabel={state.engine ? "Update gallery-dl" : "Get gallery-dl"}

@@ -11,8 +11,8 @@ import { FAST, SPRING } from "./motion";
 
 const MAX_STEP_MS = 20;
 
-export { fly, hasLandings, holdAway, interruptLandings, pin, whileLanding } from "./flight-store";
-export type { Flight, PinnedFlight } from "./flight-store";
+export { fly, speedAlong, hasLandings, holdAway, interruptLandings, pin, whileLanding } from "./flight-store";
+export type { Flight, PinnedFlight, ReturningFlight } from "./flight-store";
 
 export function useAway(key: string): boolean {
   const watch = useCallback((listener: () => void) => watchAway(key, listener), [key]);
@@ -76,11 +76,20 @@ function Copy({ flight }: { flight: Flying }) {
   const rounded = radiusFrom > 0 || radiusTo > 0;
 
   useEffect(() => {
-    progress.value = withSpring(1, SPRING[flight.spring ?? "zoom"], () => {
+    progress.value = withSpring(1, { ...SPRING[flight.spring ?? "zoom"], velocity: flight.velocity ?? 0 }, () => {
       "worklet";
       scheduleOnRN(flight.landed);
     });
   }, []);
+  const { back } = flight;
+  useEffect(() => {
+    if (!back) return;
+    // The same value on another spring keeps its place and its speed, so it turns round instead of starting again.
+    progress.value = withSpring(0, SPRING.close, () => {
+      "worklet";
+      scheduleOnRN(back.landed);
+    });
+  }, [back]);
 
   const box = useAnimatedStyle(() => {
     const p = progress.value;

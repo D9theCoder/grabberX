@@ -38,7 +38,7 @@ const askedSchema = z.strictObject({ limit: updateLimitSchema.optional(), take: 
 
 function askedOf(value: unknown): ActionResult<Asked> {
   const parsed = askedSchema.safeParse(value ?? {});
-  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Those limits don't work." };
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Those limits can't be used. Check them and try again." };
 }
 
 /** `limit` narrows the run to the newest files or a date window, and `take` changes what it takes (`@grabberx/shared/lib/update-limits`, `update-take`). */
@@ -63,7 +63,7 @@ export async function readTakes(folders: unknown): Promise<ActionResult<AccountT
 /** Changes what the updates of these accounts take, and starts none. */
 export async function saveTakesOf(folders: unknown, take: unknown): Promise<ActionResult<{ changed: number }>> {
   const patch = takePatchSchema.safeParse(take);
-  if (!patch.success) return { ok: false, error: "Those choices don't work." };
+  if (!patch.success) return { ok: false, error: "Those choices can't be saved. Check them and try again." };
   try {
     return await changeTakes(foldersSchema.catch([]).parse(folders), patch.data);
   } catch (error) {

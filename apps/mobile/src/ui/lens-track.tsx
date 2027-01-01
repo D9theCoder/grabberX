@@ -29,8 +29,8 @@ export function useLensColors() {
   // Hybrid/Frosted tabs keep every word in the text colour, and only the shade beneath says which is chosen.
   // Liquid floating tabs also sit on a glass capsule, so their resting pill uses the translucent shade instead of
   // opaque white (which vanishes on a white page) while keeping the accent colour on the chosen tab.
-  if (useHybrid()) return { selected: tabColor ?? colors.ink, pill: pressed };
-  return { selected: tabColor ?? colors.accent, pill: pressed };
+  // The lens marks the chosen one, so its words stay plain ink in every kind of glass.
+  return { selected: tabColor ?? colors.ink, pill: pressed };
 }
 
 export function LensTrack({

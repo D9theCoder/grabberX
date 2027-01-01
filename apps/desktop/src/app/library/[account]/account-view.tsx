@@ -42,7 +42,7 @@ export function AccountView({
   const [settingAccount, setSettingAccount] = useState(false);
   const [askAccount, setAskAccount] = useState(true);
   const [accountSet, setAccountSet] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
-  // The server rendered the page again (the Refresh button, a deleted file): that is newer than what was pieced together.
+  // The server rendered the page again (F5, a deleted file): that is newer than what was pieced together.
   if (token !== rendered.files.token) {
     setToken(rendered.files.token);
     setShown(rendered);
@@ -76,8 +76,8 @@ export function AccountView({
     <>
       <AutoSync scope={`account:${account}`} version={facts.version} catchUp={catchUp} />
       <AlbumEnter account={account}>
-        <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7 glass:pt-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-3 px-5 pt-2 pb-4 sm:px-7 glass:pt-3.5">
+          <div className="-mb-1 flex min-h-13 flex-wrap items-center justify-between gap-3 glass:mb-2.5 glass:min-h-10">
             <nav aria-label="Breadcrumb">
               <GlassBar>
                 <BackToLibrary className="h-control glass:h-10" />
@@ -111,7 +111,7 @@ export function AccountView({
                 </Button>
               }
             >
-              Nothing here says whose posts these are, so this folder gets no updates until its account is set.
+              grabberX can&apos;t tell whose posts these are. This folder gets no updates until you set its account.
             </Notice>
           ) : null}
           {accountSet ? (

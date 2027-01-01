@@ -1,10 +1,10 @@
-/** Every setting a run can take beyond account, media and dates, one row each. */
+/** Every setting a run can take beyond account, media and dates, one row each. The sheet More options opens. */
 import { atOnceChoices } from "@grabberx/shared/lib/at-once";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import type { Advanced, CookieBrowser } from "@grabberx/shared/lib/spec";
 import { changeAdvanced } from "../core/download-form";
 import type { DerivedForm, DownloadForm, RunDefaults } from "../core/download-form";
-import { AtOnceRow, Disclosure, FieldRow, SelectRow, SwitchRow } from "../ui/group";
+import { AtOnceRow, FieldRow, Group, SelectRow, SwitchRow } from "../ui/group";
 
 export const BROWSERS: { value: CookieBrowser; label: string }[] = [
   { value: "firefox", label: "Firefox" },
@@ -65,7 +65,7 @@ export function DownloadOptions({
   );
 
   return (
-    <Disclosure label="Options" summary={derived.changed > 0 ? `${derived.changed} changed` : "Defaults"}>
+    <Group>
       {siteDef(site).supportsSize ? (
         <SelectRow
           label="Image size"
@@ -104,7 +104,7 @@ export function DownloadOptions({
       />
       {here ? null : <AtOnceRow
         label="Parallel downloads"
-        hint={derived.parallelBlock ?? "Each one is a process of its own on the PC that lists the whole profile and uses memory."}
+        hint={derived.parallelBlock ?? "Faster, but each one uses more memory."}
         value={derived.parallelBlock === null ? (advanced.parallel ?? 1) : 1}
         choices={atOnceChoices(mostParallel)}
         disabled={derived.parallelBlock !== null}
@@ -120,8 +120,8 @@ export function DownloadOptions({
       />}
       <SwitchRow
         label="Overwrite existing files"
-        hint="Downloads everything again and replaces what is on disk."
-        tone="danger"
+        hint="Downloads everything again and replaces the saved files."
+        tone={advanced.noSkip ? "danger" : undefined}
         value={advanced.noSkip}
         onChange={(noSkip) => set({ noSkip })}
         onReset={advanced.noSkip ? () => set({ noSkip: false }) : null}
@@ -140,7 +140,7 @@ export function DownloadOptions({
       {numberRow("sleep429", "Wait after rate limit (s)", "Empty uses the gallery-dl default.", "default")}
       {numberRow("retries", "Retries", "Empty uses 4.", "4")}
       {textRow("limitRate", "Bandwidth cap", "For example 2M.", "none")}
-      {numberRow("range", "Only the newest files", "Useful for a quick test.", "all")}
+      {numberRow("range", "Only the newest files", "For example 50. Empty gets all.", "all")}
       <FieldRow
         wide
         label="Folder name"
@@ -151,6 +151,6 @@ export function DownloadOptions({
         onChange={(folder) => onChange((current) => ({ ...current, folder }))}
       />
       {textRow("proxy", "Proxy", "For example http://127.0.0.1:8080.", "none", true)}
-    </Disclosure>
+    </Group>
   );
 }

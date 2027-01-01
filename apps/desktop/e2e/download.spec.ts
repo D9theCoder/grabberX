@@ -73,7 +73,7 @@ test("the Download form offers stories where the site has them, and an account s
   });
 });
 
-test("the task bubble counts running and queued runs and lists them", async ({ page }) => {
+test("Updates counts running and queued runs and lists them", async ({ page }) => {
   const task = (id: string, status: string, position: number, live: { percent?: number; bytesPerSec?: number } = {}) => ({
     id,
     folder: id.split("_")[1],
@@ -97,22 +97,23 @@ test("the task bubble counts running and queued runs and lists them", async ({ p
   ];
   await page.route("**/api/runs", (route) => route.fulfill({ json: { tasks } }));
   await page.goto("/");
-  const bubble = page.getByRole("button", { name: "Tasks: 2 running, 1 queued" });
-  await expect(bubble).toHaveText("2 running, 1 queued", { useInnerText: true });
-  await bubble.click();
-  const panel = page.getByRole("region", { name: "Tasks" });
+  const row = page.locator("[data-updates-row]");
+  await row.click();
+  const panel = page.getByRole("region", { name: "Updates" });
   await expect(panel.getByRole("link", { name: /alpha/ })).toHaveAttribute("href", "/history/2026-11-12T10-00-01_alpha");
-  await expect(panel.getByText("Images 1/2 · 12 saved · ~42% · 2.5 MB/s")).toBeVisible();
-  await expect(panel.getByText("Images 1/2 · 12 saved · 800 KB/s")).toBeVisible();
+  await expect(panel.getByText("Photos 1/2 · 12 saved · ~42% · 2.5 MB/s")).toBeVisible();
+  await expect(panel.getByText("Photos 1/2 · 12 saved · 800 KB/s")).toBeVisible();
   await expect(panel.getByText("#1 in line")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Cancel beta" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  await expect(bubble).toBeFocused();
+  await expect(row).toBeFocused();
 
   tasks = [];
   await page.evaluate(() => window.dispatchEvent(new Event("gather-runs-changed")));
-  await expect(page.getByRole("button", { name: /^Tasks/ })).toHaveCount(0);
+  await row.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("link", { name: /alpha/ })).toHaveCount(0);
 });
 
 test("the Download page shows a live progress event: bar, speed, size and time left", async ({ page }) => {

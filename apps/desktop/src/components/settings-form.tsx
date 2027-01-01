@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { MEDIA_OPTIONS } from "@grabberx/shared/lib/update-take";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
   checkCookies,
@@ -37,7 +38,7 @@ import { StartWithWindows } from "@/components/start-with-windows";
 import { useShell } from "@/lib/shell";
 import { STORY_UPDATES } from "@grabberx/shared/lib/spec";
 import type { CookieBrowser, Media, Settings } from "@grabberx/shared/lib/spec";
-import { STORY_UPDATE_HINTS, STORY_UPDATE_LABELS } from "@grabberx/shared/lib/stories";
+import { STORY_UPDATE_HINTS, STORY_UPDATE_INFO, STORY_UPDATE_LABELS } from "@grabberx/shared/lib/stories";
 
 type FieldKey =
   | "galleryDlPath"
@@ -146,11 +147,16 @@ export function SettingsForm({
   }, [versionPromise]);
 
   async function save(key: FieldKey, patch: Partial<Settings>) {
+    // Shown at once: a second press before the answer must turn a switch back, not repeat the first.
+    const before = settings;
+    setSettings((current) => ({ ...current, ...patch }));
     const result = await saveSettingsAction(patch);
-    if (result.ok) {
-      setSettings(result.data);
-      setSaved(key);
-    }
+    const kept = result.ok ? result.data : before;
+    setSettings((current) => {
+      const still = (Object.keys(patch) as (keyof Settings)[]).filter((name) => current[name] === patch[name]);
+      return { ...current, ...Object.fromEntries(still.map((name) => [name, kept[name]])) };
+    });
+    if (result.ok) setSaved(key);
     setErrors((current) => ({ ...current, [key]: result.ok ? undefined : result.error }));
   }
 
@@ -259,6 +265,7 @@ export function SettingsForm({
 
   return (
     <SettingsTabContext value={showTab}>
+      {/* The tabs say where this is. The title is for who can't see them. */}
       <h1 className="sr-only">Settings</h1>
       {shadcn ? (
         <Tabs value={tab} onValueChange={(next) => showTab(next as SettingsTab)} className="sticky top-0 z-10 border-b bg-background px-3 py-3">
@@ -285,7 +292,7 @@ export function SettingsForm({
               glass && BAR_GROUND,
               glass
                 ? "isolate w-fit gap-1 rounded-full p-1"
-                : "sticky top-0 z-10 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
+                : "sticky top-0 z-10 gap-1 border-b border-line bg-paper px-3 py-2.5 max-sm:gap-0 max-sm:px-1",
             )}
           >
             {/* The kit's GlassTabs, on the app's own tabs: they stay tabs, with their panels and keys. Its glass has to come first. */}
@@ -302,7 +309,7 @@ export function SettingsForm({
                 tabIndex={tab === id ? 0 : -1}
                 onClick={() => showTab(id)}
                 className={cn(
-                  "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
+                  "relative flex h-8 items-center px-3 text-label max-sm:px-1.5",
                   glass ? "rounded-full" : "rounded-md",
                   glass ? "text-ink" : tab === id ? "text-link" : "text-ink-2",
                   !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
@@ -311,12 +318,12 @@ export function SettingsForm({
                 {glass && tab === id ? (
                   <span aria-hidden="true" data-glass-highlight="" className={cn("absolute inset-0 rounded-full [[data-glass-moving]_&]:opacity-0", faced ? "bg-black/[0.075] dark:bg-black/[0.34]" : LIQUID_CHOSEN)} />
                 ) : null}
-                <span className="relative z-20 flex flex-col items-center gap-1">
-                  <Icon className="size-5" />
+                <span className="relative z-20 flex items-center gap-1.5">
+                  <Icon className="size-4 max-sm:hidden" />
                   {label}
                 </span>
                 {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
-                {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
+                {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1 right-1 z-20 size-2 rounded-full bg-danger" /> : null}
               </button>
             ))}
           </div>
@@ -375,14 +382,15 @@ export function SettingsForm({
               checked={settings.groupPosts}
               onChange={(next) => void save("groupPosts", { groupPosts: next })}
               saved={saved === "groupPosts"}
-              {...failure("groupPosts", "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv.")}
+              info="Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."
+              {...failure("groupPosts")}
             />
             <SwitchRow
               label="Remove empty accounts"
               checked={settings.removeEmptyAccounts}
               onChange={(next) => void save("removeEmptyAccounts", { removeEmptyAccounts: next })}
               saved={saved === "removeEmptyAccounts"}
-              {...failure("removeEmptyAccounts", "Deleting an account's last file here or on a phone moves its folder to the Recycle Bin too.")}
+              {...failure("removeEmptyAccounts", "Deleting its last file moves the folder to the Recycle Bin.")}
             />
           </Group>
 
@@ -490,17 +498,14 @@ export function SettingsForm({
                 size="sm"
                 value={settings.defaultMedia}
                 onChange={(value) => save("defaultMedia", { defaultMedia: value as Media })}
-                options={[
-                  { value: "all", label: "All" },
-                  { value: "images", label: "Photos" },
-                  { value: "videos", label: "Videos" },
-                ]}
+                options={MEDIA_OPTIONS}
               />
             </Row>
             <Row
               label="Runs at the same time"
               saved={saved === "concurrency"}
-              {...failure("concurrency", "Runs share one X session and one rate limit, so more at once mostly means more waiting.")}
+              info="Runs on the same site share its rate limit, so more at once can mean more waiting."
+              {...failure("concurrency")}
             >
               <Segmented
                 label="Runs at the same time"
@@ -511,10 +516,10 @@ export function SettingsForm({
               />
             </Row>
             <DraftRow
-              label="History retention (runs)"
+              label="Runs kept in History"
               min={10}
               max={2000}
-              hint="Older records and logs are deleted. Files are never touched."
+              hint="Older records and logs are deleted. Files stay."
               {...numberField("historyRetention")}
             />
             <DraftRow
@@ -522,26 +527,27 @@ export function SettingsForm({
               min={0}
               max={1000}
               step="any"
-              hint="Downloads wait, or stop, when less than this is left. 0 turns it off."
+              hint="With less, downloads wait or stop. 0 turns it off."
               {...numberField("minFreeGB")}
             />
           </Group>
 
           <AutomaticUpdatesForm initial={settings} />
 
-          <Group title="Captions" info="A post's text, its date and its link, kept in grabberX's own data. Find posts looks through them, and Info shows them.">
+          <Group title="Captions" info="A post's text, date and link, kept in grabberX's own data. Search finds posts by them, and Details shows them.">
             <SwitchRow
               label="Save captions"
               checked={settings.saveCaptions}
               onChange={(next) => void save("saveCaptions", { saveCaptions: next })}
               saved={saved === "saveCaptions"}
-              {...failure("saveCaptions", "Every download keeps the words of its posts. No extra files in your folders.")}
+              info="Every download keeps the words of its posts. No extra files in your folders."
+              {...failure("saveCaptions")}
             />
             <CaptionFillRow />
           </Group>
 
           <Group title="Stories">
-            <Row label="Stories in updates" saved={saved === "storyUpdates"} {...failure("storyUpdates", STORY_UPDATE_HINTS[settings.storyUpdates])}>
+            <Row label="Stories in updates" info={STORY_UPDATE_INFO} saved={saved === "storyUpdates"} {...failure("storyUpdates", STORY_UPDATE_HINTS[settings.storyUpdates])}>
               <Select
                 label="Stories in updates"
                 value={settings.storyUpdates}
@@ -560,7 +566,8 @@ export function SettingsForm({
               checked={settings.skipQuietAccounts}
               onChange={(next) => void save("skipQuietAccounts", { skipQuietAccounts: next })}
               saved={saved === "skipQuietAccounts"}
-              {...failure("skipQuietAccounts", "Scheduled updates skip an account that rarely posts, for 14 days at most.")}
+              info="Scheduled updates skip an account that rarely posts, for 14 days at most."
+              {...failure("skipQuietAccounts")}
             />
             <DraftRow
               wide
@@ -568,7 +575,7 @@ export function SettingsForm({
               placeholder="x.com/i/lists/…"
               value={settings.xList}
               error={errors.xList}
-              hint="One List shows the new posts of everyone on it, so a check asks X far less often."
+              info="One List shows the new posts of everyone on it, so a check asks X far less often."
               saved={saved === "xList"}
               onCommit={(xList) => {
                 if (xList.trim() !== settings.xList) void save("xList", { xList });
@@ -599,16 +606,16 @@ export function SettingsForm({
                 hint={installed ? `gallery-dl ${installed}` : missing ? "Not found at this path." : "Reading the version…"}
               >
                 <Button loading={checking} onClick={onCheck}>
-                  Check
+                  Check path
                 </Button>
                 <Button loading={checkingUpdate} onClick={onCheckUpdate}>
-                  Look for updates
+                  Check for updates
                 </Button>
               </Row>
             </Group>
             {check ? <Notice tone={check.tone}>{check.text}</Notice> : null}
             {update ? (
-              // Under the result, not beside "Look for updates": a button arriving in that row moved the two already there.
+              // Under the result, not beside "Check for updates": a button arriving in that row moved the two already there.
               <Notice
                 tone={update.tone}
                 action={

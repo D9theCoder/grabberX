@@ -71,17 +71,17 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
           disabled={saving}
           onChange={(enabled) => save({ enabled })}
           saved={saved}
-          hint="grabberX must be running (in the tray) for updates to happen."
+          hint="Only while grabberX runs. The tray is enough."
         />
-        <Row label="Frequency">
+        <Row label="How often">
           <Segmented
-            label="Frequency"
+            label="How often"
             size="sm"
             value={kind}
             onChange={(value) => save({ kind: value as ScheduleFrequency["kind"] })}
             options={[
               { value: "daily", label: "Every day" },
-              { value: "everyHours", label: "Every N hours" },
+              { value: "everyHours", label: "Every few hours" },
             ]}
           />
         </Row>

@@ -17,21 +17,19 @@ describe("whether the app is offline", () => {
   });
 });
 
-describe("moving to Offline and back", () => {
-  it("moves to Offline once as the connection goes, never stays on Download, and goes back only from Offline", () => {
-    expect(offlineMove({ offline: true, was: false, path: "/favorites" })).toBe("/offline");
-    expect(offlineMove({ offline: true, was: true, path: "/favorites" })).toBeNull();
-    expect(offlineMove({ offline: true, was: false, path: "/offline" })).toBeNull();
-    expect(offlineMove({ offline: true, was: true, path: "/offline/account/alice" })).toBeNull();
-
-    expect(offlineMove({ offline: true, was: true, path: "/download" })).toBe("/offline");
-
-    // A shared link keeps the form it is in, and nothing gets ahead of it on the way there.
-    expect(offlineMove({ offline: true, was: true, path: "/download", shared: true })).toBeNull();
-    expect(offlineMove({ offline: true, was: false, path: "/", shared: true })).toBeNull();
-
+describe("the Library's Offline tag", () => {
+  it("turns with the connection while the Library is in front, once, and moves no other page", () => {
+    expect(offlineMove({ offline: true, was: false, path: "/" })).toBe("/offline");
     expect(offlineMove({ offline: false, was: true, path: "/offline" })).toBe("/");
-    expect(offlineMove({ offline: false, was: true, path: "/offline/account/alice" })).toBe("/");
-    expect(offlineMove({ offline: false, was: true, path: "/history" })).toBeNull();
+    for (const path of ["/", "/offline", "/offline/account/alice", "/favorites", "/download", "/history"]) {
+      // Turned by hand, it stays as it was put.
+      expect(offlineMove({ offline: true, was: true, path })).toBeNull();
+      expect(offlineMove({ offline: false, was: false, path })).toBeNull();
+      if (path === "/" || path === "/offline") continue;
+      expect(offlineMove({ offline: true, was: false, path })).toBeNull();
+      expect(offlineMove({ offline: false, was: true, path })).toBeNull();
+    }
+    // Nothing gets ahead of a shared link on its way to the form.
+    expect(offlineMove({ offline: true, was: false, path: "/", shared: true })).toBeNull();
   });
 });

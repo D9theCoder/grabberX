@@ -23,7 +23,7 @@ export interface LsfgState {
 
 /** Said while a version is chosen that this phone hasn't been given yet. */
 export const LSFG_WAITS = importsLsfg
-  ? "Connect to your PC once, or choose Lossless.dll in Settings, Motion. Until then open-svpflow smooths videos."
+  ? "Connect to your PC once, or choose Lossless.dll in Settings → Motion. Until then open-svpflow smooths videos."
   : "Your PC has to be reachable once. Until then open-svpflow smooths videos.";
 
 const folder = () => new Directory(Paths.document, "lsfg");

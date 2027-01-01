@@ -9,7 +9,7 @@ import { findCaptions, hasCaptions, refreshCaptions } from "@/server/caption-ind
 import { listPostGroups } from "@/server/gallery-media";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
-import { resolveAccountDir } from "@/server/paths";
+import { isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { getSettings, listRuns } from "@/server/store";
 
 /** A library read before answers at once; a first read goes on in the background after this. */
@@ -20,7 +20,7 @@ export async function readCaptions(): Promise<boolean> {
   const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const history = groupRunsByFolder(runs);
   const sources = await Promise.all(
-    accounts.filter((account) => !account.remote).map(async (account) => {
+    accounts.filter((account) => !account.remote && isValidFolderName(account.folder)).map(async (account) => {
       const marks = await peekAccountMarks(account.folder);
       return {
         folder: account.folder,

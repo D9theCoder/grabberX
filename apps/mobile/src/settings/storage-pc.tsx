@@ -59,7 +59,7 @@ export function PcStorageSettings({ form, shown, say }: StorageProps) {
           read={pc.data !== undefined}
           where="the PC"
           free={pc.data?.freeBytes ?? null}
-          footer="Your library isn't counted here, and nothing here deletes it."
+          info="Your library isn't counted here, and nothing here deletes it."
         />
       )}
       {form.viewOnly}

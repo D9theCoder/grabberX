@@ -60,7 +60,7 @@ async function filesOf(account: string) {
   return files.filter((file) => folderKey(file.account) === folderKey(account));
 }
 
-const GONE = (folder: string) => `${folder} isn't in your PC's library any more.`;
+const GONE = (folder: string) => `${folder} isn't in your PC's library anymore.`;
 
 async function save(change: Extract<QueuedChange, { action: "settings.save" | "drive.save" }>, { act, view }: Tools): Promise<QueuedOutcome> {
   const now = (await view())[change.action === "drive.save" ? "drive" : "settings"];

@@ -114,7 +114,7 @@ export function PairForm({ title, intro, note, onPair }: { title: string; intro:
               value={link}
               onChangeText={setLink}
               placeholder="https://192.168.1.10:3211/m/pair#…"
-              placeholderTextColor={colors.ink3}
+              placeholderTextColor={colors.ink2}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"

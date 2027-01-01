@@ -339,7 +339,7 @@ function Sound({ mute, volume, steady }: { mute: ReactNode; volume: ReactNode; s
       {mute}
       <div
         className={cn(
-          "flex w-0 items-center overflow-hidden opacity-0 transition-[width,opacity] duration-150 ease-out motion-reduce:transition-none",
+          "flex w-0 items-center overflow-hidden opacity-0 transition-[width,opacity] duration-menu ease-out motion-reduce:transition-none",
           "group-focus-within/sound:w-24 group-focus-within/sound:opacity-100 group-hover/sound:w-24 group-hover/sound:opacity-100",
           steady && "@3xl:w-24 @3xl:opacity-100",
         )}
@@ -576,7 +576,7 @@ const RANGE = [
   "relative m-0 block h-6 w-full min-w-0 cursor-pointer appearance-none rounded-full bg-transparent disabled:cursor-not-allowed disabled:opacity-40",
   "[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full",
   "[&::-webkit-slider-thumb]:bg-on-stage [&::-webkit-slider-thumb]:shadow-[0_0_0_1px_rgb(0_0_0/0.35)]",
-  "[&::-webkit-slider-thumb]:scale-75 [&::-webkit-slider-thumb]:transition-[scale] [&::-webkit-slider-thumb]:duration-120 [&::-webkit-slider-thumb]:motion-reduce:transition-none",
+  "[&::-webkit-slider-thumb]:scale-75 [&::-webkit-slider-thumb]:transition-[scale] [&::-webkit-slider-thumb]:duration-press [&::-webkit-slider-thumb]:motion-reduce:transition-none",
   "hover:[&::-webkit-slider-thumb]:scale-100 active:[&::-webkit-slider-thumb]:scale-100",
 ].join(" ");
 
@@ -649,7 +649,7 @@ function Slider({ label, valueText, title, max, step, value, disabled, onChange,
     <div className={cn("group/range relative", className)}>
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-on-stage/25 transition-[height] duration-120 group-hover/range:h-1.5 motion-reduce:transition-none"
+        className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-on-stage/25 transition-[height] duration-press group-hover/range:h-1.5 motion-reduce:transition-none"
       >
         <span className="absolute inset-y-0 left-0 bg-on-stage/30" style={{ width: along(loaded) }} />
         <span className="absolute inset-y-0 left-0 bg-on-stage" style={{ width: along(max > 0 ? Math.min(1, value / max) : 0) }} />

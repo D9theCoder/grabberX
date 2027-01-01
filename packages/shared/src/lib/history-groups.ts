@@ -23,9 +23,20 @@ export function timeLabel(at: Date, now: Date): string {
   return at.toLocaleDateString("en-US", days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
 }
 
+/** One day, always with its year: "Nov 20, 2026". */
+export function dayLabel(at: Date): string {
+  return at.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** One moment: "Dec 10, 09:14", with the year when it is another one. */
+export function momentLabel(at: Date, now: Date): string {
+  const day = at.getFullYear() === now.getFullYear() ? at.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : dayLabel(at);
+  return `${day}, ${at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 /** What clearing History asks first, in both apps. */
 export const CLEAR_HISTORY_BODY =
-  "Every run that is over goes, with its log: done, failed, stopped, interrupted and sign-in needed. Runs still going or waiting stay, and so do your downloaded files.";
+  "Every run that is over is deleted with its log: done, failed, stopped, interrupted and sign-in needed. Runs still going or waiting stay, and so do your downloaded files.";
 
 export function clearedText({ removed, kept = 0 }: { removed: number; kept?: number }): string {
   const runs = (count: number) => `${formatCount(count)} ${count === 1 ? "run" : "runs"}`;

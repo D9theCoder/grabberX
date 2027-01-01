@@ -197,6 +197,34 @@ function closesToTray(settings) {
   return !(settings && typeof settings === "object" && settings.closeToTray === false);
 }
 
+/** Where the releases are. The same three values CI gives electron-builder, and the folder name it makes up itself. */
+const RELEASES = ["provider: github", "owner: D9theCoder", "repo: grabberX", "updaterCacheDirName: grabberx-updater", ""].join("\n");
+
+/**
+ * The file electron-updater has to read, or null for the one that lies in the app. A build made on a PC has none, and
+ * without it neither the check nor the download works.
+ */
+function updateConfigFile(resources, home) {
+  if (fs.existsSync(path.join(resources, "app-update.yml"))) return null;
+  const file = path.join(home, "app-update.yml");
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(file, RELEASES);
+  return file;
+}
+
+/** Why a check failed, in words that say what to do. What Windows or Chromium said is in the log. */
+function updateProblem(error) {
+  const said = String(error?.message ?? error ?? "").split(/\r?\n/)[0].slice(0, 200);
+  if (/ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_CHANGED|ADDRESS_UNREACHABLE|PROXY)|ENOTFOUND|EAI_AGAIN/.test(said)) {
+    return "this PC is offline. Connect to the internet and try again.";
+  }
+  if (/ERR_(CONNECTION|TIMED_OUT)|ETIMEDOUT|ECONNRE|HttpError|\b(403|404|429|5\d\d)\b/.test(said)) {
+    return "GitHub didn't answer. Try again in a few minutes.";
+  }
+  if (/^E(NOENT|ACCES|PERM|BUSY)\b/.test(said)) return "a file of the updater can't be read. Install grabberX again from GitHub.";
+  return said || "unknown error";
+}
+
 /**
  * The updater's state as the page and the tray show it, from one electron-updater event.
  * States: idle, checking, current, downloading, ready, error, unavailable.
@@ -220,8 +248,7 @@ function nextUpdateState(previous, event, payload) {
       return { state: "ready", version: String(payload?.version ?? previous.version ?? "") };
     case "error": {
       if (previous.state === "ready") return previous;
-      const message = String(payload?.message ?? payload ?? "Unknown error").split(/\r?\n/)[0].slice(0, 200);
-      return { state: "error", message, checkedAt: now };
+      return { state: "error", message: updateProblem(payload), checkedAt: now };
     }
     default:
       return previous;
@@ -290,6 +317,7 @@ module.exports = {
   autoInstallDecision,
   closesToTray,
   nextUpdateState,
+  updateConfigFile,
   findFreePort,
   waitForHealth,
   activeRuns,

@@ -59,7 +59,7 @@ const settingsShape = z.object({
   defaultMedia: z.enum(["images", "videos", "all"]),
   defaultLayout: layoutSchema,
   historyRetention: z.number().int().min(10, "History keeps at least 10 runs.").max(2000, "History keeps at most 2000 runs."),
-  concurrency: z.number().int().min(1, "Run one account at a time or more.").max(3, "At most three runs at a time."),
+  concurrency: z.number().int().min(1, "Choose at least one run at a time.").max(3, "At most three runs at a time."),
   schedule: z.object({ enabled: z.boolean(), frequency: frequencySchema }),
   pausedAccounts: z.array(z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.")).max(1000, "That is too many paused accounts."),
   closeToTray: z.boolean(),

@@ -2,7 +2,10 @@
 // shrinks into the network's own buffers and draws from by itself, on the same Vulkan device.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <memory>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "command.h"
@@ -80,11 +83,14 @@ public:
         command.record_pipeline(moment_.get(), {moment}, std::vector<ncnn::VkImageMat>{}, constants, area);
         const ncnn::VkMat pictures[2] = {first.picture, second.picture}, features[2] = {first.features, second.features};
         // Kept until the next one, for the caller to draw from.
-        found_ = network.motion(pictures, features, moment, command);
         finish(command);
+        found_ = network.motion_in_pieces(pictures, features, moment, [this](ncnn::VkCompute& piece) { finish(piece); });
         *flow = planes(found_.flow);
         *mask = planes(found_.mask);
     }
+
+    /// How long the card was left alone since the last call.
+    uint64_t rested() { return static_cast<uint64_t>(std::chrono::nanoseconds(std::exchange(rested_, {})).count()); }
 
     Network network;
 
@@ -93,13 +99,27 @@ private:
         return {mat.buffer(), mat.buffer_offset(), mat.buffer_capacity(), mat.w, mat.h, static_cast<int32_t>(mat.cstep)};
     }
 
-    static void finish(ncnn::VkCompute& command) {
+    /// A phone draws its whole screen with the same card, and most can't put a piece of work aside once it runs. So after each
+    /// one the card is left alone for a while, or the app would stand still for as long as the network is behind.
+    void finish(ncnn::VkCompute& command) {
+        const auto started = std::chrono::steady_clock::now();
         if (command.submit_and_wait() != 0) throw Failure{"the graphics card stopped answering"};
+#ifdef __ANDROID__
+        const auto done = std::chrono::steady_clock::now();
+        std::this_thread::sleep_for((done - started) / REST);
+        rested_ += std::chrono::steady_clock::now() - done;
+#else
+        static_cast<void>(started);
+#endif
     }
+
+    /// One part of rest for this many of work.
+    static constexpr int REST = 10;
 
     Program moment_;
     std::array<Seen, 2> seen_;
     Motion found_;
+    std::chrono::steady_clock::duration rested_{};
 };
 
 const char* const PROGRAMS[] = {SHRINK_PICTURE, THUMB_PICTURE, BLEND_PICTURE};
@@ -165,6 +185,8 @@ int pictures_submit(void* engine, VkCommandBuffer command, VkFence fence) {
     device->reclaim_queue(family, queue);
     return result;
 }
+
+uint64_t pictures_rested(void* engine) { return static_cast<Pictures*>(engine)->rested(); }
 
 void pictures_remember(const void* engine) { static_cast<const Pictures*>(engine)->network.remember(); }
 

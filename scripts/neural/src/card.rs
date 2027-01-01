@@ -4,6 +4,8 @@
 //!
 //! Every call waits for the card. The caller has a thread for that.
 
+use std::time::{Duration, Instant};
+
 use ash::vk;
 
 use crate::cut::is_cut;
@@ -16,6 +18,11 @@ pub fn fail<E: std::fmt::Debug>(what: &'static str) -> impl Fn(E) -> String {
 }
 
 pub const PICTURE: vk::Format = vk::Format::R8G8B8A8_UNORM;
+
+/// How often and how long a card is tried before the first frame.
+const WARM_ROUNDS: usize = 8;
+const WARM_TIME: Duration = Duration::from_millis(250);
+
 const THUMB: (i32, i32) = (64, 36);
 const WORK: vk::PipelineStageFlags = vk::PipelineStageFlags::COMPUTE_SHADER;
 /// Longer than this is a card that hangs.
@@ -489,19 +496,41 @@ impl Card {
         }
     }
 
-    /// Runs everything once at `tier`, so that every program is compiled before the first frame, and writes them down.
-    pub fn warm(&mut self, tier: usize) -> Result<()> {
+    /// How long the card was left alone on purpose since the last call.
+    pub fn rested(&mut self) -> Duration {
+        self.network.rested()
+    }
+
+    /// Runs everything at `tier`, so that every program is compiled before the first frame, and writes them down. Returns how
+    /// long the card then takes over a source frame and over one drawn, to start with what it can do. That is the best of
+    /// several: a card that was idle runs slowly at first.
+    pub fn warm(&mut self, tier: usize) -> Result<(Duration, Duration)> {
         self.push(0, true, tier)?;
         self.push(1, false, tier)?;
         self.draw(0, 0.5)?;
-        let given = [0, 1].map(|input: usize| self.given(self.inputs[input].image, vk::AccessFlags::empty()));
+        self.rested();
+        let (mut source, mut drawn) = (Duration::MAX, Duration::MAX);
+        let begun = Instant::now();
+        for round in 0..WARM_ROUNDS {
+            if round > 0 && begun.elapsed() > WARM_TIME {
+                break;
+            }
+            let started = Instant::now();
+            self.push((2 + round) % self.inputs.len(), false, tier)?;
+            source = source.min(started.elapsed().saturating_sub(self.rested()));
+            let started = Instant::now();
+            self.draw(0, 0.5)?;
+            drawn = drawn.min(started.elapsed().saturating_sub(self.rested()));
+        }
+        let held = self.pair.map_or(Vec::new(), |(before, after)| vec![before.input, after.input]);
+        let given: Vec<_> = held.into_iter().map(|input| self.given(self.inputs[input].image, vk::AccessFlags::empty())).collect();
         // SAFETY: nothing looks at them any more.
         unsafe {
             self.run(|device, command| device.cmd_pipeline_barrier(command, WORK, vk::PipelineStageFlags::BOTTOM_OF_PIPE, vk::DependencyFlags::empty(), &[], &[], &given))
         }?;
         self.pair = None;
         self.network.remember();
-        Ok(())
+        Ok((source, drawn))
     }
 }
 

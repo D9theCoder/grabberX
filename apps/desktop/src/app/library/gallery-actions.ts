@@ -24,6 +24,9 @@ import {
 import { listNewPosts } from "@/server/gallery-media";
 import type { NewPosts } from "@/server/gallery-media";
 import { listAccounts } from "@/server/library";
+import { searchPosts } from "@/server/post-search";
+import { newestPosts } from "@/lib/post-search";
+import type { FoundPosts } from "@/lib/post-search";
 import { isFavoriteKeys, isGalleryAccount as isAccount, isItemPath } from "@/server/gallery-input";
 import { updateChecker } from "@/server/update-check";
 import { countOpen } from "@/server/update-priority";
@@ -31,13 +34,20 @@ import { countOpen } from "@/server/update-priority";
 // Server actions are plain POSTs that anything on 127.0.0.1 can send, so no argument is trusted. The mobile
 // gateway blocks them all.
 
+const HITS_SHOWN = 24;
 const SECONDS_MAX = 7 * 24 * 60 * 60;
 
 const BAD_ACCOUNT = "That account isn't valid.";
-const NO_ALBUM = "That album doesn't exist any more.";
+const NO_ALBUM = "That album doesn't exist anymore.";
 
 function isSeconds(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= SECONDS_MAX;
+}
+
+/** The newest posts that a search finds, to stand under the accounts it finds. */
+export async function findPostsAction(text: string): Promise<FoundPosts> {
+  const found = typeof text === "string" ? await searchPosts(text, { readOnly: true }) : null;
+  return found ? newestPosts(found, HITS_SHOWN) : { posts: [], total: 0, cut: false };
 }
 
 export async function setFavoriteAction(account: string, keys: string[], on: boolean): Promise<ActionResult<null>> {

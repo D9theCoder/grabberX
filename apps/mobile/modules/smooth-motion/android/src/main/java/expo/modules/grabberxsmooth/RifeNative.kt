@@ -17,8 +17,9 @@ internal object RifeNative {
   @JvmStatic
   external fun attach(handle: Long): IntArray
 
+  /** False when the card is too far behind to give the input back. */
   @JvmStatic
-  external fun claim(handle: Long, slot: Int)
+  external fun claim(handle: Long, slot: Int): Boolean
 
   @JvmStatic
   external fun push(handle: Long, slot: Int, prime: Boolean): Long

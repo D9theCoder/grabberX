@@ -9,11 +9,12 @@ import { Group, Row } from "@/components/ui/group";
 import { LogView } from "@/components/ui/log-view";
 import { Notice } from "@/components/ui/notice";
 import { formatCommand } from "@grabberx/shared/lib/command";
-import { MEDIA_LABELS } from "@grabberx/shared/lib/form-helpers";
+import { MEDIA_WORDS } from "@grabberx/shared/lib/update-take";
 import { formatCount, formatElapsed } from "@grabberx/shared/lib/format";
 import { maskSecrets } from "@/lib/mask";
 import { endMessage, isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { settingsRows } from "@/lib/run-settings";
+import { momentLabel } from "@grabberx/shared/lib/history-groups";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { cutoffSiteOf, isDateCutoff } from "@grabberx/shared/lib/twitter-id";
 import { getAccountCard } from "@/server/gallery-media";
@@ -27,7 +28,7 @@ function Fold({ title, open, children }: { title: string; open?: boolean; childr
   return (
     <details open={open} className="group">
       <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 font-medium [&::-webkit-details-marker]:hidden">
-        <ChevronIcon strokeWidth={2} className="size-3 flex-none transition-transform duration-220 ease-slide group-open:rotate-90" />
+        <ChevronIcon strokeWidth={2} className="size-3 flex-none transition-transform duration-dialog ease-slide group-open:rotate-90" />
         {title}
       </summary>
       <div className="flex flex-col gap-2 pt-1 pb-2">{children}</div>
@@ -55,10 +56,10 @@ export async function RunDetail({ id }: { id: string }) {
       ? `Showing the last ${lines.length} lines of this log. The full log is in ${logPath}.`
       : null;
   const unavailable = tail.truncated
-    ? `The end of this log is one line that is too long to show here. The full log is in ${logPath}.`
+    ? `The last line of this log is too long to show here. The full log is in ${logPath}.`
     : "This run has no log yet.";
   const started = run.startedAt
-    ? new Date(run.startedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    ? momentLabel(new Date(run.startedAt), new Date())
     : "Waiting to start";
   const elapsed = run.startedAt && run.endedAt ? formatElapsed(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : null;
 
@@ -101,7 +102,7 @@ export async function RunDetail({ id }: { id: string }) {
         </Row>
         <Row label="Media">
           <span className="text-ink-2">
-            {MEDIA_LABELS[run.spec.media]}
+            {MEDIA_WORDS[run.spec.media]}
             {run.spec.postId ? ", one post" : ""}
             {run.spec.simulate ? ", preview" : ""}
           </span>

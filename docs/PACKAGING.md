@@ -57,7 +57,7 @@ Differences from the plan below:
 - **First run:** `/welcome` (library folder with a Browse button, cookie browser, gallery-dl check). Any page
   redirects there while `settings.json` does not exist and the app is packaged.
 - **gallery-dl:** the standalone exe is published at `gdl-org/builds`, not the main repo. `scripts/fetch-gallery-dl.mjs`
-  pins a tag and SHA-256 and refuses a mismatch. Settings has "Look for updates" / "Update now" (`gallery-dl
+  pins a tag and SHA-256 and refuses a mismatch. Settings has "Check for updates" / "Update now" (`gallery-dl
   --update-check` and `--update`), refused while a run is active.
 - **Smooth motion ships in the installer** (`resources\smooth`, ADR-23): `npm run pack` and `npm run dist` build it
   with `npm run build:svpflow`, which needs Rust and git.
@@ -79,7 +79,9 @@ Differences from the plan below:
   is the gyan.dev release page it comes from. Verified once: the real app, with every folder that holds an ffmpeg removed
   from PATH, converted an HEVC 10-bit video to H.264 yuv420p. CI's smoke test does not convert a video, so try that in a
   new installer by hand.
-- **Auto-update of the app** is on for CI builds and off for local ones. The workflow passes this repository as
+- **Auto-update of the app** is on in every installed app. One built on a PC (`npm run dist`) carries no `app-update.yml`,
+  so at its start it writes one to `GATHER_HOME` (`updateConfigFile` in `lib.cjs`) and then takes the next release from GitHub
+  as any other. Before 1.3.1 such an app answered every check with `ENOENT … app-update.yml`. The workflow passes this repository as
   the publish target (`-c.publish.*`), so the build writes `app-update.yml` and `latest.yml`, and a `v*` tag
   uploads the installer, its blockmap and `latest.yml` to the GitHub release. The installed app checks on
   launch and every 6 hours and downloads in the background. A downloaded update installs itself silently when

@@ -128,7 +128,7 @@ export function AlbumGallery({ album, groups, ids, grouped }: { album: AlbumSumm
       <ConfirmDelete
         open={deleting}
         title={`Delete ${album.name}?`}
-        body="Only the album goes. Its files stay in their accounts, and favorites stay as they are."
+        body="Only the album is deleted. Its files stay in their accounts, and favorites don't change."
         busy={busy}
         tone="page"
         onCancel={() => setDeleting(false)}

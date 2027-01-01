@@ -20,7 +20,7 @@ export async function prepareRunAgain(
 ): Promise<{ ok: true; spec: JobSpec } | { ok: false; error: string }> {
   if (typeof id !== "string" || !isValidRunId(id)) return { ok: false, error: "That run doesn't exist." };
   const previous = await getRun(id);
-  if (!previous) return { ok: false, error: "That run isn't in history any more." };
+  if (!previous) return { ok: false, error: "That run isn't in history anymore." };
   // Its folder name belongs to another account now: running it again would download this one into that folder.
   if (previous.folderRetired) return { ok: false, error: `The folder ${folderNameFor(previous.spec)} belongs to another account now, so this run can't be run again.` };
 

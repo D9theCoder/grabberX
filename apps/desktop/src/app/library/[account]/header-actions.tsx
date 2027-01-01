@@ -4,20 +4,23 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { ClockIcon, FolderIcon, PlusIcon } from "@/components/icons";
+import { useContextMenu } from "@/components/context-menu";
+import type { MenuEntry } from "@/components/context-menu";
+import { FolderIcon, MoreIcon, PlusIcon, TuneIcon } from "@/components/icons";
+import { useGlass } from "@/components/look-provider";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { AddFilesDialog } from "@/components/library/own-files-dialogs";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { openAccountFolder } from "@/components/open-folder";
 import { Button, SwapLabel } from "@/components/ui/button";
-import { BarGroup, GlassBar } from "@/components/ui/glass";
+import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAccountMessage } from "@/lib/update-messages";
 import type { UpdateMessage } from "@/lib/update-messages";
 
-/** Open folder and Update. Update reads Queued or Running while the account has a run. */
+/** Update, its settings, and a menu for the rest. Update reads Queued or Running while the account has a run. */
 export function HeaderActions({
   account,
   runStatus,
@@ -36,6 +39,9 @@ export function HeaderActions({
   size: { files: number; bytes: number };
 }) {
   const router = useRouter();
+  const menu = useContextMenu();
+  // In glass a button with an icon is the icon alone, and these need their words.
+  const glass = useGlass();
   const [deleting, setDeleting] = useState(false);
   const [limiting, setLimiting] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -62,40 +68,46 @@ export function HeaderActions({
     });
   }
 
+  const more: MenuEntry[] = [
+    ...(hasLocalFolder ? [{ label: "Open folder", glassIcon: <FolderIcon />, onSelect: openFolder }] : []),
+    ...(hasLocalFolder && updates ? [{ label: "Add files…", glassIcon: <PlusIcon />, disabled: runStatus !== undefined, onSelect: () => setAdding(true) }] : []),
+    ...(hasLocalFolder && !removed ? (["separator"] as const) : []),
+    ...(removed
+      ? []
+      : [{ label: hasLocalFolder ? "Delete folder…" : "Delete from Google Drive…", glassIcon: <TrashIcon />, danger: true, disabled: runStatus !== undefined, onSelect: () => setDeleting(true) }]),
+  ];
+
   return (
     // The status has its own room: beside the buttons, or under them when the window is narrow. It covers nothing.
     <div className="flex min-w-0 flex-1 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex min-w-0 flex-wrap justify-end gap-2">
         <GlassBar>
-          {removed ? null : (
-            <Button icon={<TrashIcon />} disabled={runStatus !== undefined} onClick={() => setDeleting(true)}>
-              {hasLocalFolder ? "Delete folder" : "Delete from Google Drive"}
-            </Button>
-          )}
-          {hasLocalFolder || updates ? (
-            <BarGroup label="This account">
-            {hasLocalFolder ? (
-              <>
-                <Button icon={<FolderIcon />} onClick={openFolder}>
-                  Open folder
-                </Button>
-                <Button icon={<PlusIcon />} disabled={runStatus !== undefined} onClick={() => setAdding(true)}>
-                  Add files
-                </Button>
-              </>
-            ) : null}
-            {updates ? (
-              <Button icon={<ClockIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
+          {updates ? (
+            <>
+              <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
+                <SwapLabel others={["Update", "Queued", "Running"]}>
+                  {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
+                </SwapLabel>
+              </Button>
+              <Button icon={glass ? undefined : <TuneIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
                 Update settings
               </Button>
-            ) : null}
-              </BarGroup>
+            </>
+          ) : hasLocalFolder ? (
+            <Button icon={glass ? undefined : <PlusIcon />} disabled={runStatus !== undefined} onClick={() => setAdding(true)}>
+              Add files
+            </Button>
           ) : null}
-          {updates ? (
-            <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
-              <SwapLabel others={["Update", "Queued", "Running"]}>
-                {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
-              </SwapLabel>
+          {more.length > 0 ? (
+            <Button
+              aria-label="More actions"
+              aria-haspopup="menu"
+              aria-expanded={false}
+              title="More actions"
+              className="glass:w-10 glass:!px-0"
+              onClick={(event) => menu.open(event, `Actions for ${account}`, more)}
+            >
+              <MoreIcon strokeWidth={2.5} className="size-4" />
             </Button>
           ) : null}
         </GlassBar>

@@ -14,7 +14,7 @@ test("Ctrl+K opens an account by a part of its name", async ({ page }) => {
   try {
     await visit(page, "/history");
     await page.keyboard.press("Control+k");
-    const dialog = page.getByRole("dialog", { name: "Go to" });
+    const dialog = page.getByRole("dialog", { name: "Search" });
     await expect(dialog.getByRole("searchbox")).toBeFocused();
     await page.keyboard.type("jump_whole");
     await expect(dialog.getByRole("listitem")).toHaveCount(2);
@@ -25,7 +25,7 @@ test("Ctrl+K opens an account by a part of its name", async ({ page }) => {
     await expect(dialog).toHaveCount(0);
 
     await page.getByRole("heading", { level: 1 }).click({ button: "right" });
-    await page.getByRole("menu", { name: "Page" }).getByRole("menuitem", { name: "Go to…" }).click();
+    await page.getByRole("menu", { name: "Page" }).getByRole("menuitem", { name: "Search…" }).click();
     await expect(dialog.getByRole("searchbox")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -73,7 +73,7 @@ for (const look of OTHER_LOOKS) {
     try {
       await chooseLook(page, look);
       await visit(page, "/history");
-      const dialog = page.getByRole("dialog", { name: "Go to" });
+      const dialog = page.getByRole("dialog", { name: "Search" });
       await page.keyboard.press("Control+k");
       await expect(dialog.getByRole("searchbox")).toBeFocused();
       await page.keyboard.press("Escape");
@@ -137,7 +137,7 @@ test("a link pasted or dropped on any page fills in the Download form and starts
 
   // Pasting into a field is the field's own.
   await visit(page, "/library");
-  await page.getByRole("searchbox", { name: "Find an account" }).focus();
+  await page.getByRole("searchbox", { name: "Search accounts and posts" }).focus();
   await paste(page, "https://x.com/e2e_field");
   await expect(page).toHaveURL(/\/library$/);
   await visit(page, "/history");

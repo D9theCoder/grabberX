@@ -19,6 +19,8 @@ export interface Tab {
   label: string;
   icon: (color: string) => ReactNode;
   current: boolean;
+  /** It opens, and has little to offer now. */
+  dim?: boolean;
   onPress: () => void;
 }
 
@@ -138,7 +140,7 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
 
   const items = tabs.map((tab, index) => {
     // The chosen tab keeps its colour while the glass is away from it; the lens draws its own copy of what it covers.
-    const color = tab.current ? selected : colors.ink;
+    const color = tab.current ? selected : tab.dim ? colors.ink2 : colors.ink;
     const gone = shrunk && index !== shown;
     const Item = real ? Pressable : PressScale;
     return (

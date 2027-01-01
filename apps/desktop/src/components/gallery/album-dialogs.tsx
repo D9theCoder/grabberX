@@ -1,55 +1,15 @@
 "use client";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useState, useTransition } from "react";
-import type { ReactNode } from "react";
 import { albumListAction, changeAlbumAction, createAlbumAction, renameAlbumAction } from "@/app/library/gallery-actions";
 import { StackIcon } from "@/components/icons";
-import { GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
-import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { GlassPane, PaneDialog } from "@/components/ui/glass";
-import { ShadcnDialog } from "@/components/ui/shadcn";
+import { LookDialog } from "@/components/ui/look-dialog";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/cn";
 import { ALBUM_NAME_MAX } from "@grabberx/shared/lib/albums";
 import type { AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import { formatCount } from "@grabberx/shared/lib/format";
-
-/** The app's dialog: the look's own, or in Classic Base UI's over a dimmed page. */
-function DialogShell({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
-  const glass = useGlass();
-  const shadcn = useShadcn();
-  const change = (next: boolean) => {
-    if (!next) onClose();
-  };
-  if (shadcn) {
-    return (
-      <ShadcnDialog open={open} title={title} onClose={onClose}>
-        {children}
-      </ShadcnDialog>
-    );
-  }
-  if (glass) {
-    return (
-      <PaneDialog open={open} onClose={onClose}>
-        <GlassDialogTitle className="break-words">{title}</GlassDialogTitle>
-        <GlassPane>{children}</GlassPane>
-      </PaneDialog>
-    );
-  }
-  return (
-    <Dialog.Root open={open} onOpenChange={change}>
-      <Dialog.Portal>
-        <Dialog.Backdrop data-scrim className="fixed inset-0 z-[55] bg-black/25 transition-opacity duration-180 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-[56] max-h-[calc(100dvh-32px)] w-[min(380px,calc(100vw-32px))] -translate-1/2 overflow-y-auto rounded-[14px] bg-surface p-5 text-ink shadow-float outline-none transition-[scale,opacity] duration-240 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-140">
-          <Dialog.Title className="m-0 mb-3 text-title break-words">{title}</Dialog.Title>
-          {children}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
 
 /** Kept while a dialog fades out, so it never empties on the way. */
 function useKept<T>(value: T | null): T | null {
@@ -108,7 +68,7 @@ function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: stri
                 type="button"
                 disabled={saving}
                 onClick={() => addTo(album)}
-                className={cn("flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors duration-140 hover:bg-fill disabled:opacity-50")}
+                className={cn("flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors duration-press hover:bg-fill disabled:opacity-50")}
               >
                 <StackIcon className="size-4 flex-none text-ink-2" />
                 <span className="min-w-0 flex-1 truncate">{album.name}</span>
@@ -152,9 +112,9 @@ function AddForm({ posts, onDone }: { posts: AlbumPost[]; onDone: (message: stri
 export function AddToAlbumDialog({ posts, onDone }: { posts: AlbumPost[] | null; onDone: (message: string | null, album?: string) => void }) {
   const shown = useKept(posts);
   return (
-    <DialogShell open={posts !== null} title="Add to album" onClose={() => onDone(null)}>
+    <LookDialog open={posts !== null} title="Add to album" onClose={() => onDone(null)}>
       {shown ? <AddForm key={shown.length + (shown[0]?.key ?? "")} posts={shown} onDone={onDone} /> : null}
-    </DialogShell>
+    </LookDialog>
   );
 }
 
@@ -201,8 +161,8 @@ function RenameForm({ album, onDone }: { album: AlbumSummary; onDone: (renamed: 
 export function RenameAlbumDialog({ album, onDone }: { album: AlbumSummary | null; onDone: (renamed: boolean) => void }) {
   const shown = useKept(album);
   return (
-    <DialogShell open={album !== null} title="Rename album" onClose={() => onDone(false)}>
+    <LookDialog open={album !== null} title="Rename album" onClose={() => onDone(false)}>
       {shown ? <RenameForm key={shown.id} album={shown} onDone={onDone} /> : null}
-    </DialogShell>
+    </LookDialog>
   );
 }

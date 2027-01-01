@@ -129,7 +129,7 @@ export function DownloadOptions(props: DownloadOptionsProps) {
       <Row
         label="Parallel downloads"
         hint={hintWith(
-          parallelBlock ?? "Each one is a process of its own that lists the whole profile and uses memory.",
+          parallelBlock ?? "Faster, but each one uses more memory.",
           parallelBlock === null && advanced.parallel !== undefined,
           () => onChange({ parallel: undefined }),
         )}
@@ -159,8 +159,8 @@ export function DownloadOptions(props: DownloadOptionsProps) {
       <Switch
         className={SWITCH_ROW}
         label="Overwrite existing files"
-        hint="Downloads everything again and replaces what is on disk."
-        hintTone="danger"
+        hint="Downloads everything again and replaces the saved files."
+        hintTone={advanced.noSkip ? "danger" : "default"}
         checked={advanced.noSkip}
         changed={advanced.noSkip}
         onReset={() => onChange({ noSkip: false })}
@@ -189,7 +189,7 @@ export function DownloadOptions(props: DownloadOptionsProps) {
       {numberRow("sleep429", "Wait after rate limit (s)", "Empty uses the gallery-dl default.", "default")}
       {numberRow("retries", "Retries", "Empty uses 4.", "4")}
       {textRow("limitRate", "Bandwidth cap", "For example 2M.", "none")}
-      {numberRow("range", "Only the newest files", "Useful for a quick test.", "all")}
+      {numberRow("range", "Only the newest files", "For example 50. Empty gets all.", "all")}
       <InputRow
         wide
         label="Folder name"

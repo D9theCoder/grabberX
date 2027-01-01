@@ -21,7 +21,7 @@ export default function WaitingScreen() {
   const outbox = useOutbox();
   const files = (job: OutboxJob) => `Add ${counted(job.files.length, "file")} (${formatBytes(bytesOf(job.files))}) to ${job.make ? "the new folder " : ""}${job.folder}`;
   const takeBack = (job: OutboxJob) =>
-    confirm({ title: "Don't add these files?", body: "grabberX's copies of them go. Your originals stay where they are.", action: "Don't add", onConfirm: () => dropJob(job.id) });
+    confirm({ title: "Don't add these files?", body: "grabberX deletes its copies of them. Your originals stay where they are.", action: "Don't add", onConfirm: () => dropJob(job.id) });
   const tooOld = useQueueTooOld();
   const { away } = useMedia();
   const { refresh } = useLibrary();
@@ -29,9 +29,9 @@ export default function WaitingScreen() {
   const asked = queue.filter((entry) => entry.state !== "waiting");
   const waiting = queue.filter((entry) => entry.state === "waiting");
   return (
-    <SettingsPage title="Waiting changes">
+    <SettingsPage title="Waiting changes" from="Back">
       {tooOld && waiting.length > 0 ? <Notice text="Your PC's grabberX is too old to take these. They wait until you update it there." /> : null}
-      {queue.length + outbox.length === 0 ? <Text style={[type.body, { color: colors.ink2 }]}>Nothing waits. Changes you make while your PC is away are listed here until it has them.</Text> : null}
+      {queue.length + outbox.length === 0 ? <Text style={[type.body, { color: colors.ink2 }]}>No waiting changes. Changes you make while your PC is away are listed here until it has them.</Text> : null}
       {asked.length > 0 ? (
         <Group title="Your PC asks">
           {asked.map((entry) => (
@@ -44,20 +44,20 @@ export default function WaitingScreen() {
                     void refresh();
                   }}
                 />
-                <TextButton label={entry.state === "no" ? "Drop" : "Keep the PC's"} accessibilityLabel={`Drop: ${describeChange(entry.change)}`} onPress={() => dropChange(entry.id)} />
+                <TextButton label={entry.state === "no" ? "Discard" : "Keep the PC's"} accessibilityLabel={`${entry.state === "no" ? "Discard" : "Keep the PC's"}: ${describeChange(entry.change)}`} onPress={() => dropChange(entry.id)} />
               </View>
             </Row>
           ))}
         </Group>
       ) : null}
       {outbox.length > 0 ? (
-        <Group title="Photos and videos" footer="Copies of them wait in grabberX. A big file that is cut off goes on where it was.">
+        <Group title="Photos and videos" info="Copies of them wait in grabberX. A large file that is cut off continues where it stopped.">
           {outbox.map((job) => (
             <Row key={job.id} label={files(job)} hint={job.why} tone={job.state === "no" ? "danger" : undefined}>
               <View style={styles.choices}>
                 {job.state === "waiting" ? null : (
                   <TextButton
-                    label={job.state === "ask" ? "Add to it" : "Try again"}
+                    label={job.state === "ask" ? "Add to that folder" : "Try again"}
                     onPress={() => {
                       allowJob(job.id);
                       void refresh();
@@ -71,7 +71,7 @@ export default function WaitingScreen() {
         </Group>
       ) : null}
       {waiting.length > 0 ? (
-        <Group title={away ? "Waiting for your PC" : "Being sent"} footer="They go to your PC in this order as soon as it can be reached. A change that clashes with one made on the PC is asked about here first.">
+        <Group title={away ? "Waiting for your PC" : "Sending to your PC"} info="They go to your PC in this order as soon as it can be reached. A change that clashes with one made on the PC is asked about here first.">
           {waiting.map((entry) => (
             <Row key={entry.id} label={describeChange(entry.change)}>
               <TextButton label="Cancel" accessibilityLabel={`Cancel: ${describeChange(entry.change)}`} onPress={() => dropChange(entry.id)} />

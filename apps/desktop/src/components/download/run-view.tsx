@@ -15,7 +15,7 @@ import { LogView } from "@/components/ui/log-view";
 import { Notice } from "@/components/ui/notice";
 import { useNow } from "@/components/use-now";
 import { cn } from "@/lib/cn";
-import { formatCount, formatElapsed, truncateMiddle } from "@grabberx/shared/lib/format";
+import { formatCount, formatElapsed } from "@grabberx/shared/lib/format";
 import { endMessage, isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { Run, Counts } from "@grabberx/shared/lib/spec";
@@ -74,7 +74,7 @@ function Count({ value, label, danger }: { value: number; label: string; danger?
 /** The Download page while a run is on screen: what it is doing, and the pictures as they land. */
 export function RunView(props: RunViewProps) {
   const { runId, stream, accounts, galleryDlPath } = props;
-  const { counts, currentFile, lines, wait, progress } = stream;
+  const { counts, lines, wait, progress } = stream;
   const run = stream.run?.id === runId ? stream.run : undefined;
   const active = run ? isActiveStatus(run.status) : false;
   const now = useNow(active || Boolean(wait));
@@ -106,8 +106,10 @@ export function RunView(props: RunViewProps) {
 
   const folder = folderNameFor(run.spec);
   const account = accounts.find((entry) => entry.folder.toLowerCase() === folder.toLowerCase());
-  const cover = account?.cover ?? arrived?.items[0];
-  const coverFolder = account?.cover ? account.folder : (arrived?.folder ?? folder);
+  // The picture that just arrived says what is happening better than its path does.
+  const newest = arrived?.items[0];
+  const cover = newest ?? account?.cover;
+  const coverFolder = newest ? (arrived?.folder ?? folder) : (account?.folder ?? folder);
   const startedAt = run.startedAt ? Date.parse(run.startedAt) : 0;
   const endedAt = run.endedAt ? Date.parse(run.endedAt) : now;
   const elapsed = startedAt && endedAt ? Math.max(0, endedAt - startedAt) : 0;
@@ -170,26 +172,17 @@ export function RunView(props: RunViewProps) {
           <Count value={counts.failed} label="failed" danger={counts.failed > 0} />
         </p>
 
-        {/* Progress, the step and the file name each arrive on their own, so their room is kept from the start. */}
-        <div className={cn("w-full min-w-0", watched && "min-h-28")}>
+        {/* Progress and the step each arrive on their own, so their room is kept from the start. */}
+        <div className={cn("w-full min-w-0", watched && "min-h-22")}>
           {progress ? (
-            <div className="mt-4 w-full text-left">
+            <div className="mt-4 w-full text-center">
               <RunProgressView progress={progress} active={active} completed={run.status === "done"} />
             </div>
           ) : null}
-          {active && (multiStep || currentFile) ? (
-            <div className="mt-3 w-full min-w-0 text-small text-ink-2">
-              {multiStep && stepLabel ? (
-                <p className="m-0">
-                  Step {run.stepIndex + 1} of {run.steps.length}: {stepLabel}
-                </p>
-              ) : null}
-              {currentFile ? (
-                <p title={currentFile} className="m-0 truncate font-mono text-code">
-                  {truncateMiddle(currentFile, 56)}
-                </p>
-              ) : null}
-            </div>
+          {active && multiStep && stepLabel ? (
+            <p className="m-0 mt-3 text-small text-ink-2">
+              Step {run.stepIndex + 1} of {run.steps.length}: {stepLabel}
+            </p>
           ) : null}
         </div>
 

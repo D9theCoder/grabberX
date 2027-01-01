@@ -13,7 +13,7 @@ const hoursInput = z.union([z.literal(0), z.literal(1), z.literal(8)]);
 
 const portTaken = (fallback: string) => (error: unknown) =>
   error instanceof Error && "code" in error && (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-    ? "Another program is using the mobile port. Set GATHER_MOBILE_PORT to a free port and restart grabberX."
+    ? "Another program is using the port grabberX needs for phones. Close it, or set GATHER_MOBILE_PORT to a free port, then restart grabberX."
     : fallback;
 
 /** A change to the paired phones: runs it, then answers with how things stand. `change` returns why it couldn't. */

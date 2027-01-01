@@ -21,15 +21,12 @@ export function isAppOffline({ online, unreachable, driveProblem }: Reach): bool
 /** Whether Google Drive may be asked for anything. A phone that can't tell whether it is online still tries. */
 export const canAskDrive = (reach: Reach): boolean => reach.online !== false && !isAppOffline(reach);
 
-const onOffline = (path: string) => path === "/offline" || path.startsWith("/offline/");
-
 /**
- * Where to go now, or null to stay. Going offline moves to Offline once, so the other tabs can still be opened after
- * it; Download has nothing to offer then, and Offline nothing once the connection is back. `shared`: another app shared
- * a link, which Download holds or is about to. It stays in front, as its download waits for the internet by itself.
+ * Where to go now, or null to stay. The Library turns its Offline tag on as the connection goes, and off as it comes back.
+ * Every other page stays where the person is. `shared`: another app shared a link, which is on its way to Download.
  */
 export function offlineMove({ offline, was, path, shared = false }: { offline: boolean; was: boolean; path: string; shared?: boolean }): "/offline" | "/" | null {
-  if (!offline) return onOffline(path) ? "/" : null;
-  if (onOffline(path) || shared) return null;
-  return !was || path === "/download" ? "/offline" : null;
+  if (offline === was || shared) return null;
+  if (offline) return path === "/" ? "/offline" : null;
+  return path === "/offline" ? "/" : null;
 }

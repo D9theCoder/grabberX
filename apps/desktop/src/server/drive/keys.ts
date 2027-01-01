@@ -14,7 +14,7 @@ import { gatherHome, writeJson } from "@/server/store";
  * that can't be read is left exactly as it is.
  */
 
-const DAMAGED = "drive-key.json in grabberX's state folder is damaged.";
+const DAMAGED = "The file with your encryption keys (drive-key.json) is damaged, so grabberX can't use them.";
 export const WRONG_RECOVERY_KEY = "That recovery key isn't right. Check it and try again.";
 
 const storedSchema = z.object({

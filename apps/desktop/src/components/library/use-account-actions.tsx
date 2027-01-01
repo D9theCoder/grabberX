@@ -8,7 +8,7 @@ import { updateAccount, updateSelected } from "@/app/library/actions";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { AlertIcon, ClockIcon, FolderIcon, LinkIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, ReloadIcon, SelectIcon, SlidersIcon } from "@/components/icons";
+import { AlertIcon, TuneIcon, FolderIcon, LinkIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, ReloadIcon, SelectIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { openAccountFolder } from "@/components/open-folder";
 import { notifyPausedChanged, PAUSED_CHANGED_EVENT } from "@/lib/paused-events";
@@ -162,14 +162,14 @@ export function useAccountActions({
     const setAccount: MenuEntry = { label: "Set account…", glassIcon: <LinkIcon />, disabled: busy !== null, onSelect: () => setSettingAccount(folder) };
     return [
       ...(mixed
-        ? ([{ label: "Split mixed sites…", glassIcon: <AlertIcon />, disabled: busy !== null, onSelect: () => setSplitting(folder) }, "separator"] satisfies MenuEntry[])
+        ? ([{ label: "Split folder…", glassIcon: <AlertIcon />, disabled: busy !== null, onSelect: () => setSplitting(folder) }, "separator"] satisfies MenuEntry[])
         : []),
       { label: "Open", glassIcon: <OpenIcon />, onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
       ...(asks ? [setAccount] : []),
       ...(updates
         ? ([
             { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
-            { label: "Update settings…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting([folder]) },
+            { label: "Update settings…", glassIcon: <TuneIcon />, disabled: busy !== null, onSelect: () => setLimiting([folder]) },
           ] satisfies MenuEntry[])
         : []),
       ...(onPc ? [{ label: "Add files…", glassIcon: <PlusIcon />, onSelect: () => setAdding(folder) }] : []),

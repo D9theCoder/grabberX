@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { useRunStream } from "@/components/use-run-stream";
 import { isTerminalStatus } from "@/components/run-stream-reducer";
 import { buildCommand, formatCommand, parallelBlock, workerCount } from "@grabberx/shared/lib/command";
+import { cn } from "@/lib/cn";
 import { accountOfLink, DOWNLOAD_LINK_EVENT } from "@/lib/account-input";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
@@ -38,22 +39,17 @@ import type { TakenField } from "@grabberx/shared/lib/typed-link";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { baseOfDisambiguated, takenBy } from "@grabberx/shared/lib/site-split";
 import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
+import { MEDIA_OPTIONS } from "@grabberx/shared/lib/update-take";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import { CONTENT_LABELS, contentChoices, contentFor, contentHint, defaultContent, toggled, withContent } from "@grabberx/shared/lib/stories";
 import type { AccountHint, Advanced, Content, JobSpec, Layout, Media, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT } from "@/lib/task-list";
-import { fetchTasks } from "@/components/task-bubble";
+import { fetchTasks } from "@/components/use-tasks";
 
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
 /** How often a waiting run reads its place in the queue again (the sidebar's busy rate). */
 const QUEUE_POLL_MS = 2000;
-
-const MEDIA_OPTIONS: Array<{ value: Media; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "images", label: "Photos" },
-  { value: "videos", label: "Videos" },
-];
 
 function ordinal(count: number): string {
   return count === 2 ? "second" : count === 3 ? "third" : `${count}th`;
@@ -445,7 +441,7 @@ export function RunScreen({
   const blockedBy = reason && accountInput.trim() ? reason : !galleryDlFound ? reason : null;
 
   return (
-    <main onKeyDown={onKeyDown} className="px-5 pt-14 pb-12 sm:px-8">
+    <main onKeyDown={onKeyDown} className="px-5 pt-14 pb-12 sm:px-7">
       {!galleryDlFound ? (
         <Notice
           tone="danger"
@@ -476,8 +472,8 @@ export function RunScreen({
           />
         </div>
       ) : (
-        <div className={moved ? "motion-fade-in" : undefined}>
-          <div className="mx-auto flex w-full max-w-150 flex-col">
+        <div className={cn("mx-auto w-full max-w-150", moved && "motion-fade-in")}>
+          <div className="flex flex-col">
             <h1 className="m-0 mb-6 text-center text-display text-balance">Download from an account</h1>
 
             <AccountField
@@ -528,7 +524,7 @@ export function RunScreen({
               </Group>
             ) : null}
 
-            <Group className="mt-1">
+            <Group className="mt-2">
               <Row label="Media">
                 <Segmented
                   label="Media"
@@ -617,8 +613,13 @@ export function RunScreen({
                 </div>
               </DisclosureRow>
             </Group>
-
-            <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+          </div>
+          {/* Right under the form, and never out of reach: with long options it stays at the bottom of the window, over a fade. */}
+          <div
+            data-download-bar
+            className="sticky bottom-0 z-10 -mx-2 flex flex-col gap-2 bg-paper px-2 mt-4 pt-1 pb-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-linear-to-t before:from-paper before:to-transparent"
+          >
+            <div className="flex flex-wrap justify-center gap-2.5">
               <Button size="lg" disabled={reason !== null || pending !== null} loading={pending === "preview"} onClick={() => submit(true)}>
                 Preview files
               </Button>
@@ -634,7 +635,7 @@ export function RunScreen({
               </Button>
             </div>
             {/* One kept line for why the buttons are off and what is downloading, so the covers below stay put. */}
-            <div className="mt-2.5 min-h-4 text-center text-small text-ink-2">
+            <div className="min-h-4 text-center text-small text-ink-2">
               {blockedBy ? <p className="m-0">{blockedBy}</p> : null}
               {background ? (
                 <p className="m-0 tabular-nums">
@@ -646,12 +647,8 @@ export function RunScreen({
                 </p>
               ) : null}
             </div>
-            {error ? (
-              <Notice tone="danger" className="mx-auto mt-3">
-                {error}
-              </Notice>
-            ) : null}
-            {cookieWarning ? <div className="mx-auto mt-3">{cookieWarning}</div> : null}
+            {error ? <Notice tone="danger">{error}</Notice> : null}
+            {cookieWarning}
           </div>
           <RecentAccounts accounts={accounts} now={now} onPick={onPick} />
         </div>

@@ -19,6 +19,12 @@ describe("the phone app's two variants", () => {
     expect(configOf("beta").android.package).toBe("com.grabberx.mobile.beta");
   });
 
+  // The tools erase the test app's data, on a phone that also holds the person's own app.
+  it("gives the test app an id of its own", () => {
+    expect(configOf("test").android.package).toBe("com.grabberx.mobile.test");
+    expect(configOf("test").name).toBe("grabberX Test");
+  });
+
   it("tells the two apart by name and icon, and gives both one version", () => {
     const [normal, beta] = [configOf(""), configOf("beta")];
     expect([normal.name, beta.name]).toEqual(["grabberX", "grabberX Beta"]);

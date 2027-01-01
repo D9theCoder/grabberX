@@ -6,7 +6,7 @@
  * !important.
  */
 
-/* The blurred cover behind an album's header exists only in Liquid Glass. */
+/* An album's newest picture, blurred behind its page: something for glass to bend, so it is in this look alone. */
 [data-extension] {
   display: none;
 }
@@ -109,6 +109,7 @@
     pointer-events: auto;
   }
   & [data-toolbar="page"] {
+    min-height: 64px;
     margin: -24px -28px -8px;
     padding: 14px 28px 10px;
   }
@@ -231,6 +232,11 @@
     width: round(down, min(var(--pane-width), 100% - 2rem), 2 * var(--pixel));
     height: calc-size(fit-content, round(up, size, 2 * var(--pixel)));
     will-change: transform;
+  }
+
+  /* A dialog without motion (Ctrl+K): its dim comes and goes at once too. */
+  & body > :has(+ [data-still]) {
+    transition: none;
   }
 
   /*

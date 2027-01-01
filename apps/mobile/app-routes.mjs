@@ -106,6 +106,8 @@ export function openApp() {
     navigate: go("NAVIGATE"),
     dismissTo: go("POP_TO"),
     replace: go("REPLACE"),
+    /** Back to the first screen of the stack in front, as `router.dismissAll` does. */
+    dismissAll: () => run({ type: "POP_TO_TOP" }),
     /** A press on a tab in the bar. */
     tab: (name) => run({ type: "JUMP_TO", payload: { name } }),
     /** The header's way back, Android's Back button and the back gesture: all three are this one action. */

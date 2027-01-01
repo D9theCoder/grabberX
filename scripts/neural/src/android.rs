@@ -84,9 +84,9 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_attach(mut en
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_claim(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) {
+pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_claim(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) -> jboolean {
     // SAFETY: see `engine`.
-    guard(&mut env, (), |_| unsafe { engine(handle) }.claim(slot.max(0) as usize));
+    guard(&mut env, 0, |_| unsafe { engine(handle) }.claim(slot.max(0) as usize).map(jboolean::from))
 }
 
 #[unsafe(no_mangle)]

@@ -22,7 +22,7 @@ const ui = Inter({
 
 export const metadata: Metadata = {
   title: "grabberX",
-  description: "A local front end for gallery-dl.",
+  description: "Download and browse photos and videos from X and other sites on your PC.",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

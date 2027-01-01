@@ -763,7 +763,7 @@ export class AlbumError extends Error {}
 
 function albumOf(state: State, id: string): Album {
   const album = state.albums.find((candidate) => candidate.id === id);
-  if (!album) throw new AlbumError("That album doesn't exist any more.");
+  if (!album) throw new AlbumError("That album doesn't exist anymore.");
   return album;
 }
 

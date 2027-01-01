@@ -14,7 +14,10 @@ const light = {
   ink: "#1d1d1f",
   ink2: "#6a6a6f",
   ink3: "#aeaeb2",
+  /** Under a row while a finger is on it: the ink at 6 %. */
+  pressed: "rgba(29,29,31,0.06)",
   accent: "#006ad4",
+  solid: "#006ad4",
   onAccent: "#ffffff",
   danger: "#d70015",
   warn: "#9a5b00",
@@ -38,7 +41,10 @@ const dark: Colors = {
   ink: "#f5f5f7",
   ink2: "#a1a1a6",
   ink3: "#6e6e73",
-  accent: "#0a84ff",
+  pressed: "rgba(245,245,247,0.06)",
+  /** Words and marks. A filled button is `solid`, dark enough for white words. */
+  accent: "#4da3ff",
+  solid: "#0a6fe0",
   onAccent: "#ffffff",
   danger: "#ff453a",
   warn: "#ff9f0a",
@@ -67,7 +73,9 @@ function materialColors(scheme: MaterialScheme, darkTheme: boolean): Colors {
     ink2: scheme.onSurfaceVariant,
     // Material's disabled content: the text color at 38 %.
     ink3: withAlpha(scheme.onSurface, 0.38),
+    pressed: withAlpha(scheme.onSurface, 0.06),
     accent: scheme.primary,
+    solid: scheme.primary,
     onAccent: scheme.onPrimary,
     danger: scheme.error,
     warn: darkTheme ? dark.warn : light.warn,
@@ -131,7 +139,10 @@ export const materialType = {
   labelSmall: { fontSize: 11, lineHeight: 16, fontWeight: "500", letterSpacing: 0.5 },
 } satisfies Record<string, TextStyle>;
 
-export const TOUCH = 44;
+/** The least a finger has to hit, Android's own number. */
+export const TOUCH = 48;
+/** How much of that is drawn, where a control has a shape. The rest is `hitSlop`. */
+export const SEEN = 44;
 
 export const radius = { small: 8, medium: 10, large: 14 };
 
@@ -148,7 +159,7 @@ export const bars = { header: 52, tabs: 56, floatingTabs: 62, materialHeader: 64
  */
 const shapes = {
   classic: {
-    group: radius.medium,
+    group: 12,
     row: TOUCH + 4,
     rowPadding: 14,
     button: radius.large,

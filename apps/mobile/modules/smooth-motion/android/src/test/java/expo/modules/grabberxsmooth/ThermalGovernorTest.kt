@@ -48,6 +48,20 @@ class ThermalGovernorTest {
   }
 
   @Test
+  fun aStartLeavesTimeForTheAppsOwnScreensAndWastesNoneOfTheRest() {
+    for (costs in ladders) for (percent in 1..400) {
+      val lightest = percent / 100.0
+      val needs = costs.map { lightest * it / costs.last() }
+      val start = startTier(costs, lightest)
+      if (start == null) assertTrue(needs.last() > LAST_SHARE)
+      else {
+        assertTrue(needs[start] <= if (start == costs.lastIndex) LAST_SHARE else MOST_SHARE)
+        assertTrue(needs.take(start).all { it > MOST_SHARE })
+      }
+    }
+  }
+
+  @Test
   fun aLoadThatFitsNeverChangesAnything() {
     for (costs in ladders) for (heat in listOf(Heat.UNKNOWN, cool, Heat(Heat.LIGHT), Heat(0, 0.8f))) {
       val phone = Phone(costs)

@@ -16,7 +16,7 @@ import { IconButton, InTopBar, Morph, offButton } from "./material";
 import { menuFinger, tick } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
-import { materialType, radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import { materialType, radius, SEEN, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 
 const HOLD_MS = 220;
 
@@ -189,8 +189,8 @@ export function TextButton({
   const item = (
     <Item
       ref={button}
-      to={1}
-      dim={0.5}
+      dim={0.6}
+      hitSlop={label === undefined || toolbar ? (TOUCH - SEEN) / 2 : undefined}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
@@ -298,7 +298,7 @@ function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabl
 /** `danger` is the answer to a question that removes something. */
 export function PrimaryButton({ danger, ...props }: ButtonProps & { danger?: boolean }) {
   const colors = useColors();
-  return <FilledButton {...props} fill={danger ? colors.danger : colors.accent} ink={colors.onAccent} />;
+  return <FilledButton {...props} fill={danger ? colors.danger : colors.solid} ink={colors.onAccent} />;
 }
 
 /**
@@ -360,7 +360,7 @@ export function Notice({
 /** The cross that closes a notice. */
 export function CloseButton({ onPress, color }: { onPress: () => void; color: string }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onPress} hitSlop={4} style={styles.iconButton}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onPress} hitSlop={(TOUCH - SEEN) / 2} style={styles.iconButton}>
       <CloseIcon color={color} size={20} />
     </Pressable>
   );
@@ -371,7 +371,7 @@ const OFF = 0.4;
 
 const styles = StyleSheet.create({
   capsule: { borderRadius: PILL_HEIGHT / 2 },
-  iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
+  iconButton: { width: SEEN, height: SEEN, alignItems: "center", justifyContent: "center" },
   textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 6 },
   off: { opacity: OFF },
   button: { minHeight: 48, borderRadius: radius.large, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
@@ -379,7 +379,8 @@ const styles = StyleSheet.create({
   glassLabel: { fontWeight: "600" },
   pillTarget: { minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
   pill: { minHeight: PILL_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 14 },
-  toolbarWord: { paddingHorizontal: 14 },
+  // As tall as the capsule round it: any taller, and the word hangs below its middle.
+  toolbarWord: { minHeight: SEEN, paddingHorizontal: 14 },
   materialButton: { alignItems: "center", justifyContent: "center" },
   materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, gap: 8 },
   notice: { flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 6, minHeight: TOUCH + 8 },

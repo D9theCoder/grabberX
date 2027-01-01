@@ -22,7 +22,7 @@ interface Navigation {
 }
 
 /** The tabs Settings can be opened from, by the name of their route. */
-const TAB_NAMES: Record<string, string> = { "(library)": "Library", favorites: "Favorites", download: "Download", offline: "Offline", history: "History", search: "Search" };
+const TAB_NAMES: Record<string, string> = { "(library)": "Library", favorites: "Favorites", download: "Download", offline: "Offline", history: "History" };
 
 let settingsBack = "Back";
 
@@ -30,15 +30,14 @@ let settingsBack = "Back";
  * Opens Settings over the tabs, which stay as they are under it: leaving it, by any way, shows the same screen again.
  * Only from an event: it reads where the app is, to name the way back.
  */
-export function openSettings(navigation: Navigation, deeper: boolean): void {
+export function openSettings(navigation: Navigation): void {
   if (!mayOpen()) return;
   let tab: string | null = null;
   for (let at: Navigation | undefined = navigation; at; at = at.getParent()) {
     const state = at.getState();
     if (state?.type === "tab") tab = state.routes[state.index]?.name ?? null;
   }
-  // The name of the tab would promise its first screen.
-  settingsBack = (!deeper && tab && TAB_NAMES[tab]) || "Back";
+  settingsBack = (tab && TAB_NAMES[tab]) || "Back";
   router.push("/settings");
 }
 

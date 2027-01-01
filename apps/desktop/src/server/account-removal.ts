@@ -112,7 +112,7 @@ async function remove(account: string, onlyWhenEmpty: boolean, always = false): 
     const driveOnly = !dir && drive && !onlyWhenEmpty && !(await lstat(resolveAccountDir(settings.mediaRoot, folder)).catch(() => null)) && (await listDriveAccountFiles(folder)).length > 0;
     if (!dir && !driveOnly) return missing;
     if (onlyWhenEmpty) {
-      if (!always && !settings.removeEmptyAccounts) return { ok: false, error: "That is turned off." };
+      if (!always && !settings.removeEmptyAccounts) return { ok: false, error: "Remove empty accounts is turned off." };
       if (!dir || !(await holdsOnlyRecords(dir)) || (drive && (await listDriveAccountFiles(folder)).length > 0)) return { ok: false, error: `${folder} isn't empty.` };
     }
     if (dir) {
@@ -166,7 +166,7 @@ export async function removeIfEmpty(account: string): Promise<boolean> {
 /** Brings a folder that was just deleted back from the Recycle Bin, with its favorites and its place in the library. */
 export async function restoreAccountFolder(account: string): Promise<ActionResult<{ folder: string }>> {
   const kept = typeof account === "string" ? lastRemoval(account) : undefined;
-  if (!kept) return { ok: false, error: "That folder can't be brought back from here any more. Restore it from the Recycle Bin." };
+  if (!kept) return { ok: false, error: "That folder can't be brought back from here anymore. Restore it from the Recycle Bin." };
   const { folder, dir } = kept;
   const release = claimFolders(folder);
   if (!release) return { ok: false, error: `${folder} is busy. Try again in a moment.` };

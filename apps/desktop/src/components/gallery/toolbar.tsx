@@ -57,6 +57,16 @@ export interface ToolbarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButton
   tip?: "top" | "bottom" | "none";
 }
 
+/** The first tooltip waits, so passing over the bar shows none; the ones after it come at once. */
+const FIRST_TIP_MS = 400;
+const TIPS_STAY_MS = 300;
+let tipTimer = 0;
+
+function tipsAfter(ms: number, on: boolean) {
+  window.clearTimeout(tipTimer);
+  tipTimer = window.setTimeout(() => document.documentElement.toggleAttribute("data-tips", on), ms);
+}
+
 /** In Liquid Glass it is one item of the group of glass around it (`glassGroup`). */
 export function ToolbarButton({ label, pressed, shortcut, tip = "bottom", className, children, type = "button", ...rest }: ToolbarButtonProps) {
   const glass = useGlass();
@@ -90,9 +100,17 @@ export function ToolbarButton({ label, pressed, shortcut, tip = "bottom", classN
       aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
       {...rest}
+      onPointerEnter={(event) => {
+        rest.onPointerEnter?.(event);
+        tipsAfter(document.documentElement.hasAttribute("data-tips") ? 0 : FIRST_TIP_MS, true);
+      }}
+      onPointerLeave={(event) => {
+        rest.onPointerLeave?.(event);
+        tipsAfter(TIPS_STAY_MS, false);
+      }}
       className={cn(
         "group relative inline-flex size-11 items-center justify-center rounded-md border border-transparent text-on-stage",
-        "transition-colors duration-120 hover:bg-on-stage/15 disabled:cursor-not-allowed disabled:opacity-40",
+        "transition-colors duration-press hover:bg-on-stage/15 disabled:cursor-not-allowed disabled:opacity-40",
         "[&_svg]:size-5 [&_svg]:flex-none",
         pressed && "border-on-stage/60 bg-on-stage/15",
         className,
@@ -103,7 +121,7 @@ export function ToolbarButton({ label, pressed, shortcut, tip = "bottom", classN
         <span
           role="tooltip"
           className={cn(
-            "pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-sm border border-on-stage/30 bg-stage px-2 py-1 text-small font-normal text-on-stage group-hover:block group-focus-visible:block",
+            "pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-sm border border-on-stage/30 bg-stage px-2 py-1 text-small font-normal text-on-stage group-focus-visible:block group-aria-expanded:hidden! [html[data-tips]_&]:group-hover:block",
             tip === "top" ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >

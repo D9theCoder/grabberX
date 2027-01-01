@@ -56,13 +56,16 @@ export function SelectionBar(props: SelectionBarProps) {
           <GlassButtonGroup material="clear" tint={tint}>
             <GlassButtonGroupItem aria-label="Favorite" title="Favorite" disabled={none} onClick={onFavorite}>
               <StarIcon />
+              <span className="max-lg:sr-only">Favorite</span>
             </GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label="Add to album" title="Add to album" disabled={none} onClick={onAddToAlbum}>
               <StackIcon />
+              <span className="max-lg:sr-only">Add to album</span>
             </GlassButtonGroupItem>
             {onMarkSeen ? (
               <GlassButtonGroupItem aria-label="Mark as seen" title="Mark as seen" disabled={none || allSeen} onClick={onMarkSeen}>
                 <CheckIcon />
+                <span className="max-lg:sr-only">Mark as seen</span>
               </GlassButtonGroupItem>
             ) : null}
             {onRemoveFromAlbum ? (
@@ -72,12 +75,14 @@ export function SelectionBar(props: SelectionBarProps) {
             ) : null}
             <GlassButtonGroupItem aria-label="Download" title={zipProblem ?? "Download"} disabled={none || zipProblem !== null} onClick={onDownload}>
               <DownloadIcon />
+              <span className="max-lg:sr-only">Download</span>
             </GlassButtonGroupItem>
           </GlassButtonGroup>
-          {/* What removes stands apart from what doesn't. */}
-          <GlassButtonGroup material="clear" tint={tint}>
+          {/* What removes stands apart from what doesn't, on solid ground: red is lost on glass over photos. */}
+          <GlassButtonGroup className="bg-surface">
             <GlassButtonGroupItem aria-label="Delete" title="Delete" disabled={none} onClick={onDelete} className="text-danger">
               <TrashIcon />
+              <span className="max-lg:sr-only">Delete</span>
             </GlassButtonGroupItem>
           </GlassButtonGroup>
           <GlassButtonGroup className="bg-primary text-on-primary">

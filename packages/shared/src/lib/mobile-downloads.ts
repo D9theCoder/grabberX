@@ -4,7 +4,7 @@ import { folderNameFor } from "./sites";
 import { SITE_IDS } from "./spec";
 import type { Content, Counts, Media, Run, RunProgress, RunStatus, SiteId, Step } from "./spec";
 
-const kind = z.enum(["image", "video", "both"], "Choose image, video, or both.");
+const kind = z.enum(["image", "video", "both"], "Choose photos, videos or both.");
 const pasted = (missing: string, tooLong = "That link is too long.") =>
   z.string().trim().min(1, missing).max(2048, tooLong);
 
@@ -12,7 +12,7 @@ export const remoteDownloadRequestSchema = z.discriminatedUnion("mode", [
   z.strictObject({
     mode: z.literal("account"),
     site: z.enum(SITE_IDS).exclude(["url"]).optional(),
-    account: pasted("Enter an account.", "That handle is too long."),
+    account: pasted("Enter an account.", "That account name is too long."),
     kind,
   }),
   z.strictObject({ mode: z.literal("link"), url: pasted("Paste a link."), kind }),

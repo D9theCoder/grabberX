@@ -72,7 +72,7 @@ for (const [look, theme] of [...LOOKS.map((name) => [name, "light"] as const), [
       await visit(page, "/settings?tab=offline");
       await expect(heading(page, "On this PC")).toBeVisible();
       await visit(page, "/library?view=album&id=000000000000");
-      await expect(page.getByText("That album doesn't exist any more.")).toBeVisible();
+      await expect(page.getByText("That album doesn't exist anymore.")).toBeVisible();
       await expectNoCrash(page);
       if (look === "shadcn") {
         // shadcn's own neutral ground, not the app's.

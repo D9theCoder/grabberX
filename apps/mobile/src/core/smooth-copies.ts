@@ -19,7 +19,7 @@ export const NOT_CACHED: CopyState = { kind: "none" };
 
 /** What the cache button of a smoothed video says. */
 export const cacheLabel = (state: CopyState): string =>
-  state.kind === "cached" ? "Cached" : state.kind === "caching" ? `Caching ${Math.floor(state.share * 100)}%` : "Cache locally";
+  state.kind === "cached" ? "Cached" : state.kind === "caching" ? `Caching ${Math.floor(state.share * 100)}%` : "Cache on phone";
 
 /** What pressing it does, where there is room to say so. */
 export const cacheHint = (state: CopyState): string =>

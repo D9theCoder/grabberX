@@ -32,7 +32,7 @@ import { SheetRow } from "../../../ui/overlays";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { SplitButton } from "../../../ui/split-button";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
-import { space, type, useColors } from "../../../ui/theme";
+import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
 /** "all" is no limit: everything new. "now" leaves accounts with different limits as they are. */
@@ -133,6 +133,7 @@ export default function UpdateLimitsScreen() {
   const top = useTopSpace();
   const tabSpace = useTabSpace();
   const onScroll = useTabScroll();
+  const shape = useShape();
   const { material } = useLook();
   const pc = useAct();
   const { access, prefs } = useLibrary();
@@ -266,13 +267,13 @@ export default function UpdateLimitsScreen() {
           ) : null}
         </Group>
 
-        <Text style={[type.small, styles.note, { color: colors.ink2 }]}>
+        <Text style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>
           {all
             ? draft.kind === "now"
               ? "These accounts differ. Each keeps what it has."
               : "Everything new since the last update."
             : draft.kind === "newest"
-            ? "Counts the newest files on the account, including ones already here. Photos and videos are fetched in separate steps, so each step can take this many."
+            ? "Counts the newest files on the account, including ones already here. Photos and videos are counted separately."
             : draft.kind === "since"
               ? "Gets every post from that day up to today. Files already here are skipped."
               : "Leave one date empty to keep that end open. Files already here are skipped."}
@@ -321,7 +322,6 @@ export default function UpdateLimitsScreen() {
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.section },
-  note: { paddingHorizontal: space.tight },
   actions: { gap: space.small },
   pair: { flexDirection: "row", gap: space.small },
   half: { flex: 1 },

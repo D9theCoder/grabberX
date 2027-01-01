@@ -104,6 +104,17 @@ other people.
 The app talks to the PC over HTTPS and trusts only the PC whose code it scanned (ADR-18). `app.json` still allows plain HTTP
 for phones paired before that; Settings → Connection → **Pair again** moves them over.
 
+### On your own phone, without your own files
+
+`grabberX Test` is a debug app of its own beside your grabberX. It only sees a made-up library, and your app's files and pairing are never opened.
+
+```powershell
+$env:GRABBERX_VARIANT = "test"; npm run apk:debug -w apps/mobile   # once, and after a change to native code
+npm run phone -w apps/mobile                # installs it, pairs it with a throwaway PC and starts Metro; Ctrl+C stops them
+npm run snap -w apps/mobile -- glass album  # while it runs: pictures of the pages, in .artifacts/snap (no words: every page, every look)
+npm run phone -w apps/mobile -- --remove    # takes it off the phone
+```
+
 ## Check it
 
 Run these in `apps/mobile/`; from the repo root, add `-w apps/mobile` to the `npm run` and `npm test` commands.
@@ -158,7 +169,7 @@ It needs, once:
   `$env:GRABBERX_APK_ABI = "x86_64"; npm run apk -w apps/mobile`.
 
 Stop `npm run dev` first (Next allows one dev server per folder). An installed grabberX can stay running. The test
-erases the app's data on the device, so it refuses a real phone unless `E2E_ALLOW_PHONE=1`.
+erases the app's data on the device, so it refuses a real phone unless `E2E_ALLOW_PHONE=1`, or the app is grabberX Test.
 
 | Variable | What it does |
 | --- | --- |

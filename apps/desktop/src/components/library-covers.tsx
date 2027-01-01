@@ -7,10 +7,11 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
-import { AlertIcon, CheckIcon, MoreIcon, StackIcon } from "@/components/icons";
+import { AlertIcon, MoreIcon, StackIcon } from "@/components/icons";
 import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
+import { SelectMark, SELECTED_PICTURE } from "@/components/gallery/select-mark";
 import { CoverPicture } from "@/components/library-cover";
 import { cn } from "@/lib/cn";
 import { libraryColumnsTemplate } from "@/lib/library-columns";
@@ -22,7 +23,7 @@ import type { AccountCard } from "@grabberx/shared/lib/gallery";
 
 const CARD = "group flex flex-col";
 const COVER =
-  "relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken transition-[scale] duration-220 ease-out group-active:scale-[0.98] motion-reduce:group-active:scale-100";
+  "relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken transition-[scale] duration-dialog ease-out group-active:scale-[0.98] motion-reduce:group-active:scale-100";
 
 export function LibraryCovers({
   listRef,
@@ -121,7 +122,9 @@ export function LibraryCovers({
                 className={CARD}
               >
                 <span aria-hidden="true" data-album-cover data-cover-path={cover?.path} className={COVER}>
-                  {cover ? <CoverPicture account={entry.folder} item={cover} size={480} /> : null}
+                  <span className={cn("absolute inset-0 overflow-hidden rounded-[inherit]", SELECTED_PICTURE, selected?.has(entry.folder) && "scale-94")}>
+                    {cover ? <CoverPicture account={entry.folder} item={cover} size={480} /> : null}
+                  </span>
                 </span>
                 <span className="mt-2 flex min-w-0 items-center gap-1.5 pr-8 font-medium">
                   <span className="min-w-0 truncate">{albumName(entry)}</span>
@@ -141,7 +144,7 @@ export function LibraryCovers({
                     <button
                       type="button"
                       aria-label={`Split ${entry.folder}: mixed sites (${mixedSiteNames(entry.mixedSites)})`}
-                      title={`Mixed sites (${mixedSiteNames(entry.mixedSites)}) — click to split`}
+                      title={`Mixed sites (${mixedSiteNames(entry.mixedSites)}). Click to split.`}
                       onClick={() => actions.split(entry.folder)}
                       className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-small font-medium text-warn shadow-float hover:bg-sunken"
                     >
@@ -176,15 +179,7 @@ export function LibraryCovers({
                   className="absolute inset-0 z-10 rounded-[10px]"
                 >
                   <span className="absolute inset-x-0 top-0 block aspect-square">
-                    {selected.has(entry.folder) ? <span className="absolute inset-0 rounded-[10px] shadow-[inset_0_0_0_3px_var(--color-primary)]" /> : null}
-                    <span
-                      className={cn(
-                        "absolute right-2 bottom-2 flex size-6 items-center justify-center rounded-full",
-                        selected.has(entry.folder) ? "bg-primary text-on-primary" : "bg-surface/90 shadow-float",
-                      )}
-                    >
-                      {selected.has(entry.folder) ? <CheckIcon strokeWidth={2.5} className="size-3.5" /> : null}
-                    </span>
+                    <SelectMark selected={selected.has(entry.folder)} corners="rounded-[10px] glass:rounded-[18px]" />
                   </span>
                 </button>
               ) : null}
@@ -193,6 +188,7 @@ export function LibraryCovers({
                 tabIndex={selected ? -1 : undefined}
                 aria-label={`Actions for ${entry.folder}`}
                 aria-haspopup="menu"
+                aria-expanded={false}
                 onClick={(event) => actions.openMenu(event, entry.folder)}
                 className="absolute right-0 bottom-1 flex size-7 items-center justify-center rounded-full bg-fill text-ink opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
               >

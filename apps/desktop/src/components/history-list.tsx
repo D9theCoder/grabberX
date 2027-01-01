@@ -20,7 +20,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { CLEAR_HISTORY_BODY, clearedText, dayGroupOf, runSummary, timeLabel } from "@grabberx/shared/lib/history-groups";
+import { CLEAR_HISTORY_BODY, clearedText, dayGroupOf, momentLabel, runSummary, timeLabel } from "@grabberx/shared/lib/history-groups";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { Run } from "@grabberx/shared/lib/spec";
@@ -62,13 +62,13 @@ function RunRow({
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5 font-medium">
           <span className="min-w-0 truncate">{albumName(album)}</span>
-          <SiteTag album={album} />
+          <SiteTag album={album} onAccent={current} />
         </span>
         <span
           className={cn(
             "block truncate text-small",
             summary.tone === "danger" ? "text-danger" : "text-ink-2",
-            current && "md:text-on-primary",
+            current && "md:text-inherit",
           )}
         >
           {summary.text}
@@ -77,8 +77,8 @@ function RunRow({
       {at ? (
         <time
           dateTime={run.startedAt}
-          title={at.toLocaleString("en-US")}
-          className={cn("flex-none self-start text-small text-ink-2 tabular-nums", current && "md:text-on-primary")}
+          title={momentLabel(at, new Date(now))}
+          className={cn("flex-none self-start text-small text-ink-2 tabular-nums", current && "md:text-inherit")}
           suppressHydrationWarning
         >
           {timeLabel(at, new Date(now))}

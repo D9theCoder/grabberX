@@ -118,7 +118,7 @@ const REASONS: Partial<Record<ErrorKind, string>> = {
   rateLimit: "The site is limiting requests. Check again later.",
   unsupported: "No photos or videos were found on the page.",
   browserCheck: "The site checks for a real person. Download it once to pass the check.",
-  otherAccount: "This username is another account's now.",
+  otherAccount: "This username now belongs to another account.",
 };
 
 const KINDS: Partial<Record<ErrorKind, UnknownKind>> = {

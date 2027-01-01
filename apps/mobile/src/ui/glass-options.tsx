@@ -7,7 +7,7 @@ import { Disclosure, Group, Row, Segmented, SliderRow, StackedRow, SwitchRow } f
 import { SaveIcon, SearchIcon, StarIcon } from "./icons";
 import { useGlassSettings, useLook } from "./look";
 import { Text } from "./text";
-import { TOUCH, type, useColors, useShape } from "./theme";
+import { SEEN, type, useColors, useShape } from "./theme";
 
 const COLORS = [
   { value: "#0a84ff", label: "Blue" },
@@ -61,7 +61,7 @@ export const GlassOptions = memo(function GlassOptions() {
   return (
     <Group title="Glass">
       <Preview />
-      <Row label="Glass type" hint="Hybrid blurs what is behind it. Liquid shows it sharp and bends it more. Frosted is milkier and quieter.">
+      <Row label="Glass type" info="Hybrid blurs what is behind it. Liquid shows it sharp and bends it more. Frosted is milkier and quieter.">
         <Segmented label="Glass type" value={settings.surface} options={GLASS_SURFACES} onChange={(surface) => set({ surface })} />
       </Row>
       <Row label="Style">
@@ -99,8 +99,8 @@ export const GlassOptions = memo(function GlassOptions() {
         )}
       </Disclosure>
       <Disclosure label="Touch and motion">
-        <Row label="Tempo" hint="How fast menus open and close.">
-          <Segmented label="Tempo" value={settings.tempo} options={GLASS_TEMPOS} onChange={(tempo) => set({ tempo })} />
+        <Row label="Motion speed" hint="How fast menus open and close.">
+          <Segmented label="Motion speed" value={settings.tempo} options={GLASS_TEMPOS} onChange={(tempo) => set({ tempo })} />
         </Row>
         {SWITCHES.map(({ key, label }) => (
           <SwitchRow key={key} label={label} value={settings[key]} onChange={(on) => set({ [key]: on })} />
@@ -188,7 +188,7 @@ function Swatches({
   );
 }
 
-const PREVIEW_HEIGHT = TOUCH + 8;
+const PREVIEW_HEIGHT = SEEN + 8;
 
 const styles = StyleSheet.create({
   // Close enough that pulling one button towards the other melts them together.
@@ -198,10 +198,10 @@ const styles = StyleSheet.create({
   middle: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   word: { color: "#ffffff", fontSize: 56, lineHeight: 68, fontWeight: "700" },
   buttons: { height: PREVIEW_HEIGHT, flexDirection: "row", paddingHorizontal: 4 },
-  button: { width: TOUCH, height: PREVIEW_HEIGHT, alignItems: "center", justifyContent: "center" },
+  button: { width: SEEN, height: PREVIEW_HEIGHT, alignItems: "center", justifyContent: "center" },
   pill: { height: PREVIEW_HEIGHT, paddingHorizontal: 28, alignItems: "center", justifyContent: "center" },
   swatches: { flexDirection: "row", justifyContent: "space-between" },
-  ring: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  ring: { width: SEEN, height: SEEN, borderRadius: SEEN / 2, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   slash: { width: 2, height: 36, transform: [{ rotate: "45deg" }] },
 });

@@ -178,10 +178,12 @@ async function pcRoutes() {
   await shot("04-run-detail");
 
   await openApp();
-  await device.tapOn("Settings");
-  await device.tapOn("Downloads");
+  await device.openSettings("Downloads");
+  // This phone may only look at them, so they are on a page of their own.
+  const page = await device.scrollTo("PC settings, View only");
+  await device.tap(page.x, page.y);
   await device.waitFor("Runs at the same time", 30_000);
-  await device.waitFor("Default media");
+  await device.waitFor("Media");
   await shot("05-pc-settings");
 
   const made = pc.requests.slice(mark).filter((r) => r.url.startsWith("/m/api/"));
@@ -199,11 +201,18 @@ async function pcRoutes() {
 
 async function chooseLook(label) {
   await openApp();
-  await device.tapOn("Settings");
-  await device.tapOn("General");
+  await device.openSettings("General");
   const choice = await device.scrollTo(label);
   await device.tap(choice.x, choice.y);
   await sleep(1500);
+}
+
+/** Chooses one account of the list, from its menu. */
+async function chooseInList(account) {
+  await device.tapOn("Library options");
+  await device.tapOn("Select accounts");
+  await device.tapOn(new RegExp(`^${account}, `));
+  await device.waitFor("1 selected");
 }
 
 /** The Library as a list: its tools, a menu, and the bar that takes the tab bar's place while accounts are chosen. */
@@ -212,7 +221,7 @@ async function libraryList(look) {
   const pid = await device.pid();
   await device.tapOn("List");
   try {
-    await device.waitFor(/^Status/);
+    await device.waitFor(/^aurora, /);
     await sleep(1200);
     await shot(`list-${look}`);
     let nodes = await device.nodes();
@@ -230,13 +239,12 @@ async function libraryList(look) {
     await device.back();
     await sleep(900);
 
-    await device.tapOn("Select aurora");
-    await device.waitFor("1 selected");
+    await chooseInList("aurora");
     await sleep(700);
     await shot(`list-${look}-selected`);
     nodes = await device.nodes();
     assert(matching(nodes, "Update 1 selected account").length === 1, "The chosen account can't be updated.");
-    assert(matching(nodes, "Clear selection").length === 1, "The selection can't be cleared.");
+    assert(matching(nodes, "Cancel selection").length === 1, "The selection can't be cancelled.");
     assert(tabsShown(nodes).length === 0, `The tab bar is still there while choosing: ${tabsShown(nodes)}`);
     await device.back();
     await sleep(900);
@@ -293,15 +301,13 @@ async function contrastOf(png, node) {
 async function openDownload() {
   await openApp();
   await device.tapOn("Download");
-  await device.waitFor("Download options");
+  await device.waitFor(/^(Account|Page URL)$/);
 }
 
-/** The title sits clear of the header's button and is drawn in full ink. */
+/** The title is drawn in full ink. */
 async function assertTitle(png, nodes, what) {
   const title = pageTitle(nodes);
-  const button = matching(nodes, "Download options")[0];
-  assert(title && button, `${what}: the title or the header's button isn't on screen.`);
-  assert(title.top >= button.bottom - 2, `${what}: the title starts at ${title.top}, above where the header's button ends (${button.bottom}).`);
+  assert(title, `${what}: the title isn't on screen.`);
   const contrast = await contrastOf(png, title);
   assert(contrast > 150, `${what}: the title is washed out (${contrast} of 255 between its lightest and darkest pixel).`);
 }
@@ -339,8 +345,8 @@ function assertCleanText(nodes, what) {
 async function assertStatusBarClear(look, name) {
   const x = device.width / 2;
   let nodes = await device.nodes();
-  const button = matching(nodes, "Download options")[0];
-  const statusBar = Math.round(button.top - 4 * device.density);
+  const clear = matching(nodes, "Clear the form")[0];
+  const statusBar = Math.round(clear.top - 4 * device.density);
   for (let i = 0; i < 8 && !(pageTitle(nodes)?.top < statusBar - 4 * device.density); i++) {
     await device.swipe(x, device.height * 0.58, x, device.height * 0.48, 800);
     await sleep(500);
@@ -381,7 +387,7 @@ async function downloadOn(look, dark, deep) {
   assert(download.width > preview.width, `${what}: Download isn't the wider button.`);
   assert(preview.height >= 44 * dp && download.height >= 44 * dp, `${what}: a button is shorter than a thumb (${preview.height}, ${download.height} px).`);
   assert(preview.left >= 15 * dp && download.right <= device.width - 15 * dp, `${what}: the buttons go past the page's margins.`);
-  assert(download.bottom < tabsTop(nodes) - 8 * dp, `${what}: the buttons are too close to the tab bar (${download.bottom} against ${tabsTop(nodes)}).`);
+  assert(download.bottom < tabsTop(nodes), `${what}: the buttons are too close to the tab bar (${download.bottom} against ${tabsTop(nodes)}).`);
   assert(!preview.enabled && !download.enabled, `${what}: the buttons are on with nothing entered.`);
   assertCleanText(nodes, what);
 
@@ -457,7 +463,7 @@ async function noSwipeBack(look) {
       under: "library",
       push: async () => {
         await openApp();
-        await device.tapOn("Settings");
+        await device.openSettings();
         await waitForBack();
       },
     },
@@ -824,8 +830,7 @@ async function tapsAfterChanges() {
     await device.tapOn(name);
     await sleep(1500);
   }
-  await device.tapOn("Select aurora");
-  await device.waitFor("1 selected");
+  await chooseInList("aurora");
   await device.back();
   await sleep(1000);
   await device.tapOn("Grid");

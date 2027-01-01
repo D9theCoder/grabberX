@@ -65,7 +65,7 @@ export function RefreshButton({ className }: { className?: string }) {
       title="Refresh (F5)"
       onClick={requestRefresh}
       className={cn(
-        "flex size-7 flex-none items-center justify-center rounded-sm text-ink-2 transition-[scale,background-color] duration-140 ease-out hover:bg-fill hover:text-ink active:scale-[0.97]",
+        "flex size-7 flex-none items-center justify-center rounded-sm text-ink-2 transition-[scale,background-color] duration-press ease-out hover:bg-fill hover:text-ink active:scale-[0.97]",
         className,
       )}
     >

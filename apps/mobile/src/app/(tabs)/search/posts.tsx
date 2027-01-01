@@ -29,7 +29,7 @@ const ORDERS: CollectionOrder[] = [
 /** Posts of every account with these words in their caption, or made in this time. */
 export default function FoundPostsScreen() {
   const { q = "" } = useLocalSearchParams<{ q: string }>();
-  const { listing, problem } = useLibrary();
+  const { listing, problem, access } = useLibrary();
   const colors = useColors();
   const words = searchKind(q) === "words";
   const away = problem?.kind === "unreachable";
@@ -67,7 +67,7 @@ export default function FoundPostsScreen() {
         ? "This phone doesn't have the captions yet. It copies them the next time it reaches your PC. A date, like 2025-03, works without them."
         : "Update grabberX on the PC to find posts by their caption. Dates, like 2025-03, work without it.";
     }
-    if (found?.noCaptions) return "No captions are saved yet. New downloads save them. For older posts, press Get captions in Settings, Downloads.";
+    if (found?.noCaptions) return `No captions are saved yet. New downloads save them. For older posts, press Get captions in Settings → Downloads${access.canChangeSettings ? "" : " → PC settings"}.`;
     return "No post matches.";
   };
 

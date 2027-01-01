@@ -1,6 +1,6 @@
 /** The Download form's rules, the same as the web phone form's, kept apart from how it looks. */
 import { parallelBlock } from "@grabberx/shared/lib/command";
-import { formatBytes, formatRelative, truncateMiddle } from "@grabberx/shared/lib/format";
+import { formatRelative, truncateMiddle } from "@grabberx/shared/lib/format";
 import { changedAdvancedKeys, datePresetRange } from "@grabberx/shared/lib/form-helpers";
 import type { DatePreset } from "@grabberx/shared/lib/form-helpers";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -173,7 +173,7 @@ export function phoneHint(
     if (target.folder?.trim()) {
       return {
         kind: "invalid",
-        message: `"${existingFolder}" already holds ${siteDef(first.site).label} downloads. Choose a different folder name in Options → Folder name.`,
+        message: `"${existingFolder}" already holds ${siteDef(first.site).label} downloads. Choose a different folder name in More options.`,
       };
     }
     const taken = new Set<string>([existingFolder]);
@@ -327,7 +327,7 @@ export function blockedReason(form: DownloadForm, derived: DerivedForm, hint: Ac
   if (!canDownload) return DOWNLOADS_OFF;
   if (!form.accountInput.trim()) return "Enter an account first";
   if (derived.accountError) return "Fix the account first";
-  if (hint?.kind === "reserved") return "Choose a different folder name in Options → Folder name";
+  if (hint?.kind === "reserved") return "Choose a different folder name in More options";
   if (hint?.kind === "invalid") return hint.message;
   if (derived.folderError) return "Fix the folder name first";
   if (tooOldForStories && storiesOf(derived.spec).length > 0) return PC_TOO_OLD_FOR_STORIES;
@@ -339,25 +339,28 @@ export interface HintLine {
   tone: "quiet" | "warn" | "danger";
 }
 
+/** What the PC says comes after the typing has stopped, so it has to fit the one line the form keeps for it: two would push the form down. */
 export function hintLine(hint: AccountHint | null, accountError: string | undefined, now: Date): HintLine | null {
   if (accountError) return { text: accountError, tone: "danger" };
   switch (hint?.kind) {
     case "exists": {
-      const place = hint.collidedWith || isOldTikTok(hint.folder) ? ` in ${truncateMiddle(hint.folder, 32)}/` : "";
+      const elsewhere = hint.collidedWith || isOldTikTok(hint.folder);
+      const files = counted(hint.files, "file");
+      const ran = hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : "";
       return {
-        text: `✓ On disk${place} · ${counted(hint.files, "file")} · ${formatBytes(hint.bytes)}${hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : ""}`,
+        text: elsewhere ? `✓ On disk in ${truncateMiddle(hint.folder, 22)}/ · ${files}` : `✓ On disk · ${files}${ran}`,
         tone: "quiet",
       };
     }
     case "new":
       return {
         text: hint.collidedWith
-          ? `${truncateMiddle(hint.collidedWith.folder, 24)}/ is ${takenBy(hint.collidedWith, hint.folder)} · will create ${truncateMiddle(hint.folder, 32)}/`
-          : `New account · will create ${truncateMiddle(hint.folder, 40)}/`,
+          ? `${truncateMiddle(hint.collidedWith.folder, 8)}/ is ${baseOfDisambiguated(hint.folder, hint.collidedWith.site) === undefined ? takenBy(hint.collidedWith, hint.folder) : "taken"} · will create ${truncateMiddle(hint.folder, 17)}/`
+          : `New account · will create ${truncateMiddle(hint.folder, 24)}/`,
         tone: "quiet",
       };
     case "reserved":
-      return { text: `"${hint.folder}" is used by the app itself. Choose a different folder name in Options → Folder name.`, tone: "danger" };
+      return { text: `"${hint.folder}" is a reserved name. Change it in More options.`, tone: "danger" };
     case "active":
       return { text: "A run for this account is in progress.", tone: "warn" };
     case "invalid":

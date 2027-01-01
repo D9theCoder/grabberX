@@ -126,7 +126,7 @@ export function CollectionScreen({
     () => (collection ? favoritesView(collection, { filter, sort, order, query, grouped, now }) : null),
     [collection, filter, sort, order, query, grouped, now],
   );
-  const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
+  const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
   const { size, onScroll: gridScrolled } = grid;
   const section = useMonthPill(grid, top, ownTab);
   const selection = useTileSelection({ view, grid, topInset: top, bottomInset: tabSpace });
@@ -244,7 +244,9 @@ export function CollectionScreen({
   const blocked = actions.blockedFor(chosen);
   const barNote = blocked.transfer
     ? "These need your PC, and it can't be reached."
-    : (noteFor?.(blocked) ?? (chosen.length > 1 ? "Share sends one file at a time." : null));
+    : none
+      ? null
+      : (noteFor?.(blocked) ?? (chosen.length > 1 ? "Share sends one file at a time." : null));
 
   const total = collection?.posts ?? 0;
   const narrowed = filter !== "all" || query.trim() !== "";

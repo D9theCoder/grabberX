@@ -422,7 +422,7 @@ async function confirmQuit() {
     title: "grabberX",
     message:
       active === null
-        ? "grabberX did not answer, so downloads may still be running."
+        ? "grabberX didn't answer, so downloads may still be running."
         : `${active} download${active === 1 ? " is" : "s are"} still running.`,
     detail: "Quitting stops them. Files already saved are kept, and the next run continues where it left off.",
   });
@@ -477,7 +477,7 @@ function setUpdateState(next) {
         ? `grabberX ${app.getVersion()} is up to date.`
         : next.state === "downloading"
           ? `grabberX ${next.version} is downloading. It installs once grabberX is in the tray with nothing downloading.`
-          : `Could not check for updates: ${next.message}`;
+          : `Couldn't check for updates: ${next.message}`;
     tray?.displayBalloon?.({ title: "grabberX", content });
   }
 }
@@ -541,7 +541,7 @@ async function recoverFromInstall(version, error) {
     if (win && !win.isDestroyed()) await win.loadURL(origin);
   } catch (startError) {
     log.line(`could not start again: ${startError.message}`);
-    await showPage("grabberX could not start", `<p>${startError.message}</p><p>Close and reopen grabberX.</p>`);
+    await showPage("grabberX couldn't start", `<p>${startError.message}</p><p>Close and reopen grabberX.</p>`);
     return;
   }
   // The attempt file now blocks another silent try for a while, so this asks the user instead.
@@ -591,6 +591,8 @@ function setupUpdater() {
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.disableWebInstaller = true;
+    const config = lib.updateConfigFile(process.resourcesPath, home);
+    if (config) autoUpdater.updateConfigPath = config;
     for (const event of ["checking-for-update", "update-not-available", "update-available", "download-progress", "update-downloaded"]) {
       autoUpdater.on(event, (payload) => setUpdateState(lib.nextUpdateState(updateState, event, payload)));
     }
@@ -601,7 +603,6 @@ function setupUpdater() {
     });
     updater = autoUpdater;
     refreshTrayMenu();
-    // Without a publish target in the build there is no app-update.yml and this fails; that is not fatal.
     checkForUpdates();
     setInterval(checkForUpdates, UPDATE_CHECK_MS).unref();
     setInterval(() => void maybeAutoInstall(), UPDATE_RETRY_MS).unref();
@@ -726,7 +727,7 @@ async function boot() {
     log.line(`could not start: ${error.message}`);
     // Hidden there is no tray icon yet either, so nobody would ever see why.
     showWindow();
-    await showPage("grabberX could not start", `<p>${error.message}</p><p>Details are in <code>${log.file}</code>.</p>`);
+    await showPage("grabberX couldn't start", `<p>${error.message}</p><p>Details are in <code>${log.file}</code>.</p>`);
     return;
   }
 

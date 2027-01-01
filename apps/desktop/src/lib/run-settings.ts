@@ -1,5 +1,6 @@
 import { workerCount } from "@grabberx/shared/lib/command";
-import { LAYOUT_LABELS, MEDIA_LABELS } from "@grabberx/shared/lib/form-helpers";
+import { LAYOUT_LABELS } from "@grabberx/shared/lib/form-helpers";
+import { MEDIA_WORDS } from "@grabberx/shared/lib/update-take";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import type { Run } from "@grabberx/shared/lib/spec";
 import { contentText } from "@grabberx/shared/lib/stories";
@@ -29,7 +30,7 @@ export function settingsRows(run: Run): Array<[string, string]> {
     ["Post", postId && `https://x.com/${spec.account}/status/${postId}`],
     ["Folder", folderNameFor(spec)],
     ["Content", siteDef(spec.site).stories.length > 0 && contentText(spec)],
-    ["Media", MEDIA_LABELS[spec.media]],
+    ["Media", MEDIA_WORDS[spec.media]],
     ["Dates", dateFrom || dateTo ? `${dateFrom ?? "…"} → ${dateTo ?? "…"}` : "All time"],
     ["Layout", LAYOUT_LABELS[layout.kind]],
     ["Template", layout.kind === "custom" && layout.template.join("/")],

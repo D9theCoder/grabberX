@@ -13,7 +13,6 @@ import { counted } from "../../../core/look";
 import { accountView, albumCards, albumStories, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
-import { whyNotAdd } from "../../../core/own-files";
 import { updatedAllMessage, updatedHereMessage } from "../../../core/runs";
 import { updateOnPhone } from "../../../state/phone";
 import { useUpdatesHere } from "../../../state/use-updates-here";
@@ -26,6 +25,7 @@ import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
 import { NewButton, UpdatesButton } from "../../../gallery/updates-button";
+import { OfflineTag } from "../../../gallery/offline-tag";
 import { askNewFolder } from "../../../gallery/own-files-sheet";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
 import { thumbOf } from "../../../gallery/thumb";
@@ -36,7 +36,7 @@ import { useNewKeys } from "../../../state/new-posts";
 import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
-import { SecondaryButton, TextButton } from "../../../ui/controls";
+import { PrimaryButton, TextButton } from "../../../ui/controls";
 import { useOutbox } from "../../../state/outbox";
 import { useQueue } from "../../../state/pc-queue";
 import { mayOpen, openScreen } from "../../../ui/go";
@@ -64,7 +64,7 @@ const VIEWS = [
 ];
 
 export default function LibraryScreen() {
-  const { access, listing, offline, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
+  const { listing, offline, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
   const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
@@ -76,9 +76,10 @@ export default function LibraryScreen() {
   const onScroll = useTabScroll();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const asked = [...useQueue(), ...useOutbox()].filter((entry) => entry.state !== "waiting").length;
   const pullToRefresh = usePullRefresh(refresh);
-  // The Updates button's count, and which covers say Paused.
+  // How many accounts have something to bring, and which covers say Paused.
   const { count: updatesCount, check, paused, accounts, updates } = useUpdates();
   // A held cover opens the same account menu as a list row. The list view keeps its own, with its own states.
   const accountMenu = useAccountMenu(pc, {
@@ -119,9 +120,8 @@ export default function LibraryScreen() {
     );
 
   const grouped = prefs.groupPosts;
-  const flights = prefs.albumTransition === "flight";
-  const media = useRef({ session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights });
-  media.current = { session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights };
+  const media = useRef({ session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped });
+  media.current = { session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped };
   // Sorting a big album into months takes a moment, so it starts while the finger is still down. The album gets the
   // same answer back.
   const ready = useCallback((card: AlbumCard) => {
@@ -132,8 +132,8 @@ export default function LibraryScreen() {
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
     // Before the cover lifts off: a second tap's copy would take the first one's place and never land.
     if (!mayOpen()) return;
-    const { session, thumbs, offline, width, flights } = media.current;
-    if (flights && rect && card.cover && session) {
+    const { session, thumbs, offline, width } = media.current;
+    if (rect && card.cover && session) {
       liftOff({
         folder: card.folder,
         fileId: card.cover.id,
@@ -148,8 +148,7 @@ export default function LibraryScreen() {
   const open = useCallback(
     async (card: AlbumCard, pressed: SharedValue<number>) => {
       if (zoomRef.current.justPinched()) return;
-      const { session, radius, flights } = media.current;
-      if (!flights) return fly(card, null, 0);
+      const { session, radius } = media.current;
       const inset = zoomRef.current.layout.cardInset;
       const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
       if (!box) return fly(card, null, 0);
@@ -193,7 +192,6 @@ export default function LibraryScreen() {
     cards: sorted,
     columns: prefs.homeColumns,
     width,
-    mode: prefs.pinchMode,
     enabled: !list && sorted.length > 0,
     frame: () => ({ header: geometry.current.header, view: geometry.current.view, bottom: bottomSpace }),
     offset: () => geometry.current.offset,
@@ -242,7 +240,12 @@ export default function LibraryScreen() {
 
   const views = <Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} dense={material} />;
   // Material's bar keeps its start for the name, once the title has scrolled away.
-  const aside = material ? views : undefined;
+  const aside = (
+    <View style={styles.aside}>
+      <OfflineTag on={false} />
+      {material ? views : null}
+    </View>
+  );
   const titleOf = (measured: boolean) => (
     <View
       style={[styles.titleBlock, { paddingTop: top }]}
@@ -265,15 +268,11 @@ export default function LibraryScreen() {
       </View>
     ) : listing && !problem ? (
       <View style={styles.first}>
-        <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
-        <SecondaryButton
-          label="New folder"
-          onPress={() => {
-            const why = whyNotAdd(false, access, prefs.mayDo);
-            if (why) pc.say(why, true);
-            else askNewFolder(pc.say);
-          }}
-        />
+        <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
+          Your library is empty
+        </Text>
+        <Text style={[type.body, { color: colors.ink2 }]}>Every account you download becomes an album here.</Text>
+        <PrimaryButton label="Download an account" onPress={() => router.navigate({ pathname: "/download", params: { type: String(Date.now()) } })} />
       </View>
     ) : null;
 
@@ -297,6 +296,8 @@ export default function LibraryScreen() {
             top={top}
             empty={nothing}
             pc={pc}
+            choosing={choosing}
+            onChoosing={setChoosing}
             onOpen={fly}
             onPressIn={ready}
             onScroll={onScroll}
@@ -336,7 +337,7 @@ export default function LibraryScreen() {
           </GestureDetector>
         )}
       </View>
-      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onNewFolder={() => askNewFolder(pc.say)} />
+      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onNewFolder={() => askNewFolder(pc.say)} onSelect={list && sorted.length > 0 ? () => setChoosing(true) : null} />
       {list ? null : accountMenu.sheets}
     </Screen>
   );
@@ -344,7 +345,8 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
+  aside: { flexDirection: "row", alignItems: "center", gap: space.small },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },
-  first: { alignItems: "flex-start", gap: space.medium },
+  first: { alignItems: "flex-start", gap: space.medium, paddingHorizontal: 7, paddingTop: space.section },
 });

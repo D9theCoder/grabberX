@@ -110,7 +110,7 @@ function changeAndReload(change: () => Promise<unknown>, fallback: string): Prom
 }
 
 export async function signOutDriveAction(): Promise<ActionResult<DriveStatus>> {
-  return changeAndReload(signOutDrive, "Could not sign out of Google Drive.");
+  return changeAndReload(signOutDrive, "Couldn't sign out of Google Drive.");
 }
 
 export async function setDriveEncryptionAction(input: unknown): Promise<ActionResult<DriveSettingsSaveResult>> {

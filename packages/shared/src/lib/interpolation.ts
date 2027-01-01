@@ -49,13 +49,13 @@ const SEARCH_TYPES: Choices = [[2, "Hexagon"], [3, "Multi-hexagon"], [4, "Exhaus
 const SPEEDUPS: Choices = [[0, "Off"], [1, "Level 1"], [2, "Level 2"], [3, "Level 3"]];
 
 export const ALGORITHMS: ReadonlyArray<{ value: number; label: string; hint: string }> = [
-  { value: 1, label: "1 · Sharp, fastest", hint: "Moves pixels from the next frame only. Sharp, with some tearing." },
+  { value: 1, label: "1 · Sharp, fastest", hint: "Uses the next frame only. Sharp, with some tearing." },
   { value: 2, label: "2 · Sharp, nearest frame", hint: "Moves pixels from the closest frame. Good for 2D animation." },
   { value: 11, label: "11 · Blended", hint: "Mixes the frame before and the frame after." },
   { value: 13, label: "13 · Fewest artifacts", hint: "Blended and cleaned up, with halos around moving things." },
   { value: 21, label: "21 · Fewer halos", hint: "Also covers what moving things hide and reveal." },
   { value: 22, label: "22 · Fewer halos, variant", hint: "Sits between 21 and 23." },
-  { value: 23, label: "23 · Fewest halos", hint: "Also looks at neighbouring frames. Can be less smooth than 21." },
+  { value: 23, label: "23 · Fewest halos", hint: "Looks at more frames. Can be less smooth than 21." },
 ];
 
 export const OPTION_FIELDS: readonly OptionField[] = [
@@ -118,7 +118,7 @@ export const OPTION_FIELDS: readonly OptionField[] = [
   number("analyse.main.penalty.pnew", "Motion penalties", "New motion", 0, 256, 1),
   number("analyse.main.penalty.pglobal", "Motion penalties", "Whole-picture motion", 0, 256, 1),
   number("analyse.main.penalty.pzero", "Motion penalties", "No motion", 0, 256, 1),
-  number("analyse.main.penalty.pnbour", "Motion penalties", "Neighbour motion", 0, 256, 1),
+  number("analyse.main.penalty.pnbour", "Motion penalties", "Neighbor motion", 0, 256, 1),
   number("analyse.main.penalty.prev", "Motion penalties", "Reverse motion", 0, 256, 1),
 
   number("analyse.refine.thsad", "Refine", "Refine threshold", 0, 4000, 10, "Splits blocks again where the match is worse than this."),
@@ -138,7 +138,7 @@ export const OPTION_FIELDS: readonly OptionField[] = [
   choice("super.fast", "Speed", "Preparation shortcuts", SPEEDUPS),
   choice("analyse.fast", "Speed", "Search shortcuts", SPEEDUPS),
   toggle("analyse.exact", "Speed", "Exact motion search", "Off lets the graphics card search, slightly differently."),
-  toggle("analyse.chroma_sad", "Speed", "Match colour too"),
+  toggle("analyse.chroma_sad", "Speed", "Match color too"),
   choice("analyse.stride_sad", "Speed", "Match every", [[1, "Line"], [2, "Second line"]]),
   toggle("analyse.early_exit", "Speed", "Stop at a good match"),
   toggle("analyse.sad_gated_satd", "Speed", "Precise matching only when close"),
@@ -373,7 +373,7 @@ export const ALGORITHM_CHOICES = [
   // The name LSFG 3.1 had while it was the only one, which phones and saved choices still use.
   { id: "lsfg", label: LSFG_LABELS["3.1"], hint: `From your copy of Lossless Scaling. ${LSFG_HINTS["3.1"]}` },
   { id: "lsfg4", label: LSFG_LABELS["4"], hint: `From your copy of Lossless Scaling. ${LSFG_HINTS["4"]}` },
-  { id: "rife4", label: ENGINE_LABELS.rife4, hint: "A neural network. Plays while it is made, on a strong graphics card." },
+  { id: "rife4", label: ENGINE_LABELS.rife4, hint: "A neural network. Needs a strong graphics card." },
 ] as const;
 export type AlgorithmChoice = (typeof ALGORITHM_CHOICES)[number]["id"];
 

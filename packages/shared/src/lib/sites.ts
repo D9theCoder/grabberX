@@ -69,7 +69,7 @@ export const SITES: SiteDef[] = [
     beta: false, parallel: false, supportsSize: true,
     hosts: ["x.com", "twitter.com"],
     handlePattern: /^[A-Za-z0-9_]{1,15}$/,
-    handleError: "X handles are 1–15 letters, numbers or _",
+    handleError: "X usernames are 1–15 letters, numbers or _",
     linkError: "That link isn't an X profile.",
     urlFor: (account) => `https://x.com/${account}/media`,
     handleFromPath: firstProfile,

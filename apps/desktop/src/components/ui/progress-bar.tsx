@@ -15,7 +15,7 @@ export function ProgressBar({ label, percent }: { label: string; percent: number
           className="h-1.5 w-full overflow-hidden rounded-full bg-line"
         >
           <div
-            className="h-full w-full rounded-full bg-primary transition-transform duration-400 ease-linear"
+            className="h-full w-full rounded-full bg-primary transition-transform duration-progress ease-linear"
             style={{ transform: `translateX(${percent - 100}%)` }}
           />
         </div>

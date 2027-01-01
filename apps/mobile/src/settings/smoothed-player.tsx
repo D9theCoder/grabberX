@@ -27,14 +27,14 @@ import { Backdrop } from "../ui/glass";
 import { ArrowBackIcon, BackIcon, MoreIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { LoopIcon } from "../ui/menu-icons";
-import { EASE_OUT } from "../ui/motion";
+import { QUICK } from "../ui/motion";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
 import { ON_STAGE, space, STAGE, type } from "../ui/theme";
 
 const OVER_VIDEO = "rgba(0,0,0,0.6)";
-const BARS = { duration: 200, easing: EASE_OUT };
+const BARS = QUICK;
 /** How long the controls stay over a playing video in full screen. */
 const BARS_MS = 3000;
 const nothing = () => {};

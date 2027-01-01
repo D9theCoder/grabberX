@@ -14,6 +14,7 @@ import { between } from "../core/grid-geometry";
 import { fileOfTile } from "../core/library";
 import type { MorphMonth, MorphTile } from "../core/grid-geometry";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { useLook } from "../ui/look";
 import { BASE, SPRING } from "../ui/motion";
 import { useColors } from "../ui/theme";
@@ -21,7 +22,7 @@ import { Thumb } from "./thumb";
 import type { Morph, Reflow } from "./use-grid";
 
 /** How long the morph takes to leave the stretched list's shape for the fingers' own. */
-const CATCH_UP = { duration: 120 };
+const CATCH_UP = { duration: DURATION.press };
 
 export function GridMorph({
   morph,

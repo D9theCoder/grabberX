@@ -3,7 +3,7 @@ import { SiteTag } from "../../../ui/site-tag";
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
@@ -18,18 +18,21 @@ import { AlbumCardView, PRESSED } from "../../../gallery/album-card";
 import { CardMorph } from "../../../gallery/card-morph";
 import { FindField } from "../../../gallery/find-field";
 import { LIBRARY_ICONS } from "../../../gallery/menus";
+import { OfflineTag } from "../../../gallery/offline-tag";
 import { Thumb, thumbOf } from "../../../gallery/thumb";
 import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
 import { useLibrary } from "../../../state/library-context";
 import { useSaved } from "../../../state/use-saved";
 import { NOTICE_SPACE } from "../../../ui/bars";
-import { TextButton } from "../../../ui/controls";
+import { SecondaryButton, TextButton } from "../../../ui/controls";
 import { interruptLandings, windowRect } from "../../../ui/flight";
-import { mayOpen } from "../../../ui/go";
+import { mayOpen, openScreen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { ChevronIcon, GridIcon, ListIcon, MoreIcon } from "../../../ui/icons";
+import { useLook } from "../../../ui/look";
+import { PressGround } from "../../../ui/motion";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
@@ -43,7 +46,7 @@ const VIEWS = [
   { value: "list" as const, label: "List", icon: (color: string) => <ListIcon color={color} size={20} /> },
 ];
 
-/** Only accounts with media saved on this phone, in the same Gallery grid/list layout as Library. */
+/** The Library with its Offline tag on: only accounts with media saved on this phone. */
 export default function OfflineScreen() {
   const { offline, problem, session, thumbs, prefs, refresh, setView, setHomeColumns } = useLibrary();
   const saved = useSaved(offline);
@@ -51,6 +54,7 @@ export default function OfflineScreen() {
   const covers = useRef(new Map<string, ViewInstance>());
   const rowCovers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
+  const { material } = useLook();
   const shape = useShape();
   const { width, height } = useWindowDimensions();
   const tabSpace = useTabSpace();
@@ -68,9 +72,8 @@ export default function OfflineScreen() {
   }, [cards, query, sort, prefs.openedAt, prefs.views]);
 
   const away = offline || problem?.kind === "unreachable";
-  const flights = prefs.albumTransition === "flight";
-  const media = useRef({ saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights });
-  media.current = { saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights };
+  const media = useRef({ saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover });
+  media.current = { saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover };
   const ready = useCallback((card: AlbumCard) => {
     const { saved: current, grouped } = media.current;
     if (current) accountView(current.listing, card.folder, { stories: albumStories(current.listing, card.folder).view, grouped });
@@ -78,8 +81,8 @@ export default function OfflineScreen() {
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
     // Before the cover lifts off: a second tap's copy would take the first one's place and never land.
     if (!mayOpen()) return;
-    const { session, thumbs, away, width, flights } = media.current;
-    if (flights && rect && card.cover && session) {
+    const { session, thumbs, away, width } = media.current;
+    if (rect && card.cover && session) {
       liftOff({
         folder: card.folder,
         fileId: card.cover.id,
@@ -94,8 +97,7 @@ export default function OfflineScreen() {
   const open = useCallback(
     async (card: AlbumCard, pressed: SharedValue<number>) => {
       if (zoomRef.current.justPinched()) return;
-      const { session, radius, flights } = media.current;
-      if (!flights) return fly(card, null, 0);
+      const { session, radius } = media.current;
       const inset = zoomRef.current.layout.cardInset;
       const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
       if (!box) return fly(card, null, 0);
@@ -115,8 +117,8 @@ export default function OfflineScreen() {
   );
   const openRow = useCallback(
     async (card: AlbumCard) => {
-      const { session, flights } = media.current;
-      if (!flights || !card.cover || !session) return fly(card, null, 0);
+      const { session } = media.current;
+      if (!card.cover || !session) return fly(card, null, 0);
       const box = await windowRect(rowCovers.current.get(card.folder) ?? null);
       fly(card, box, 8);
     },
@@ -149,7 +151,6 @@ export default function OfflineScreen() {
     cards: ranked,
     columns: prefs.homeColumns,
     width,
-    mode: prefs.pinchMode,
     enabled: !list && ranked.length > 0,
     frame: () => ({ header: geometry.current.header, view: geometry.current.view, bottom: bottomSpace }),
     offset: () => geometry.current.offset,
@@ -165,12 +166,13 @@ export default function OfflineScreen() {
   );
   const renderListRow = useCallback(
     ({ item: card }: { item: AlbumCard }) => (
-      <Pressable
+      <PressGround
+        ground={colors.pressed}
         accessibilityRole="button"
         accessibilityLabel={`${spokenAlbum(card)}, ${counted(card.files, "file")}, ${formatBytes(card.bytes)}`}
         onPress={() => void openRow(card)}
         onPressIn={() => ready(card)}
-        style={({ pressed }) => [styles.listRow, { borderBottomColor: colors.line }, pressed && styles.pressed]}
+        style={[styles.listRow, { borderBottomColor: colors.line }]}
       >
         <View
           ref={(view) => {
@@ -194,7 +196,7 @@ export default function OfflineScreen() {
           </Text>
         </View>
         <ChevronIcon color={colors.ink3} size={16} />
-      </Pressable>
+      </PressGround>
     ),
     [colors, openRow, ready],
   );
@@ -214,12 +216,20 @@ export default function OfflineScreen() {
       ? `${counted(cards.length, "account")}, ${counted(filesCount, "file")}${smoothedNote} · ${formatBytes(saved.bytes)}`
       : null;
 
+  const views = <Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} dense={material} />;
+  // As in the Library, so that Offline leaves each of these where it was.
+  const aside = (
+    <View style={styles.aside}>
+      <OfflineTag on />
+      {material ? views : null}
+    </View>
+  );
   const titleOf = (measured: boolean) => (
     <View
       style={[list ? styles.listTitleBlock : styles.titleBlock, { paddingTop: top }]}
       onLayout={measured ? (event) => (geometry.current.header = event.nativeEvent.layout.height) : undefined}
     >
-      <LargeTitle title="Offline" subtitle={summary} inset={false} />
+      <LargeTitle title="Library" subtitle={summary} inset={false} aside={aside} />
       {cards.length > 1 ? (
         <View style={list ? styles.listSearch : styles.gridSearch}>
           <FindField label="Find an account" value={query} onChange={setQuery} />
@@ -230,11 +240,8 @@ export default function OfflineScreen() {
 
   const nothing = (
     <View style={list ? styles.listEmpty : styles.gridEmpty}>
-      <Text style={[type.body, { color: colors.ink2 }]}>
-        {cards.length === 0
-          ? "Nothing is saved on this phone. When you are connected again, open a photo or video and choose Keep on this phone, cache a smoothed video, or choose what to keep in Settings, Storage, Kept files."
-          : "No account with saved media has that name."}
-      </Text>
+      <Text style={[type.body, { color: colors.ink2 }]}>{cards.length === 0 ? "Nothing kept on this phone yet." : "No account with saved media has that name."}</Text>
+      {cards.length === 0 ? <SecondaryButton label="Choose what to keep" onPress={() => openScreen("/storage-kept")} /> : null}
     </View>
   );
 
@@ -244,7 +251,7 @@ export default function OfflineScreen() {
   return (
     <Screen
       header={
-        <Header quiet start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
+        <Header quiet start={material ? undefined : views}>
           <TextButton menu accessibilityLabel="Offline options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
@@ -314,13 +321,14 @@ export default function OfflineScreen() {
 }
 
 const styles = StyleSheet.create({
+  aside: { flexDirection: "row", alignItems: "center", gap: space.small },
   fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
   listTitleBlock: { paddingHorizontal: space.screen },
   gridSearch: { marginHorizontal: -space.screen + 7, marginBottom: space.tight },
   listSearch: { marginHorizontal: -space.screen, marginBottom: space.tight },
-  gridEmpty: { paddingHorizontal: 7, paddingTop: space.small },
-  listEmpty: { paddingHorizontal: space.screen, paddingTop: space.small },
+  gridEmpty: { alignItems: "flex-start", gap: space.medium, paddingHorizontal: 7, paddingTop: space.small },
+  listEmpty: { alignItems: "flex-start", gap: space.medium, paddingHorizontal: space.screen, paddingTop: space.small },
   listRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -330,10 +338,9 @@ const styles = StyleSheet.create({
     paddingVertical: space.small,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  listCover: { width: 44, height: 44, borderRadius: 8, overflow: "hidden" },
+  listCover: { width: 48, height: 48, borderRadius: 8, overflow: "hidden" },
   nameLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { flexShrink: 1 },
   listBody: { flex: 1, gap: 2 },
   numbers: { fontVariant: ["tabular-nums"] },
-  pressed: { opacity: 0.6 },
 });

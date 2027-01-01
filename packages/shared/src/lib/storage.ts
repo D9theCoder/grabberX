@@ -148,7 +148,7 @@ export const PC_STORAGE_TEXT: Record<PcStorageId, StorageText> = {
     first: "Videos not watched for longest go first. Your original videos stay.",
   },
   phoneThumbs: { label: "Thumbnails for phones", hint: "Made again when a phone asks.", ask: "Phones keep the thumbnails they already have. The PC makes these again when a phone asks." },
-  looks: { label: "Picture comparisons", hint: "What More like this goes by. Made again when you use it.", ask: "The next time you use More like this, every picture is looked at once more." },
+  looks: { label: "Picture comparisons", hint: "Used by More like this. Made again when you use it.", ask: "The next time you use More like this, grabberX reads every picture once more." },
   appData: { label: "Search, history and app data", hint: "grabberX needs this, so it isn't cleared here.", ask: "" },
 };
 

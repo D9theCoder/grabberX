@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { KeepHost } from "../gallery/keep-sheet";
 import { OwnFilesHost } from "../gallery/own-files-sheet";
 import { SetAccountHost } from "../gallery/set-account-sheet";
@@ -26,7 +27,7 @@ import { Loading } from "../ui/loading";
 
 // The launch screen stays until the app has something to show in its place; nothing of the unstyled window shows.
 SplashScreen.preventAutoHideAsync().catch(() => {});
-SplashScreen.setOptions({ duration: 220, fade: true });
+SplashScreen.setOptions({ duration: DURATION.dialog, fade: true });
 
 /** If the first screen never reports in, the launch screen still must not stay for good. */
 const SPLASH_LIMIT_MS = 8000;
@@ -96,6 +97,7 @@ function Screens() {
               {/* Over the tabs and not in one of them, so that leaving Settings finds every tab as it was. */}
               <Stack.Screen name="similar" />
               <Stack.Screen name="(settings)/settings" />
+              <Stack.Screen name="(settings)/settings/[section]" />
               <Stack.Screen name="(settings)/processed" />
               <Stack.Screen name="(settings)/phone-storage" />
               <Stack.Screen name="(settings)/offline-accounts" />

@@ -15,10 +15,13 @@ export const isStoryPath = (path: string): boolean => IN_STORIES.test(path);
 export const CONTENT_LABELS: Record<Content, string> = { posts: "Posts", stories: "Stories", highlights: "Highlights" };
 
 export const STORY_UPDATE_LABELS: Record<StoryUpdates, string> = { account: "As downloaded", always: "Always", never: "Never" };
+export const STORY_UPDATE_INFO =
+  "With every account, new downloads start with stories on too. If you have many accounts, some wait longer, so the sites aren't asked too often.";
+
 export const STORY_UPDATE_HINTS: Record<StoryUpdates, string> = {
-  account: "An account whose stories were downloaded gets new ones with each update.",
-  always: "Every Instagram and TikTok account gets its stories with updates, and new downloads start with them on. With many accounts some wait longer, so the sites aren't asked too often.",
-  never: "Updates take posts only. An account with only stories is left as it is.",
+  account: "Only accounts whose stories you downloaded before.",
+  always: "Every Instagram and TikTok account. Updates take longer.",
+  never: "Posts only. An account of stories alone gets nothing new.",
 };
 
 /** A line under each choice of the Download form. */

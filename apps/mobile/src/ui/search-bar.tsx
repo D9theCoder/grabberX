@@ -2,19 +2,19 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import type { TextInputInstance } from "react-native";
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass, useRealGlass } from "./glass";
 import { CloseIcon, PhotosIcon, SearchIcon } from "./icons";
 import { useLook } from "./look";
 import { ripple } from "./material";
+import { PressScale, QUICK } from "./motion";
 import { bars, radius, space, type, useColors } from "./theme";
 import { TextInput } from "./text";
 
 const SIZE = bars.floatingTabs - 8;
 /** What the field's end gives up to the clear droplet: the droplet and the gap before it (APART in glass-input.tsx). */
 const ROOM = SIZE * 1.25;
-const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
 /** The plain looks' field, as tall as the Library's own find field. */
 const PLAIN = 44;
 const PLAIN_MATERIAL = 56;
@@ -56,15 +56,17 @@ function PlainSearchBar({ value, onChange, onSubmit, onClose }: Props) {
           { backgroundColor: colors.paper, paddingBottom: insets.bottom + space.small },
         ]}
       >
-        <Pressable
+        <PressScale
           accessibilityRole="button"
           accessibilityLabel="Back to Library"
           android_ripple={material ? ripple(colors.ink2, true, height / 2) : undefined}
           onPress={onClose}
-          style={({ pressed }) => [{ width: height, height, borderRadius: height / 2 }, styles.center, !material && pressed && { opacity: 0.6 }]}
+          to={material ? 1 : undefined}
+          dim={material ? undefined : 0.6}
+          style={[{ width: height, height, borderRadius: height / 2 }, styles.center]}
         >
           <PhotosIcon color={colors.ink} />
-        </Pressable>
+        </PressScale>
         <View style={[styles.field, { height, borderRadius: material ? height / 2 : radius.medium, backgroundColor: material ? colors.surface : colors.fill }]}>
           <SearchIcon color={colors.ink2} size={20} />
           <TextInput
@@ -108,7 +110,7 @@ function GlassSearchBar({ value, onChange, onSubmit, onClose }: Props) {
   const droplet = useRealGlass();
   const typed = value.length > 0;
   const { still } = useLook();
-  // The cross comes in out of a blur once the droplet has pinched off, and the text's room closes as the body pulls back.
+  // The cross is there as soon as there is something to clear, and the text's room closes as the body pulls back.
   const cross = useSharedValue(typed ? 1 : 0);
   const room = useSharedValue(typed ? 1 : 0);
   useEffect(() => {
@@ -118,8 +120,8 @@ function GlassSearchBar({ value, onChange, onSubmit, onClose }: Props) {
       room.value = target;
       return;
     }
-    cross.value = typed ? withDelay(150, withTiming(1, { duration: 300, easing: EASE })) : withTiming(0, { duration: 150, easing: EASE });
-    room.value = withTiming(target, { duration: 300, easing: EASE });
+    cross.value = withTiming(target, QUICK);
+    room.value = withTiming(target, QUICK);
   }, [typed, still, cross, room]);
   const clearing = useAnimatedStyle(() => ({
     opacity: 0.7 * cross.value,

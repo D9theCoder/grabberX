@@ -2,11 +2,15 @@
 
 import { isAlbumNamed } from "@grabberx/shared/lib/album-name";
 import { isSinglesFolder } from "@grabberx/shared/lib/singles";
-import Link from "next/link";
+import { previewTidy } from "@/app/library/actions";
+import { useContextMenu } from "@/components/context-menu";
+import { PostHits, postSearchHref, SearchMiss, usePostHits } from "@/components/gallery/post-hits";
+import type { MenuEntry } from "@/components/context-menu";
+import type { TidyItem } from "@grabberx/shared/lib/singles";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { compareViews } from "@grabberx/shared/lib/view-score";
-import { GridIcon, ListIcon, SelectIcon } from "@/components/icons";
+import { DiskIcon, GridIcon, ListIcon, MoreIcon, PictureIcon, PlusIcon, SearchIcon, SelectIcon, StackIcon } from "@/components/icons";
 import { AccountSelectionBar, DeleteAccountsDialog } from "@/components/library/account-selection";
 import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
@@ -29,7 +33,8 @@ import type { LibraryRow } from "@/app/library/library-data";
 import { useAccountCards } from "@/components/library-cover";
 import { LibraryCovers } from "@/components/library-covers";
 import type { AlbumSummary } from "@grabberx/shared/lib/albums";
-import { LibraryTable } from "@/components/library-table";
+import { filterRows, LibraryTable, siteOptions, STATUS_FILTERS } from "@/components/library-table";
+import type { SiteFilter, StatusFilter } from "@/components/library-table";
 import type { LibraryMessage } from "@/components/library-table";
 import { GlassBar } from "@/components/ui/glass";
 import { Button } from "@/components/ui/button";
@@ -52,11 +57,13 @@ const SORTS = [
 /** The table can also order by file count, as it did before. */
 const TABLE_SORTS = [...SORTS, { value: "files", label: "Files" }] as const;
 
-type SortKey = (typeof TABLE_SORTS)[number]["value"];
+export type SortKey = (typeof TABLE_SORTS)[number]["value"];
 type View = "covers" | "table";
 
 interface Prefs {
   sort: SortKey;
+  /** The other way round than the sort goes by itself: a second press on a heading of the list. */
+  reversed: boolean;
   view: View;
   /** How many covers across the grid. */
   columns: LibraryColumns;
@@ -64,14 +71,17 @@ interface Prefs {
 
 /** Kept while the app is open, so coming back from an album finds the same search. */
 let lastQuery = "";
+/** The same for what the list is narrowed to. */
+let lastFilters: { status: StatusFilter; site: SiteFilter } = { status: "all", site: "all" };
 
-const DEFAULT_PREFS: Prefs = { sort: "opened", view: "covers", columns: "auto" };
+const DEFAULT_PREFS: Prefs = { sort: "opened", reversed: false, view: "covers", columns: "auto" };
 
 function readPrefs(): Prefs {
   try {
     const saved = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs> | null;
     return {
       sort: TABLE_SORTS.find((option) => option.value === saved?.sort)?.value ?? DEFAULT_PREFS.sort,
+      reversed: saved?.reversed === true,
       view: saved?.view === "table" ? "table" : DEFAULT_PREFS.view,
       columns: parseLibraryColumns(saved?.columns),
     };
@@ -140,6 +150,11 @@ export function LibraryView({
     lastQuery = next;
     setQueryNow(next);
   };
+  const [filters, setFiltersNow] = useState(lastFilters);
+  const setFilters = (patch: Partial<typeof lastFilters>) => {
+    lastFilters = { ...filters, ...patch };
+    setFiltersNow(lastFilters);
+  };
   const [dismissedMixed, setDismissedMixed] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -165,7 +180,9 @@ export function LibraryView({
   const search = useSlashToSearch();
   const covers = useRef<HTMLUListElement>(null);
   const before = useRef<CoverSnapshot | null>(null);
-  const [tidying, setTidying] = useState(false);
+  const [tidying, setTidying] = useState<TidyItem[] | null>(null);
+  const [lookingToTidy, setLookingToTidy] = useState(false);
+  const menu = useContextMenu();
 
   useEffect(() => setPrefs(readPrefs()), []);
 
@@ -177,6 +194,17 @@ export function LibraryView({
     } catch {
       /* the choice just isn't remembered */
     }
+  }
+
+  /** With nothing to tidy there is nothing to ask, so it is only said. */
+  async function tidy() {
+    setMessage(null);
+    setLookingToTidy(true);
+    const found = await previewTidy().catch(() => ({ ok: false, error: "The library couldn't be looked through. Try again." }) as const);
+    setLookingToTidy(false);
+    if (!found.ok) setMessage({ tone: "danger", text: found.error });
+    else if (found.data.length === 0) setMessage({ tone: "info", text: "Nothing to tidy. Files from single links are all in Singles." });
+    else setTidying(found.data);
   }
 
   /** `point` is the pointer of a zoom, whose cover stays under it. */
@@ -194,7 +222,14 @@ export function LibraryView({
   const options = view === "table" ? TABLE_SORTS : SORTS;
   const sort = options.find((option) => option.value === prefs?.sort)?.value ?? DEFAULT_PREFS.sort;
   const needle = query.trim().toLowerCase();
-  const shown = [...rows].sort(compare(sort, cards)).filter((row) => isAlbumNamed(row.entry, needle));
+  const sorted = [...rows].sort(compare(sort, cards));
+  if (prefs?.reversed) sorted.reverse();
+  const named = sorted.filter((row) => isAlbumNamed(row.entry, needle));
+  const shown = filterRows(named, filters, actions.isPaused);
+  const filtered = filters.status !== "all" || filters.site !== "all";
+  const sites = siteOptions(rows, filters.site);
+  const foundAlbums = filtered || view === "table" ? [] : albums.filter((album) => album.name.toLowerCase().includes(needle));
+  const hits = usePostHits(needle);
   const mixedRows = rows.filter((row) => row.entry.mixedSites && row.entry.mixedSites.length >= 2);
   const mixedKey = mixedRows.map((row) => `${row.entry.folder}:${row.entry.mixedSites!.join(",")}`).join("|");
   const showMixedNotice = mixedRows.length > 0 && dismissedMixed !== mixedKey;
@@ -246,13 +281,27 @@ export function LibraryView({
     bytes += card.bytes;
   }
 
+  // What is done now and then, so the row above the covers holds only what is used on every visit.
+  const more: MenuEntry[] = [
+    { label: "New folder…", glassIcon: <PlusIcon />, onSelect: newFolder.open },
+    { label: "Find posts", glassIcon: <SearchIcon />, onSelect: () => router.push("/library?view=search") },
+    "separator",
+    { label: "Duplicates", glassIcon: <StackIcon />, onSelect: () => router.push("/library?view=duplicates") },
+    { label: "Storage", glassIcon: <DiskIcon />, onSelect: () => router.push("/library?view=storage") },
+    { label: "Tidy up single files…", glassIcon: <PictureIcon />, onSelect: () => void tidy() },
+    ...(view === "covers"
+      ? (["separator", ...LIBRARY_COLUMN_OPTIONS.map(({ value, label }) => ({ label, checked: value === (prefs?.columns ?? DEFAULT_PREFS.columns), onSelect: () => setColumns(value) }))] as const)
+      : []),
+  ];
+
   return (
     <>
-      <div data-toolbar="page" className="flex flex-wrap items-center justify-end gap-2">
+      <div data-toolbar="page" className="flex flex-wrap items-center gap-2 md:justify-end">
         <GlassBar>
           <SearchField
             ref={search}
-            label="Find an account"
+            label="Search accounts and posts"
+            placeholder="Search accounts and posts"
             shortcut="/"
             value={query}
             onChange={setQuery}
@@ -263,33 +312,42 @@ export function LibraryView({
               }
               const first = needle ? shown[0] : undefined;
               if (event.key === "Enter" && first) router.push(`/library/${encodeURIComponent(first.entry.folder)}`);
+              else if (event.key === "Enter" && needle) router.push(postSearchHref(query));
             }}
-            className="mr-auto w-full sm:max-w-52 sm:min-w-36 sm:flex-1"
+            className="max-md:order-first max-md:min-w-2/3 max-md:flex-1 md:mr-auto md:max-w-72 md:min-w-48 md:flex-1 md:glass:min-w-32"
           />
-          <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value })} options={options} />
-          {view === "covers" ? (
-            <Select<LibraryColumns>
-              label="Covers per row"
-              value={prefs?.columns ?? DEFAULT_PREFS.columns}
-              onChange={(value) => setColumns(value)}
-              options={LIBRARY_COLUMN_OPTIONS}
-            />
-          ) : null}
+          <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value, reversed: false })} options={options} />
+          <Select<StatusFilter> label="Status" value={filters.status} onChange={(status) => setFilters({ status })} options={STATUS_FILTERS} />
+          {sites.length > 2 || filters.site !== "all" ? <Select<SiteFilter> label="Site" value={filters.site} onChange={(site) => setFilters({ site })} options={sites} /> : null}
           {view === "covers" ? (
             <Button aria-pressed={selecting} icon={glass ? undefined : <SelectIcon />} onClick={() => (selecting ? endSelection() : setSelecting(true))}>
               Select
             </Button>
           ) : null}
-          <Segmented
-            label="View as"
-            size="sm"
-            value={view}
-            onChange={(value) => choose({ view: value as View })}
-            options={[
-              { value: "covers", label: "Grid", icon: <GridIcon /> },
-              { value: "table", label: "List", icon: <ListIcon /> },
-            ]}
-          />
+          {/* In a narrow window it stands beside the search, and everything else shares the row below. */}
+          <div className="max-md:order-first">
+            <Segmented
+              label="View as"
+              size="sm"
+              value={view}
+              onChange={(value) => choose({ view: value as View })}
+              options={[
+                { value: "covers", label: "Grid", icon: <GridIcon /> },
+                { value: "table", label: "List", icon: <ListIcon /> },
+              ]}
+            />
+          </div>
+          <Button
+            aria-label="More"
+            aria-haspopup="menu"
+            aria-expanded={false}
+            title="More"
+            className="glass:w-10 glass:!px-0"
+            loading={lookingToTidy}
+            onClick={(event) => menu.open(event, "More", more)}
+          >
+            <MoreIcon strokeWidth={2.5} className="size-4" />
+          </Button>
         </GlassBar>
       </div>
 
@@ -301,23 +359,6 @@ export function LibraryView({
             {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
             {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
           </p>
-          <nav aria-label="Library tools" className="flex gap-3 text-ink-2">
-            <Link href="/library?view=search" className="hover:text-ink hover:underline">
-              Find posts
-            </Link>
-            <Link href="/library?view=duplicates" className="hover:text-ink hover:underline">
-              Duplicates
-            </Link>
-            <Link href="/library?view=storage" className="hover:text-ink hover:underline">
-              Storage
-            </Link>
-            <button type="button" onClick={newFolder.open} className="hover:text-ink hover:underline">
-              New folder
-            </button>
-            <button type="button" onClick={() => setTidying(true)} className="hover:text-ink hover:underline">
-              Tidy up
-            </button>
-          </nav>
           {notice ? (
             <Notice
               tone={notice.tone}
@@ -353,15 +394,28 @@ export function LibraryView({
         </Notice>
       ) : null}
 
-      {prefs === null ? null : needle && shown.length === 0 ? (
+      {prefs === null ? null : shown.length === 0 && named.length > 0 ? (
         <p className="m-0 text-ink-2">
-          No account has that name.{" "}
-          <Link href={`/library?view=search&q=${encodeURIComponent(query.trim())}`} className="text-link hover:underline">
-            Look for it in posts
-          </Link>
+          No accounts match these filters.{" "}
+          <button type="button" onClick={() => setFilters({ status: "all", site: "all" })} className="rounded-sm text-link hover:underline">
+            Show them all
+          </button>
         </p>
+      ) : shown.length === 0 && foundAlbums.length === 0 ? (
+        <SearchMiss query={query} found={hits} />
       ) : view === "table" ? (
-        <LibraryTable rows={shown} cards={cards} now={now} actions={actions} stale={staleLabels} selected={selected} onSelected={setSelected} />
+        <LibraryTable
+          rows={shown}
+          cards={cards}
+          now={now}
+          actions={actions}
+          stale={staleLabels}
+          selected={selected}
+          onSelected={setSelected}
+          sort={sort}
+          reversed={prefs.reversed}
+          onSort={(key) => choose({ sort: key, reversed: key === sort && !prefs.reversed })}
+        />
       ) : (
         <LibraryCovers
           listRef={covers}
@@ -377,9 +431,11 @@ export function LibraryView({
           actions={actions}
           selected={selecting ? selected : null}
           onToggle={toggle}
-          albums={needle ? albums.filter((album) => album.name.toLowerCase().includes(needle)) : albums}
+          albums={foundAlbums}
         />
       )}
+
+      {needle ? <PostHits query={query} found={hits} /> : null}
 
       {showBar ? (
         <AccountSelectionBar
@@ -429,8 +485,8 @@ export function LibraryView({
         }}
       />
       <TidyDialog
-        open={tidying}
-        onClose={() => setTidying(false)}
+        items={tidying}
+        onClose={() => setTidying(null)}
         onDone={({ moved, left }) => {
           const files = `${formatCount(moved)} ${moved === 1 ? "file is" : "files are"} in Singles now.`;
           setMessage({ tone: left > 0 ? "danger" : "info", text: left > 0 ? `${files} ${formatCount(left)} couldn't be moved.` : files });

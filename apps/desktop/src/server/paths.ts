@@ -43,6 +43,14 @@ export function isValidFolderName(name: string): boolean {
   return true;
 }
 
+/** A folder that sits in the media folder under a name grabberX itself never gives, such as one with spaces. It can only be renamed. */
+export function resolveOddFolder(mediaRoot: string, folder: string): string | null {
+  if (folder === "" || /[\\/:]/.test(folder) || isDeviceName(folder) || isReserved(folder)) return null;
+  const root = resolve(mediaRoot);
+  const dir = resolve(root, folder);
+  return isInside(dir, root) ? dir : null;
+}
+
 export function isReserved(folder: string): boolean {
   const lower = folder.toLowerCase();
   if (lower.startsWith(".")) return true;

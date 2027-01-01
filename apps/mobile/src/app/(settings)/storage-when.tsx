@@ -4,7 +4,7 @@ import { SettingsPage } from "../../settings/page";
 /** Settings → Storage → When to save. */
 export default function StorageWhenScreen() {
   return (
-    <SettingsPage title="When to save">
+    <SettingsPage title="When to save" from="Storage">
       <WhenSettings />
     </SettingsPage>
   );
