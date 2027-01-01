@@ -25,6 +25,9 @@ export const rifeDetailOf = (value: string): RifeDetail | null => {
 
 export const RIFE_DETAIL_HINT = "How large a picture motion is looked for in. Goes lower by itself when a video can't keep up. Frames keep their full size.";
 
+/** The phone never changes the size by itself. */
+export const RIFE_PHONE_DETAIL_HINT = "How large a picture motion is looked for in. Auto is 224p, the least work. Frames keep their full size.";
+
 export const RIFE_PHONE_HINT = "A neural network. The most work for a phone: needs a fast one, and uses more battery.";
 
 /** Said on a phone whose PC is from before RIFE came back. */

@@ -28,7 +28,7 @@ internal class SmoothEffect(
   private val options: SmoothOptions,
   private val screenFps: Float,
   private val gate: SmoothGate,
-  /** Making a file instead of playing: every frame is waited for, nothing is stepped down, and a failure fails it. */
+  /** Making a file instead of playing: every frame is waited for, and a failure fails it. */
   private val offline: Boolean = false,
   /** The video's frame rate when it is known beforehand, as it is when a file is made. */
   private val knownRate: Rate? = null,
@@ -38,16 +38,12 @@ internal class SmoothEffect(
   }
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
-    val app = context.applicationContext
-    val heat = { HeatReader.read(app) }
-    // Asked now, so that it is known by when an engine opens.
-    if (!offline) heat()
     val maker = when {
-      !options.onVulkan -> return SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, null, heat)
+      !options.onVulkan -> return SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate, null)
       options.engine == "rife4" -> RifeMaker(options, context.cacheDir, offline)
-      else -> LsfgMaker(options, context.cacheDir, offline)
+      else -> LsfgMaker(options, context.cacheDir)
     }
-    return VulkanShaderProgram(options, screenFps, useHdr, gate, maker, offline, knownRate, null, heat)
+    return VulkanShaderProgram(options, screenFps, useHdr, gate, maker, offline, knownRate, null)
   }
 }
 
@@ -107,8 +103,6 @@ internal object ScreenEngines {
 internal object SmoothTrouble {
   data class Trouble(val engine: String, val why: String)
 
-  const val HEAVY = "heavy"
-  const val HOT = "hot"
   const val FAILED = "failed"
 
   @Volatile var now: Trouble? = null
@@ -198,7 +192,7 @@ internal class RateMeter(private val known: Rate? = null, private val externalKn
 }
 
 /** An engine being opened on a worker. Abandoned, it closes what it opens instead of handing it over. */
-internal class Opening<O : Any>(val tier: Int, private val close: (O) -> Unit) {
+internal class Opening<O : Any>(private val close: (O) -> Unit) {
   lateinit var future: Future<O>
   private var opened: O? = null
   private var abandoned = false
@@ -224,113 +218,6 @@ internal class Opening<O : Any>(val tier: Int, private val close: (O) -> Unit) {
   }
 }
 
-/**
- * Whether an engine keeps up with the video, judged by how many of its frames were drawn in time. Apart from Android so
- * it can be tested. `now` is a clock in nanoseconds.
- */
-internal class Pacing(private val now: () -> Long = System::nanoTime) {
-  private var watched = 0
-  var hits = 0
-    private set
-  var misses = 0
-    private set
-  private var slowWindows = 0
-  private var warmUntil = Long.MIN_VALUE
-  private var jumped = false
-  private var restingSince: Long? = null
-  private var restNs = REST_NS
-
-  /** True for a while after the load was found too much for the lightest settings, when frames go through as they are. */
-  val resting: Boolean get() = restingSince?.let { now() - it < restNs } ?: false
-
-  /** Too soon after a start or a seek to tell anything from how frames come. */
-  val warming: Boolean get() = jumped || now() < warmUntil
-
-  fun hit() {
-    hits++
-  }
-
-  fun miss() {
-    misses++
-  }
-
-  fun reset() {
-    clearWindow()
-    slowWindows = 0
-  }
-
-  /** An engine just put in place: judged only once it has had `warmNs` to get going. */
-  fun adopted(warmNs: Long) {
-    reset()
-    warm(warmNs)
-  }
-
-  /** A seek, which gives a video found too heavy another go at once. */
-  fun jumped() {
-    reset()
-    wake()
-    jumped = true
-  }
-
-  /**
-   * A source frame came in. After a seek they first come as fast as they are decoded, not as fast as they are shown, so
-   * frames are missed that would be drawn in time a moment later. Counted from the first frame, which can take a while.
-   */
-  fun arrived() {
-    if (!jumped) return
-    jumped = false
-    warm(SEEK_NS)
-  }
-
-  /** Too heavy even at the lightest settings: smoothing rests, each time twice as long, as what was slow may pass. */
-  fun rest() {
-    reset()
-    restNs = if (restingSince == null) REST_NS else minOf(restNs * 2, MAX_REST_NS)
-    restingSince = now()
-  }
-
-  /** Forgets that the load was too much. */
-  fun wake() {
-    restingSince = null
-  }
-
-  /**
-   * Judges the frames of the last window of source frames, or at once when `stalled`: null while the engine keeps up,
-   * otherwise whether it fell behind badly enough to be remembered. An engine still warming up isn't judged.
-   */
-  fun judge(stalled: Boolean): Boolean? {
-    if (now() < warmUntil) {
-      clearWindow()
-      return null
-    }
-    if (++watched < WINDOW && !stalled) return null
-    val total = hits + misses
-    val missRate = if (total == 0) 0.0 else misses.toDouble() / total
-    val slow = stalled || (misses >= 3 && missRate >= 0.12)
-    clearWindow()
-    slowWindows = if (slow) slowWindows + 1 else 0
-    return if (slow) missRate >= 0.25 || slowWindows >= 2 else null
-  }
-
-  private fun warm(ns: Long) {
-    warmUntil = maxOf(warmUntil, now() + ns)
-  }
-
-  private fun clearWindow() {
-    watched = 0
-    hits = 0
-    misses = 0
-  }
-
-  companion object {
-    /** Source frames per adaptive check window (~0.4 s at 60 fps, ~0.8 s at 30 fps). */
-    const val WINDOW = 24
-    const val SEEK_NS = 1_000_000_000L
-    const val REST_NS = 10_000_000_000L
-    const val MAX_REST_NS = 5 * 60 * 1_000_000_000L
-  }
-}
-
 /** A frame on its way out: at `timeUs`, after source frame `source`. */
 internal open class Tick(val source: Long, val timeUs: Long)
 
@@ -338,8 +225,9 @@ internal class Kept(val index: Long, val timeUs: Long, val texture: GlTextureInf
 
 /**
  * What both smoothing programs share: the frames kept, the frames queued to go out on a steady clock, the textures
- * they are drawn into, and the pacing that notices an engine that can't keep up. A subclass says how a source frame
- * becomes queued frames ([process]) and how one of those is drawn ([emit]).
+ * they are drawn into. A subclass says how a source frame becomes queued frames ([process]) and how one of those is
+ * drawn ([emit]). Smoothing runs as it was asked for, however slow or hot the phone: a frame that isn't ready in time is
+ * left out, and nothing is made lighter or switched off.
  */
 @UnstableApi
 internal abstract class SmoothingProgram<T : Tick, O : Any>(
@@ -351,7 +239,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected val offline: Boolean = false,
   knownRate: Rate? = null,
   private val recorder: LiveRecorder? = null,
-  private val heat: () -> Heat = { Heat.UNKNOWN },
 ) : GlShaderProgram {
   private var inputListener: GlShaderProgram.InputListener = object : GlShaderProgram.InputListener {}
   private var outputListener: GlShaderProgram.OutputListener = object : GlShaderProgram.OutputListener {}
@@ -361,12 +248,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   private var pool: ExecutorService? = null
   protected val meter = RateMeter(knownRate) { if (offline) null else gate.knownRate }
   protected var opening: Opening<O>? = null
-  protected var replacing: Opening<O>? = null
   protected var broken = false
-  private val pacing = Pacing()
-  protected val pausedForLoad get() = pacing.resting
-  /** Null while a file is made, which is never done at less than was asked for. */
-  protected val governor: ThermalGovernor? by lazy(LazyThreadSafetyMode.NONE) { if (offline) null else ThermalGovernor(tierCosts()) }
 
   private var width = 0
   private var height = 0
@@ -382,11 +264,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   private val free = ArrayDeque<GlTextureInfo>()
   private val used = ArrayList<GlTextureInfo>()
   protected val ticks = ArrayDeque<T>()
-
-  /** Only every `stride`th of the frames wanted is made when even the lightest tier is too heavy. */
-  protected var stride = 1
-  protected val hits get() = pacing.hits
-  protected val misses get() = pacing.misses
 
   protected var nextIndex = 0L
   protected var nextFrame = 0L
@@ -426,12 +303,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected abstract fun closeOpened(value: O)
   /** Most source frames kept at once. */
   protected abstract fun keptLimit(): Int
-  /** What each tier costs beside the others, the heaviest first. */
-  protected abstract fun tierCosts(): List<Double>
   /** Gives back what a queued frame holds. */
   protected abstract fun discard(tick: T)
-  /** Current quality tier of the active engine (0 = full requested quality). */
-  protected open fun activeTier(): Int = 0
   /** Current smoothed output frame rate, or 0 if not yet known. */
   protected open fun targetFpsNow(): Double = meter.rate()?.let(::wantedFps) ?: 0.0
   /** Queues what is still missing when the stream ends. */
@@ -455,13 +328,9 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
     val onScreen = !offline && gate.active
-    if (onScreen && !wasActive && !broken && !pacing.resting) SmoothTrouble.set(null)
+    if (onScreen && !wasActive && !broken) SmoothTrouble.set(null)
     wasActive = onScreen
-    if (onScreen) {
-      LiveSmoothing.mark()
-      governor?.feel(heat())
-    }
-    pacing.arrived()
+    if (onScreen) LiveSmoothing.mark()
     guard(presentationTimeUs) {
       configure(inputTexture.width, inputTexture.height)
       meter.add(presentationTimeUs)
@@ -486,8 +355,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
           fps = targetFpsNow(),
           firstTimeUs = presentationTimeUs,
           speed = speed,
-          tier = activeTier(),
-          stride = stride,
           engineReady = smoothed && hasEngine(),
         )
       }
@@ -526,7 +393,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   private var counted = false
 
   /** Brings `ScreenEngines` up to date with this player, after anything that can open or close its engine. */
-  private fun countEngine(holding: Boolean = !offline && (hasEngine() || opening != null || replacing != null)) {
+  private fun countEngine(holding: Boolean = !offline && (hasEngine() || opening != null)) {
     if (holding == counted) return
     counted = holding
     if (holding) ScreenEngines.opened() else ScreenEngines.closed()
@@ -539,8 +406,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     free.addAll(used)
     used.clear()
     restart(resetTimestamps = true)
-    pacing.jumped()
-    governor?.jumped()
     wanting = false
     ending = false
     inputListener.onFlush()
@@ -588,13 +453,13 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   protected fun workers(): ExecutorService = pool ?: Executors.newFixedThreadPool(threads).also { pool = it }
 
-  protected fun open(tier: Int, make: () -> O): Opening<O> = Opening(tier, ::closeOpened).also { slot ->
+  protected fun open(make: () -> O): Opening<O> = Opening(::closeOpened).also { slot ->
     slot.future = workers().submit<O> { slot.keep(make()) }
   }
 
   /** Stops smoothing for now: the frames queued go out as they are and the engine closes. */
   protected fun stop() {
-    if (!hasEngine() && opening == null && replacing == null) return
+    if (!hasEngine() && opening == null) return
     drainToSourceTicks()
     close()
   }
@@ -611,7 +476,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     drop()
     close()
     meter.reset()
-    pacing.wake()
     for (texture in kept.map { it.texture } + spareTextures) texture.release()
     kept.clear()
     spareTextures.clear()
@@ -692,7 +556,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   protected fun send(texture: GlTextureInfo, timeUs: Long) {
     if (!offline && recorder?.isRecording == true) {
-      copy?.let { recorder.recordFrame(texture, timeUs, activeTier(), stride, it) }
+      copy?.let { recorder.recordFrame(texture, timeUs, it) }
     }
     used.add(texture)
     lastEmittedUs = timeUs
@@ -744,8 +608,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
       for (frame in kept) spareTextures.addLast(frame.texture)
       kept.clear()
     }
-    resetPacing()
-    governor?.jumped()
     // Engines may cache by frame number, so numbers are never used twice for different pictures.
     nextIndex += 1000
     starting = true
@@ -754,15 +616,6 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
       lastEmittedUs = Long.MIN_VALUE
       lastInputUs = Long.MIN_VALUE
     }
-  }
-
-  /** An engine just put in place: judged only once it has had `warmNs` to get going. */
-  protected fun adopt(warmNs: Long) {
-    stride = 1
-    pacing.adopted(warmNs)
-    nextIndex += 1000
-    starting = true
-    framesSinceStart = 0
   }
 
   /** Forgets the frames being computed. */
@@ -783,53 +636,9 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     if (!offline && gate.active) SmoothTrouble.set(SmoothTrouble.Trouble(options.engine, why))
   }
 
-  /** Lets frames through as they are: until a rest is over, or while the governor says it is too hot. */
-  protected fun enterPassthrough(tooHot: Boolean = false) {
-    recorder?.taint()
-    drainToSourceTicks()
-    close()
-    trouble(if (tooHot) SmoothTrouble.HOT else SmoothTrouble.HEAVY)
-    if (!tooHot) pacing.rest()
-  }
-
-  /** While the phone is too hot to smooth at all. Asked for each frame that goes through, as it cools. */
-  protected fun tooHot(): Boolean {
-    val governor = governor ?: return false
-    if (governor.stopped || (!hasEngine() && governor.critical)) governor.next()
-    if (governor.stopped) {
-      close()
-      trouble(SmoothTrouble.HOT)
-    }
-    return governor.stopped
-  }
-
-  /** The work on a source frame of `rate` and the frames made after it took `ns` at `tier`. */
-  protected fun measured(tier: Int, ns: Double, rate: Rate) {
-    if (!pacing.warming) governor?.sample(tier, ns * rate.fps * speed / 1e9)
-  }
-
-  /** The engine in place goes on differently, and is judged anew once it has had `warmNs` to get going. */
-  protected fun settled(warmNs: Long) = pacing.adopted(warmNs)
-
-  /** Makes twice as many of the frames wanted again, after `stride` was raised. */
-  protected fun thicken(tier: Int) {
-    stride /= 2
-    resetPacing()
-    governor?.moved(tier, lighter = false)
-  }
-
-  /** Makes half as many of the frames wanted. */
-  protected fun thin(tier: Int) {
-    stride *= 2
-    resetPacing()
-    governor?.moved(tier, lighter = true)
-  }
-
   protected fun close() {
     opening?.abandon()
     opening = null
-    replacing?.abandon()
-    replacing = null
     closeEngine()
   }
 
@@ -852,30 +661,13 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     errorExecutor.execute { errorListener.onError(error) }
   }
 
-  /** Whether half as many frames would still be at least twice the video's. `step`: source frames per smoothed one. */
-  protected fun canThin(step: Double): Boolean = step * stride * 2 <= 0.5 + 1e-6
-
-  protected fun resetPacing() = pacing.reset()
-
-  protected fun hit() {
-    if (ending) return
-    pacing.hit()
-    if (gate.active && !offline) SmoothTrouble.set(null)
-  }
-
+  /** A frame that wasn't made in time is left out, so what is being recorded of this play isn't whole. */
   protected fun miss() {
     recorder?.taint()
-    if (!ending) pacing.miss()
   }
-
-  /** As [Pacing.judge]. Making a file waits for every frame, so nothing is ever too slow then. */
-  protected fun judge(stalled: Boolean): Boolean? = if (offline) null else pacing.judge(stalled)
 
   protected companion object {
     const val OUTPUTS = 8
-    const val STALLED_MISSES = 12
-    /** How long a tier found too slow is remembered: a hot phone or a busy moment is forgotten after a while. */
-    const val CAP_NS = 5 * 60 * 1_000_000_000L
     /** The longest one frame is waited for while a file is made, far beyond what any frame takes. */
     const val OFFLINE_WAIT_NS = 120_000_000_000L
 

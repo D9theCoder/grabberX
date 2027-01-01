@@ -34,7 +34,12 @@ Reported by the user, before any release. Read from the code and measured on a P
 
 Measured afterwards on a phone with an Adreno 750: a new frame takes 42 to 57 ms at 224, and a video of 30 fps leaves 33. So RIFE still smooths nothing there, and the viewer says so. The causes and a way out are in [issue #95](https://github.com/D9theCoder/grabberX/issues/95).
 
+## Later the same day
+
+After 1.4.0 the user had everything taken out that made smoothing lighter or stopped it (ADR-23). So the engine no longer times itself to choose a size or to give up: **Auto** is 224, the smallest picture, and a RIFE that is too slow
+goes on and leaves frames out. The pieces, their rests, the low priority and the wait of 40 ms at most stay, and are now all that keeps the app quick. `startTier` is gone with its tests.
+
 ## Prevention
 
-`ThermalGovernorTest.kt` tries `startTier` for every card and every engine's tiers, and `line.rs` that rests don't count. That RIFE smooths, and the app stays quick meanwhile, can only be seen on a phone: do that before a
+`line.rs` tries that rests don't count as work. That RIFE smooths, and the app stays quick meanwhile, can only be seen on a phone: do that before a
 release that changes `scripts/neural`. Nothing may switch smoothing off without `SmoothTrouble`.

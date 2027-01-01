@@ -1123,9 +1123,8 @@ Photos is the reference for the gallery's layout and gestures. A target is at le
   With LSFG as the engine, **LSFG version** (3.1 or 4) comes first, then whether its shaders are here, or what to do to get them, then **Lossless.dll** (**Choose**, then **Remove**) to do without the PC; **Performance mode** is
   there with 3.1 only. The viewer's **Method** lists LSFG 3.1, LSFG 4 and RIFE after open-svpflow's methods.
   With RIFE there is only **Motion detail**. A build without RIFE's library, as for an emulator, doesn't offer it.
-  A video the phone can't keep up with, or one that plays while the phone gets hot, is drawn with lighter settings than the ones chosen, then with fewer new frames,
-  then as it is. Only that last step is said: a note in the viewer, with the bars, that can be closed (`smoothTroubleLine`). The settings chosen come back step by step once there is room for them. The first second after a seek is not judged. A video played as it is gets another try after 10 seconds, then after
-  twice as long each time up to 5 minutes, and at once after a seek.
+  It runs at the settings chosen, however slow or hot the phone: a new frame that isn't ready in time is left out. Only a method that fails lets the video play as it is, which a note in the viewer says, with the bars;
+  it can be closed (`smoothTroubleLine`).
   **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
   Optical Flow, LSFG 3.1, LSFG 4, RIFE), **Frame rate** and **Match playback speed** with its limit, and the
   viewer's menu has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and

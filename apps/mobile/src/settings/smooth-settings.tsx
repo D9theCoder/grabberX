@@ -23,7 +23,7 @@ import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/
 import { LSFG_HINTS, LSFG_VERSIONS } from "@grabberx/shared/lib/lsfg";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
-import { RIFE_DETAIL_CHOICES, RIFE_DETAIL_HINT, RIFE_PHONE_HINT, rifeDetailOf } from "@grabberx/shared/lib/rife";
+import { RIFE_DETAIL_CHOICES, RIFE_PHONE_DETAIL_HINT, RIFE_PHONE_HINT, rifeDetailOf } from "@grabberx/shared/lib/rife";
 import { hasRife, importsLsfg, keepsPlayedCopies, savesPhoneCopies } from "../../modules/smooth-motion";
 import { isCharging, isUnmetered } from "../../modules/system";
 import type { CopyWinner } from "../core/smooth-copies";
@@ -251,7 +251,7 @@ export function SmoothSettings({ advanced = false }: { advanced?: boolean }) {
         ) : rife ? (
           <SelectRow
             label="Quality"
-            hint={RIFE_DETAIL_HINT}
+            hint={RIFE_PHONE_DETAIL_HINT}
             value={String(settings.rifeDetail ?? "auto")}
             options={[...RIFE_DETAIL_CHOICES]}
             onChange={(value) => change({ rifeDetail: rifeDetailOf(value) })}

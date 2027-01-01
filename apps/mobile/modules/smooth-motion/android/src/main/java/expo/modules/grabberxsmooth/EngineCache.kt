@@ -97,7 +97,7 @@ internal data class LsfgCacheKey(
   val width: Int,
   val height: Int,
   val version: String,
-  val tiers: List<LsfgQuality>,
+  val quality: LsfgQuality,
   val places: Int,
   val shaders: String,
 )
@@ -111,7 +111,6 @@ internal data class SvpCacheKey(
   val analyseOpt: String,
   val smoothOpt: String,
   val halfSearch: Boolean,
-  val tier: Int,
 )
 
 /** Shared warm engine caches for screen players. Always evicted before `PhoneExports` runs. */

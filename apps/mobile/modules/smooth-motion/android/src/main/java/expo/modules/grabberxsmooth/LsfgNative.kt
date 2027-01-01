@@ -10,15 +10,11 @@ internal object LsfgNative {
   }
 
   /**
-   * `version` is "3.1" or "4", which `shaders` must hold. The two arrays are the tiers it can run, the heaviest first, and
-   * it starts with that one. `outputs` is how many frames can be made and not yet given back.
+   * `version` is "3.1" or "4", which `shaders` must hold. The first of each of the two arrays is the
+   * quality it runs at; the library can hold more, which nothing uses. `outputs` is how many frames can be made and not yet given back.
    */
   @JvmStatic
   external fun create(width: Int, height: Int, version: String, flowScales: FloatArray, performances: BooleanArray, outputs: Int, shaders: String, cache: String): Long
-
-  /** The tier the next source frame goes to. Opens nothing, and frames already started stay as they are. */
-  @JvmStatic
-  external fun select(handle: Long, tier: Int)
 
   @JvmStatic
   external fun attach(handle: Long): IntArray
@@ -34,13 +30,6 @@ internal object LsfgNative {
   /** Starts the frame `t` of the way between the last two; returns its output, or -1 when none is free. */
   @JvmStatic
   external fun draw(handle: Long, t: Float): Int
-
-  /**
-   * Nanoseconds the card takes over a source frame of `tier` and the `made` frames drawn after it. 0 when it hasn't been
-   * measured since the last call, or can't be.
-   */
-  @JvmStatic
-  external fun cost(handle: Long, tier: Int, made: Float): Long
 
   @JvmStatic
   external fun ready(handle: Long, slot: Int): Boolean

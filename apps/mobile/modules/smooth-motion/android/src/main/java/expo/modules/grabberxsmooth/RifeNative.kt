@@ -7,12 +7,9 @@ internal object RifeNative {
   /** False in a build without the library, and on an Android too old for it. */
   val present: Boolean get() = loaded.isSuccess
 
-  /** `sides` are the tiers: the shorter side the network looks at a frame in, the largest first. */
+  /** The first of `sides` is the shorter side the network looks at a frame in. The library can hold more, which nothing uses. */
   @JvmStatic
   external fun create(width: Int, height: Int, sides: IntArray, outputs: Int, cache: String): Long
-
-  @JvmStatic
-  external fun select(handle: Long, tier: Int)
 
   @JvmStatic
   external fun attach(handle: Long): IntArray
@@ -26,9 +23,6 @@ internal object RifeNative {
 
   @JvmStatic
   external fun draw(handle: Long, t: Float): Int
-
-  @JvmStatic
-  external fun cost(handle: Long, tier: Int, made: Float): Long
 
   @JvmStatic
   external fun ready(handle: Long, slot: Int): Boolean

@@ -351,8 +351,8 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names (`INPUTS` is in `FrameMaker`, for RIFE too); change both together. A phone gets the shaders
   from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair, or makes them itself from a `Lossless.dll` the user picks (`LsfgImports.kt`, `import.rs`), which stay.
   Tests use made-up DLLs and shaders only. The phone's library needs `--features vulkan,translate`; `cargo test --features vulkan,translate` runs all of it that a PC can.
-- **What smooth motion does on a hot or slow phone** is decided by `ThermalGovernor.kt` for every engine, and by `Pacing` once frames came late. Never when a file is made (`offline`). LSFG and RIFE hold
-  all their tiers: change tier with `select`, never by opening another. Both run in `VulkanShaderProgram.kt`; what differs is behind `FrameMaker`.
+- **Smooth motion on the phone has no protection against heat or a slow phone**, by the user's wish (ADR-23): it runs at the settings chosen. Don't add anything that makes it lighter or stops it. A frame that isn't ready
+  in time is left out, never waited for. LSFG and RIFE both run in `VulkanShaderProgram.kt`; what differs is behind `FrameMaker`.
 - **RIFE** (ADR-57, `rife4`) is in `scripts/neural`, with its weights inside. `npm run build:rife` builds the PC helper into `build/neural/bin` (needs Rust, git, CMake and Visual Studio's C++ tools; packaged as `resources\rife`,
   `GATHER_RIFE`); `node scripts/neural/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). `scripts/neural/src/android.rs` and `RifeNative.kt` share the JNI names; change both together. With the
   environment `node scripts/neural/build.mjs --prepare` prints, `cargo test --features ncnn` runs its tests, and `neural-bench` the phone's way of drawing on the PC's card. Other weights need another `RIFE_MODEL` (`rife.ts`).
@@ -448,8 +448,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   join the played ones through `CopyStore.adopt`, named `phone|account|path|version` (`phoneCopyId`), so they share that
   limit and Clear. "Which copy wins" is decided only in `apps/mobile/src/core/smooth-copies.ts` (`copyOfFile`,
   `stepsAside`, `phoneCopyWanted`, `pcKeepWanted`, `losersTo`): keep the viewer, `prepare` and both keepers on those.
-- The smooth programs' `offline` mode (making a file) waits for every frame, never steps down and fails rather than
-  passing frames through; keep it that way when changing their pacing. An export never runs beside a screen engine: it
+- The smooth programs' `offline` mode (making a file) waits for every frame and fails rather than
+  passing frames through; keep it that way. An export never runs beside a screen engine: it
   waits while a player for the screen is active (`ScreenGates`), holds or opens an engine (`ScreenEngines`, pooled
   players included) or smoothed a frame lately (`LiveSmoothing`), and a screen player that finds one running
   (`ExportGate`) lets go of its engine and asks it to stop before it smooths again.

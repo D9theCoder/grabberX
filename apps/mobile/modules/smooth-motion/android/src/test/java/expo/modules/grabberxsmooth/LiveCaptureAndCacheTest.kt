@@ -12,36 +12,34 @@ class LiveCaptureAndCacheTest {
   @Test
   fun liveCaptureAcceptsCleanPassFromStartToEnd() {
     val tracker = LiveCaptureTracker()
-    assertTrue(tracker.begin(firstTimeUs = 0L, speed = 1.0, tier = 0, stride = 1, engineReady = true))
+    assertTrue(tracker.begin(firstTimeUs = 0L, speed = 1.0, engineReady = true))
     repeat(LiveCaptureTracker.MIN_FRAMES) { i ->
-      assertTrue(tracker.onFrame(i * 16_666L, tier = 0, stride = 1))
+      assertTrue(tracker.onFrame(i * 16_666L))
     }
     assertTrue(tracker.canFinish())
   }
 
   @Test
-  fun liveCaptureRejectsMidVideoStartOrNonUnitSpeedOrSteppedDownStart() {
+  fun liveCaptureRejectsMidVideoStartOrNonUnitSpeed() {
     val tracker = LiveCaptureTracker()
-    assertFalse(tracker.begin(firstTimeUs = 500_000L, speed = 1.0, tier = 0, stride = 1, engineReady = true))
-    assertFalse(tracker.begin(firstTimeUs = 0L, speed = 0.5, tier = 0, stride = 1, engineReady = true))
-    assertFalse(tracker.begin(firstTimeUs = 0L, speed = 1.0, tier = 1, stride = 1, engineReady = true))
-    assertFalse(tracker.begin(firstTimeUs = 0L, speed = 1.0, tier = 0, stride = 2, engineReady = true))
-    assertFalse(tracker.begin(firstTimeUs = 0L, speed = 1.0, tier = 0, stride = 1, engineReady = false))
+    assertFalse(tracker.begin(firstTimeUs = 500_000L, speed = 1.0, engineReady = true))
+    assertFalse(tracker.begin(firstTimeUs = 0L, speed = 0.5, engineReady = true))
+    assertFalse(tracker.begin(firstTimeUs = 0L, speed = 1.0, engineReady = false))
     assertFalse(tracker.canFinish())
   }
 
   @Test
-  fun liveCaptureTaintsOnDropOrSeekOrTierStepDown() {
+  fun liveCaptureTaintsOnDropOrSeek() {
     val tracker = LiveCaptureTracker()
-    assertTrue(tracker.begin(firstTimeUs = 0L, speed = 1.0, tier = 0, stride = 1, engineReady = true))
-    assertTrue(tracker.onFrame(0L, tier = 0, stride = 1))
-    assertTrue(tracker.onFrame(16_666L, tier = 0, stride = 1))
+    assertTrue(tracker.begin(firstTimeUs = 0L, speed = 1.0, engineReady = true))
+    assertTrue(tracker.onFrame(0L))
+    assertTrue(tracker.onFrame(16_666L))
     // Seek backwards taints the pass.
-    assertFalse(tracker.onFrame(10_000L, tier = 0, stride = 1))
+    assertFalse(tracker.onFrame(10_000L))
     assertFalse(tracker.canFinish())
 
-    assertTrue(tracker.begin(firstTimeUs = 0L, speed = 1.0, tier = 0, stride = 1, engineReady = true))
-    repeat(LiveCaptureTracker.MIN_FRAMES) { i -> assertTrue(tracker.onFrame(i * 16_666L, tier = 0, stride = 1)) }
+    assertTrue(tracker.begin(firstTimeUs = 0L, speed = 1.0, engineReady = true))
+    repeat(LiveCaptureTracker.MIN_FRAMES) { i -> assertTrue(tracker.onFrame(i * 16_666L)) }
     tracker.taint()
     assertFalse(tracker.canFinish())
   }
