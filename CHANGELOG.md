@@ -12,11 +12,11 @@ All notable changes to **grabberX** (desktop app, Android app, shared engine, an
 | **Smooth Motion & Workspaces** | `v1.1.0` – `v1.1.43` | Frame interpolation (`open-svpflow`, `LSFG 3.1`), encrypted Google Drive uploads, npm monorepo (`apps/desktop`, `apps/mobile`, `packages/shared`), `server.asar` packaging, **Material 3** & **shadcn** looks, custom albums, duplicate finder, **grabberX Beta**, on-phone downloads, detached Drive browsing & offline Keep on phone. |
 | **Security, AI & Polish** | `v1.2.0` – `v1.2.41` | Pinned HTTPS phone pairing, unified Storage page, generic web page reader, 23 property-test bug fixes, Stories & TikTok extractor, **LSFG 4**, **Hybrid Liquid Glass** + **Material 3 Expressive**, **DINOv2 More like this**, FTS5 caption search, **New** feed & Quick sort, **RIFE** neural smooth motion. |
 | **Full Offline Phone** | `v1.3.0` | Queue edits, renames, deletes, uploads, settings, captions, Duplicates, and More like this on the phone while the PC is away. |
-| **Calm UI & 100% Quality Audit** | `v1.4.0` – `v1.4.3` | Calmer desktop & phone layouts, faster mobile RIFE, full-codebase security/concurrency/native audit (SSRF, Drive auth, JNI/C++/Kotlin safety, FTS5 trigram index, race-free caches, CA backup, 0 ESLint warnings, 0 high/critical npm advisories). |
+| **Calm UI & Security Hardening** | `v1.4.0` – `v1.5.0` | Calmer desktop & phone layouts, faster mobile RIFE, full-codebase security/concurrency/native audit (SSRF, Drive auth, JNI/C++/Kotlin safety, FTS5 trigram index, race-free caches, CA backup, 0 ESLint warnings, 0 high/critical npm advisories). |
 
 ---
 
-## [v1.4.3](https://github.com/D9theCoder/grabberX/releases/tag/v1.4.3) — 2027-01-03
+## [v1.5.0](https://github.com/D9theCoder/grabberX/releases/tag/v1.5.0) — 2027-01-03
 
 ### Security
 
