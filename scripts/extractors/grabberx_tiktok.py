@@ -661,7 +661,10 @@ class GrabberxPostsExtractor(tiktok.TiktokPostsExtractor):
                 self.listed.add(key)
                 if at in early or item.get("isPinnedItem"):
                     continue
-                self.oldest = min(self.oldest or day(page[at]), day(page[at]))
+                posted = day(page[at])
+                # A post the list gives no day says nothing of how far down it went.
+                if posted > 0:
+                    self.oldest = min(self.oldest or posted, posted)
                 self.stopped = self.stopped or not (self.looks or self._is_new(int(key), item))
             held = sorted(held + [page[at] for at in early], key=day, reverse=True)
             for at, entry in enumerate(page):

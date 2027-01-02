@@ -98,6 +98,11 @@ function drawable(image: HTMLImageElement | null): string | null {
   return image && image.complete && image.naturalWidth > 0 ? image.currentSrc || image.src : null;
 }
 
+/** Hidden once its animation out is over. */
+function leaveHidden(element: HTMLElement): void {
+  element.style.opacity = "0";
+}
+
 /**
  * The tile-to-viewer flight, shared by the phone and the desktop viewer: the picture's crop unfolds into the full
  * frame while the backdrop fades in, and `exit` flies it back to wherever its tile is now. The copy starts as the
@@ -117,7 +122,10 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
   const played = useRef<HeroState | null>(null);
   const closeDone = useRef<(() => void) | null>(null);
   const latest = useRef({ getOpenTarget, getCloseTarget, bars, getNaturalSize });
-  latest.current = { getOpenTarget, getCloseTarget, bars, getNaturalSize };
+  // Before the effects below, which read it.
+  useLayoutEffect(() => {
+    latest.current = { getOpenTarget, getCloseTarget, bars, getNaturalSize };
+  });
 
   const hideTile = useCallback((element: HTMLElement) => {
     if (hiddenTile.current && hiddenTile.current !== element) hiddenTile.current.style.visibility = "";
@@ -268,14 +276,14 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
           startTransform,
         });
         if (dim) {
-          dim.style.opacity = "0";
+          leaveHidden(dim);
           animate(dim, [{ opacity: from }, { opacity: 0 }], { duration: DURATION.dialog, easing: "linear" });
         }
         for (const { ref, from: side } of latest.current.bars) {
           if (!ref.current) continue;
           // A bar already hidden (a drag to dismiss) must not flash back on its way out.
           const shown = Number.parseFloat(getComputedStyle(ref.current).opacity);
-          ref.current.style.opacity = "0";
+          leaveHidden(ref.current);
           animate(
             ref.current,
             [
@@ -291,7 +299,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
       }
       const element = root.current;
       if (element) {
-        element.style.opacity = "0";
+        leaveHidden(element);
         await finishedOf(animate(element, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.97)" }], { duration: DURATION.dialog }));
       }
     },

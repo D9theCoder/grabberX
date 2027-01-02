@@ -266,28 +266,48 @@ interface StoredCa {
   version?: number;
 }
 
-/** The saved CA while it is a CA of this version, matches its key and has more than a month left. */
-async function savedCa(file: string): Promise<StoredCa | null> {
-  // A file that is there but can't be opened throws: a new root would turn away every paired phone.
-  const text = await readText(file).catch((error: NodeJS.ErrnoException) => {
+/** Null when there is no file. One that is there but can't be opened throws: a new root would turn away every paired phone. */
+const readCaFile = (file: string): Promise<string | null> =>
+  readText(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (text === null) return null;
-  let raw: Partial<StoredCa> | null;
+
+/** The saved CA while it is a CA of this version, matches its key and has more than a month left. "over": its time has passed. */
+function parseCa(text: string): StoredCa | "over" | "damaged" {
   try {
-    raw = JSON.parse(text) as Partial<StoredCa> | null;
-  } catch {
-    return null;
-  }
-  if (typeof raw?.keyPem !== "string" || typeof raw.certPem !== "string" || raw.version !== CA_VERSION) return null;
-  try {
+    const raw = JSON.parse(text) as Partial<StoredCa> | null;
+    if (typeof raw?.keyPem !== "string" || typeof raw.certPem !== "string") return "damaged";
+    if (raw.version !== CA_VERSION) return "over";
     const parsed = new X509Certificate(raw.certPem);
-    const usable = parsed.ca && parsed.checkPrivateKey(createPrivateKey(raw.keyPem)) && parsed.validToDate.getTime() > Date.now() + 30 * 24 * 3600_000;
-    return usable ? { keyPem: raw.keyPem, certPem: raw.certPem, createdAt: raw.createdAt ?? new Date().toISOString(), version: CA_VERSION } : null;
+    if (!parsed.ca || !parsed.checkPrivateKey(createPrivateKey(raw.keyPem))) return "damaged";
+    if (parsed.validToDate.getTime() <= Date.now() + 30 * 24 * 3600_000) return "over";
+    return { keyPem: raw.keyPem, certPem: raw.certPem, createdAt: raw.createdAt ?? new Date().toISOString(), version: CA_VERSION };
   } catch {
+    return "damaged";
+  }
+}
+
+/** Every paired phone trusts only this root, so a damaged file goes on from its copy, and is kept aside for a repair by hand. */
+async function savedCa(file: string): Promise<StoredCa | null> {
+  const copy = `${file}.bak`;
+  const text = await readCaFile(file);
+  const saved = text === null ? null : parseCa(text);
+  if (saved !== null && typeof saved === "object") {
+    if ((await readCaFile(copy)) !== text) await writeAtomic(copy, text!);
+    return saved;
+  }
+  if (saved !== "damaged") return null;
+  await writeAtomic(`${file}.damaged-${Date.now()}`, text!);
+  const kept = await readCaFile(copy);
+  const before = kept === null ? null : parseCa(kept);
+  if (before === null || typeof before !== "object") {
+    console.warn("grabberX: mobile-ca.json was damaged, so phones have to pair again. The damaged file was kept beside it.");
     return null;
   }
+  console.warn("grabberX: mobile-ca.json was damaged, so its copy is used.");
+  await writeAtomic(file, kept!);
+  return before;
 }
 
 export async function ensureMobileTls(hosts: string[]) {
@@ -296,7 +316,9 @@ export async function ensureMobileTls(hosts: string[]) {
   if (!ca) {
     const fresh = generateRootCa();
     ca = { keyPem: fresh.keyPem, certPem: fresh.certPem, createdAt: new Date().toISOString(), version: CA_VERSION };
-    await writeAtomic(file, JSON.stringify(ca, null, 2));
+    const text = JSON.stringify(ca, null, 2);
+    await writeAtomic(file, text);
+    await writeAtomic(`${file}.bak`, text);
   }
   const leaf = generateLeafCert(ca, hosts);
   return {

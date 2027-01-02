@@ -116,8 +116,8 @@ jobs:
           key: ${{ runner.os }}-eslint-${{ hashFiles('eslint.config.mjs', 'apps/desktop/src/**', 'apps/desktop/e2e/**', 'packages/shared/src/**', 'electron/**', 'scripts/**') }}
           restore-keys: ${{ runner.os }}-eslint-
 
-      # The cap is today's count of React Compiler warnings: it may go down, never up.
-      - run: npm run lint -- --max-warnings 50
+      # Kept at zero now that every React Compiler warning is fixed.
+      - run: npm run lint -- --max-warnings 0
 
   # The PC app has three jobs side by side: its checks, its page tests and its installer. In one job they took as long as
   # all three together. Like mobile-check, the first two need no job first.
@@ -220,7 +220,7 @@ jobs:
     if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       # On a pull request release_sha is empty, so this checks out the merge commit; on a push it is the bump commit.
       - uses: actions/checkout@v4
@@ -305,17 +305,34 @@ jobs:
             release/grabberX-Setup-*.exe.blockmap
             release/latest.yml
 
+  # Uploads the desktop installer to the pre-release in a separate write-scoped job so pull_request builds in `windows`
+  # never need contents: write.
+  windows-publish:
+    needs: [prepare, windows]
+    if: needs.prepare.outputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: grabberX-Setup
+          path: release
+
       # latest.yml and the blockmap are what the installed app reads to find and download an update.
       # The pre-release itself is made by the prepare job.
       - name: Publish a release
-        if: needs.prepare.outputs.release_tag != ''
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $files = Get-ChildItem release\grabberX-Setup-*.exe, release\grabberX-Setup-*.exe.blockmap, release\latest.yml
-          gh release upload "${{ needs.prepare.outputs.release_tag }}" $files --clobber
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          set -euo pipefail
+          gh release upload "${{ needs.prepare.outputs.release_tag }}" \
+            release/grabberX-Setup-*.exe \
+            release/grabberX-Setup-*.exe.blockmap \
+            release/latest.yml \
+            --clobber
 
   # Adds the phone app to the release made by prepare, where Obtainium finds it (ADR-22). A separate job, so a failed
   # Android build never holds back the desktop installer. Runs in parallel with windows, on Linux with npm + Gradle caching.
@@ -459,20 +476,60 @@ jobs:
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/${{ matrix.apk }}"
 
+      - name: Sign with release keystore when configured
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            exit 0
+          fi
+          ks="$(mktemp "${RUNNER_TEMP}/release.XXXXXX.jks")"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ks"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$apksigner" sign \
+            --ks "$ks" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+            --key-pass "env:ANDROID_KEY_PASSWORD" \
+            "apps/mobile/dist/${{ matrix.apk }}"
+
       - name: Check that R8 kept the code found by name
         run: node scripts/check-apk.mjs "apps/mobile/dist/${{ matrix.apk }}"
 
-      # Android refuses an update signed with another key, and the template that supplies this one comes from npm.
+      # Android refuses an update signed with another key. Uses a private release keystore when configured via secrets;
+      # otherwise falls back to the template key with a warning so existing phones can still update until rotated.
       - name: Check the signing key and the app's id
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           certs="$("$apksigner" verify --print-certs "apps/mobile/dist/${{ matrix.apk }}")"
           echo "$certs"
-          if [[ "$certs" != *"fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"* ]]; then
-            echo "The APK is signed with a different key, so phones could not install it as an update." >&2
-            exit 1
+          debug_sha="fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            if [[ "$certs" == *"$debug_sha"* ]]; then
+              echo "The APK is still signed with the public debug key." >&2
+              exit 1
+            fi
+            if [[ -n "${ANDROID_CERT_SHA256:-}" && "$certs" != *"${ANDROID_CERT_SHA256,,}"* ]]; then
+              echo "The APK signing certificate does not match ANDROID_CERT_SHA256." >&2
+              exit 1
+            fi
+          else
+            echo "::warning::Release APK is signed with the public debug keystore. Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, and ANDROID_CERT_SHA256 secrets to sign with a private release key."
+            if [[ "$certs" != *"$debug_sha"* ]]; then
+              echo "The APK is signed with a different key, so phones could not install it as an update." >&2
+              exit 1
+            fi
           fi
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
           id="$("$aapt2" dump packagename "apps/mobile/dist/${{ matrix.apk }}")"
@@ -492,14 +549,15 @@ jobs:
   # leaves it a pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
   # "[beta]" in the pushed commit's message also leaves it one: only grabberX Beta is offered it until it is promoted.
   promote:
-    needs: [prepare, mobile-check, desktop-static, windows-checks, windows-pages, windows, android]
+    needs: [prepare, mobile-check, desktop-static, windows-checks, windows-pages, windows, windows-publish, android]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       !contains(github.event.head_commit.message, '[beta]') &&
       needs.prepare.result == 'success' && needs.mobile-check.result == 'success' &&
       needs.desktop-static.result == 'success' &&
       needs.windows-checks.result == 'success' && needs.windows-pages.result == 'success' &&
-      needs.windows.result == 'success' && needs.android.result == 'success'
+      needs.windows.result == 'success' && needs.windows-publish.result == 'success' &&
+      needs.android.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

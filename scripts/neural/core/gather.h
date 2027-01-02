@@ -12,6 +12,7 @@ namespace neural {
 class Gather : public ncnn::Layer {
 public:
     Gather();
+    ~Gather() override;
     int load_param(const ncnn::ParamDict& given) override;
     int create_pipeline(const ncnn::Option& opt) override;
     int destroy_pipeline(const ncnn::Option& opt) override;

@@ -30,6 +30,7 @@ import { openInput } from "@/server/open-link";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { nameNow } from "@/server/phone-changes";
 import { runQueue } from "@/server/run-queue";
+import { globalSingleton } from "@/server/singleton";
 import { getSettings, listRuns, retireFolderRuns, updatePausedAccounts } from "@/server/store";
 import { dropCheckResult } from "@/server/update-check-store";
 import { forgetInCheckHistory } from "@/server/update-priority";
@@ -173,11 +174,17 @@ async function isHere(dir: string, part: string, size: number): Promise<boolean>
   return false;
 }
 
-/** Files that arrived whole, by folder and transfer. The last answer can get lost, and the sender then asks again. */
-const arrived = new Map<string, boolean>();
+/** The page's route and the phone gateway can each load their own copy of this module. */
+const state = () =>
+  globalSingleton("own-files", () => ({
+    /** Files that arrived whole, by folder and transfer. The last answer can get lost, and the sender then asks again. */
+    arrived: new Map<string, boolean>(),
+    lastLayout: null as { dir: string; kind: LayoutKind; until: number } | null,
+  }));
 const ARRIVED_KEPT = 500;
 
 function remember(transfer: string, added: boolean): OwnFileAnswer {
+  const { arrived } = state();
   arrived.set(transfer, added);
   if (arrived.size > ARRIVED_KEPT) arrived.delete(arrived.keys().next().value!);
   return { ok: true, done: true, added };
@@ -185,13 +192,14 @@ function remember(transfer: string, added: boolean): OwnFileAnswer {
 
 type LayoutKind = Awaited<ReturnType<typeof resolveFolderLayout>>["kind"];
 const LAYOUT_MS = 30_000;
-let lastLayout: { dir: string; kind: LayoutKind; until: number } | null = null;
 
 /** Kept for a moment: it is found by reading every run record, and hundreds of files can come one after another. */
 async function layoutOf(account: string, dir: string): Promise<LayoutKind> {
+  const held = state();
+  const { lastLayout } = held;
   if (lastLayout?.dir === dir && Date.now() < lastLayout.until) return lastLayout.kind;
   const { kind } = await resolveFolderLayout(account);
-  lastLayout = { dir, kind, until: Date.now() + LAYOUT_MS };
+  held.lastLayout = { dir, kind, until: Date.now() + LAYOUT_MS };
   return kind;
 }
 
@@ -227,7 +235,7 @@ export async function receiveOwnFile(query: URLSearchParams, body: Uint8Array): 
   // A phone may still send to a folder that got another name here.
   const account = await nameNow(parsed.data.account, async (folder) => (await stat(resolveAccountDir(root, folder)).catch(() => null))?.isDirectory() === true);
   const transfer = `${folderKey(account)}/${upload}`;
-  const before = arrived.get(transfer);
+  const before = state().arrived.get(transfer);
   if (before !== undefined) return { ok: true, done: true, added: before };
   await runQueue.whenReady();
   // Stopping a download clears its unfinished files, and these would go with them.

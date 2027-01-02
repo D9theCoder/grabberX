@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
 import { getCachedOrFetchDriveFile } from "@/server/drive/cache";
 import { findDriveFile } from "@/server/drive/catalog";
 import { DriveIntegrityError, DriveKeyError } from "@/server/drive/crypto";
@@ -9,6 +10,8 @@ import { ZIP_MAX_BYTES, ZIP_MAX_FILES, zipStream } from "@/server/zip";
 import type { ZipEntry } from "@/server/zip";
 
 export const dynamic = "force-dynamic";
+
+class TooBigError extends Error {}
 
 function fail(error: string, status: number): Response {
   return new Response(error, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
@@ -35,13 +38,18 @@ export async function POST(request: Request): Promise<Response> {
 
   const entries: ZipEntry[] = [];
   const posted: string[] = [];
+  const remotes: { at: number; remote: DriveFileEntry }[] = [];
   let total = 0;
+  const fits = (size: number) => {
+    if (total + size > ZIP_MAX_BYTES) throw new TooBigError();
+  };
   let driveOn: boolean | null = null;
   try {
     for (const name of names) {
       const relative = folder === "" ? name : `${folder}/${name}`;
       try {
         const file = await statMediaFile(account, relative);
+        fits(file.info.size);
         total += file.info.size;
         entries.push({ name: file.name, path: file.full, size: file.info.size, mtime: file.info.mtime });
         posted.push(name);
@@ -52,20 +60,29 @@ export async function POST(request: Request): Promise<Response> {
         const safeRel = parseRelativePath(relative).join("/");
         const remote = await findDriveFile(account, safeRel);
         if (!remote) throw error;
-        const cachedPath = await getCachedOrFetchDriveFile(remote);
-        const info = await stat(cachedPath);
-        total += info.size;
-        entries.push({ name: remote.name, path: cachedPath, size: info.size, mtime: new Date(remote.mtimeMs) });
+        fits(remote.size);
+        total += remote.size;
+        // Fetched once all are known to fit: gigabytes would come down for a zip that is then refused.
+        remotes.push({ at: entries.length, remote });
+        entries.push({ name: remote.name, path: "", size: remote.size, mtime: new Date(remote.mtimeMs) });
         posted.push(name);
       }
     }
+    for (const { at, remote } of remotes) {
+      const path = await getCachedOrFetchDriveFile(remote);
+      const { size } = await stat(path);
+      total -= remote.size;
+      fits(size);
+      total += size;
+      entries[at] = { ...entries[at]!, path, size };
+    }
   } catch (error) {
+    if (error instanceof TooBigError) return fail("Those files are over 4 GB together. Choose fewer.", 413);
     if (error instanceof MediaPathError) return fail(error.message, error.status);
     if (error instanceof DriveKeyError) return fail(error.message, 403);
     if (error instanceof DriveIntegrityError) return fail(error.message, 502);
     return fail("Those files couldn't be read.", 500);
   }
-  if (total > ZIP_MAX_BYTES) return fail("Those files are over 4 GB together. Choose fewer.", 413);
 
   const shared = new Map<string, number>();
   for (const entry of entries) shared.set(entry.name.toLowerCase(), (shared.get(entry.name.toLowerCase()) ?? 0) + 1);

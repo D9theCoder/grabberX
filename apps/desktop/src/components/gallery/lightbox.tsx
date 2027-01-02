@@ -221,6 +221,15 @@ export function Lightbox({
   const dragged = useRef(false);
   // Its line takes room under the stage, so it has to be there before the opening flight measures the stage.
   const [resumed, setResumed] = useState(() => current !== undefined && resumeOf(current) !== undefined);
+  const [resetFor, setResetFor] = useState(id);
+  if (resetFor !== id) {
+    setResetFor(id);
+    setSize(null);
+    setDetails(null);
+    setConfirming(false);
+    setStatus("");
+    setResumed(current !== undefined && resumeOf(current) !== undefined);
+  }
   const deletedId = useRef("");
   // The playback and slideshow effects outlive many renders; they read the latest props from here.
   const latest = useRef({ current, resumeOf, onResume, onIndexChange });
@@ -304,11 +313,6 @@ export function Lightbox({
 
   useEffect(() => {
     zoom.discard();
-    setSize(null);
-    setDetails(null);
-    setConfirming(false);
-    setStatus("");
-    setResumed(current !== undefined && resumeOf(current) !== undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- zoom is stable and only a new file resets
   }, [id]);
 

@@ -39,8 +39,8 @@
   "overrides": {
     "@electron/asar": "^4.3.4",
     "glob": "^14.0.6",
-    "minimatch@^9": "^11.0.13",
-    "minimatch@^10": "^11.0.13",
+    "minimatch@^9": "^11.0.33",
+    "minimatch@^10": "^11.0.33",
     "tar": "^8.1.8",
     "temp": {
       "rimraf": "^6.1.5"

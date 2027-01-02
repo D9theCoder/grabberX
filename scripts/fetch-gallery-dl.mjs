@@ -4,12 +4,13 @@
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { download, pinned, sha256 } from "./download.mjs";
+import { pinned, sha256 } from "./download.mjs";
 
 const BUILD_TAG = "2026.12.26";
 const ASSET = "gallery-dl_windows.exe";
 const SHA256 = "2fae444f814f0353bcf0e1301df293e8ce3960e34329eabbdad5c86592dd3309";
-const LICENSE_URL = "https://raw.githubusercontent.com/mikf/gallery-dl/master/LICENSE";
+const LICENSE_URL = "https://raw.githubusercontent.com/mikf/gallery-dl/v1.32.19/LICENSE";
+const LICENSE_SHA256 = "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643";
 
 const root = process.cwd();
 const outDir = join(root, "build", "gallery-dl");
@@ -27,7 +28,7 @@ if (!existsSync(exePath) || sha256(await readFile(exePath)) !== SHA256) {
 }
 
 const licensePath = join(outDir, "LICENSE-gallery-dl.txt");
-if (!existsSync(licensePath)) {
-  await writeFile(licensePath, await download(LICENSE_URL));
+if (!existsSync(licensePath) || sha256(await readFile(licensePath)) !== LICENSE_SHA256) {
+  await writeFile(licensePath, await pinned(LICENSE_URL, undefined, LICENSE_SHA256, "gallery-dl's LICENSE does not match the pinned SHA-256."));
 }
 await copyFile(licensePath, join(outDir, "LICENSE.txt"));

@@ -8,7 +8,7 @@ import { PostHits, postSearchHref, SearchMiss, usePostHits } from "@/components/
 import type { MenuEntry } from "@/components/context-menu";
 import type { TidyItem } from "@grabberx/shared/lib/singles";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { compareViews } from "@grabberx/shared/lib/view-score";
 import { DiskIcon, GridIcon, ListIcon, MoreIcon, PictureIcon, PlusIcon, SearchIcon, SelectIcon, StackIcon } from "@/components/icons";
 import { AccountSelectionBar, DeleteAccountsDialog } from "@/components/library/account-selection";
@@ -29,6 +29,7 @@ import { LIBRARY_COLUMN_OPTIONS, parseLibraryColumns, stepLibraryColumns } from 
 import type { LibraryColumns } from "@/lib/library-columns";
 import { newFilesLabel, staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
+import { useHydrated } from "@/lib/use-hydrated";
 import type { LibraryRow } from "@/app/library/library-data";
 import { useAccountCards } from "@/components/library-cover";
 import { LibraryCovers } from "@/components/library-covers";
@@ -140,9 +141,12 @@ export function LibraryView({
 }) {
   const cards = useAccountCards(rows);
   const router = useRouter();
-  // Null until the saved choice is read after mount, so a remembered list never flashes covers first.
+  // Null until the saved choice can be read, so a remembered list never flashes covers first.
   const glass = useGlass();
-  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const hydrated = useHydrated();
+  const saved = useMemo(() => (hydrated ? readPrefs() : null), [hydrated]);
+  const [changed, setPrefs] = useState<Prefs | null>(null);
+  const prefs = changed ?? saved;
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
   const [query, setQueryNow] = useState(lastQuery);
@@ -183,8 +187,6 @@ export function LibraryView({
   const [tidying, setTidying] = useState<TidyItem[] | null>(null);
   const [lookingToTidy, setLookingToTidy] = useState(false);
   const menu = useContextMenu();
-
-  useEffect(() => setPrefs(readPrefs()), []);
 
   function choose(patch: Partial<Prefs>) {
     const next = { ...(prefs ?? DEFAULT_PREFS), ...patch };

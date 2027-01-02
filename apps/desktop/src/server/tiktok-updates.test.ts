@@ -502,6 +502,18 @@ describe.skipIf(!exe)("an update of a TikTok account, in the real gallery-dl", {
     expect(ends()).toEqual([]);
   });
 
+  it("takes a post that the list gives no day for none of the oldest, when it notes down how far it went", async () => {
+    posts = many(20);
+    const oldest = posts.at(-1)!;
+    posts.push({ ...postAt(40), at: 0 });
+    counted = 25;
+    const pc = pcWith();
+    expect(await pc.download(whole())).toMatchObject({ status: "done" });
+    expect(missing()).toBe(0);
+    expect(ends().join()).toContain(String(oldest.at));
+    expect(ends().filter((entry) => /_0(_|$)/.test(entry.replace("tiktokend", "")))).toEqual([]);
+  });
+
   it("believes an end that moves up every day, in an account that deletes its oldest posts", async () => {
     for (const all of [false, true]) {
       posts = many(20);

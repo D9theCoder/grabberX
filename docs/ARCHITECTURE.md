@@ -763,7 +763,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   again** (phone: Settings → Connection) moves them over with everything they saved. A phone paired over HTTPS is refused
   over plain HTTP. A session unused for 90 days ends.
 - **The root** is in `mobile-ca.json` and is what every paired phone trusts: a new one means pairing every phone again,
-  so it is replaced only when it is missing, damaged, about to expire or of an older version (`CA_VERSION`). It may only
+  so it is replaced only when it is missing, about to expire or of an older version (`CA_VERSION`), or damaged together
+  with its copy `mobile-ca.json.bak`. A damaged file is kept as `mobile-ca.json.damaged-<time>`. It may only
   sign for private, Tailscale and link-local addresses and `localhost`.
 - **Listing:** the library index, kept as a file on the phone and updated with `since`.
   A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.

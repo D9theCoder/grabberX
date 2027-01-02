@@ -222,7 +222,10 @@ class PageActivity : Activity() {
     }
   }
 
-  private fun askState(then: (JSONObject?) -> Unit) = ask("state") { then(if (it == "null") null else JSONObject(it)) }
+  private fun parseObject(raw: String): JSONObject? =
+    if (raw == "null") null else runCatching { JSONObject(raw) }.getOrNull()
+
+  private fun askState(then: (JSONObject?) -> Unit) = ask("state") { then(parseObject(it)) }
 
   private fun later(ms: Long, then: () -> Unit) {
     main.postDelayed({ if (!isFinishing && !isDestroyed) then() }, ms)
@@ -274,7 +277,7 @@ class PageActivity : Activity() {
     running = false
     for (frame in frames) frame.postMessage("player")
     ask("player") { answer ->
-      val main = if (answer == "null") null else JSONObject(answer)
+      val main = parseObject(answer)
       if (main == null) return@ask endPlay("no player")
       if (turn == 0) says.text = "Starting the video…"
       note(main)
@@ -325,12 +328,12 @@ class PageActivity : Activity() {
   }
 
   private fun read(look: String) = ask("read") { answer ->
-    if (answer == "null") return@ask later(500, ::look)
-    val page = JSONObject(answer)
-    val address = page.getString("url")
-    val next = if (page.isNull("next")) null else page.getString("next")
+    val page = parseObject(answer) ?: return@ask later(500, ::look)
+    val address = page.optString("url")
+    if (address.isEmpty()) return@ask later(500, ::look)
+    val next = if (page.isNull("next")) null else page.optString("next").ifEmpty { null }
     pages.put(
-      JSONObject().put("url", address).put("title", page.optString("title")).put("look", look).put("html", page.getString("html")).put("seen", page.getString("seen"))
+      JSONObject().put("url", address).put("title", page.optString("title")).put("look", look).put("html", page.optString("html")).put("seen", page.optString("seen"))
         .put("streams", played()),
     )
     visited.add(address)
@@ -398,14 +401,27 @@ class PageActivity : Activity() {
     private const val LONG_S = 60.0
     private val STREAM = Regex("\\.(m3u8|mpd)(\\?|$)", RegexOption.IGNORE_CASE)
     private val LOCAL = Regex("localhost|.*\\.(localhost|local|internal|lan|home)|(0|10|127)\\..*|169\\.254\\..*|192\\.168\\..*|172\\.(1[6-9]|2\\d|3[01])\\..*|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\..*")
+    private val NUMERIC_HOST = Regex("(?:0x[0-9a-f]+|\\d+)(?:\\.(?:0x[0-9a-f]+|\\d+)){0,3}")
+    private val CANONICAL_IPV4 = Regex("(?:0|[1-9]\\d{0,2})(?:\\.(?:0|[1-9]\\d{0,2})){3}")
     private var answer: ((Boolean) -> Unit)? = null
 
     private fun isWeb(address: Uri) = (address.scheme == "https" || address.scheme == "http") && !address.host.isNullOrEmpty()
 
     /** A name without a dot is one of this network's, and so is an IPv6 address that isn't out on the internet. */
     private fun isLocal(host: String): Boolean {
-      val name = host.lowercase().trim('[', ']')
-      return if (':' in name) !name.startsWith("2") && !name.startsWith("3") else '.' !in name || LOCAL.matches(name)
+      val name = host.lowercase().trim().trim('[', ']').trimEnd('.')
+      if (name.isEmpty()) return false
+      if (':' in name) {
+        if (!name.startsWith("2") && !name.startsWith("3")) return true
+        // Block 6to4 (2002::/16), Teredo (2001:0::/32), and documentation (2001:db8::/32).
+        return name.startsWith("2002:") || name.startsWith("2001:0:") || name.startsWith("2001:0000:") || name.startsWith("2001::") || name.startsWith("2001:db8:")
+      }
+      if (NUMERIC_HOST.matches(name)) {
+        if (!CANONICAL_IPV4.matches(name)) return true
+        if (name.split('.').any { (it.toIntOrNull() ?: 256) > 255 }) return true
+        return LOCAL.matches(name)
+      }
+      return '.' !in name || LOCAL.matches(name)
     }
 
     /** Opens the page; `then` gets whether `file` holds what was read. Call on the main thread. */

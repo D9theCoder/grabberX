@@ -1,17 +1,21 @@
 import "server-only";
 import { createWriteStream } from "node:fs";
 import { rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
+import { folderKey } from "@/lib/update-spec";
 import { runFfmpeg } from "@/server/offline/ffmpeg";
 import type { VideoCodec } from "@/server/offline/ffmpeg";
+import { resolveAccountDir } from "@/server/paths";
 import { findCopy, partPath, publishCopy } from "@/server/smooth/cache";
 import { renderLive } from "@/server/smooth/render";
 import type { Render } from "@/server/smooth/render";
 import { toolsDirFor, watchLiveStreams } from "@/server/smooth/stream";
 import type { SmoothPlan, SmoothStream } from "@/server/smooth/stream";
+import { getSettings } from "@/server/store";
 
 /** Videos being made into saved copies, one at a time: the graphics card is the limit. */
 
@@ -20,6 +24,8 @@ export interface Work {
   base: string;
   fps: number;
   account: string;
+  /** As in `CopyMeta`. */
+  madeAs?: string;
   path: string;
   version: string;
   file: string;
@@ -76,8 +82,8 @@ function pause(state: Queue): void {
 
 /** `askedAt` orders the list on the Settings page, where a row must not jump once it is saved. */
 const metaOf = (work: Work, askedAt = Date.now()) => {
-  const { account, path, version, base, fps, madeWith } = work;
-  return { account, path, version, base, fps, madeWith, createdAt: askedAt, watchedAt: Date.now() };
+  const { account, madeAs, path, version, base, fps, madeWith } = work;
+  return { account, ...(madeAs === undefined ? {} : { madeAs }), path, version, base, fps, madeWith, createdAt: askedAt, watchedAt: Date.now() };
 };
 
 /** It may have been cancelled while its copy was being looked up or saved. */
@@ -182,6 +188,16 @@ export function cancelJob(key: string): void {
   if (index < 0) return;
   const [job] = state.jobs.splice(index, 1);
   job!.render?.stop();
+}
+
+/** Videos waiting in the queue go along when their account gets another name. */
+export async function renameInJobs(from: string, to: string): Promise<void> {
+  const { jobs } = queue();
+  const { mediaRoot } = await getSettings();
+  for (const job of jobs) {
+    if (folderKey(job.account) !== folderKey(from)) continue;
+    Object.assign(job, { account: to, madeAs: job.madeAs ?? job.account, file: join(resolveAccountDir(mediaRoot, to), ...job.path.split("/")) });
+  }
 }
 
 /** For quitting: the processes making a video would otherwise carry on without the app. The queue is not kept. */

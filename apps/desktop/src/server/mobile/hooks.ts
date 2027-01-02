@@ -78,6 +78,7 @@ import {
   peerOf,
   readSessionCookie,
   securityHeaders,
+  discardRest,
   sendJson as sendAnswer,
   SESSION_COOKIE,
   WRONG_ORIGIN,
@@ -182,23 +183,28 @@ const ok = <T extends object>(extra?: T) => ({ body: { ok: true as const, ...(ex
 const refused = (status: number, error: string) => ({ status, body: { ok: false, error } });
 
 /** The whole body, or null when it is too large or was cut off. */
-function readBytes(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
+export function readBytes(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
   return new Promise((resolve) => {
-    const tooLarge = () => {
-      resolve(null);
-      req.destroy();
-    };
-    const declared = Number(req.headers["content-length"] ?? 0);
-    if (Number.isFinite(declared) && declared > maxBytes) return tooLarge();
     let size = 0;
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
+    const take = (chunk: Buffer) => {
       size += chunk.length;
       if (size > maxBytes) tooLarge();
       else chunks.push(chunk);
-    });
+    };
+    const gone = () => resolve(null);
+    const tooLarge = () => {
+      gone();
+      req.off("data", take);
+      discardRest(req);
+    };
+    const declared = Number(req.headers["content-length"] ?? 0);
+    if (Number.isFinite(declared) && declared > maxBytes) return tooLarge();
+    req.on("data", take);
     req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", () => resolve(null));
+    // A phone that goes away halfway ends neither with "end" nor, always, with "error".
+    for (const event of ["error", "aborted", "close"]) req.on(event, gone);
+    if (req.destroyed) gone();
   });
 }
 
@@ -927,8 +933,19 @@ async function onPhoneCaptionsAdd(res: ServerResponse, body: unknown) {
   sendJson(res, 200, { ok: true });
 }
 
+/** What is left of a body nobody read would be taken for the next request, whatever the answer was. */
+const takesBytes =
+  (handle: Handler): Handler =>
+  async (req, res) => {
+    try {
+      await handle(req, res);
+    } finally {
+      discardRest(req);
+    }
+  };
+
 /** The body is the file's own bytes, not JSON, so it has checks of its own. */
-const onPhoneFile: Handler = async (req, res) => {
+const onPhoneFile: Handler = takesBytes(async (req, res) => {
   if (!isSameOriginPost(req.headers)) return fail(res, 403, WRONG_ORIGIN);
   // No form can send this type, so no other site's page can make a browser do it.
   if (req.headers["content-type"] !== "application/octet-stream") return fail(res, 400, INVALID);
@@ -936,27 +953,21 @@ const onPhoneFile: Handler = async (req, res) => {
     if (!canDeviceDownload(token)) return fail(res, 403, DOWNLOAD_FORBIDDEN);
     const { status, body } = await receivePhoneFile(urlOf(req).searchParams, req);
     sendJson(res, status, body);
-    // What is left of a body nobody read would be taken for the next request.
-    req.resume();
   })(req, res);
-};
+});
 
 /** A part of a photo or video the person chose on the phone, by the rules the PC's own New folder and Add files have. */
-const onOwnFile: Handler = async (req, res) => {
+const onOwnFile: Handler = takesBytes(async (req, res) => {
   if (!isSameOriginPost(req.headers)) return fail(res, 403, WRONG_ORIGIN);
   if (req.headers["content-type"] !== "application/octet-stream") return fail(res, 400, INVALID);
   await paired(async (_req, _res, token) => {
-    if (!deviceAccess(token).canAddFiles) {
-      fail(res, 403, phoneForbiddenMessage("canAddFiles"));
-      req.resume();
-      return;
-    }
+    if (!deviceAccess(token).canAddFiles) return fail(res, 403, phoneForbiddenMessage("canAddFiles"));
     const body = await readBytes(req, OWN_PART_BYTES);
     if (body === null) return fail(res, 413, TOO_LARGE);
     const answer = await receiveOwnFile(urlOf(req).searchParams, body);
     sendJson(res, answer.ok ? 200 : answer.status, answer);
   })(req, res);
-};
+});
 
 const phoneKey = (token: string) => createHash("sha256").update(token).digest("hex");
 

@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import { copyFile, mkdir, open, rename, stat, unlink, utimes } from "node:fs/promises";
+import { copyFile, mkdir, open, rename, rmdir, stat, unlink, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -27,7 +27,7 @@ import { freeGB } from "@/server/disk-space";
 import { invalidateAccountStats, listAccounts } from "@/server/library";
 import { markWhole } from "@/server/caption-index";
 import { claimForPhone } from "@/server/library-commands";
-import { invalidateMediaPathCache, MediaPathError, mediaTargetPath } from "@/server/media";
+import { invalidateMediaPathCache, MediaPathError, mediaTargetPath, parseRelativePath } from "@/server/media";
 import { isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { hasSite, holdForPhone, releasePhone } from "@/server/phone-hold";
@@ -318,10 +318,22 @@ export async function receivePhoneFile(query: URLSearchParams, req: IncomingMess
   const { mediaRoot, minFreeGB } = await getSettings();
   const dir = resolveAccountDir(mediaRoot, account);
   const archive = join(dir, "archive.sqlite3");
+  // Beside the account's files, so the last step is a rename on one disk.
+  const parts = join(dir, WORKER_PARTS_DIR);
+  const part = join(parts, `phone-${sha256}.part`);
+  const isFull = async () => {
+    const free = await freeGB(mediaRoot);
+    return free !== null && free < Math.max(minFreeGB, (size - offset) / 1024 ** 3 + 0.1);
+  };
+  const full = () => refuse(507, "The PC's disk is almost full.");
+  let made = false;
   const release = claimForPhone(account);
   if (!release) return refuse(409, `${account} is busy on the PC. Try again in a moment.`);
   try {
-    await mkdir(dir, { recursive: true });
+    // Before the folder is made: a file that is refused must not leave an empty account behind.
+    parseRelativePath(path);
+    if (!(await isFolderHere(account)) && (await isFull())) return full();
+    made = (await mkdir(dir, { recursive: true })) !== undefined;
     const target = await mediaTargetPath(account, path);
     const there = await sizeOf(target);
     if (there !== null) {
@@ -332,12 +344,9 @@ export async function receivePhoneFile(query: URLSearchParams, req: IncomingMess
     }
     if (entry && (await archiveHas(archive, entry))) return answer({ done: true, result: "deleted" });
 
-    const free = await freeGB(mediaRoot);
-    if (free !== null && free < Math.max(minFreeGB, (size - offset) / 1024 ** 3 + 0.1)) return refuse(507, "The PC's disk is almost full.");
+    if (await isFull()) return full();
 
-    // Beside the account's files, so the last step is a rename on one disk.
-    const part = join(dir, WORKER_PARTS_DIR, `phone-${sha256}.part`);
-    await mkdir(dirname(part), { recursive: true });
+    await mkdir(parts, { recursive: true });
     const have = (await sizeOf(part)) ?? 0;
     if (offset !== have) {
       // More than the whole file is debris; anything less is where the phone goes on from.
@@ -366,6 +375,10 @@ export async function receivePhoneFile(query: URLSearchParams, req: IncomingMess
     if (error instanceof MediaPathError) return refuse(400, error.message);
     throw error;
   } finally {
+    if ((await sizeOf(part).catch(() => null)) === 0) await unlink(part).catch(() => undefined);
+    // Neither goes while anything is in it.
+    await rmdir(parts).catch(() => undefined);
+    if (made) await rmdir(dir).catch(() => undefined);
     release();
   }
 }

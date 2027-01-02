@@ -32,9 +32,12 @@ fn guard<'l, T>(env: &mut JNIEnv<'l>, fallback: T, body: impl FnOnce(&mut JNIEnv
 
 /// # Safety
 /// `handle` is one `create` returned that `close` hasn't had, and no other call is using it.
-unsafe fn engine<'a>(handle: jlong) -> &'a mut Engine {
-    // SAFETY: the caller's promise.
-    unsafe { &mut *(handle as *mut Engine) }
+unsafe fn engine<'a>(handle: jlong) -> Result<&'a mut Engine, String> {
+    if handle == 0 {
+        return Err("RIFE engine is closed".into());
+    }
+    // SAFETY: the caller's promise, verified non-null above.
+    Ok(unsafe { &mut *(handle as *mut Engine) })
 }
 
 /// `side` is the shorter side the network looks at a frame in.
@@ -60,7 +63,7 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_create(
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_attach(mut env: JNIEnv, _class: JClass, handle: jlong) -> jintArray {
     guard(&mut env, std::ptr::null_mut(), |env| {
         // SAFETY: see `engine`.
-        let textures: Vec<jint> = unsafe { engine(handle) }.attach()?.into_iter().map(|texture| texture as jint).collect();
+        let textures: Vec<jint> = unsafe { engine(handle) }?.attach()?.into_iter().map(|texture| texture as jint).collect();
         let array = env.new_int_array(textures.len() as i32).map_err(|_| "no memory")?;
         env.set_int_array_region(&array, 0, &textures).map_err(|_| "no memory")?;
         Ok(array.into_raw())
@@ -70,33 +73,33 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_attach(mut en
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_claim(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) -> jboolean {
     // SAFETY: see `engine`.
-    guard(&mut env, 0, |_| unsafe { engine(handle) }.claim(slot.max(0) as usize).map(jboolean::from))
+    guard(&mut env, 0, |_| unsafe { engine(handle) }?.claim(slot.max(0) as usize).map(jboolean::from))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_push(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint, prime: jboolean) -> jlong {
     // SAFETY: see `engine`.
-    guard(&mut env, -1, |_| unsafe { engine(handle) }.push(slot.max(0) as usize, prime != 0).map(|number| number as jlong))
+    guard(&mut env, -1, |_| unsafe { engine(handle) }?.push(slot.max(0) as usize, prime != 0).map(|number| number as jlong))
 }
 
 /// The output the frame will be drawn into, or -1 when none is free.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_draw(mut env: JNIEnv, _class: JClass, handle: jlong, t: jfloat) -> jint {
     // SAFETY: see `engine`.
-    guard(&mut env, -1, |_| Ok(unsafe { engine(handle) }.draw(t.clamp(0.0, 1.0))?.map_or(-1, |slot| slot as jint)))
+    guard(&mut env, -1, |_| Ok(unsafe { engine(handle) }?.draw(t.clamp(0.0, 1.0))?.map_or(-1, |slot| slot as jint)))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_ready(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) -> jboolean {
     // SAFETY: see `engine`.
-    guard(&mut env, 0, |_| Ok(jboolean::from(unsafe { engine(handle) }.ready(slot.max(0) as usize))))
+    guard(&mut env, 0, |_| Ok(jboolean::from(unsafe { engine(handle) }?.ready(slot.max(0) as usize))))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_give(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) {
     guard(&mut env, (), |_| {
         // SAFETY: see `engine`.
-        unsafe { engine(handle) }.give(slot.max(0) as usize);
+        unsafe { engine(handle) }?.give(slot.max(0) as usize);
         Ok(())
     });
 }
@@ -104,14 +107,14 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_give(mut env:
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_cut(mut env: JNIEnv, _class: JClass, handle: jlong, number: jlong) -> jboolean {
     // SAFETY: see `engine`.
-    guard(&mut env, 0, |_| Ok(jboolean::from(unsafe { engine(handle) }.cut(number.max(0) as u64))))
+    guard(&mut env, 0, |_| Ok(jboolean::from(unsafe { engine(handle) }?.cut(number.max(0) as u64))))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_RifeNative_detach(mut env: JNIEnv, _class: JClass, handle: jlong) {
     guard(&mut env, (), |_| {
         // SAFETY: see `engine`.
-        unsafe { engine(handle) }.detach();
+        unsafe { engine(handle) }?.detach();
         Ok(())
     });
 }

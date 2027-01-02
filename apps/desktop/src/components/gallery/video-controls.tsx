@@ -10,7 +10,7 @@ import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { GlassButtonGroup } from "@/components/liquid-glass/glass-button-group";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { ShadcnSlider } from "@/components/ui/shadcn";
-import { togglePlayback, updateVideoPrefs, useBuffering, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
+import { seekTo, togglePlayback, updateVideoPrefs, useBuffering, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, SPEED_PRESETS, speedIndex } from "@grabberx/shared/gallery/video-player";
 import type { VideoPrefs } from "@grabberx/shared/gallery/video-player";
@@ -489,7 +489,7 @@ function SeekBar({ look, video, failed, onPointerDone }: { look: Look; video: HT
   }, [dragging]);
 
   function seek(value: number) {
-    if (video) video.currentTime = value;
+    if (video) seekTo(video, value);
   }
 
   function startInteract() {

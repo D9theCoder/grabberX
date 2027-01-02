@@ -1,8 +1,11 @@
 import "server-only";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { GB, SMOOTH_ID, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
 import type { SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
+import { folderKey } from "@/lib/update-spec";
+import { isFolderMoving } from "@/server/folder-claims";
+import { replaceFile } from "@/server/fs-retry";
 import { MediaPathError, statMediaFile } from "@/server/media";
 import { globalSingleton } from "@/server/singleton";
 import { serial } from "@/server/pool";
@@ -39,6 +42,8 @@ export interface CopyMeta {
   madeWith: string;
   createdAt: number;
   watchedAt: number;
+  /** The account's name when `base` was made with it, for a copy whose account was renamed since. */
+  madeAs?: string;
 }
 
 export interface Copy extends CopyMeta {
@@ -86,21 +91,47 @@ export async function findCopy(base: string, fps: number, fasterWillDo: boolean)
   return faster[0] ?? null;
 }
 
+/** Changes to what is said of the copies, one at a time: a copy watched while its account is renamed keeps both. */
+const inTurn = <T>(task: () => Promise<T>) => globalSingleton("smooth.cache-meta", serial)(task);
+
 const writeMeta = (key: string, meta: CopyMeta) => writeAtomic(metaPath(key), JSON.stringify(meta));
 
 export async function publishCopy(finished: string, key: string, meta: CopyMeta): Promise<void> {
-  await rename(finished, copyPath(key));
+  await replaceFile(finished, copyPath(key));
   await writeMeta(key, meta);
   await sweepCopies();
 }
 
 const TOUCH_EVERY_MS = 60_000;
 
-export async function touchCopy(key: string): Promise<void> {
-  const copy = await readCopy(key);
-  if (!copy || Date.now() - copy.watchedAt < TOUCH_EVERY_MS) return;
-  const { key: _key, bytes: _bytes, ...meta } = copy;
-  await writeMeta(key, { ...meta, watchedAt: Date.now() });
+const metaOf = ({ key: _key, bytes: _bytes, ...meta }: Copy): CopyMeta => meta;
+
+export function touchCopy(key: string): Promise<void> {
+  return inTurn(async () => {
+    const copy = await readCopy(key);
+    if (!copy || Date.now() - copy.watchedAt < TOUCH_EVERY_MS) return;
+    await writeMeta(key, { ...metaOf(copy), watchedAt: Date.now() });
+  });
+}
+
+/**
+ * A renamed account keeps its copies. Their names come from the account's first name (`baseOf`), which is noted down so
+ * they are still found. Copies kept under the new name belonged to a folder that is gone.
+ */
+export function renameCopies(from: string, to: string): Promise<void> {
+  return inTurn(async () => {
+    const [source, target] = [folderKey(from), folderKey(to)];
+    for (const copy of await listCopies()) {
+      if (folderKey(copy.account) === source) await writeMeta(copy.key, { ...metaOf(copy), account: to, madeAs: copy.madeAs ?? copy.account });
+      else if (folderKey(copy.account) === target) await removeCopy(copy.key);
+    }
+  });
+}
+
+/** The names a video's account had when copies of it were made, with what each copy was made from. */
+export async function earlierNames(account: string, path: string, version: string): Promise<{ madeAs: string; base: string }[]> {
+  const key = folderKey(account);
+  return (await listCopies()).flatMap((copy) => (copy.madeAs !== undefined && folderKey(copy.account) === key && copy.path === path && copy.version === version ? [{ madeAs: copy.madeAs, base: copy.base }] : []));
 }
 
 export async function removeCopy(key: string): Promise<void> {
@@ -115,6 +146,8 @@ export async function clearCopies(): Promise<void> {
 }
 
 async function sourceGone(copy: Copy): Promise<boolean> {
+  // Between two names its video is at neither for a moment.
+  if (isFolderMoving(copy.account)) return false;
   try {
     await statMediaFile(copy.account, copy.path);
     return false;
@@ -136,9 +169,9 @@ export async function sweepCopies(now = Date.now()): Promise<void> {
   // With the library's drive away every video looks deleted, and some copies take hours to make again.
   const library = await stat((await getSettings()).mediaRoot).catch(() => null);
   let total = 0;
-  for (const [index, copy] of copies.entries()) {
+  for (const copy of copies) {
     const expired = days > 0 && now - copy.watchedAt > days * 86_400_000;
-    if (expired || (library && (await sourceGone(copy))) || (index > 0 && total + copy.bytes > limitGB * GB)) await removeCopy(copy.key);
+    if (expired || (library && (await sourceGone(copy))) || (total > 0 && total + copy.bytes > limitGB * GB)) await removeCopy(copy.key);
     else total += copy.bytes;
   }
   const dir = smoothCacheDir();

@@ -483,8 +483,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     height = inputHeight
     val short = options.maxShort
     val scale = if (short <= 0) 1.0 else minOf(1.0, short.toDouble() / minOf(width, height), short * 16.0 / 9 / maxOf(width, height))
-    workWidth = (width * scale / alignWidth).roundToInt() * alignWidth
-    workHeight = (height * scale / alignHeight).roundToInt() * alignHeight
+    workWidth = maxOf(alignWidth, (width * scale / alignWidth).roundToInt() * alignWidth)
+    workHeight = maxOf(alignHeight, (height * scale / alignHeight).roundToInt() * alignHeight)
     resized()
   }
 

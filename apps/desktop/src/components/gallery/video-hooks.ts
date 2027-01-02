@@ -158,29 +158,39 @@ export function useBuffering(video: HTMLVideoElement | null): boolean {
 }
 
 export function useVideoState(video: HTMLVideoElement | null): VideoState {
-  const [state, setState] = useState<VideoState>(IDLE);
+  const [read, setRead] = useState<{ of: HTMLVideoElement | null; state: VideoState }>({ of: null, state: IDLE });
   useEffect(() => {
-    if (!video) {
-      setState(IDLE);
-      return;
-    }
-    const read = () => {
+    if (!video) return;
+    const look = () => {
       const next: VideoState = {
         time: video.currentTime,
         duration: Number.isFinite(video.duration) ? video.duration : 0,
         buffered: loadedFrom(video),
       };
-      setState((previous) =>
-        previous.time === next.time && previous.duration === next.duration && previous.buffered === next.buffered ? previous : next,
+      setRead((previous) =>
+        previous.of === video && previous.state.time === next.time && previous.state.duration === next.duration && previous.state.buffered === next.buffered
+          ? previous
+          : { of: video, state: next },
       );
     };
-    read();
-    for (const name of STATE_EVENTS) video.addEventListener(name, read);
+    look();
+    for (const name of STATE_EVENTS) video.addEventListener(name, look);
     return () => {
-      for (const name of STATE_EVENTS) video.removeEventListener(name, read);
+      for (const name of STATE_EVENTS) video.removeEventListener(name, look);
     };
   }, [video]);
-  return state;
+  return read.of === video ? read.state : IDLE;
+}
+
+function setPlayback(video: HTMLVideoElement, { speed, volume, muted }: { speed: number; volume: number; muted: boolean }): void {
+  video.defaultPlaybackRate = speed;
+  video.playbackRate = speed;
+  video.volume = volume;
+  video.muted = muted;
+}
+
+export function seekTo(video: HTMLVideoElement, time: number): void {
+  video.currentTime = time;
 }
 
 /**
@@ -194,12 +204,7 @@ export function useVideoSettings(
   const { speed, volume, muted } = settings;
   useEffect(() => {
     if (!video) return;
-    const apply = () => {
-      video.defaultPlaybackRate = speed;
-      video.playbackRate = speed;
-      video.volume = volume;
-      video.muted = muted;
-    };
+    const apply = () => setPlayback(video, { speed, volume, muted });
     apply();
     video.addEventListener("loadstart", apply);
     video.addEventListener("loadedmetadata", apply);
@@ -256,10 +261,13 @@ export function useIdleReveal(active: boolean): IdleReveal {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const update = useCallback(() => {
-    clearTimeout(timer.current);
-    const wait = chrome.next(performance.now(), document.querySelector(`${HOLDS}:hover`) !== null);
-    setShown(chrome.shown);
-    if (wait !== null) timer.current = setTimeout(update, wait);
+    const look = () => {
+      clearTimeout(timer.current);
+      const wait = chrome.next(performance.now(), document.querySelector(`${HOLDS}:hover`) !== null);
+      setShown(chrome.shown);
+      if (wait !== null) timer.current = setTimeout(look, wait);
+    };
+    look();
   }, [chrome]);
 
   const reveal = useCallback(() => {

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import type { AccountSource } from "@grabberx/shared/lib/gallery";
 import { addFiles } from "@grabberx/shared/lib/own-upload";
@@ -263,4 +263,15 @@ it("reads the date a camera or phone saved in a photo and a video", async () => 
   expect(await dateInside(await put(box.root, "film.mp4", film))).toBe(taken);
   expect(await dateInside(await put(box.root, "broken.mp4", Buffer.from("no film")))).toBeNull();
   expect(await dateInside(await put(box.root, "broken.jpg", Buffer.from("no photo")))).toBeNull();
+});
+
+it("a file whose last answer got lost isn't added again, whichever copy of the server's code is asked", async () => {
+  const folder = newName();
+  await createOwnFolder({ folder });
+  const query = new URLSearchParams({ account: folder, name: "a.jpg", size: "1", modified: "0", upload: upload(), offset: "0" });
+  expect(await receiveOwnFile(query, Buffer.from("x"))).toEqual({ ok: true, done: true, added: true });
+  vi.resetModules();
+  const other = await import("@/server/own-files");
+  expect(other.receiveOwnFile).not.toBe(receiveOwnFile);
+  expect(await other.receiveOwnFile(query, Buffer.from("x"))).toEqual({ ok: true, done: true, added: true });
 });

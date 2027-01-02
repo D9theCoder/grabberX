@@ -45,7 +45,9 @@ export function BackupSettings() {
     >
       <Row label="Export" hint="Favorites, albums and where you stopped in videos.">
         {/* An attachment, so the page stays where it is. */}
-        <Button onClick={() => window.location.assign("/api/library/backup")}>Export…</Button>
+        <form action="/api/library/backup">
+          <Button type="submit">Export…</Button>
+        </form>
       </Row>
       <Row label="Import" hint={<span role="status">{result?.text ?? HINT}</span>} hintTone={result && !result.ok ? "danger" : undefined}>
         <input

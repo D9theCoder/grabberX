@@ -20,6 +20,7 @@ import { storageOverview } from "@/server/storage";
 import { listAlbumGroups } from "@/server/gallery-media";
 import { albumSummaries } from "@/server/gallery-state";
 import { isAlbumId } from "@grabberx/shared/lib/albums";
+import { requestTime } from "@/server/request-time";
 import { pageVersion } from "@/server/page-version";
 import { requireSetup } from "@/server/setup";
 import { getSettings } from "@/server/store";
@@ -109,7 +110,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
       <AutoSync scope="library" version={version} />
       <NewFolderHost>
         {rows.length > 0 ? (
-          <LibraryView rows={rows} albums={albums} now={Date.now()} initialCheck={await updateCheckState()} />
+          <LibraryView rows={rows} albums={albums} now={requestTime()} initialCheck={await updateCheckState()} />
         ) : (
           // An empty library only needs its two ways forward: a download, or files of the user's own.
           <>

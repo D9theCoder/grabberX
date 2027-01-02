@@ -29,7 +29,11 @@ export function DraftRow({
   enter?: "save" | "leave";
 }) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [followed, setFollowed] = useState(value);
+  if (followed !== value) {
+    setFollowed(value);
+    setDraft(value);
+  }
 
   function commit() {
     if (onCommit(draft) === false) setDraft(value);

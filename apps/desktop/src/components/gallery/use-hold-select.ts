@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { decidePressMove, HOLD_MS, MOUSE_DRAG_THRESHOLD, startsHoldTimer } from "@grabberx/shared/gallery/hold-select";
 
 // The tile starts shrinking late, so a press that turns straight into a scroll never flinches.
@@ -250,6 +250,8 @@ function attachHoldSelect(container: HTMLElement, options: { current: HoldSelect
  */
 export function useHoldSelect(options: HoldSelectOptions): (node: HTMLElement | null) => (() => void) | undefined {
   const latest = useRef(options);
-  latest.current = options;
+  useLayoutEffect(() => {
+    latest.current = options;
+  });
   return useCallback((node: HTMLElement | null) => (node ? attachHoldSelect(node, latest) : undefined), []);
 }

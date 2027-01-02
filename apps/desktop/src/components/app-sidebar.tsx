@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, SparkleIcon, StarIcon, SunIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { UpdatesMenu } from "@/components/updates-menu";
@@ -21,6 +20,7 @@ import {
 } from "@/components/shadcn/sidebar";
 import { cn } from "@/lib/cn";
 import { useTheme } from "@/lib/appearance";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const RELEASES_URL = "https://github.com/D9theCoder/grabberX/releases/latest";
 
@@ -69,9 +69,8 @@ function ThemeToggle() {
  */
 export function AppSidebar() {
   const pathname = usePathname();
-  const [inBrowser, setInBrowser] = useState(false);
-  // Checked after mount so the server render and hydration match; the desktop app is already the download.
-  useEffect(() => setInBrowser(window.gatherShell === undefined), []);
+  // The desktop app is already the download.
+  const inBrowser = useHydrated() && window.gatherShell === undefined;
   if (useShadcn()) return <ShadcnSidebar pathname={pathname} inBrowser={inBrowser} />;
 
   const link = ({ href, label, Icon }: (typeof LINKS)[number]) => {

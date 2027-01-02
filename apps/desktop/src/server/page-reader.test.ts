@@ -370,6 +370,13 @@ describe.skipIf(!exe)("the page reader in the real gallery-dl", { timeout: 60_00
     expect(again).toMatchObject({ status: "done", counts: { saved: 1, skipped: 8, failed: 0 } });
   });
 
+  it("asks nothing of this PC or its network for a page, however the address is written", async () => {
+    const hosts = ["127.1", "0x7f000001", "0177.0.0.1", "2130706433", "127.0.0.2", "[::ffff:127.0.0.1]", "localhost", "localhost.", "pc.home", "nas.local."];
+    extra = hosts.map((host, at) => `<img src="http://${host}:${site.port}/inside/${at}.jpg" width="900">`).join("");
+    expect(await finished(real(), pageSpec(`${origin}/gallery`))).toMatchObject({ status: "done", counts: { saved: 8, failed: 0 } });
+    expect(asked.filter((path) => path.startsWith("/inside"))).toEqual([]);
+  });
+
   it("goes on to the pages after it, and an update stops at the first with nothing new", async () => {
     const queue = real();
     expect(await finished(queue, pageSpec(`${origin}/list`))).toMatchObject({ status: "done", counts: { saved: 3, skipped: 0 } });

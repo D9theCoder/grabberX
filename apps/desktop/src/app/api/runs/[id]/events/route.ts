@@ -41,8 +41,9 @@ function streamResponse(
   const close = (controller: ReadableStreamDefaultController): void => {
     if (closed) return;
     closed = true;
-    if (heartbeat) clearInterval(heartbeat);
+    clearInterval(heartbeat);
     unsubscribe?.();
+    request.signal.removeEventListener("abort", stop);
     try {
       controller.close();
     } catch {
@@ -58,10 +59,11 @@ function streamResponse(
         try {
           controller.enqueue(encoder.encode(chunk));
         } catch {
-          closed = true;
+          stop();
         }
       };
       stop = () => close(controller);
+      if (request.signal.aborted) return stop();
       request.signal.addEventListener("abort", stop, { once: true });
 
       heartbeat = setInterval(() => {
@@ -72,6 +74,7 @@ function streamResponse(
       write(`data: ${JSON.stringify({ t: "run", run } satisfies StreamEvent)}\n\n`);
       for (const event of initial) write(`data: ${JSON.stringify(event)}\n\n`);
 
+      if (closed) return;
       if (!live || isTerminalStatus(run.status)) {
         stop();
         return;
@@ -81,6 +84,8 @@ function streamResponse(
         write(`data: ${JSON.stringify(event)}\n\n`);
         if (event.t === "status" && isTerminalStatus(event.status)) stop();
       });
+      // An event that came in while subscribing ended the stream before there was anything to unsubscribe.
+      if (closed) unsubscribe();
     },
     cancel() {
       stop();

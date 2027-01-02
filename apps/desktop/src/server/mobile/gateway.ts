@@ -227,6 +227,20 @@ const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "p
 // the original client or carries the session crosses over.
 const NOT_FORWARDED = /^(:|host$|cookie$|origin$|referer$|forwarded$|x-gather-|x-forwarded-)/;
 
+/** How long the rest of a refused body may still come in. The phone reads the answer once it has sent it. */
+const REST_MS = 5000;
+
+/** Lets the rest of a body nobody wants go by. Ending the connection at once would take the answer with it. */
+export function discardRest(req: IncomingMessage): void {
+  if (req.complete || req.destroyed) return;
+  req.resume();
+  const timer = setTimeout(() => {
+    if (!req.complete) req.destroy();
+  }, REST_MS);
+  timer.unref();
+  req.once("close", () => clearTimeout(timer));
+}
+
 const MAX_POST_BYTES = 1024 * 1024;
 
 /** What a phone may ask for at once: all the files it saves side by side, and what its screens ask for meanwhile. */
@@ -239,7 +253,13 @@ const upstreamAgent = new Agent({ keepAlive: true, maxSockets: ROOM_AT_ONCE, tim
 const LOCAL_KEY_HEADER = "x-gather-local";
 
 function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number, upstreamKey?: string): void {
-  const tooLarge = () => reply(res, 413, "That request was too large.\n");
+  let refused = false;
+  const tooLarge = () => {
+    if (refused) return;
+    refused = true;
+    reply(res, 413, "That request was too large.\n");
+    discardRest(req);
+  };
   if (req.method === "POST" && Number(req.headers["content-length"] ?? 0) > MAX_POST_BYTES) return tooLarge();
   const forwarded = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !HOP_BY_HOP.has(name) && !NOT_FORWARDED.test(name)));
   const upstream = httpRequest(
@@ -263,17 +283,19 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number, 
       upstreamRes.on("error", () => res.destroy());
     },
   );
-  upstream.on("error", () => reply(res, 502, "The gallery server is not answering.\n"));
+  upstream.on("error", () => {
+    // Ended here on purpose, once the phone was told why.
+    if (!refused) reply(res, 502, "The gallery server is not answering.\n");
+  });
   // A phone that goes away mid-video must not leave a file stream open on the PC.
   res.on("close", () => upstream.destroy());
   let received = 0;
   req.on("data", (chunk: Buffer) => {
     received += chunk.length;
-    if (req.method === "POST" && received > MAX_POST_BYTES) {
-      upstream.destroy();
-      tooLarge();
-      req.destroy();
-    }
+    if (refused || req.method !== "POST" || received <= MAX_POST_BYTES) return;
+    req.unpipe(upstream);
+    tooLarge();
+    upstream.destroy();
   });
   req.pipe(upstream);
 }

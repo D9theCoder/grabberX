@@ -8,6 +8,8 @@ import { inflateRawSync } from "node:zlib";
 const REQUIRED = {
   // Made by Android's security framework: without it no phone can pair or talk HTTPS to the PC.
   "Lexpo/modules/grabberxsystem/PcTrustFactory;": ["<init>", "engineInit", "engineGetTrustManagers"],
+  // Looked up by name by Android's X509TrustManagerExtensions / Conscrypt for host-aware TLS pinning.
+  "Lexpo/modules/grabberxsystem/PinFallbackTrustManager;": ["checkServerTrusted"],
   // Called by grabberx_engine.py.
   "Lexpo/modules/grabberxdownloads/LineSink;": ["onLine"],
   // Bound to the native libraries by name: LSFG's, RIFE's and open-svpflow's.

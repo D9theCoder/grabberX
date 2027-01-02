@@ -291,23 +291,81 @@ const loginItem = (on) => ({ openAtLogin: on, enabled: on, name: "grabberX", arg
  */
 const startsWithWindows = (settings) => (settings?.launchItems ?? []).some((item) => item.name === "grabberX" && item.enabled);
 
+/** Shorthand, octal, or hex IPv4 forms (e.g. `127.1`, `0177.0.0.1`, `0x7f000001`) rejected by strict parsers but accepted by OS resolvers. */
+const NUMERIC_HOST = /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$/;
+
 /** This PC or its own network, by address or by name. A page from the web has no business there. */
 function isLocalHost(host) {
-  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const name = String(host ?? "").trim().replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
+  if (!name) return false;
   if (net.isIPv4(name)) return LOCAL.check(name, "ipv4");
   if (net.isIPv6(name)) return LOCAL.check(name, "ipv6");
-  return !name.includes(".") || /\.(local|localhost|internal|lan)$/.test(name);
+  if (NUMERIC_HOST.test(name)) return true;
+  return !name.includes(".") || /\.(local|localhost|internal|lan|home)$/.test(name);
 }
+
+/** A web address as a URL, or null for anything else a page can hold. */
+function webAddress(address) {
+  const url = typeof address === "string" && URL.canParse(address) ? new URL(address) : null;
+  return url && /^(https?|wss?):$/.test(url.protocol) ? url : null;
+}
+
+/** Whether a page may ask for this. Only the network and the disk are held back: a `data:` or `blob:` address reaches nobody. */
+function mayAsk(address, allowed) {
+  const url = webAddress(address);
+  if (url === null) return !/^\s*file:/i.test(address);
+  return !isLocalHost(url.hostname) || allowed.has(url.hostname);
+}
+
+/** The page after this one, when the page names one of its own site. */
+function nextPageOf({ url, next }) {
+  const [here, there] = [webAddress(url), webAddress(next)];
+  return here && there && here.host === there.host ? next : null;
+}
+
+/** Counts who uses each name. One is in the set for as long as anybody does. */
+class SharedNames {
+  #users = new Map();
+  /** Returns how to let go of it, which counts once. */
+  hold(name) {
+    this.#users.set(name, (this.#users.get(name) ?? 0) + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const left = this.#users.get(name) - 1;
+      if (left > 0) this.#users.set(name, left);
+      else this.#users.delete(name);
+    };
+  }
+  has(name) {
+    return this.#users.has(name);
+  }
+}
+
+const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** Text from elsewhere (an error, a path) for a page the shell writes itself. */
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (sign) => ENTITIES[sign]);
 
 const LOCAL = new net.BlockList();
 for (const [address, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]]) {
   LOCAL.addSubnet(address, bits, "ipv4");
 }
+LOCAL.addAddress("::", "ipv6");
 LOCAL.addAddress("::1", "ipv6");
 LOCAL.addSubnet("fc00::", 7, "ipv6");
 LOCAL.addSubnet("fe80::", 10, "ipv6");
+LOCAL.addSubnet("ff00::", 8, "ipv6");
+LOCAL.addSubnet("2001::", 32, "ipv6");
+LOCAL.addSubnet("2002::", 16, "ipv6");
+LOCAL.addSubnet("64:ff9b::", 96, "ipv6");
 
 module.exports = {
+  escapeHtml,
+  mayAsk,
+  nextPageOf,
+  SharedNames,
+  webAddress,
   isLocalHost,
   parseBrowseMessage,
   AT_LOGIN,

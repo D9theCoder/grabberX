@@ -82,11 +82,11 @@ function pageHtml(title, body) {
   const ink = background === "#1c1c1e" ? "#f5f5f7" : "#1d1d1f";
   const html = `<!doctype html><meta charset="utf-8"><title>grabberX</title>
 <body style="font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh;background:${background};color:${ink}">
-<main style="max-width:34rem;padding:2rem"><h1 style="font-size:1.25rem;margin:0 0 .75rem">${title}</h1>${body}</main></body>`;
+<main style="max-width:34rem;padding:2rem"><h1 style="font-size:1.25rem;margin:0 0 .75rem">${lib.escapeHtml(title)}</h1>${body}</main></body>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-/** Another navigation replacing the page rejects the load, which is nothing to report. */
+/** `body` is markup: what comes from elsewhere goes into it through `lib.escapeHtml`. Another navigation replacing the page rejects the load, which is nothing to report. */
 async function showPage(title, body) {
   if (win && !win.isDestroyed()) await win.loadURL(pageHtml(title, body)).catch(() => {});
 }
@@ -167,26 +167,33 @@ const windowShown = () => Boolean(win && !win.isDestroyed() && win.isVisible());
 
 // The screen the window is on, which on a PC with two is not always the main one.
 function windowScreenRate() {
-  return win ? screen.getDisplayMatching(win.getBounds()).displayFrequency || null : null;
+  return win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()).displayFrequency || null : null;
 }
 
 /** Tells the page when a drag, a snap or a display change leaves the window on a screen with another rate. */
 function watchScreenRate() {
+  const watched = win;
   let told = windowScreenRate();
   let timer = null;
   const check = () => {
     // A window dragged along the border between two screens would otherwise flip back and forth.
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (watched.isDestroyed()) return;
       const rate = windowScreenRate();
       if (rate === null || rate === told) return;
       told = rate;
-      win.webContents.send("gather:screen-rate", rate);
+      watched.webContents.send("gather:screen-rate", rate);
     }, SCREEN_SETTLE_MS);
   };
-  win.on("move", check);
-  win.on("resize", check);
-  for (const event of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(event, check);
+  watched.on("move", check);
+  watched.on("resize", check);
+  const changes = ["display-added", "display-removed", "display-metrics-changed"];
+  for (const event of changes) screen.on(event, check);
+  watched.once("closed", () => {
+    clearTimeout(timer);
+    for (const event of changes) screen.off(event, check);
+  });
 }
 
 function notify(kind, body, onClick) {
@@ -364,7 +371,7 @@ function startServerProcess(port) {
     if (child !== server) return;
     serverExited = true;
     if (!quitting && origin) {
-      void showPage("grabberX stopped", `<p>The local server exited unexpectedly (code ${code}).</p><p>Close and reopen grabberX. Details are in <code>${log.file}</code>.</p>`);
+      void showPage("grabberX stopped", `<p>The local server exited unexpectedly (code ${lib.escapeHtml(code)}).</p><p>Close and reopen grabberX. Details are in <code>${lib.escapeHtml(log.file)}</code>.</p>`);
     }
   });
   return child;
@@ -541,7 +548,7 @@ async function recoverFromInstall(version, error) {
     if (win && !win.isDestroyed()) await win.loadURL(origin);
   } catch (startError) {
     log.line(`could not start again: ${startError.message}`);
-    await showPage("grabberX couldn't start", `<p>${startError.message}</p><p>Close and reopen grabberX.</p>`);
+    await showPage("grabberX couldn't start", `<p>${lib.escapeHtml(startError.message)}</p><p>Close and reopen grabberX.</p>`);
     return;
   }
   // The attempt file now blocks another silent try for a while, so this asks the user instead.
@@ -727,7 +734,7 @@ async function boot() {
     log.line(`could not start: ${error.message}`);
     // Hidden there is no tray icon yet either, so nobody would ever see why.
     showWindow();
-    await showPage("grabberX couldn't start", `<p>${error.message}</p><p>Details are in <code>${log.file}</code>.</p>`);
+    await showPage("grabberX couldn't start", `<p>${lib.escapeHtml(error.message)}</p><p>Details are in <code>${lib.escapeHtml(log.file)}</code>.</p>`);
     return;
   }
 

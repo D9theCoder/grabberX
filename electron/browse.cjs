@@ -4,7 +4,7 @@
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { BrowserWindow, session } = require("electron");
-const { isLocalHost } = require("./lib.cjs");
+const { mayAsk, nextPageOf, SharedNames, webAddress } = require("./lib.cjs");
 
 const PARTITION = "persist:sites";
 const LOAD_MS = 30_000;
@@ -36,29 +36,43 @@ function siteSession() {
   web.setPermissionCheckHandler(() => false);
   web.on("will-download", (event) => event.preventDefault());
   web.webRequest.onBeforeRequest((details, callback) => {
-    let cancel = false;
-    try {
-      cancel = isLocalHost(new URL(details.url).hostname) && !allowedHosts.has(new URL(details.url).hostname);
-    } catch {
-      /* a data: or blob: address has no host */
-    }
-    callback({ cancel });
+    callback({ cancel: !mayAsk(details.url, allowedHosts) });
   });
   // Electron's own name in it makes checks refuse a window that a person is looking at.
   web.setUserAgent(web.getUserAgent().replace(/ (?:grabberX|gather[\w-]*|Electron)\/\S+/gi, ""));
   return web;
 }
 
-/** Hosts the user asked for by name, which may be on their own network. */
-const allowedHosts = new Set();
+/** Hosts the user asked for by name, which may be on their own network. Only while their page is read. */
+const allowedHosts = new SharedNames();
+/** The window that hears of answers now: the session has room for one listener. */
+let listening = null;
+
+/** What the browser would send to the sites these addresses are of, and nothing it holds of any other. */
+async function cookiesOf(web, addresses) {
+  const found = new Map();
+  const asked = new Set();
+  for (const address of addresses) {
+    const url = webAddress(address);
+    if (!url || asked.has(url.hostname)) continue;
+    asked.add(url.hostname);
+    // By address also gives the ones of the domain above it, and by domain those of its other paths and names below it.
+    for (const filter of [{ url: address }, { domain: url.hostname.replace(/^www\./, "") }]) {
+      for (const { name, value, domain, path } of await web.cookies.get(filter)) found.set(`${domain}\n${path}\n${name}`, { name, value, domain, path });
+    }
+  }
+  return [...found.values()];
+}
 
 /**
  * Opens `url`, waits for it, scrolls it to its end, and does the same for the pages after it. Never shown: a check
  * that doesn't pass by itself is for the person's own browser. Returns what was read, or why nothing was.
  */
 async function browse({ url }, { signal } = {}) {
+  const asked = webAddress(url);
+  if (!asked) return { problem: "failed", detail: "That isn't an address on the web." };
   const web = siteSession();
-  allowedHosts.add(new URL(url).hostname);
+  const letGo = allowedHosts.hold(asked.hostname);
   const window = new BrowserWindow({
     width: 1280,
     height: 900,
@@ -72,6 +86,7 @@ async function browse({ url }, { signal } = {}) {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   // The first list a frame asks for names the others, one for each quality.
   const lists = new Map();
+  listening = contents;
   web.webRequest.onResponseStarted((details) => {
     if (details.webContentsId !== contents.id || details.statusCode >= 400) return;
     const type = Object.entries(details.responseHeaders ?? {}).find(([name]) => name.toLowerCase() === "content-type")?.[1]?.[0] ?? "";
@@ -100,23 +115,24 @@ async function browse({ url }, { signal } = {}) {
       playing = true;
       const { streams, look } = await play(contents, lists).finally(() => (playing = false));
       pages.push({ url: page.url, title: page.title, html: page.html, seen: page.seen, streams, look });
-      next = page.next && new URL(page.next).host === new URL(page.url).host ? page.next : null;
+      next = nextPageOf(page);
     }
     return await done(pages);
   } catch (error) {
     return { problem: window.isDestroyed() ? "closed" : "failed", detail: String(error?.message ?? error) };
   } finally {
     signal?.removeEventListener("abort", stop);
+    if (listening === contents) {
+      listening = null;
+      web.webRequest.onResponseStarted(null);
+    }
+    letGo();
     stop();
   }
 
   async function done(pages) {
-    const cookies = await web.cookies.get({});
-    return {
-      pages,
-      userAgent: contents.getUserAgent(),
-      cookies: cookies.map(({ name, value, domain, path }) => ({ name, value, domain, path })),
-    };
+    const addresses = [url, ...pages.flatMap((page) => [page.url, ...page.streams.flatMap((stream) => [stream.url, stream.referer])])];
+    return { pages, userAgent: contents.getUserAgent(), cookies: await cookiesOf(web, addresses) };
   }
 }
 
@@ -169,7 +185,7 @@ async function play(contents, lists) {
       running ||= player.playing;
       for (const { url, seconds } of player.files) {
         // The page says this address itself, so it was not stopped on the way like one it asks for.
-        if (isLocalHost(new URL(url).hostname) && !allowedHosts.has(new URL(url).hostname)) continue;
+        if (!webAddress(url) || !mayAsk(url, allowedHosts)) continue;
         if (seconds >= (files.get(id)?.seconds ?? 0)) files.set(id, { url, referer: address, seconds });
       }
     }

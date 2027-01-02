@@ -1,6 +1,9 @@
 import { rename, writeFile } from "node:fs/promises";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { downloadName } from "@grabberx/shared/lib/smooth-cache";
+import { interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
+import { moveAccountFolder } from "@/server/library";
+import { baseOf, keptBaseOf } from "@/server/smooth/request";
 import { clearCopies, copyKey, findCopy, getCacheSettings, listCopies, partPath, publishCopy, saveCacheSettings, sweepCopies } from "@/server/smooth/cache";
 import { saveSettings } from "@/server/store";
 import { put, fileSandbox } from "@/test/kit";
@@ -56,6 +59,38 @@ describe("saved smoothed videos", () => {
     // Alone over the limit, a video still stays, or it could never be played.
     await keep("c.mp4", 120 * MB);
     expect(await paths()).toEqual(["Video/c.mp4"]);
+  });
+
+  it("keep the one watched last of those whose video is still here, also when it alone is over the limit", async () => {
+    await saveCacheSettings({ limitGB: 0.1, days: 0 });
+    await keep("a.mp4", 120 * MB, DAY);
+    await keep("gone.mp4");
+    expect(await paths()).toEqual(["Video/a.mp4"]);
+  });
+
+  it("go along with a renamed account, however often, and are still the ones found for its videos", async () => {
+    await put(box.media, "someone/archive.sqlite3", "");
+    const settings = interpolationSettingsSchema.parse({ engine: "rife4" });
+    const plan = { source: { num: 30, den: 1 }, output: { num: 60, den: 1 }, width: 640, height: 360 };
+    const base = baseOf("someone", "Video/a.mp4", "1", plan, settings);
+    const part = await partPath("first");
+    await writeFile(part, "copy");
+    await publishCopy(part, copyKey(base, 60), { account: "someone", path: "Video/a.mp4", version: "1", base, fps: 60, madeWith: "RIFE", createdAt: 1, watchedAt: Date.now() });
+    try {
+      for (const [from, to] of [["someone", "other"], ["other", "Other"], ["Other", "third"]] as const) {
+        await moveAccountFolder(from, to);
+        await sweepCopies();
+        expect((await listCopies()).map(({ account, key }) => [account, key])).toEqual([[to, copyKey(base, 60)]]);
+        expect(await keptBaseOf(to, "Video/a.mp4", "1", plan, settings)).toEqual({ base, madeAs: "someone" });
+      }
+      // Another way of making it is another copy, under the name it has now.
+      const others = interpolationSettingsSchema.parse({ engine: "rife4", rifeDetail: 1 });
+      if (baseOf("third", "Video/a.mp4", "1", plan, others) !== baseOf("third", "Video/a.mp4", "1", plan, settings)) {
+        expect(await keptBaseOf("third", "Video/a.mp4", "1", plan, others)).toEqual({ base: baseOf("third", "Video/a.mp4", "1", plan, others) });
+      }
+    } finally {
+      await moveAccountFolder("third", "someone");
+    }
   });
 
   it("go when their video is deleted", async () => {

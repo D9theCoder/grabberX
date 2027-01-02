@@ -4,7 +4,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { SyncScope } from "@/lib/refresh";
 import { accountStamp } from "@/server/gallery-media";
-import { peekAccountMarks } from "@/server/gallery-state";
+import { listAlbums, peekAccountMarks } from "@/server/gallery-state";
 import { getDriveCatalogVersion } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { listAccounts } from "@/server/library";
@@ -39,16 +39,16 @@ async function accountFingerprint(folder: string): Promise<unknown> {
     peekAccountMarks(folder),
   ]);
   // Resume points change while a video plays and must not reload the page under it.
-  return [folder, stamp, marks.seenAt, marks.favorites, marks.source?.site ?? marks.site ?? null, marks.source?.account ?? null, marks.source?.at ?? null];
+  return [folder, stamp, marks.seenAt, marks.seenPosts ?? null, marks.favorites, marks.source?.site ?? marks.site ?? null, marks.source?.account ?? null, marks.source?.at ?? null];
 }
 
 async function libraryParts(): Promise<unknown> {
-  const [accounts, runs, settings, driveEnabled] = await Promise.all([listAccounts(), runFiles(), getSettings(), isDriveEnabled()]);
+  const [accounts, runs, settings, driveEnabled, albums] = await Promise.all([listAccounts(), runFiles(), getSettings(), isDriveEnabled(), listAlbums({ save: false })]);
   const folders = await mapLimit(accounts, 8, (account) => accountFingerprint(account.folder));
   const queue = runQueue.list().map((run) => [run.id, run.status]);
   const driveTag = driveEnabled ? await getDriveCatalogVersion() : null;
   const waiting = [...checkStore.waiting.keys()].sort();
-  return [folders, queue, runs.length, settings.pausedAccounts, settings.groupPosts, driveTag, waiting];
+  return [folders, queue, runs.length, settings.pausedAccounts, settings.groupPosts, driveTag, waiting, albums];
 }
 
 async function accountParts(folder: string): Promise<unknown> {

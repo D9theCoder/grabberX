@@ -17,9 +17,11 @@ export function CrashScreen({ reference, onRetry }: { reference?: string; onRetr
           Try again
         </Button>
         {/* A full load, not a client navigation: whatever broke may still be in memory. */}
-        <Button variant="ghost" onClick={() => window.location.assign("/library")}>
-          Go to Library
-        </Button>
+        <form action="/library">
+          <Button type="submit" variant="ghost">
+            Go to Library
+          </Button>
+        </form>
       </div>
     </main>
   );

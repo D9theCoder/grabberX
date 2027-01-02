@@ -8,6 +8,7 @@ import { postKeyOf } from "@grabberx/shared/lib/gallery";
 import type { FavoriteGroup, GalleryItem } from "@grabberx/shared/lib/gallery";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { packLooks } from "@grabberx/shared/lib/looks-file";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { mostAlike } from "@grabberx/shared/lib/similar";
 import type { SimilarAnswer, SimilarProgress } from "@grabberx/shared/lib/similar";
 import { folderKey } from "@/lib/update-spec";
@@ -17,6 +18,7 @@ import { parseRelativePath, resolveMediaPath, statMediaFile } from "@/server/med
 import { mapLimit } from "@/server/pool";
 import { LOOK_SIDE, LOOK_SIZE, lookOf, similarFolder, stopModel } from "@/server/similar/model";
 import { globalSingleton } from "@/server/singleton";
+import { inTransaction } from "@/server/sqlite";
 import { gatherHome, getSettings } from "@/server/store";
 import { cachedThumbnail, getThumbnail, loadSharp, thumbnailsBusy } from "@/server/thumbs";
 import { captureVideoPoster, findFfmpeg } from "@/server/video-poster";
@@ -51,10 +53,14 @@ interface State {
   progress: SimilarProgress;
   /** Every look in memory while it is being asked for. Null after a change. */
   held: { rows: Row[]; looks: Int8Array } | null;
+  /** While the file is deleted, nothing may open it again. */
+  clearing: Promise<void> | null;
+  /** Goes up when the file is let go or an account gets another name: a look asked for before then isn't kept. */
+  epoch: number;
 }
 
 const indexFile = () => join(gatherHome(), "similar.sqlite3");
-const state = () => globalSingleton("similar", (): State => ({ db: null, file: "", job: null, listed: Promise.resolve(), stop: false, progress: { running: false, done: 0, total: 0 }, held: null }));
+const state = () => globalSingleton("similar", (): State => ({ db: null, file: "", job: null, listed: Promise.resolve(), stop: false, progress: { running: false, done: 0, total: 0 }, held: null, clearing: null, epoch: 0 }));
 const exists = () => access(indexFile()).then(() => true, () => false);
 const versionOf = ({ size, mtimeMs }: { size: number; mtimeMs: number }) => `${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}`;
 
@@ -63,6 +69,7 @@ async function open(): Promise<DatabaseSync> {
   const file = indexFile();
   if (held.db && held.file === file) return held.db;
   await mkdir(dirname(file), { recursive: true });
+  while (held.clearing) await held.clearing;
   if (held.db && held.file === file) return held.db;
   held.db?.close();
   const db = new DatabaseSync(file);
@@ -71,6 +78,13 @@ async function open(): Promise<DatabaseSync> {
   db.exec("CREATE TABLE IF NOT EXISTS looks (account TEXT, path TEXT, v TEXT, look BLOB, PRIMARY KEY (account, path)) WITHOUT ROWID");
   Object.assign(held, { db, file, held: null });
   return db;
+}
+
+/** The index, for work without a wait in it: after one, it may have been closed. */
+async function withIndex<T>(work: (db: DatabaseSync) => T): Promise<T> {
+  let db = await open();
+  while (state().db !== db) db = await open();
+  return work(db);
 }
 
 type Picture = Pick<GalleryItem, "path" | "kind" | "size" | "mtimeMs"> & { account: string };
@@ -92,6 +106,9 @@ async function read(folder: string, mediaRoot: string, picture: Picture): Promis
   const pixels = await pixelsOf(mediaRoot, picture).catch(() => null);
   return pixels?.length === LOOK_SIDE * LOOK_SIDE * 3 ? lookOf(folder, pixels) : null;
 }
+
+/** A look to keep: what it found, or nothing for a picture that can't be read. One that is gone meanwhile may be back under another name. */
+const isSettledLook = async (picture: Picture, look: Int8Array | null) => look !== null || (await statMediaFile(picture.account, picture.path).then(() => true, () => false));
 
 const put = (db: DatabaseSync, { account, path, ...file }: Picture, look: Int8Array | null) =>
   db.prepare("INSERT OR REPLACE INTO looks VALUES (?, ?, ?, ?)").run(folderKey(account), path, versionOf(file), look ? new Uint8Array(look.buffer, look.byteOffset, look.length) : new Uint8Array(0));
@@ -124,7 +141,10 @@ async function readAll(listed: () => void): Promise<void> {
     if (held.stop) return;
     if (account.remote) continue;
     const items = await listAccountMedia(account.folder).catch(() => null);
-    if (!items) continue;
+    // A folder renamed a moment ago lists nothing, and its looks are about to follow it.
+    const isHere = await resolveMediaPath(mediaRoot, account.folder, "").then(() => true, () => false);
+    if (held.stop || held.db !== db) return;
+    if (!items || !isHere) continue;
     const known = new Map((db.prepare("SELECT path, v FROM looks WHERE account = ?").all(folderKey(account.folder)) as { path: string; v: string }[]).map(({ path, v }) => [path, v]));
     for (const item of items) {
       if (item.remote) continue;
@@ -132,18 +152,17 @@ async function readAll(listed: () => void): Promise<void> {
       known.delete(item.path);
     }
     if (known.size > 0) {
-      db.exec("BEGIN");
-      for (const path of known.keys()) db.prepare("DELETE FROM looks WHERE account = ? AND path = ?").run(folderKey(account.folder), path);
-      db.exec("COMMIT");
+      inTransaction(db, () => {
+        for (const path of known.keys()) db.prepare("DELETE FROM looks WHERE account = ? AND path = ?").run(folderKey(account.folder), path);
+      });
       held.held = null;
     }
   }
   // A disk that is away for a moment lists no account, and all of this work would be gone.
   if (accounts.length > 0) {
     const here = new Set(accounts.map(({ folder: name }) => folderKey(name)));
-    for (const { account } of db.prepare("SELECT DISTINCT account FROM looks").all() as { account: string }[]) {
-      if (!here.has(account)) db.prepare("DELETE FROM looks WHERE account = ?").run(account);
-    }
+    const gone = (db.prepare("SELECT DISTINCT account FROM looks").all() as { account: string }[]).filter(({ account }) => !here.has(account));
+    if (gone.length > 0) inTransaction(db, () => gone.forEach(({ account }) => db.prepare("DELETE FROM looks WHERE account = ?").run(account)));
   }
   held.progress = { running: work.length > 0, done: 0, total: work.length };
   listed();
@@ -152,9 +171,10 @@ async function readAll(listed: () => void): Promise<void> {
     if (held.stop) return;
     while (thumbnailsBusy() && !held.stop) await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
     const look = await read(folder, mediaRoot, picture);
+    const keeps = await isSettledLook(picture, look);
     // Cleared or closed while the model looked.
     if (held.stop || held.db !== db) return;
-    put(db, picture, look);
+    if (keeps) put(db, picture, look);
     done += 1;
     held.progress = { running: true, done, total: work.length };
     if (done % SAVE_EVERY === 0) held.held = null;
@@ -181,20 +201,21 @@ function looks(db: DatabaseSync): { rows: Row[]; looks: Int8Array } {
 export async function similarTo(account: string, path: string): Promise<SimilarAnswer> {
   const folder = similarFolder();
   if (!folder) return { files: [], progress: similarProgress(), problem: "missing" };
-  const { info } = await statMediaFile(account, path);
+  const { name, info } = await statMediaFile(account, path);
   const { mediaRoot } = await getSettings();
-  const file: Picture = { account, path: parseRelativePath(path).join("/"), kind: (await listAccountMedia(account)).find((item) => item.path === path)?.kind ?? "image", size: info.size, mtimeMs: info.mtimeMs };
-  const db = await open();
-  const saved = db.prepare("SELECT v, look FROM looks WHERE account = ? AND path = ?").get(folderKey(account), file.path) as { v: string; look: Uint8Array } | undefined;
+  const file: Picture = { account, path: parseRelativePath(path).join("/"), kind: mediaKindOf(name) ?? "image", size: info.size, mtimeMs: info.mtimeMs };
+  const saved = await withIndex((db) => db.prepare("SELECT v, look FROM looks WHERE account = ? AND path = ?").get(folderKey(account), file.path) as { v: string; look: Uint8Array } | undefined);
   let look = saved?.v === versionOf(file) && saved.look.length === LOOK_SIZE ? new Int8Array(saved.look.buffer, saved.look.byteOffset, saved.look.length) : null;
   if (!look) {
+    const { epoch } = state();
     look = await read(folder, mediaRoot, file);
-    put(db, file, look);
+    const fresh = look;
+    if (await isSettledLook(file, fresh)) await withIndex((db) => state().epoch === epoch && put(db, file, fresh));
   }
   void readLooks();
   await Promise.race([state().listed, new Promise((resolve) => setTimeout(resolve, LIST_WAIT_MS))]);
   if (!look) return { files: [], progress: similarProgress(), problem: "unreadable" };
-  const { rows, looks: all } = looks(db);
+  const { rows, looks: all } = await withIndex(looks);
   const own = folderKey(account);
   const post = postKeyOf({ path: file.path, name: file.path.slice(file.path.lastIndexOf("/") + 1) });
   const names = new Map((await listAccounts()).map((entry) => [folderKey(entry.folder), entry.folder]));
@@ -216,15 +237,16 @@ export async function similarTo(account: string, path: string): Promise<SimilarA
 export async function lookStamps(): Promise<Map<string, string>> {
   const stamps = new Map<string, string>();
   if (!similarFolder() || !(await exists())) return stamps;
-  const db = await open();
   const names = new Map((await listAccounts()).map((entry) => [folderKey(entry.folder), entry.folder]));
   const marks = new Map<string, Hash>();
-  for (const { account, path, v } of db.prepare("SELECT account, path, v FROM looks WHERE length(look) = ? ORDER BY account, path").iterate(LOOK_SIZE) as Iterable<{ account: string; path: string; v: string }>) {
-    const name = names.get(account);
-    if (name === undefined) continue;
-    const mark = marks.get(name) ?? createHash("sha1");
-    marks.set(name, mark.update(`${path}\0${v}\n`));
-  }
+  await withIndex((db) => {
+    for (const { account, path, v } of db.prepare("SELECT account, path, v FROM looks WHERE length(look) = ? ORDER BY account, path").iterate(LOOK_SIZE) as Iterable<{ account: string; path: string; v: string }>) {
+      const name = names.get(account);
+      if (name === undefined) continue;
+      const mark = marks.get(name) ?? createHash("sha1");
+      marks.set(name, mark.update(`${path}\0${v}\n`));
+    }
+  });
   for (const [name, mark] of marks) stamps.set(name, mark.digest("base64url"));
   void readLooks();
   return stamps;
@@ -233,7 +255,7 @@ export async function lookStamps(): Promise<Map<string, string>> {
 /** What is known of one account's pictures, as `unpackLooks` reads it. */
 export async function packedLooks(account: string): Promise<Uint8Array> {
   if (!(await exists())) return packLooks({ paths: [], looks: new Int8Array(0) });
-  const rows = (await open()).prepare("SELECT path, look FROM looks WHERE account = ? AND length(look) = ? ORDER BY path").all(folderKey(account), LOOK_SIZE) as { path: string; look: Uint8Array }[];
+  const rows = await withIndex((db) => db.prepare("SELECT path, look FROM looks WHERE account = ? AND length(look) = ? ORDER BY path").all(folderKey(account), LOOK_SIZE) as { path: string; look: Uint8Array }[]);
   const looks = new Int8Array(rows.length * LOOK_SIZE);
   rows.forEach(({ look }, index) => looks.set(new Int8Array(look.buffer, look.byteOffset, look.length), index * LOOK_SIZE));
   return packLooks({ paths: rows.map(({ path }) => path), looks });
@@ -259,28 +281,67 @@ export async function similarGroups(account: string, path: string): Promise<Simi
   return { ...answer, groups, favorites };
 }
 
-/** A renamed account keeps its looks. Nothing is made while there are none. */
+/** Ends the pass under way, if there is one, and says whether there was. */
+async function stopReading(): Promise<boolean> {
+  const held = state();
+  const was = held.job !== null;
+  while (held.job) {
+    held.stop = true;
+    await held.job;
+  }
+  return was;
+}
+
+/**
+ * A renamed account keeps its looks. Nothing is made while there are none. A pass under way knows only the old name: it
+ * would write under that one and take the new one for an account that is gone, so it ends first and begins again after.
+ */
 export async function renameLooks(from: string, to: string): Promise<void> {
   if (folderKey(from) === folderKey(to) || !(await exists())) return;
-  const db = await open();
-  db.prepare("DELETE FROM looks WHERE account = ?").run(folderKey(to));
-  db.prepare("UPDATE looks SET account = ? WHERE account = ?").run(folderKey(to), folderKey(from));
-  state().held = null;
+  const held = state();
+  let interrupted = false;
+  for (let renamed = false; !renamed; ) {
+    if (await stopReading()) interrupted = true;
+    renamed = await withIndex((db) => {
+      if (held.job) return false;
+      inTransaction(db, () => {
+        db.prepare("DELETE FROM looks WHERE account = ?").run(folderKey(to));
+        db.prepare("UPDATE looks SET account = ? WHERE account = ?").run(folderKey(to), folderKey(from));
+      });
+      held.held = null;
+      held.epoch += 1;
+      return true;
+    });
+  }
+  if (interrupted) void readLooks();
 }
 
 /** Stops the work and lets go of the file, which Windows can't delete while it is open. */
 export async function closeLooks(): Promise<void> {
+  await letGo();
+}
+
+/** `after` is for what may only happen while nothing can open the file again. */
+async function letGo(after?: () => Promise<void>): Promise<void> {
   const held = state();
   held.stop = true;
+  held.epoch += 1;
   await stopModel();
-  await held.job;
+  await stopReading();
   held.db?.close();
   Object.assign(held, { db: null, held: null });
+  if (!after) return;
+  const clearing: Promise<void> = after().finally(() => {
+    if (held.clearing === clearing) held.clearing = null;
+  });
+  held.clearing = clearing;
+  await clearing;
 }
 
 export async function clearLooks(): Promise<void> {
-  await closeLooks();
-  for (const end of ["", "-wal", "-shm"]) await rm(`${indexFile()}${end}`, { force: true });
+  await letGo(async () => {
+    for (const end of ["", "-wal", "-shm"]) await rm(`${indexFile()}${end}`, { force: true });
+  });
   state().progress = { running: false, done: 0, total: 0 };
 }
 

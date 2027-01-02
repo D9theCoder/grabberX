@@ -162,6 +162,11 @@ function withFolders(folders: readonly string[]): string {
   return folders.length === 1 ? ` and the empty folder ${folders[0]}` : ` and ${formatCount(folders.length)} empty folders`;
 }
 
+/** The page's own toolbar, drawn as a component so what it is given is used only when it is pressed. */
+function GridToolbar({ draw, selecting, toggle }: { draw: (select: { selecting: boolean; toggle: () => void }) => ReactNode; selecting: boolean; toggle: () => void }) {
+  return draw({ selecting, toggle });
+}
+
 /** How much of the window's top stays covered as the page scrolls: by the grid's own bar, or by the page's, which floats in Liquid Glass. */
 function coveredTop(): number {
   const bars = document.querySelectorAll<HTMLElement>("[data-toolbar]");
@@ -238,6 +243,13 @@ export function MediaGrid({
   const pruned = useMemo(() => pruneSections(sections, removed), [sections, removed]);
   const files = useMemo(() => viewerFiles(pruned), [pruned]);
   const filesById = useMemo(() => new Map(files.map((file) => [file.id, file])), [files]);
+  // A file that left the view (filter, delete) leaves the selection too.
+  const [selectedOf, setSelectedOf] = useState(filesById);
+  if (selectedOf !== filesById) {
+    setSelectedOf(filesById);
+    const kept = [...selected].filter((id) => filesById.has(id));
+    if (kept.length !== selected.size) setSelected(new Set(kept));
+  }
 
   const targetHeight = width < NARROW_WIDTH ? NARROW_ROW_HEIGHT : rowHeight;
   const layout = useMemo(
@@ -399,15 +411,6 @@ export function MediaGrid({
       wantFocus.current = false;
     }
   }, [clampedActive, shown, viewing]);
-
-  // A file that left the view (filter, delete) leaves the selection too.
-  useEffect(() => {
-    setSelected((current) => {
-      if (current.size === 0) return current;
-      const kept = [...current].filter((id) => filesById.has(id));
-      return kept.length === current.size ? current : new Set(kept);
-    });
-  }, [filesById]);
 
   const addressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -955,7 +958,9 @@ export function MediaGrid({
           data-toolbar
           className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-4 py-2 sm:px-6"
         >
-          <GlassBar>{toolbar({ selecting, toggle: () => (selecting ? stopSelecting() : startSelecting()) })}</GlassBar>
+          <GlassBar>
+            <GridToolbar draw={toolbar} selecting={selecting} toggle={() => (selecting ? stopSelecting() : startSelecting())} />
+          </GlassBar>
         </div>
       ) : null}
 

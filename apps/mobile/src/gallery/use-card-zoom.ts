@@ -6,7 +6,7 @@
  */
 import type { FlashListRef } from "@shopify/flash-list";
 import { triggerHaptic } from "../state/haptics";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PixelRatio } from "react-native";
 import { GestureStateManager, usePinchGesture } from "react-native-gesture-handler";
 import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -46,8 +46,6 @@ export interface CardMorph {
   /** Called once it is drawn, so the list under it can go. */
   onShown: () => void;
 }
-
-const nextFrame = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(then));
 
 export function useCardZoom({
   cards,
@@ -100,6 +98,22 @@ export function useCardZoom({
   /** Where the list for the next column count starts, and how it is shown once it has painted. */
   const pending = useRef<{ columns: HomeColumns; offset: number; then: "fade" | "live" } | null>(null);
   const waiting = useRef<(() => void) | null>(null);
+  const frameAsked = useRef(0);
+  /** Two frames on, unless something else is asked for by then. */
+  function afterTwoFrames(then: () => void) {
+    cancelAnimationFrame(frameAsked.current);
+    frameAsked.current = requestAnimationFrame(() => {
+      frameAsked.current = requestAnimationFrame(then);
+    });
+  }
+  useEffect(
+    () => () => {
+      waiting.current?.();
+      waiting.current = null;
+      cancelAnimationFrame(frameAsked.current);
+    },
+    [],
+  );
 
   function show(next: CardMorph | null) {
     morphing.current = next;
@@ -231,8 +245,8 @@ export function useCardZoom({
         const top = shown.getLayout(opening.index);
         if (top) shown.scrollToOffset({ offset: top.y + shown.getFirstItemOffset() + opening.into, animated: false });
       }
-      if (asked.then === "fade") nextFrame(fade.fadeIn);
-      else nextFrame(() => morphing.current?.id === landing && uncover());
+      if (asked.then === "fade") afterTwoFrames(fade.fadeIn);
+      else afterTwoFrames(() => morphing.current?.id === landing && uncover());
     });
   }, [columns]);
 

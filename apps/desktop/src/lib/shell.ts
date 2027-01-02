@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { formatRelative } from "@grabberx/shared/lib/format";
+import { useHydrated } from "@/lib/use-hydrated";
 
 /** The desktop updater, as the shell reports it. */
 export type UpdateState =
@@ -49,11 +49,9 @@ declare global {
   }
 }
 
-/** Read after mount so the server render and the first client render agree. */
+/** Undefined while hydrating, so the server render and the first client render agree. */
 export function useShell(): GrabberXShell | undefined {
-  const [shell, setShell] = useState<GrabberXShell | undefined>(undefined);
-  useEffect(() => setShell(window.gatherShell), []);
-  return shell;
+  return useHydrated() ? window.gatherShell : undefined;
 }
 
 /** The line under "Check for updates" in Settings → About. */

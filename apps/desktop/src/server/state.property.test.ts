@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeEach, describe, expect } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
@@ -243,7 +243,7 @@ describe("settings", () => {
     expect(await getCacheSettings()).toEqual(smoothCacheSchema.parse(Object.assign({}, before, ...changes)));
   }, { runs: 12 });
 
-  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), seen: fc.subarray([...NAMES]), own: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), captions: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
+  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), seen: fc.subarray([...NAMES]), own: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), captions: fc.subarray([...NAMES]), smoothed: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
     await fresh();
     await rm(box.media, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(box.media);
@@ -282,7 +282,15 @@ describe("settings", () => {
       await takeCaptionNotes(box.media, { name: "all" });
       await markWhole(account, true);
     }
+    const { listCopies, partPath, publishCopy } = await import("@/server/smooth/cache");
+    for (const account of has.smoothed) {
+      const base = Buffer.from(account).toString("hex").padStart(40, "0");
+      const part = await partPath(account);
+      await writeFile(part, "copy");
+      await publishCopy(part, `${base}-60000`, { account, path: "Image/1.jpg", version: "1", base, fps: 60, madeWith: "", createdAt: 1, watchedAt: Date.now() });
+    }
     await moveAccountFolder(from, "dave");
+    expect((await listCopies()).map(({ account }) => account).sort()).toEqual(has.smoothed.map((account) => (account === from ? "dave" : account)).sort());
     expect([...(await wholeAccounts())].sort()).toEqual(has.captions.map((account) => (account === from ? "dave" : account)).sort());
     for (const account of has.captions) expect((await toldOf(account === from ? "dave" : account, "Image/1.jpg"))?.caption).toBe(`words of ${account}`);
     expect((await readCheckHistory()).last?.results).toEqual(found.filter(({ folder }) => folder !== "dave").map((result) => (result.folder === from ? { ...result, folder: "dave" } : result)));

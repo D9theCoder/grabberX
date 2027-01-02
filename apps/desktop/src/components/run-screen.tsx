@@ -260,6 +260,14 @@ export function RunScreen({
   const run = stream.run;
   const runTerminal = run !== undefined && run.id === runId && isTerminalStatus(run.status);
 
+  // A finished run changes what is known of the account it was for.
+  const endedRun = runTerminal ? runId : null;
+  const [hintAskedAfter, setHintAskedAfter] = useState<string | null>(null);
+  if (endedRun !== hintAskedAfter) {
+    setHintAskedAfter(endedRun);
+    if (endedRun !== null) setHintNonce((count) => count + 1);
+  }
+
   // When the displayed run finishes or is stopped, advance the panel to the next running/queued job
   // automatically so the user doesn't have to reload the page to see the rest of the queue.
   useEffect(() => {
@@ -272,10 +280,7 @@ export function RunScreen({
       setQueuedAhead(next.position > 0 ? next.position : null);
     }
 
-    if (runTerminal) {
-      setHintNonce((count) => count + 1);
-      void pickNextActive();
-    }
+    if (runTerminal) void pickNextActive();
 
     const onRunsChanged = () => {
       if (!runId || runTerminal) void pickNextActive();

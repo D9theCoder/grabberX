@@ -446,13 +446,40 @@ export async function downloadDriveToFile(fileId: string, destPath: string, thro
   }
 }
 
-/** Fetches a Drive thumbnail link with the user's Bearer token (returns null on failure). */
-export async function fetchDriveThumbnail(thumbnailLink: string, signal?: AbortSignal): Promise<Buffer | null> {
+/** True only for Google's own thumbnail hosts or the configured Drive API origin (used by tests). */
+export function isAllowedDriveThumbnailUrl(thumbnailLink: string): boolean {
+  let parsed: URL;
   try {
-    // A link of another host, which can refuse one that has run out.
-    const res = await driveFetch(thumbnailLink, { signal }, { decidesSignIn: false });
-    if (!res.ok) return null;
-    return Buffer.from(await res.arrayBuffer());
+    parsed = new URL(thumbnailLink);
+  } catch {
+    return false;
+  }
+  const api = new URL(driveApiBase());
+  if (parsed.origin === api.origin) return true;
+  if (parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.replace(/\.+$/, "").toLowerCase();
+  return host.endsWith(".googleusercontent.com") || host.endsWith(".googleapis.com");
+}
+
+/** Fetches a Drive thumbnail link with the user's Bearer token (returns null on failure or disallowed host). */
+export async function fetchDriveThumbnail(thumbnailLink: string, signal?: AbortSignal): Promise<Buffer | null> {
+  let current = thumbnailLink;
+  try {
+    for (let hops = 0; hops < 4; hops += 1) {
+      if (!isAllowedDriveThumbnailUrl(current)) return null;
+      // A link of another host, which can refuse one that has run out. Never follow redirects to unvalidated hosts.
+      const res = await driveFetch(current, { signal, redirect: "manual" }, { decidesSignIn: false });
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel();
+        const location = res.headers.get("location");
+        if (!location) return null;
+        current = new URL(location, current).toString();
+        continue;
+      }
+      if (!res.ok) return null;
+      return Buffer.from(await res.arrayBuffer());
+    }
+    return null;
   } catch {
     return null;
   }

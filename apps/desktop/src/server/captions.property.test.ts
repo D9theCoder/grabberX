@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { CaptionFiller, everyPost } from "@/server/caption-fill";
 import { captionNotesDir, captionRows, captionStamps, closeCaptions, findCaptions, moveCaptions, refreshCaptions, renameCaptions, takeCaptionNotes, tellCaptions, wholeAccounts } from "@/server/caption-index";
@@ -112,6 +112,35 @@ describe("captions", () => {
       expect(twice).toEqual([]);
     } finally {
       after.close();
+    }
+  });
+
+  const lower = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const words = fc.string({ unit: fc.constantFrom("a", "B", "c", "%", "_", "\\", "\"", " ", "é", "É", "日"), maxLength: 5 });
+  holds("a search finds a word as it is written, signs and all, and no words find nothing", [fc.array(words, { maxLength: 6 }), fc.array(words, { maxLength: 3 })], async (texts, asked) => {
+    await tellCaptions("signs", texts.map((text, post) => ({ post: String(post), said: { caption: text, url: null, postedAt: null } })));
+    const found = [...((await findCaptions(asked)).get("signs") ?? [])].sort();
+    closeCaptions();
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(box.home, "captions.sqlite3"));
+    db.exec("BEGIN; DELETE FROM told WHERE account = 'signs'; DELETE FROM captions WHERE account = 'signs'; COMMIT");
+    db.close();
+    const wanted = texts.flatMap((text, post) => (asked.length > 0 && asked.every((word) => lower(text).includes(lower(word))) ? [String(post)] : []));
+    expect(found).toEqual(wanted.sort());
+  }, { examples: [[["100%", "1000"], ["0%"]], [["a_b", "acb"], ["a_b"]], [["ab"], []]] });
+
+  it("asks the trigram index, and doesn't read every caption", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    await findCaptions(["apple", "50%_off"]);
+    const sql = prepare.mock.calls.map(([text]) => text).find((text) => text.includes("FROM captions"))!;
+    prepare.mockRestore();
+    const db = new DatabaseSync(join(box.home, "captions.sqlite3"), { readOnly: true });
+    try {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("%apple%", "%50%_off%") as { detail: string }[];
+      expect(plan.map(({ detail }) => detail).join()).toMatch(/VIRTUAL TABLE INDEX 0:L0/);
+    } finally {
+      db.close();
     }
   });
 

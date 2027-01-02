@@ -3,6 +3,7 @@ import { loadLibraryRows } from "@/app/library/library-data";
 import { AutoSync } from "@/components/auto-sync";
 import { HistoryList } from "@/components/history-list";
 import { listRunsLive } from "@/server/history";
+import { requestTime } from "@/server/request-time";
 import { pageVersion } from "@/server/page-version";
 import { requireSetup } from "@/server/setup";
 
@@ -21,7 +22,7 @@ export default async function HistoryLayout({ children }: { children: ReactNode 
       <HistoryList
         runs={runs.map(({ steps: _steps, progress: _progress, ...row }) => row)}
         rows={rows}
-        now={Date.now()}
+        now={requestTime()}
       />
       <div className="min-w-0 flex-1 md:h-full md:overflow-y-auto md:[scrollbar-gutter:stable]">{children}</div>
     </main>

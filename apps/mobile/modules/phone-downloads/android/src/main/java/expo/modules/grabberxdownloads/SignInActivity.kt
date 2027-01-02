@@ -30,6 +30,7 @@ class SignInActivity : Activity() {
   private lateinit var web: WebView
   private lateinit var address: TextView
   private val main = Handler(Looper.getMainLooper())
+  private val visitedOrigins = LinkedHashSet<String>()
   private var done = false
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -41,6 +42,8 @@ class SignInActivity : Activity() {
       return
     }
     site = asked
+    rememberOrigin(site.home)
+    rememberOrigin(site.start)
     val pad = (12 * resources.displayMetrics.density).toInt()
     address = TextView(this).apply {
       textSize = 14f
@@ -85,6 +88,7 @@ class SignInActivity : Activity() {
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.url.scheme != "https"
 
       override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+        if (!url.isNullOrEmpty()) rememberOrigin(url)
         address.text = android.net.Uri.parse(url ?: "").host ?: ""
       }
     }
@@ -113,10 +117,33 @@ class SignInActivity : Activity() {
       if (at < 1) null else it.substring(0, at).trim() to it.substring(at + 1).trim()
     }.toMap()
 
-  /** The session lives encrypted in `Sessions`; the page's own copy isn't kept. */
+  private fun rememberOrigin(url: String) {
+    val parsed = android.net.Uri.parse(url)
+    val host = parsed.host ?: return
+    if (parsed.scheme == "https") visitedOrigins.add("https://$host")
+  }
+
+  /** The session lives encrypted in `Sessions`; clear only this sign-in's origins so PageActivity cookies stay intact. */
   private fun forget(then: () -> Unit) {
-    WebStorage.getInstance().deleteAllData()
-    CookieManager.getInstance().removeAllCookies { then() }
+    val storage = WebStorage.getInstance()
+    val manager = CookieManager.getInstance()
+    for (origin in visitedOrigins) {
+      storage.deleteOrigin(origin)
+      val host = android.net.Uri.parse(origin).host ?: continue
+      val parts = host.split('.')
+      val root = if (parts.size >= 2) parts.takeLast(2).joinToString(".") else host
+      val names = manager.getCookie(origin).orEmpty().split(';').mapNotNull {
+        val at = it.indexOf('=')
+        if (at < 1) null else it.substring(0, at).trim()
+      }
+      for (name in names) {
+        manager.setCookie(origin, "$name=; Max-Age=0; Path=/")
+        manager.setCookie(origin, "$name=; Max-Age=0; Domain=.$host; Path=/")
+        if (root != host) manager.setCookie(origin, "$name=; Max-Age=0; Domain=.$root; Path=/")
+      }
+    }
+    manager.flush()
+    then()
   }
 
   @Deprecated("Deprecated in Java")

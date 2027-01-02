@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import {
   clampZoomScale,
@@ -76,7 +76,9 @@ export function useZoom({
   const wheelTarget = useRef<{ scale: number; px: number; py: number } | null>(null);
   const reported = useRef(1);
   const latest = useRef({ media, onScale });
-  latest.current = { media, onScale };
+  useLayoutEffect(() => {
+    latest.current = { media, onScale };
+  });
 
   const bounds = useCallback(() => mediaBoundsOf(stage.current, latest.current.media()), [stage]);
 

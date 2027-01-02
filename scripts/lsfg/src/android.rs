@@ -28,9 +28,12 @@ fn guard<'l, T>(env: &mut JNIEnv<'l>, fallback: T, body: impl FnOnce(&mut JNIEnv
 
 /// # Safety
 /// `handle` is one `create` returned that `close` hasn't had, and no other call is using it.
-unsafe fn engine<'a>(handle: jlong) -> &'a mut Engine {
-    // SAFETY: the caller's promise.
-    unsafe { &mut *(handle as *mut Engine) }
+unsafe fn engine<'a>(handle: jlong) -> Option<&'a mut Engine> {
+    if handle == 0 {
+        return None;
+    }
+    // SAFETY: the caller's promise, verified non-null above.
+    Some(unsafe { &mut *(handle as *mut Engine) })
 }
 
 fn text(env: &mut JNIEnv, value: &JString) -> Option<String> {
@@ -90,7 +93,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_create(
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_select(mut env: JNIEnv, _class: JClass, handle: jlong, tier: jint) {
     guard(&mut env, (), |env| {
         // SAFETY: see `engine`.
-        if !usize::try_from(tier).is_ok_and(|tier| unsafe { engine(handle) }.select(tier)) {
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return;
+        };
+        if !usize::try_from(tier).is_ok_and(|tier| engine.select(tier)) {
             throw(env, "no such LSFG tier");
         }
     })
@@ -101,7 +108,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_select(mut en
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_attach(mut env: JNIEnv, _class: JClass, handle: jlong) -> jintArray {
     guard(&mut env, std::ptr::null_mut(), |env| {
         // SAFETY: see `engine`.
-        let textures = match unsafe { engine(handle) }.attach() {
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return std::ptr::null_mut();
+        };
+        let textures = match engine.attach() {
             Ok(textures) => textures.into_iter().map(|texture| texture as jint).collect::<Vec<_>>(),
             Err(error) => {
                 throw(env, &error);
@@ -120,7 +131,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_attach(mut en
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_claim(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) {
     guard(&mut env, (), |env| {
         // SAFETY: see `engine`.
-        if let Err(error) = unsafe { engine(handle) }.claim(slot.max(0) as usize) {
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return;
+        };
+        if let Err(error) = engine.claim(slot.max(0) as usize) {
             throw(env, &error);
         }
     })
@@ -130,7 +145,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_claim(mut env
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_push(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint, prime: jboolean) -> jlong {
     guard(&mut env, -1, |env| {
         // SAFETY: see `engine`.
-        match unsafe { engine(handle) }.push((slot.max(0) as usize) % phone::INPUTS, prime != 0) {
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return -1;
+        };
+        match engine.push((slot.max(0) as usize) % phone::INPUTS, prime != 0) {
             Ok(number) => number as jlong,
             Err(error) => {
                 throw(env, &error);
@@ -145,7 +164,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_push(mut env:
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_draw(mut env: JNIEnv, _class: JClass, handle: jlong, t: jfloat) -> jint {
     guard(&mut env, -1, |env| {
         // SAFETY: see `engine`.
-        match unsafe { engine(handle) }.draw(t.clamp(0.0, 1.0)) {
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return -1;
+        };
+        match engine.draw(t.clamp(0.0, 1.0)) {
             Ok(slot) => slot.map_or(-1, |slot| slot as jint),
             Err(error) => {
                 throw(env, &error);
@@ -157,33 +180,49 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_draw(mut env:
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_ready(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) -> jboolean {
-    guard(&mut env, 0, |_| {
+    guard(&mut env, 0, |env| {
         // SAFETY: see `engine`.
-        jboolean::from(unsafe { engine(handle) }.ready(slot.max(0) as usize))
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return 0;
+        };
+        jboolean::from(engine.ready(slot.max(0) as usize))
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_give(mut env: JNIEnv, _class: JClass, handle: jlong, slot: jint) {
-    guard(&mut env, (), |_| {
+    guard(&mut env, (), |env| {
         // SAFETY: see `engine`.
-        unsafe { engine(handle) }.give(slot.max(0) as usize);
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return;
+        };
+        engine.give(slot.max(0) as usize);
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_cut(mut env: JNIEnv, _class: JClass, handle: jlong, number: jlong) -> jboolean {
-    guard(&mut env, 0, |_| {
+    guard(&mut env, 0, |env| {
         // SAFETY: see `engine`.
-        jboolean::from(unsafe { engine(handle) }.cut(number.max(0) as u64))
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return 0;
+        };
+        jboolean::from(engine.cut(number.max(0) as u64))
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_detach(mut env: JNIEnv, _class: JClass, handle: jlong) {
-    guard(&mut env, (), |_| {
+    guard(&mut env, (), |env| {
         // SAFETY: see `engine`.
-        unsafe { engine(handle) }.detach();
+        let Some(engine) = (unsafe { engine(handle) }) else {
+            throw(env, "LSFG engine is closed");
+            return;
+        };
+        engine.detach();
     })
 }
 
@@ -203,7 +242,8 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_close(mut env
 pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_cost(mut env: JNIEnv, _class: JClass, handle: jlong, tier: jint, made: jfloat) -> jlong {
     guard(&mut env, 0, |_| {
         // SAFETY: see `engine`.
-        usize::try_from(tier).ok().and_then(|tier| unsafe { engine(handle) }.cost(tier, made)).map_or(0, |time| time as jlong)
+        let Some(engine) = (unsafe { engine(handle) }) else { return 0 };
+        usize::try_from(tier).ok().and_then(|tier| engine.cost(tier, made)).map_or(0, |time| time as jlong)
     })
 }
 

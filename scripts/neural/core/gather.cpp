@@ -1,5 +1,6 @@
 #include "gather.h"
 
+#include <memory>
 #include <string>
 
 namespace neural {
@@ -164,18 +165,28 @@ Gather::Gather() {
     support_vulkan_packing = true;
 }
 
+Gather::~Gather() {
+    delete program_;
+    program_ = nullptr;
+}
+
 int Gather::load_param(const ncnn::ParamDict& given) {
     found_ = given.get(0, 0);
     return found_ >= 0 && found_ <= BLOCKS ? 0 : -1;
 }
 
 int Gather::create_pipeline(const ncnn::Option& opt) {
+    delete program_;
+    program_ = nullptr;
     const std::string text = source(found_);
     std::vector<uint32_t> spirv;
     if (ncnn::compile_spirv_module(text.c_str(), static_cast<int>(text.size()), opt, spirv) != 0) return -1;
-    program_ = new ncnn::Pipeline(vkdev);
-    program_->set_local_size_xyz(8, 8, 1);
-    return program_->create(spirv.data(), spirv.size() * 4, {});
+    auto made = std::make_unique<ncnn::Pipeline>(vkdev);
+    made->set_local_size_xyz(8, 8, 1);
+    const int status = made->create(spirv.data(), spirv.size() * 4, {});
+    if (status != 0) return status;
+    program_ = made.release();
+    return 0;
 }
 
 int Gather::destroy_pipeline(const ncnn::Option&) {

@@ -132,6 +132,11 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | New shows exactly the posts with a file that came after they were seen, and Undo brings back exactly what was marked | Tried | `new-posts.property` (both) |
 | Only opening, favoriting or marking a post makes it seen; scrolling and taking a favorite away never do | Example | `new.spec`, `new-screen.test` |
 | The files most alike are the best of all, best first, and none was skipped | Tried | `similar.property` |
+| A file a phone sends and the PC refuses leaves no account and no working folder behind | Tried | `phone-sync.property` |
+| A word with `%` or `_` in it finds the captions that have that sign, and a search reads the index, not every caption | Tried, and the plan SQLite makes | `captions.property` |
+| A Library page is read again when what it shows of seen posts or albums changed, and not otherwise | Tried | `page-version.property` |
+| A request whose body is larger than allowed is answered, and takes no memory for what is over the limit | One example of each route | `files/route.test`, `zip/route.test`, `mobile/body.test` |
+| The root the phones trust is never replaced while it or its copy can still be read | Tried | `tls.property` |
 
 ### Smooth motion
 
@@ -158,6 +163,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The Lossless.dll chosen on the phone never stays there, whatever becomes of the import | Tried | `LsfgImportsTest.kt` (Gradle) |
 | Every build of the PC app finds the releases, and a failed check says what to do | Both kinds of build, five kinds of failure | `app-updates.property` |
 | On the phone smoothed frames keep coming whatever the measured frame rate does, and never go back | Tried | `FrameClockTest.kt` (Gradle) |
+| A kept copy goes along with a renamed account, however often, and is still the one found for its video | Tried for which accounts have one, and one example renamed three times | `state.property`, `smooth/cache.test` |
 
 ### Google Drive
 
@@ -170,6 +176,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Whatever stops uploads on the way, Drive ends with each photo and video of the chosen accounts once, whole, and with nothing else | Tried | `uploads.property` |
 | No more files go up at once than was set, and at most two large ones; nothing goes while paused; uploading deletes nothing on Drive | Tried | `uploads.property` |
 | A copy leaves Google Drive only when it was deleted in grabberX a while ago, is still gone from the PC, and every phone that downloads said it has none | Tried | `removals.property` (PC and phone) |
+| The Google sign-in goes only to Google's own addresses, whatever address a thumbnail has | Tried | `thumbnail-host.property` |
 
 ### The phone
 
@@ -198,6 +205,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | Marks on a tile or a cover never touch or leave it, and a favorite always has its star. One in a round corner lies close to it, and a count on an icon is never cut short | Tried | `badges.property` |
 | A post seen on the phone or the PC never comes back as new, and one nobody saw is never lost, whatever goes wrong between | Tried | `new-posts.property` (the phone) |
 | A day, month or year finds exactly the posts made in it, without the PC | Tried | `post-search.property` |
+| A grid that leaves the screen in the middle of a pinch gives up every frame and picture it waited for | Code check | `viewer-and-gestures` |
 
 ### The screen
 
@@ -328,6 +336,9 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.34 | The phone's updates read whole accounts again: with few videos, after one that was cut off, and as long as one file failed | Rule: `phone-model.property`; examples: `phone-downloads.test`, `phone-walk.test` (the phone) |
 | after 1.2.34 | On the phone, an account of photos that was to have videos too never got its older videos | Example: `phone-downloads.test` |
 | after 1.2.34 | On the PC, files of a phone's download that went on late stood for posts nobody had | Rule: `phone-model.property`; examples: `update-spec.test`, `phone-sync.test` |
+| after 1.4.2 | A TikTok post without a day made the noted end of an account's list 0 | Example: `tiktok-updates.test` |
+| after 1.4.2 | The page reader could be sent to this PC or its network by an address written in another way | Example with the real gallery-dl: `page-reader.test` |
+| after 1.4.2 | A closed page left its stream of a run's events open on the PC | Example: `events/route.test` |
 
 ### Library, files and state
 
@@ -345,6 +356,13 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 20f7279a | Files left half written by an app that was closed stayed for good | Rule: `stale-temps.property` |
 | dbfb6c66 | A caption was noted under a name whose extension gallery-dl then corrected (never released) | Example with the real gallery-dl: `captions.property` |
 | after dbfb6c66 | More like this always said it was still looking (never released) | Example: `similar.test`; browser: `similar.spec` |
+| after 1.4.2 | An account list or gallery state read before a change was kept after it | Rule: `cache-invalidation.property` |
+| after 1.4.2 | A caption search read every caption, and took `%` and `_` for any text | Rule: `captions.property` |
+| after 1.4.2 | More like this lost a renamed account's pictures, or was closed while it still read | Example: `similar/races.test` |
+| after 1.4.2 | A zip or an added file could fill the memory before it was refused | Example: `zip/route.test`, `files/route.test` |
+| after 1.4.2 | A file that came twice was added twice when another copy of the server's code answered | Example: `own-files.property` |
+| after 1.4.2 | Smoothed copies were lost with a rename, and a copy that was gone still counted as the one watched last | Rule: `state.property`; example: `smooth/cache.test` |
+| after 1.4.2 | An open Library didn't show a change of its albums or seen posts | Rule: `page-version.property` |
 
 ### Google Drive
 
@@ -354,6 +372,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | ed7e7b15 | The catalog was overwritten while it loaded; sign-out was undone by a late answer; a paused upload read the whole list again | Example: `drive`, `state-files` |
 | cbebba98, 72e016f1 | Drive stayed empty on a phone after its first access | Example: `state/drive` |
 | 4981dc03, c612ec4d, 025f8998 | The account picker flipped twice, scrolled sideways, squeezed its rows | Browser: `drive.spec` |
+| after 1.4.2 | A thumbnail's address could take the Google sign-in to another host | Rule: `thumbnail-host.property` |
 
 ### The phone
 
@@ -389,6 +408,11 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | after 1.2.41 | Away from the PC an account stayed busy with a run nobody could ask about, a run named a missing permission, and a shared link lost its form offline | Rule: `detached.property`; example: `connectivity` |
 | after 1.2.41 | A change made away from the PC was not possible. Now none is lost, done twice, or done over a newer one of the PC's | Rule: `pc-queue.property`; example: `queued` |
 | after 1.2.41 | A delete made away from the PC takes no file that came or changed on the PC since, and a rename brings no folder back under its old name | Example: `queued` |
+| after 1.4.2 | A refused file left an empty account on the PC | Rule: `phone-sync.property` |
+| after 1.4.2 | A damaged root file made a new root, and every phone had to pair again | Rule: `tls.property` |
+| after 1.4.2 | A refused request cut its connection before the phone read the answer | Example: `mobile/body.test` |
+| after 1.4.2 | Frames of a pinch went on after the grid was gone | Code check: `viewer-and-gestures` |
+| after 1.4.2 | A failure in the phone's smooth motion libraries ended the app | None: native code on a phone |
 
 ### The desktop's screens
 
@@ -427,3 +451,4 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 0be0449c, cdc279c3, 16fae964 | The dev server reloaded in a loop; a closed stream was closed again; polls piled up | None: seen only over time |
 | 9a533814 | Scene cuts in RIFE and EMA-VFI | None: both are gone (ADR-24) |
 | d356e96f, 7ea7b995, e2cbc8c0 | Tests, and the guards of the change before | — |
+| after 1.4.2 | Two pages of one site in the hidden browser took each other's listeners and cookies; a title was put into a window's page as it came | Example: `browse-window.test`, `browse-message.test` |

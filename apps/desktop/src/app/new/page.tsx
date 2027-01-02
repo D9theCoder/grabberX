@@ -1,5 +1,6 @@
 import { NewFeed } from "@/components/gallery/new-feed";
 import { listNewPosts } from "@/server/gallery-media";
+import { requestTime } from "@/server/request-time";
 import { requireSetup } from "@/server/setup";
 import { getSettings } from "@/server/store";
 
@@ -10,7 +11,7 @@ export default async function NewPage() {
   const [first, settings] = await Promise.all([listNewPosts(), getSettings()]);
   return (
     <main className="flex flex-col gap-5 px-5 pt-6 pb-16 sm:px-7">
-      <NewFeed first={first} grouped={settings.groupPosts} now={Date.now()} />
+      <NewFeed first={first} grouped={settings.groupPosts} now={requestTime()} />
     </main>
   );
 }

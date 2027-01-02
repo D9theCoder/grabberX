@@ -6,7 +6,7 @@ import { lsfgNotInDll } from "@grabberx/shared/lib/lsfg";
 import { RIFE_MODEL } from "@grabberx/shared/lib/rife";
 import { madeWith } from "@grabberx/shared/lib/smooth-cache";
 import { etagOf, MediaPathError, mimeTypeOf, statMediaFile } from "@/server/media";
-import { copyKey } from "@/server/smooth/cache";
+import { copyKey, earlierNames } from "@/server/smooth/cache";
 import type { Work } from "@/server/smooth/jobs";
 import { dllStamp, findLosslessDll, LSFG_MISSING, lsfgToolsDir, lsfgVersions } from "@/server/smooth/lsfg";
 import { rifeToolsDir } from "@/server/smooth/rife";
@@ -30,6 +30,14 @@ export function baseOf(account: string, path: string, version: string, plan: Pic
     engine = [options.super, options.analyse, smooth, options.halfSearch, options.nvof];
   }
   return createHash("sha1").update(JSON.stringify([1, account, path, version, plan.width, plan.height, settings.engine, engine])).digest("hex");
+}
+
+/** As `baseOf`. A copy made before the account was renamed has the one of its first name, and is no reason to make another. */
+export async function keptBaseOf(account: string, path: string, version: string, plan: Parameters<typeof baseOf>[3], settings: InterpolationSettings): Promise<{ base: string; madeAs?: string }> {
+  for (const { madeAs, base } of await earlierNames(account, path, version)) {
+    if (baseOf(madeAs, path, version, plan, settings) === base) return { base, madeAs };
+  }
+  return { base: baseOf(account, path, version, plan, settings) };
 }
 
 export type Described =
@@ -74,8 +82,8 @@ export async function describeSmooth(account: string, path: string, screenFps: n
   if (!ready) return { kind: "unneeded", settings, followsSpeed };
   const { plan, codec } = ready;
   const version = etagOf(file.info).replaceAll('"', "");
-  const base = baseOf(account, path, version, plan, settings);
+  const { base, madeAs } = await keptBaseOf(account, path, version, plan, settings);
   const fps = plan.output.num / plan.output.den;
-  const work: Work = { key: copyKey(base, fps), base, fps, account, path, version, file: file.full, madeWith: madeWith(settings, fps), ffmpeg, plan, settings, codec };
+  const work: Work = { key: copyKey(base, fps), base, fps, account, ...(madeAs === undefined ? {} : { madeAs }), path, version, file: file.full, madeWith: madeWith(settings, fps), ffmpeg, plan, settings, codec };
   return { kind: "ready", settings, followsSpeed, work };
 }

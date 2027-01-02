@@ -3,6 +3,7 @@ import { loadLibraryRows } from "@/app/library/library-data";
 import { AutoSync } from "@/components/auto-sync";
 import { RunScreen } from "@/components/run-screen";
 import { summarizeTasks } from "@/lib/task-list";
+import { requestTime } from "@/server/request-time";
 import { pageVersion } from "@/server/page-version";
 import { runQueue } from "@/server/run-queue";
 import { requireSetup } from "@/server/setup";
@@ -43,7 +44,7 @@ export default async function RunPage({ searchParams }: PageProps<"/">) {
         initialAccount={typeof account === "string" ? account : ""}
         initialLink={typeof link === "string" ? link : undefined}
         rows={rows}
-        now={Date.now()}
+        now={requestTime()}
       />
     </>
   );

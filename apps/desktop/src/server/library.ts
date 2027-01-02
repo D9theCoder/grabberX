@@ -26,6 +26,7 @@ import { isReserved, isValidFolderName, resolveAccountDir, resolveOddFolder } fr
 import { mapLimit, remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
+import { renameCopies } from "@/server/smooth/cache";
 import { getSettings, listRuns, renameFolderInRuns, updatePausedAccounts } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
 
@@ -100,12 +101,14 @@ interface AccountListCache {
   root: { path: string; mtimeMs: number; names: string[] } | null;
   /** Keyed by account folder path. Working out a layout lists `Image/`, which can hold thousands of files. */
   layouts: Map<string, { mtimeMs: number; imageMtimeMs: number; layout: DetectedLayout }>;
+  /** Goes up each time this is forgotten, so what was read before then isn't kept after it. */
+  forgotten: number;
 }
 
 function accountList(): AccountListCache {
   return globalSingleton("library.accounts", (): AccountListCache => {
     folderChanges.on("changed", forgetAccountList);
-    return { root: null, layouts: new Map() };
+    return { root: null, layouts: new Map(), forgotten: 0 };
   });
 }
 
@@ -113,27 +116,32 @@ function forgetAccountList(): void {
   const cache = accountList();
   cache.root = null;
   cache.layouts.clear();
+  cache.forgotten += 1;
   invalidateMediaPathCache();
 }
 
 /** The folders in the media root, listed again only when something is added to it or removed. */
 async function accountFolderNames(mediaRoot: string): Promise<string[]> {
   const cache = accountList();
+  const { forgotten } = cache;
   const mtimeMs = await mtimeMsOrZero(mediaRoot);
   if (cache.root?.path === mediaRoot && cache.root.mtimeMs === mtimeMs) return cache.root.names;
   const readAt = Date.now();
   const names = (await entriesOf(mediaRoot)).filter((entry) => entry.isDirectory() && !isReserved(entry.name)).map((entry) => entry.name);
+  if (cache.forgotten !== forgotten) return names;
   cache.root = mtimeMs > 0 && isSettled(mtimeMs, readAt) ? { path: mediaRoot, mtimeMs, names } : null;
   return names;
 }
 
 async function layoutOf(dir: string): Promise<DetectedLayout> {
-  const { layouts } = accountList();
+  const cache = accountList();
+  const { layouts, forgotten } = cache;
   const [mtimeMs, imageMtimeMs] = await Promise.all([mtimeMsOrZero(dir), mtimeMsOrZero(join(dir, "Image"))]);
   const hit = layouts.get(dir);
   if (hit && hit.mtimeMs === mtimeMs && hit.imageMtimeMs === imageMtimeMs) return hit.layout;
   const readAt = Date.now();
   const layout = await detectLayout(dir);
+  if (cache.forgotten !== forgotten) return layout;
   if (isSettled(Math.max(mtimeMs, imageMtimeMs), readAt)) remember(layouts, dir, { mtimeMs, imageMtimeMs, layout }, LAYOUTS_CACHE_MAX);
   else layouts.delete(dir);
   return layout;
@@ -191,6 +199,9 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
   };
   // First, as it needs no wait: a page that asks meanwhile finds the account under the name it has on the disk.
   renameCheckResult(source, target);
+  // Early as well: copies whose video is at neither name look like ones to clear up.
+  await renameCopies(source, target).catch(warn("move smoothed videos"));
+  await import("@/server/smooth/jobs").then(({ renameInJobs }) => renameInJobs(source, target)).catch(warn("move videos waiting to be smoothed"));
   // Pause state and run history stay with the folder, so automatic updates stay paused and non-X or renamed
   // accounts keep their site, handle, and Up-to-date status.
   const key = source.toLowerCase();

@@ -303,6 +303,17 @@ export function useGrid({
   const done = useRef(0);
   const redraw = useRef<(() => void) | null>(null);
   const again = useRef(0);
+  const fadingIn = useRef(0);
+  // A grid that is gone must not be sent anywhere, and what it waits for would keep all of it in memory.
+  useEffect(
+    () => () => {
+      redraw.current?.();
+      redraw.current = null;
+      cancelAnimationFrame(again.current);
+      cancelAnimationFrame(fadingIn.current);
+    },
+    [],
+  );
 
   function show(next: Morph | null) {
     morphing.current = next;
@@ -596,7 +607,11 @@ export function useGrid({
       // After `arrive` has sent the list where it belongs, a frame later.
       redraw.current = whenDrawn([LIST_PAINTED], FADE_PATIENCE_MS, () => {
         redraw.current = null;
-        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(fade.fadeIn)));
+        fadingIn.current = requestAnimationFrame(() => {
+          fadingIn.current = requestAnimationFrame(() => {
+            fadingIn.current = requestAnimationFrame(fade.fadeIn);
+          });
+        });
       });
       return;
     }

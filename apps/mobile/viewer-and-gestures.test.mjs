@@ -156,3 +156,22 @@ describe("mobile smooth motion and native haptics safety guards", () => {
     expect(nativeModule).toContain("PRIMITIVE_CLICK");
   });
 });
+
+describe("a grid that leaves the screen in the middle of a pinch", () => {
+  const cleanup = (source) => /useEffect\(\s*\(\) => \(\) => \{([\s\S]*?)\n    \},\s*\[\],\s*\);/.exec(source)?.[1] ?? "";
+
+  it("gives up every frame and every picture it still waited for", () => {
+    const grid = read("./src/gallery/use-grid.ts");
+    const cards = read("./src/gallery/use-card-zoom.ts");
+    for (const [source, waits, frames] of [
+      [grid, ["redraw"], ["again", "fadingIn"]],
+      [cards, ["waiting"], ["frameAsked"]],
+    ]) {
+      for (const name of waits) expect(cleanup(source)).toContain(`${name}.current?.()`);
+      for (const name of frames) expect(cleanup(source)).toContain(`cancelAnimationFrame(${name}.current)`);
+      // A frame nobody noted down can't be given up.
+      const asked = [...source.matchAll(/^(.*)requestAnimationFrame\(/gm)].map(([, before]) => before.trim());
+      expect(asked.filter((before) => !/(\w+)\.current = $/.test(`${before} `) && !before.startsWith("const nextFrame"))).toEqual([]);
+    }
+  });
+});

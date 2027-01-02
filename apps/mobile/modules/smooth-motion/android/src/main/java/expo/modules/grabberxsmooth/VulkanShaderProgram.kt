@@ -56,12 +56,19 @@ private class Opened(private val maker: FrameMaker, val handle: Long, val width:
   private var made = IntArray(0)
   private var turn = 0
 
-  /** On the GL thread, once. */
+  /** On the GL thread, once. Cleans up partial FBOs if GL fails mid-loop. */
   fun attach() {
     val textures = maker.attach(handle)
-    fbos = (0 until FrameMaker.INPUTS).map {
-      GlTextureInfo(textures[it], GlUtil.createFboForTexture(textures[it]), C.INDEX_UNSET, width, height)
+    val built = ArrayList<GlTextureInfo>(FrameMaker.INPUTS)
+    try {
+      for (slot in 0 until FrameMaker.INPUTS) {
+        built.add(GlTextureInfo(textures[slot], GlUtil.createFboForTexture(textures[slot]), C.INDEX_UNSET, width, height))
+      }
+    } catch (e: Exception) {
+      for (input in built) runCatching { GlUtil.deleteFbo(input.fboId) }
+      throw e
     }
+    fbos = built
     made = textures.copyOfRange(FrameMaker.INPUTS, textures.size)
   }
 
@@ -225,6 +232,10 @@ internal class VulkanShaderProgram(
     made.attach()
     made
   } catch (e: IllegalStateException) {
+    retire(made)
+    fail("${maker.name} couldn't share frames with OpenGL", e)
+    null
+  } catch (e: GlUtil.GlException) {
     retire(made)
     fail("${maker.name} couldn't share frames with OpenGL", e)
     null

@@ -16,6 +16,7 @@ import { folderKey } from "@/lib/update-spec";
 import { readTree } from "@/server/media-tree";
 import { mapLimit } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
+import { inTransaction as write } from "@/server/sqlite";
 import { gatherHome } from "@/server/store";
 
 /**
@@ -101,17 +102,6 @@ async function read(sources: readonly CaptionSource[]): Promise<void> {
         }
       });
     }
-  }
-}
-
-function write(db: DatabaseSync, change: () => void): void {
-  db.exec("BEGIN");
-  try {
-    change();
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
   }
 }
 
@@ -279,13 +269,26 @@ async function captionOf(mediaFile: string): Promise<string | null | undefined> 
   }
 }
 
-/** Posts whose text holds every word, as post keys by `folderKey` of their account. */
+const WILDCARD = /[%_]/;
+/** As LIKE compares: only A to Z without regard to case. */
+const plainCase = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+/**
+ * Posts whose text holds every word, as post keys by `folderKey` of their account. With an ESCAPE SQLite reads every text
+ * instead of asking the trigram index, so a "%" or "_" in a word finds too much there and is looked for again here.
+ */
 export async function findCaptions(words: readonly string[]): Promise<Map<string, Set<string>>> {
-  const db = await open();
   const found = new Map<string, Set<string>>();
-  const where = words.map(() => "text LIKE ? ESCAPE '\\'").join(" AND ");
-  const values = words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
-  for (const { account, post } of db.prepare(`SELECT account, post FROM captions WHERE ${where}`).all(...values) as { account: string; post: string }[]) {
+  if (words.length === 0) return found;
+  const db = await open();
+  const where = words.map(() => "text LIKE ?").join(" AND ");
+  const literal = words.filter((word) => WILDCARD.test(word)).map(plainCase);
+  const columns = literal.length > 0 ? "account, post, text" : "account, post";
+  for (const { account, post, text = "" } of db.prepare(`SELECT ${columns} FROM captions WHERE ${where}`).all(...words.map((word) => `%${word}%`)) as { account: string; post: string; text?: string }[]) {
+    if (literal.length > 0) {
+      const said = plainCase(text);
+      if (!literal.every((word) => said.includes(word))) continue;
+    }
     const posts = found.get(account);
     if (posts) posts.add(post);
     else found.set(account, new Set([post]));

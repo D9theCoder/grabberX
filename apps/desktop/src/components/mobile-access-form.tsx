@@ -21,6 +21,7 @@ import type { DeviceInfo, DevicePermission } from "@/server/mobile/devices";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
 import { momentLabel } from "@grabberx/shared/lib/history-groups";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
+import { useHydrated } from "@/lib/use-hydrated";
 
 /** Why a phone has to pair again, or null when it doesn't (ADR-18). */
 function needsPairing(device: DeviceInfo): string | null {
@@ -64,12 +65,8 @@ const preferredAddress = (status: MobileStatus) =>
   (status.addresses.find((entry) => entry.kind === "tailnet") ?? status.addresses[0])?.address;
 
 function LocalTime({ iso }: { iso: string }) {
-  const [text, setText] = useState("");
-  useEffect(() => {
-    // Formatting waits for the browser so the server's time zone and locale cannot cause a hydration mismatch.
-    setText(momentLabel(new Date(iso), new Date()));
-  }, [iso]);
-  return <>{text}</>;
+  // Formatting waits for the browser so the server's time zone and locale cannot cause a hydration mismatch.
+  return <>{useHydrated() ? momentLabel(new Date(iso), new Date()) : ""}</>;
 }
 
 /** Settings → Phones: sharing, the paired phones, one page per phone, and the pairing sheet. */

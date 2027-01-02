@@ -195,12 +195,24 @@ class Page(HTMLParser):
         """A page must not make this PC ask the router, or a program on the PC itself, for something."""
         if not host:
             return False
-        if host == urlsplit(self.url).hostname:
+        name = host.strip().strip("[]").rstrip(".").lower()
+        if not name:
+            return False
+        origin = (urlsplit(self.url).hostname or "").strip().strip("[]").rstrip(".").lower()
+        if name == origin:
             return True
         try:
-            return ipaddress.ip_address(host).is_global
+            addr = ipaddress.ip_address(name)
+            if isinstance(addr, ipaddress.IPv6Address):
+                if addr.ipv4_mapped is not None:
+                    return addr.ipv4_mapped.is_global
+                if addr.sixtofour is not None or addr.teredo is not None:
+                    return False
+            return addr.is_global
         except ValueError:
-            return "." in host and not host.endswith((".local", ".localhost", ".internal", ".lan"))
+            if re.fullmatch(r"(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}", name):
+                return False
+            return "." in name and not name.endswith((".local", ".localhost", ".internal", ".lan", ".home"))
 
     def _picture(self, value, width=0, full=False):
         url = self._address(value)
@@ -508,6 +520,7 @@ class PageExtractor(Extractor):
             if ffmpeg:
                 config.setdefault(("extractor", category), "raw-options", {"ffmpeg_location": ffmpeg})
         log = Quiet()
+        named = False
         try:
             videos = YoutubeDLExtractor.from_url("ytdl:" + address)
             videos.log = log

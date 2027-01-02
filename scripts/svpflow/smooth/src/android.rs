@@ -65,6 +65,16 @@ unsafe fn bytes<'a>(env: &mut JNIEnv, buffer: &JByteBuffer, needed: usize) -> Op
     (capacity >= needed).then(|| unsafe { std::slice::from_raw_parts_mut(address, needed) })
 }
 
+/// # Safety
+/// `handle` came from `open` and Kotlin closes it only after the last call.
+unsafe fn session<'a>(handle: jlong) -> Option<&'a Session> {
+    if handle == 0 {
+        return None;
+    }
+    // SAFETY: the caller's promise, verified non-null above.
+    Some(unsafe { &*(handle as *const Session) })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_open(
     mut env: JNIEnv,
@@ -80,6 +90,10 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_open(
     nvof: jboolean,
 ) -> jlong {
     guard(&mut env, 0, |env| {
+        if width <= 0 || height <= 0 || fps_num <= 0 || fps_den <= 0 {
+            throw(env, "invalid video dimensions or frame rate");
+            return 0;
+        }
         let (Some(super_opt), Some(analyse_opt), Some(smooth_opt)) =
             (string(env, &super_opt), string(env, &analyse_opt), string(env, &smooth_opt))
         else {
@@ -112,8 +126,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_open(
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_push(mut env: JNIEnv, _class: JClass, handle: jlong, index: jlong, yuv: JByteBuffer) {
     guard(&mut env, (), |env| {
-        // SAFETY: `handle` came from `open` and Kotlin closes it only after the last call.
-        let session = unsafe { &*(handle as *const Session) };
+        // SAFETY: see `session`.
+        let Some(session) = (unsafe { session(handle) }) else {
+            throw(env, "smooth motion engine is closed");
+            return;
+        };
         // SAFETY: the buffer is Kotlin's direct read-back buffer, alive for the call.
         let Some(yuv) = (unsafe { bytes(env, &yuv, frame_bytes(session.width, session.height)) }) else {
             throw(env, "the frame buffer is too small");
@@ -139,8 +156,12 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_push(mut en
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_describe(mut env: JNIEnv, _class: JClass, handle: jlong) -> jlongArray {
     guard(&mut env, std::ptr::null_mut(), |env| {
-        // SAFETY: as in `push`.
-        let info = unsafe { &*(handle as *const Session) }.engine.info();
+        // SAFETY: see `session`.
+        let Some(session) = (unsafe { session(handle) }) else {
+            throw(env, "smooth motion engine is closed");
+            return std::ptr::null_mut();
+        };
+        let info = session.engine.info();
         let values = [i64::from(info.width), i64::from(info.height), info.fps_num, info.fps_den];
         let array = env.new_long_array(4).and_then(|array| env.set_long_array_region(&array, 0, &values).map(|()| array));
         array.map_or(std::ptr::null_mut(), |array| array.into_raw())
@@ -151,8 +172,11 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_describe(mu
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_render(mut env: JNIEnv, _class: JClass, handle: jlong, n: jint, into: JByteBuffer) {
     guard(&mut env, (), |env| {
-        // SAFETY: as in `push`.
-        let session = unsafe { &*(handle as *const Session) };
+        // SAFETY: see `session`.
+        let Some(session) = (unsafe { session(handle) }) else {
+            throw(env, "smooth motion engine is closed");
+            return;
+        };
         let info = session.engine.info();
         let size = frame_bytes(info.width as usize, info.height as usize);
         // SAFETY: as in `push`.

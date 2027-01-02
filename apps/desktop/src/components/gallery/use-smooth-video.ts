@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canSmooth, openSmoothStream } from "@/components/gallery/smooth-stream";
 import type { SmoothStream } from "@/components/gallery/smooth-stream";
 import { screenRate, watchScreenRate } from "@/components/screen-rate";
@@ -71,11 +71,9 @@ function carryOver(video: HTMLVideoElement): void {
  */
 export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean, account: string, path: string, speed: number, choice: number) {
   const [playing, setPlaying] = useState<Playing | null>(null);
-  const [state, setState] = useState<SmoothState>("off");
-  const [failures, setFailures] = useState(0);
+  const [failed, setFailed] = useState<{ path: string; choice: number } | null>(null);
   const [screenChanges, setScreenChanges] = useState(0);
   const [speedChanges, setSpeedChanges] = useState(0);
-  const failedPath = useRef("");
   const screen = useRef(60);
   const held = useRef<Held | null>(null);
   const wantedSpeed = useRef(speed);
@@ -93,15 +91,16 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
     setPlaying(null);
   }, []);
 
-  /** Settles on the original file, and remembers not to try this video again. */
-  const giveUp = useCallback(
-    (failed: string) => {
-      failedPath.current = failed;
-      release();
-      setFailures((count) => count + 1);
-    },
-    [release],
-  );
+  /** Settles on the original file, and remembers not to try this video again with the same algorithm. */
+  const giveUp = useCallback(() => {
+    release();
+    setFailed({ path, choice });
+  }, [release, path, choice]);
+
+  const hasFailed = failed?.path === path && failed.choice === choice;
+  /** What is asked for now. `screenChanges`, `speedChanges` and `choice` ask for the video to be made again. */
+  const request = useMemo(() => ({ video, enabled, account, path, hasFailed, screenChanges, speedChanges, choice }), [video, enabled, account, path, hasFailed, screenChanges, speedChanges, choice]);
+  const [outcome, setOutcome] = useState<{ of: typeof request; state: SmoothState } | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -111,23 +110,13 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
     return () => clearTimeout(timer);
   }, [speed]);
 
-  // A failure belongs to the algorithm it happened with.
-  useEffect(() => {
-    failedPath.current = "";
-  }, [choice]);
-
   // Declared before the loading below, so another video is let go of before the next is asked for.
   useEffect(() => release, [video, enabled, account, path, release]);
 
   useEffect(() => {
-    if (!video || !enabled) {
-      setState("off");
-      return;
-    }
-    if (failedPath.current === path) {
-      setState("failed");
-      return;
-    }
+    const { video, enabled, account, path, hasFailed } = request;
+    if (!video || !enabled || hasFailed) return;
+    const settle = (state: SmoothState) => setOutcome({ of: request, state });
     const abort = new AbortController();
     // The rate the answer was made for, when the frame rate setting follows the screen.
     let matched: number | null = null;
@@ -141,7 +130,7 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
       stream?.attach(video);
       held.current = { video, url, stream };
       setPlaying({ video, url, still });
-      setState("on");
+      settle("on");
       previous?.stream?.close();
     };
     // The original goes to its resume point once it knows its length; the smoothed one has to start from there.
@@ -149,29 +138,27 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
       if (video.readyState < 1) await new Promise((resolve) => video.addEventListener("loadedmetadata", resolve, { once: true }));
     };
 
-    // With a smoothed video already on screen, it simply carries on while the next one is made ready.
-    if (!held.current) setState("starting");
     (async () => {
       screen.current = await screenRate();
       const asking = wantedSpeed.current;
       usedSpeed.current = asking;
       const address = `/api/smooth?${new URLSearchParams({ account, path, screen: String(screen.current), speed: String(asking) })}`;
       const info = (await (await fetch(`${address}&info=1`, { signal: abort.signal })).json()) as Info;
-      if (!info.ok) return giveUp(path);
+      if (!info.ok) return giveUp();
       followsSpeed.current = info.followsSpeed;
       if (info.followsScreen) matched = screen.current;
       if (!info.needed) {
         release();
-        return setState("unneeded");
+        return settle("unneeded");
       }
 
       if (info.saved) {
-        if (held.current?.url === info.saved) return setState("on");
+        if (held.current?.url === info.saved) return settle("on");
         await ready();
         if (!abort.signal.aborted) switchTo(info.saved, null);
         return;
       }
-      if (!canSmooth()) return setState("off");
+      if (!canSmooth()) return settle("off");
       await ready();
       if (abort.signal.aborted) return;
       // A stream taken onto the screen lives on after this run of the effect; one still on its way doesn't.
@@ -182,29 +169,33 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
       });
       const hold = info.followsSpeed ? Math.min(1, asking) : 1;
       const opened: SmoothStream = await openSmoothStream({ address, duration: info.duration, hasAudio: info.hasAudio, hold }, () => video.currentTime, own.signal, () => {
-        if (taken ? held.current?.stream === taken : !abort.signal.aborted) giveUp(path);
+        if (taken ? held.current?.stream === taken : !abort.signal.aborted) giveUp();
       });
       if (abort.signal.aborted) return opened.close();
       taken = opened;
       switchTo(opened.url, opened);
     })().catch(() => {
-      if (!abort.signal.aborted) giveUp(path);
+      if (!abort.signal.aborted) giveUp();
     });
 
     return () => {
       abort.abort();
       unwatch();
     };
-    // `failures` runs this again after one, to settle on the original; `screenChanges`, `speedChanges` and `choice`
-    // to make the video they ask for.
-  }, [video, enabled, account, path, failures, screenChanges, speedChanges, choice, release, giveUp]);
+  }, [request, release, giveUp]);
 
   const active = playing !== null && playing.video === video;
+  let state: SmoothState = "starting";
+  if (!video || !enabled) state = "off";
+  else if (hasFailed) state = "failed";
+  else if (outcome?.of === request) state = outcome.state;
+  // With a smoothed video already on screen, it simply carries on while the next one is made ready.
+  else if (active) state = "on";
   return {
     url: active ? playing.url : null,
     still: active ? playing.still : undefined,
     state,
     /** For the video element's own error event while the smoothed video is its source. */
-    fail: () => giveUp(path),
+    fail: giveUp,
   };
 }

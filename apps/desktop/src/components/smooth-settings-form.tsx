@@ -93,7 +93,11 @@ const named = <T extends string>(values: readonly T[], labels: Record<T, string>
 
 function NumberOption({ field, value, preset, saved, onChange }: { field: OptionField; value: OptionValue | undefined; preset: OptionValue | undefined; saved: boolean; onChange: (value: number | null) => void }) {
   const [error, setError] = useState<string>();
-  useEffect(() => setError(undefined), [value]);
+  const [errorOf, setErrorOf] = useState(value);
+  if (errorOf !== value) {
+    setErrorOf(value);
+    setError(undefined);
+  }
 
   function commit(draft: string) {
     const text = draft.trim();
@@ -260,15 +264,15 @@ export function SmoothSettingsForm({
     );
   }
 
-  /** An on/off setting of this form; `checked` differs from the stored value where a preset fills it in. */
-  const toggle = (
-    key: "matchSpeed" | "halfSearch" | "lsfgPerformance",
-    label: string,
-    hint: string,
-    checked: boolean,
-  ) => <SwitchRow label={label} hint={hint} saved={saved === key} checked={checked} onChange={(on) => patch(key, { [key]: on })} />;
-
-  const matchSpeed = toggle("matchSpeed", "Match playback speed", "More frames in slow motion, fewer when sped up.", settings.matchSpeed);
+  const matchSpeed = (
+    <SwitchRow
+      label="Match playback speed"
+      hint="More frames in slow motion, fewer when sped up."
+      saved={saved === "matchSpeed"}
+      checked={settings.matchSpeed}
+      onChange={(on) => patch("matchSpeed", { matchSpeed: on })}
+    />
+  );
 
   return (
     <div ref={root} className="flex flex-col gap-5">
@@ -363,7 +367,15 @@ export function SmoothSettingsForm({
                 onChange={(value) => setOption("smooth.algo", Number(value))}
               />
             </Row>
-            {nvof ? null : toggle("halfSearch", "Half-size motion search", "Faster, a little less exact.", settings.halfSearch ?? preset.halfSearch)}
+            {nvof ? null : (
+              <SwitchRow
+                label="Half-size motion search"
+                hint="Faster, a little less exact."
+                saved={saved === "halfSearch"}
+                checked={settings.halfSearch ?? preset.halfSearch}
+                onChange={(on) => patch("halfSearch", { halfSearch: on })}
+              />
+            )}
           </>
         ) : settings.engine === "rife4" ? (
           <Row label="Motion detail" hint={RIFE_DETAIL_HINT} saved={saved === "rifeDetail"}>
@@ -384,7 +396,15 @@ export function SmoothSettingsForm({
                 onChange={(value) => patch("lsfgFlowScale", { lsfgFlowScale: Number(value) })}
               />
             </Row>
-            {settings.lsfgVersion === "3.1" ? toggle("lsfgPerformance", "Performance mode", "Lossless Scaling's lighter network: faster, a little less exact.", quality.performance) : null}
+            {settings.lsfgVersion === "3.1" ? (
+              <SwitchRow
+                label="Performance mode"
+                hint="Lossless Scaling's lighter network: faster, a little less exact."
+                saved={saved === "lsfgPerformance"}
+                checked={quality.performance}
+                onChange={(on) => patch("lsfgPerformance", { lsfgPerformance: on })}
+              />
+            ) : null}
             <DraftRow
               wide
               label="Lossless.dll"

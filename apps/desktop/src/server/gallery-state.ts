@@ -63,6 +63,10 @@ const shared = () =>
     chain: serial(),
     /** The parsed file, kept until it changes. Readers only: a change always starts from a fresh read. */
     cached: null as { stamp: string; state: State } | null,
+    /** The Library asks about every account at once; they share one read of the file. */
+    reading: null as Promise<ReadResult> | null,
+    /** Goes up around every write, so a read that overlapped one keeps its answer to itself. */
+    writes: 0,
   }));
 
 const stateFile = () => join(gatherHome(), "gallery.json");
@@ -192,32 +196,41 @@ function plain(state: State) {
 
 async function writeState(state: State): Promise<void> {
   const file = stateFile();
-  shared().cached = null;
-  await writeJson(file, plain(state));
-  reading = null;
+  const held = shared();
+  held.cached = null;
+  held.writes += 1;
+  try {
+    await writeJson(file, plain(state));
+  } finally {
+    held.writes += 1;
+    held.reading = null;
+  }
   const info = await statOf(file);
-  shared().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
+  held.cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
 }
 
 async function readCached(): Promise<ReadResult> {
   const file = stateFile();
+  const held = shared();
+  const { writes } = held;
   const info = await statOf(file);
   const stamp = info ? fileStamp(file, info) : null;
-  const { cached } = shared();
+  const { cached } = held;
   if (cached && cached.stamp === stamp) return { kind: "ok", state: cached.state };
   const readAt = Date.now();
   const read = await readState();
-  if (read.kind === "ok" && info && stamp && isSettled(info.mtimeMs, readAt)) shared().cached = { stamp, state: read.state };
+  if (read.kind === "ok" && info && stamp && isSettled(info.mtimeMs, readAt) && held.writes === writes) held.cached = { stamp, state: read.state };
   return read;
 }
 
-// The Library asks about every account at once; they share one read of the file.
-let reading: Promise<ReadResult> | null = null;
-
 function readShared(): Promise<ReadResult> {
-  reading ??= readCached().finally(() => {
-    reading = null;
+  const held = shared();
+  if (held.reading) return held.reading;
+  const reading: Promise<ReadResult> = readCached().finally(() => {
+    // A write lets go of this read, and the one in its place may be a newer one.
+    if (held.reading === reading) held.reading = null;
   });
+  held.reading = reading;
   return reading;
 }
 

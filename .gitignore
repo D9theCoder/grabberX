@@ -63,6 +63,7 @@ desktop.ini
 
 # Smooth motion builds (scripts/svpflow/build.mjs)
 /build/svpflow/
+/scripts/svpflow/smooth/target/
 # LSFG builds (scripts/lsfg/build.mjs)
 /build/lsfg/
 /scripts/lsfg/target/

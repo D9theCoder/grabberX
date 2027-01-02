@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
-import { beforeAll, expect } from "vitest";
+import { beforeAll, expect, vi } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
 import { fileSandbox, put } from "@/test/kit";
 
@@ -111,3 +111,20 @@ holds("a phone's file arrives whole or not at all, never over one that is here, 
   }
   await checkDisk();
 }, { runs: 60, timeout: 60_000 });
+
+holds("a file the PC refuses leaves no account and no working folder behind", [fc.constantFrom("bad path", "full", "too long", "damaged")], async (why) => {
+  const account = `refused_${++accounts}`;
+  const data = Buffer.from("a picture");
+  const space = vi.spyOn(await import("@/server/disk-space"), "freeGB").mockResolvedValue(why === "full" ? 0 : 1000);
+  try {
+    const query = new URLSearchParams({ account, path: why === "bad path" ? "../up.jpg" : "Image/1.jpg", size: String(data.length), mtime: String(MTIME), sha256: createHash("sha256").update(why === "damaged" ? "another" : data).digest("hex"), offset: "0" });
+    const answer = await sync.receivePhoneFile(query, Readable.from([why === "too long" ? Buffer.alloc(99) : data]) as unknown as IncomingMessage);
+    expect(answer.status).toBe({ "bad path": 400, full: 507, "too long": 413, damaged: 422 }[why]);
+    expect(await readdir(box.media)).not.toContain(account);
+  } finally {
+    space.mockRestore();
+  }
+  const query = new URLSearchParams({ account, path: "Image/1.jpg", size: String(data.length), mtime: String(MTIME), sha256: createHash("sha256").update(data).digest("hex"), offset: "0" });
+  expect((await sync.receivePhoneFile(query, Readable.from([data]) as unknown as IncomingMessage)).body).toMatchObject({ result: "added" });
+  expect((await readdir(join(box.media, account))).filter((name) => name.startsWith("."))).toEqual([]);
+}, { runs: 8 });

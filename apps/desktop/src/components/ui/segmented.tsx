@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { GlassSegmented } from "@/components/ui/glass";
 import { ShadcnSegmented } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export interface SegmentedOption {
   value: string;
@@ -54,7 +55,8 @@ function ClassicSegmented({
   const group = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
   const keyboard = useRef(false);
-  const [ready, setReady] = useState(false);
+  const placed = useRef(false);
+  const ready = useHydrated();
   const shape = normalized.map((option) => `${option.value}:${option.label}`).join("|");
 
   // The thumb is measured from the checked button, so options of any width, wrapped rows included, work.
@@ -72,7 +74,8 @@ function ClassicSegmented({
       knob.style.height = `${checked.offsetHeight}px`;
     };
     // Arrow keys move at once; a pointer choice slides, so the eye can follow it.
-    place(ready && !keyboard.current);
+    place(placed.current && !keyboard.current);
+    placed.current = true;
     keyboard.current = false;
     // The first call of a new observer reports the current size; only later ones are resizes.
     let first = true;
@@ -82,9 +85,7 @@ function ClassicSegmented({
     });
     resized.observe(root);
     return () => resized.disconnect();
-  }, [value, shape, ready]);
-
-  useEffect(() => setReady(true), []);
+  }, [value, shape]);
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const step =
